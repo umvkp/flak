@@ -16,6 +16,7 @@ Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed 
 
 ### Tests
 - `AppUiTest.interruptedTextAnswerRetriesInPlaceWithoutDuplicates`: a text answer cut by process death shows "Генерацію перервано", keeps its partial text, sends nothing by itself; "Повторити" replaces it in place with exactly one request and no duplicate turn.
+- `ImageSpeedBenchmarkTest`: controlled before/after benchmark of FlaK's share of image time (report in `app/build/reports/benchmark-image.txt`): preparation 979 ms vs ≥ 1707 ms sequential with two 800 ms preparation calls; 3000×3000 reference encode 348 ms cold vs 0 ms cached (Robolectric, fixed provider delay; not a device measurement).
 - `RequestTraceTest` (T0…T7 stages, bottleneck, reasoning-first), `CharacterContinuityTest.staleSummaryDoesNotDelayTheAnswer`.
 - `NetworkFailureTest.activeStateFollowsTheJobRegistryAndSurvivesAModelSwitch`, `AppUiTest.switchingModelDuringGenerationKeepsStopAndStopStillCancels`.
 
