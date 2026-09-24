@@ -50,6 +50,7 @@ class AppUiTest {
     @Inject lateinit var session: Session
     @Inject lateinit var notices: Notices
     @Inject lateinit var engine: dev.flak.ai.domain.ChatEngine
+    @Inject lateinit var jobDao: GenerationJobDao
     @Inject lateinit var referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore
     private val posted = java.util.concurrent.CopyOnWriteArrayList<String>()
 
@@ -646,6 +647,38 @@ class AppUiTest {
         // The answer that was running keeps the model it started with; the new model is for the next turn.
         assertEquals("anthropic/claude-opus-5.5", lastAssistant()!!.model)
         shot("35_stop_after_model_switch")
+    }
+
+    /** TASKS #5: a text answer cut by process death shows "Генерацію перервано"; Retry replaces it in place, once, with no duplicate turn. */
+    @Test
+    fun interruptedTextAnswerRetriesInPlaceWithoutDuplicates() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Нова повна відповідь"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        val c = Conversation(title = "Перерваний")
+        val user = Message(conversationId = c.id, role = "user", text = "Розкажи про Карпати", created = 1_000)
+        val cut = Message(conversationId = c.id, role = "assistant", status = "Streaming", text = "Карпати — це", created = 1_001, model = "anthropic/claude-opus-5.5", provider = "OpenRouter")
+        runBlocking {
+            dao.save(c)
+            dao.save(user)
+            dao.save(cut)
+            session.open(c.id)
+            jobDao.save(GenerationJob(id = "dead-text", conversationId = c.id, messageId = cut.id, requestMessageId = user.id, kind = GenerationJob.KIND_CHAT, provider = "OpenRouter", state = "GENERATING", created = 1_000, updated = 1_000))
+            engine.reconcileInterrupted()
+        }
+        launch()
+        seen("Генерацію перервано")
+        assertEquals("partial text is kept on the interrupted answer", "Карпати — це", runBlocking { dao.message(cut.id)!! }.text)
+        assertTrue("nothing was re-sent automatically", TestServer.requests.isEmpty())
+        compose.onNodeWithContentDescription("Надіслати").assertExists()
+        compose.onAllNodesWithText("Повторити").onFirst().performClick()
+        waitFor { lastAssistant()?.status == "Completed" }
+        assertEquals("Нова повна відповідь", lastAssistant()!!.text)
+        val history = runBlocking { dao.history(c.id) }
+        assertEquals("the user turn is reused, not duplicated", 1, history.count { it.role == "user" })
+        assertEquals("the interrupted answer is replaced, not stacked", 1, history.count { it.role == "assistant" })
+        assertEquals(1, TestServer.requests.count { it.path!!.endsWith("/chat/completions") })
+        assertTrue(c.id !in engine.active.value)
+        shot("36_interrupted_retry")
     }
 
     private fun pngOf(w: Int, h: Int): String {

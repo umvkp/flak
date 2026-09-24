@@ -8,6 +8,10 @@ Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed 
 - STOP state has one source of truth: `ChatEngine.active` is derived only from the engine's job registry (the same one Stop cancels), published when the job is registered — before it starts — and cleared only when the job has fully completed. Previously a separate set was updated from inside the running coroutine, so Stop appeared late (Send stayed enabled for a moment) and one operation's end could clear another's state. The chat derives `running` from the open chat id instead of the re-emitted conversation row, so a model / image model / chat setting switch cannot flip Stop back to Send.
 - Debug diagnostics: `ACTIVE_CHANGED start|end` in `FlaK/Job` logcat.
 
+### Tests
+- `AppUiTest.interruptedTextAnswerRetriesInPlaceWithoutDuplicates`: a text answer cut by process death shows "Генерацію перервано", keeps its partial text, sends nothing by itself; "Повторити" replaces it in place with exactly one request and no duplicate turn.
+- `NetworkFailureTest.activeStateFollowsTheJobRegistryAndSurvivesAModelSwitch`, `AppUiTest.switchingModelDuringGenerationKeepsStopAndStopStillCancels`.
+
 ### Known Issues
 - The reported "STOP disappears after switching model" was not reproduced under Robolectric (the new UI scenario passes on the old code too); device check pending.
 
