@@ -55,6 +55,7 @@ class CleanupTest {
             dao.save(Conversation.character(characters.character("c")!!).copy(id = "cc", memoryConfig = "{\"mode\":\"OFF\",\"lastExtraction\":5}"))
             listOf("main", "pc", "ac", "cc").forEach { dao.save(Message(conversationId = it, role = "user", text = "hi $it")) }
             visual.save(VisualState(conversationId = "cc", characterId = "c", scene = "{\"location\":\"cafe\"}", context = "{\"subject\":\"Char\"}"))
+            characters.save(CharacterPhoto(imageId = uid(), characterId = "c", conversationId = "cc", photoType = "SELFIE"))
             prefs.set("summary.main", "summary text")
             prefs.set("summaryHash.main", "1")
             prefs.set("textModel", "or|m")
@@ -67,6 +68,7 @@ class CleanupTest {
 
     @Test
     fun deleteAllChatsKeepsOwnersAndMemory() = runBlocking {
+        assertEquals(1, characters.recentPhotos("c", 10).size)
         assertEquals(4, cleanup.deleteAllChats())
         assertTrue(conversations().isEmpty())
         assertNull(visual.state("cc"))
@@ -74,6 +76,9 @@ class CleanupTest {
         assertNotNull(dao.agent("g"))
         assertNotNull(characters.character("c"))
         assertEquals(1, memory.active("CHARACTER", "c").size)
+        // P0-13: CharacterPhoto has no cascading foreign key, so "delete all chats" must clear it
+        // itself — otherwise a deleted chat's photo metadata (and the disk space it implies) survives.
+        assertTrue("photo metadata must not outlive its deleted chat", characters.recentPhotos("c", 10).isEmpty())
     }
 
     @Test
@@ -94,6 +99,7 @@ class CleanupTest {
         assertNull(characters.state("c"))
         assertTrue(characters.openLoops("c", 10).isEmpty())
         assertTrue(memory.active("CHARACTER", "c").isEmpty())
+        assertTrue("photo metadata must not outlive its deleted character", characters.recentPhotos("c", 10).isEmpty())
         assertFalse("cc" in conversations())
         assertNotNull(dao.project("p"))
         assertNotNull(dao.agent("g"))

@@ -124,6 +124,23 @@ class ContextIsolationTest {
         assertOnly(send(Conversation.character(bob)), setOf("SECRET_CHARACTER_B_000", "SECRET_PROJECT_A_123"))
     }
 
+    // P0-11: two chats of the SAME character must share the character's own canon/memory (that is
+    // by design — it is the character's, not the chat's) while keeping each chat's own conversation
+    // history completely separate from the other.
+    @Test
+    fun newChatOfTheSameCharacterSharesCanonAndMemoryButNotHistory() {
+        val alice = runBlocking { characters.character("ca")!! }
+        val chat1 = Conversation.character(alice).copy(id = "chat1")
+        val chat2 = Conversation.character(alice).copy(id = "chat2")
+        val body1 = send(chat1, "My secret code is CHAT1_ONLY_SECRET")
+        assertOnly(body1, setOf("SECRET_CHARACTER_A_789", "SECRET_MEMORY_A_333"))
+        val body2 = send(chat2, "Hi again")
+        // Canon and memory are the character's own, shared across every chat with it.
+        assertOnly(body2, setOf("SECRET_CHARACTER_A_789", "SECRET_MEMORY_A_333"))
+        // Chat 1's own message text must never cross into chat 2's request.
+        assertFalse("chat2 must not see chat1's own conversation history", body2.contains("CHAT1_ONLY_SECRET"))
+    }
+
     @Test
     fun legacyNullableFieldsCannotWidenScope() {
         // A MAIN conversation that happens to carry a stale projectId must not get project context.

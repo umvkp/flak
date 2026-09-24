@@ -98,6 +98,10 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
                         dao.ownerConversations(ConversationType.CHARACTER.name, cid).forEach { dao.delete(it) }
                         database.memory().deleteOwner("CHARACTER", cid)
                         chars.deleteLoops(cid)
+                        // CharacterPhoto has no cascading foreign key (its rows are metadata, not
+                        // owned by Room's Character/Conversation graph), so every character-deleting
+                        // path must clear it itself — same as OwnerRepository.deleteCharacter.
+                        db.execSQL("DELETE FROM CharacterPhoto WHERE characterId=?", arrayOf(cid))
                         chars.delete(character)
                     } else {
                         chars.save(character.copy(projectId = null))

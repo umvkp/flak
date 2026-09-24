@@ -228,6 +228,10 @@ constructor(
                 return@launch
             }
             engine.cancelAndJoin(c.id)
+            // CharacterPhoto has no cascading foreign key to Conversation, so deleting just this
+            // chat would otherwise leave its photo metadata behind forever (harmless no-op for a
+            // non-character chat: the query simply matches nothing).
+            characters.deletePhotosFor(c.id)
             // Deleting a conversation never deletes its owner (agent/character/project).
             dao.delete(c)
             if (session.current.value == c.id) session.open(null)
@@ -424,6 +428,7 @@ private fun Shell(shell: ShellViewModel) {
                                 shell.newChat(ShellViewModel.Target.Character(id))
                                 go(Routes.CHAT)
                             },
+                            openProviders = { go("settings/providers") },
                         )
                     }
                     composable("research") { ResearchListRoute(onBack = { nav.popBackStack() }, open = { nav.navigate("research/$it") }, pickModel = { picker = ModelSlot.RESEARCH }) }

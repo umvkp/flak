@@ -168,4 +168,22 @@ class OwnersTest {
         assertNull(dao.conversation(agentChat.id)!!.projectId)
         assertEquals(ConversationType.CHARACTER, dao.conversation(characterChat.id)!!.kind)
     }
+
+    // P0-13: deleting a character via "delete project + its members" is a second code path from
+    // OwnerRepository.deleteCharacter, and CharacterPhoto (no cascading foreign key) was only wired
+    // into the latter — the project path left photo metadata behind.
+    @Test
+    fun deletingProjectWithMembersAlsoClearsCharacterPhotos() = runBlocking {
+        dao.save(Project(id = "p2", name = "P2", instructions = "proj"))
+        characters.save(Character(id = "c2", name = "C2", projectId = "p2"))
+        val characterChat = Conversation.character(characters.character("c2")!!)
+        dao.save(characterChat)
+        characters.save(CharacterPhoto(imageId = uid(), characterId = "c2", conversationId = characterChat.id, photoType = "SELFIE"))
+        assertEquals(1, characters.recentPhotos("c2", 10).size)
+
+        projects.delete("p2", deleteMembers = true)
+
+        assertNull(characters.character("c2"))
+        assertTrue("photo metadata must not outlive the deleted character", characters.recentPhotos("c2", 10).isEmpty())
+    }
 }

@@ -59,8 +59,15 @@ constructor(
     suspend fun deleteAllChats(): Int {
         val all = dao.conversations().first()
         all.forEach { engine.cancelAndJoin(it.id) }
-        // Messages, visual state and snapshots cascade with their conversation.
-        database.withTransaction { all.forEach { dao.delete(it) } }
+        // Messages, visual state and snapshots cascade with their conversation. CharacterPhoto does
+        // not (it has no foreign key), so it is cleared explicitly — otherwise a character's photo
+        // metadata survives "delete all chats" even though its owning chat is gone.
+        database.withTransaction {
+            all.forEach {
+                characters.deletePhotosFor(it.id)
+                dao.delete(it)
+            }
+        }
         session.open(null)
         return all.size
     }

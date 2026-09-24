@@ -145,6 +145,15 @@ constructor(
                 updated = now,
             )
         )
+        // P0 diagnostic (device repro: State screen showed "Ще не спілкувалися" after a real
+        // conversation): a device logcat capture of this line (adb logcat -s FlaK/Job, filter
+        // CHARACTER_STATE_UPDATED) proves whether this write ran at all for the turn in question,
+        // and for which characterId/conversationId — narrows "write never ran" vs "write ran, read
+        // path or timing is the issue" without guessing.
+        dev.flak.ai.domain.background.JobLog.event(
+            "CHARACTER_STATE_UPDATED",
+            detail = "characterId=${c.id} conversationId=${scope.conversation.id} previousLastInteractionAt=${old?.lastInteractionAt ?: 0} newLastInteractionAt=$now",
+        )
     }
 
     /** Extraction is due every few user turns, or when the user states something memorable. */

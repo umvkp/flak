@@ -402,7 +402,7 @@ constructor(
 private val tabs = listOf("Профіль", "Інструкції", "Канон", "Пам’ять", "Зовнішність", "Фото", "Стан", "Чати")
 
 @Composable
-fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, newChat: (String) -> Unit, vm: CharacterDetailViewModel = hiltViewModel()) {
+fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, newChat: (String) -> Unit, openProviders: () -> Unit, vm: CharacterDetailViewModel = hiltViewModel()) {
     val loaded by vm.character.collectAsStateWithLifecycle()
     val c0 = loaded ?: return
     val context = LocalContext.current
@@ -410,12 +410,19 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
     val dirty = edit.copy(updated = c0.updated) != c0
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
+    // Unsaved edits must never disappear silently: system/gesture back and the top-bar back arrow
+    // both ask first when there is something Save would still apply.
+    androidx.activity.compose.BackHandler(dirty) { confirmDiscard = true }
+    val requestBack = { if (dirty) confirmDiscard = true else onBack() }
+    if (confirmDiscard)
+        ConfirmDialog("Вийти без збереження?", "Зміни в цьому персонажі ще не збережені й будуть втрачені.", "Вийти без збереження", dismiss = { confirmDiscard = false }) { onBack() }
     Scaffold(
         topBar = {
             Column {
-                ScreenTopBar(edit.name.ifBlank { "Персонаж" }, onBack, subtitle = "Персонаж · інструкції v${c0.instructionVersion}", actions = {
+                ScreenTopBar(edit.name.ifBlank { "Персонаж" }, requestBack, subtitle = "Персонаж · інструкції v${c0.instructionVersion}", actions = {
                     TextButton({
                         dismissKeyboard()
                         vm.save(edit)
@@ -436,7 +443,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     ) { padding ->
         Box(Modifier.padding(padding).imePadding()) {
             when (tab) {
-                0 -> ProfileTab(edit, vm) { edit = it }
+                0 -> ProfileTab(edit, vm, openProviders) { edit = it }
                 1 -> InstructionsTab(edit) { edit = it }
                 2 -> CanonTab(edit) { edit = it }
                 3 -> MemoryTab(vm, edit) { edit = it }
@@ -463,7 +470,7 @@ private fun Chips(options: List<Pair<String, String>>, selected: String, onSelec
 }
 
 @Composable
-private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
+private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders: () -> Unit, update: (Character) -> Unit) {
     val projects by vm.projects.collectAsStateWithLifecycle()
     val p = CharacterProfile.parse(c.profile)
     fun profile(next: CharacterProfile) = update(c.copy(profile = next.toJson().toString()))
@@ -549,7 +556,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, update: (Char
     }
     picking?.let { slot ->
         val models: ModelsViewModel = hiltViewModel()
-        ModelPickerSheet(models, slot, onPicked = { e -> update(if (slot == ModelSlot.TEXT) c.copy(textModel = e.ref) else c.copy(imageModel = e.ref)) }, onManageProviders = {}) { picking = null }
+        ModelPickerSheet(models, slot, onPicked = { e -> update(if (slot == ModelSlot.TEXT) c.copy(textModel = e.ref) else c.copy(imageModel = e.ref)) }, onManageProviders = { picking = null; openProviders() }) { picking = null }
     }
 }
 
