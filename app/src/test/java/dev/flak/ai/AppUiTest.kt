@@ -710,6 +710,24 @@ class AppUiTest {
         shot("37_context_cleared")
     }
 
+    /** Device FAIL (dev.10): Deep Research with a fresh configuration and no search key shows no key error; an explicit keyless API backend does. */
+    @Test
+    fun deepResearchNeedsNoSearchKeyByDefault() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("searchBackend", "")
+        }
+        launch()
+        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        compose.onAllNodesWithText("Deep Research").onLast().performClick()
+        seen("Досліджень ще немає")
+        assertTrue("no search-key error", compose.onAllNodesWithTag("search-config-error").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Tavily, Brave або Serper", substring = true).fetchSemanticsNodes().isEmpty())
+        runBlocking { prefs.set("searchBackend", "Tavily") }
+        waitFor { compose.onAllNodesWithTag("search-config-error").fetchSemanticsNodes().isNotEmpty() }
+        shot("38_research_keyless_tavily")
+    }
+
     private fun pngOf(w: Int, h: Int): String {
         val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.rgb(45, 212, 191))

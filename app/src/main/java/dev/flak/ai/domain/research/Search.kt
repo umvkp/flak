@@ -33,17 +33,19 @@ interface ResearchSearchProvider {
 const val SEARCH_BACKEND_DUCKDUCKGO = "DuckDuckGo"
 
 /**
- * The backend a search really runs on. DuckDuckGo needs no key, so it is used unless the user chose
- * an API backend (Tavily/Brave/Serper/custom) AND gave it a key: an API backend without a key can
- * never answer (e.g. "Tavily" saved by an older version, before DuckDuckGo existed), and a missing
- * key must not switch web search off. The one place every search path and every screen asks.
+ * The backend a search runs on: DuckDuckGo (no key) unless the user explicitly chose an API backend
+ * (Tavily/Brave/Serper/custom). An explicitly chosen API backend is honoured — without its key that
+ * is a configuration error to show, never a silent switch. The one rule every search path and every
+ * screen uses.
  */
-fun effectiveSearchBackend(selected: String?, hasKey: Boolean): String =
-    if (selected.isNullOrBlank() || selected == SEARCH_BACKEND_DUCKDUCKGO || !hasKey) SEARCH_BACKEND_DUCKDUCKGO else selected
+fun effectiveSearchBackend(selected: String?): String = if (selected.isNullOrBlank()) SEARCH_BACKEND_DUCKDUCKGO else selected
 
-/** The chosen API backend that has no key and is therefore replaced by DuckDuckGo, or null. */
+/** The explicitly chosen API backend that has no key (search cannot run until it is fixed), or null. */
 fun keylessApiBackend(selected: String?, hasKey: Boolean): String? =
-    selected?.takeIf { it.isNotBlank() && it != SEARCH_BACKEND_DUCKDUCKGO && !hasKey }
+    effectiveSearchBackend(selected).takeIf { it != SEARCH_BACKEND_DUCKDUCKGO && !hasKey }
+
+/** Configuration error text for [keylessApiBackend]. */
+fun keylessBackendMessage(name: String) = "Вибрано пошук $name, але ключ не додано. Додайте ключ або виберіть DuckDuckGo (без ключа) у Налаштування → Дослідження."
 
 /**
  * The configured web search: DuckDuckGo's built-in HTML search needs no API key and is the
@@ -56,12 +58,15 @@ class WebSearchProvider(private val prefs: Preferences, private val credentials:
 
     override suspend fun search(query: String, limit: Int): List<SearchHit> {
         val settings = prefs.values.first()
-        val key = withContext(Dispatchers.IO) { credentials.get("search") }
-        val backend = effectiveSearchBackend(settings["searchBackend"], key.isNotBlank())
+        val backend = effectiveSearchBackend(settings["searchBackend"])
         name = backend
         val hits: List<JSONObject> =
             if (backend == SEARCH_BACKEND_DUCKDUCKGO) DuckDuckGoBackend().search(query, limit)
-            else WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend).search(query, limit)
+            else {
+                val key = withContext(Dispatchers.IO) { credentials.get("search") }
+                require(key.isNotBlank()) { keylessBackendMessage(backend) }
+                WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend).search(query, limit)
+            }
         return hits.mapIndexed { i, o: JSONObject ->
             SearchHit(o.optString("title"), o.optString("url"), o.optString("snippet"), DateExtractor.parse(o.optString("published_date").ifBlank { o.optString("date").ifBlank { o.optString("age") } }), i)
         }

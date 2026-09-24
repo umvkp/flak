@@ -2,15 +2,19 @@
 
 Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed / Known Issues.
 
-## [0.9.0-dev.11] - Unreleased
+## [0.9.0-dev.11] - 2026-09-24
 
 ### Changed
 - Legacy tasks #16–#33 audited against `docs/LEGACY_REQUIREMENTS.md` (added to the repo); results with test evidence and device status per task are in `docs/TASKS.md`.
 
 ### Fixed
+- Device FAIL (dev.10): Deep Research said "add a search key (Tavily, Brave or Serper)" although DuckDuckGo needs none. Root causes: Deep Research, chat and agent screens treated search as available only with an API key (in chat this switched "Веб" off for tool-calling models, so no search ran), and a `searchBackend=Tavily` saved by an older version failed on the missing key instead of using DuckDuckGo. One rule now (`effectiveSearchBackend`): an API backend without a key runs on DuckDuckGo — research, the `web_search` tool and every screen; the red banner is gone (an info note says when a chosen API backend has no key).
+- Device FAIL (dev.10): "згенеруй цю саму дівчину але світле волосся на кухні" produced another person. Root causes: the router did not know "цю саму / того самого / цього ж / її ж / його ж / те саме, але", so it was a new generation without the previous picture; and a follow-up on a route "without image input" silently dropped the reference. Now such follow-ups send the previous image as the reference (`input_references`) with "keep the same person", and when the route cannot take an input image (published reference support) or there is no previous image, nothing is generated: "Ця модель не може взяти попереднє фото за основу" with "Використати <сумісна модель>".
 - README: version (said 0.9.0-dev.7), APK name pattern (`FlaK-<version>-<type>.apk`), and two outdated claims — an automatic retry after a provider content-policy refusal (removed in dev.9) and "the model picked in the main chat changes the default" (per chat since dev.8). README now lists `/clear`, the time-to-first-token details and the compatible-model action.
 
 ### Tests
+- `DuckDuckGoParserTest.parsesTheLiveResultsPageCapturedToday` (real html.duckduckgo.com page, FlaK User-Agent), `DuckDuckGoIntegrationTest.apiBackendWithoutAKeyFallsBackToDuckDuckGo`, `researchSearchWithAKeylessApiBackendRunsOnDuckDuckGo` (replace two tests that asserted the failing behaviour).
+- `VisualRouterTest.sameSubjectFollowUpsContinueThePreviousImage`, `ImageRoutingTest.t10_sameSubjectFollowUpSendsThePreviousImageAsTheReference` (exact previous-image bytes in the outbound request), `t10b_sameSubjectOnARouteWithoutImageInputGeneratesNothingAndOffersACompatibleModel`.
 - `NetworkFailureTest.stopWhilePreparingContextSendsNothingAndLeavesNoRunningState`: Stop while waiting for the chat's first summary cancels at once; the answer request is never sent; message Cancelled, job CANCELLED, Stop gone.
 - `ModelSwitchContextTest`: the real outbound request of a character chat after a model switch, for OpenRouter, OpenAI-compatible (Gemini preset) and Anthropic — one system prompt first (Anthropic `system`), complete ordered history from the previous model, the latest message last and once, the new model asked. Passes without code changes: request construction is not the cause of the reported generic/repeated replies.
 

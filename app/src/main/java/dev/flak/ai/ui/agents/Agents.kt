@@ -93,6 +93,7 @@ constructor(
     savedState: SavedStateHandle,
     private val dao: LumaDao,
     private val credentials: Credentials,
+    private val prefs: Preferences,
     private val owners: OwnerRepository,
     private val memoryDao: MemoryDao,
     private val notices: Notices,
@@ -117,12 +118,16 @@ constructor(
     }
     val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val connectorHeaders = MutableStateFlow("")
-    /** DuckDuckGo needs no key, so web_search always works (see effectiveSearchBackend). */
+    /** web_search can run: DuckDuckGo (default, no key) or an explicitly chosen API backend with its key. */
     val searchConfigured = MutableStateFlow(true)
+    val searchBackend = MutableStateFlow(dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO)
     val isNew = requested == "new"
 
     init {
         viewModelScope.launch {
+            val backend: String? = prefs.values.first()["searchBackend"]
+            searchBackend.value = dev.flak.ai.domain.research.effectiveSearchBackend(backend)
+            searchConfigured.value = withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(backend, credentials.get("search").isNotBlank()) == null }
             agent.value = if (isNew) Agent(name = "", instruction = "", projectId = projectHint, tools = "calculator,current_datetime") else dao.agent(requested)
         }
     }
@@ -210,6 +215,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
     val loaded by vm.agent.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
     val search by vm.searchConfigured.collectAsStateWithLifecycle()
+    val backendName by vm.searchBackend.collectAsStateWithLifecycle()
     val a = loaded ?: return
     val config = remember(a) { JSONObject(a.config.ifBlank { "{}" }) }
     val params = remember(a) { JSONObject(a.parameters.ifBlank { "{}" }) }
@@ -334,7 +340,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
             items(ToolCatalog.all, key = { it.name }) { t ->
                 val warning =
                     when {
-                        t.name == "web_search" && !search -> "Потрібен ключ пошуку в Налаштування → Дослідження"
+                        t.name == "web_search" && !search -> dev.flak.ai.domain.research.keylessBackendMessage(backendName)
                         t.name in setOf("project_search", "file_reader") && project == null -> "Працює лише в агенті, прив’язаному до проєкту"
                         t.name == "http_request" && baseUrl.isBlank() -> "Задайте base URL конектора нижче"
                         else -> null

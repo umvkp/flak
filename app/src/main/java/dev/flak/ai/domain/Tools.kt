@@ -55,8 +55,8 @@ constructor(
      * separate per-agent tool-capability gate in [ToolRegistry] still decides whether an agent or
      * chat is ALLOWED to call it at all.
      */
-    @Suppress("RedundantSuspendModifier")
-    suspend fun searchConfigured(): Boolean = true // DuckDuckGo is always there (see effectiveSearchBackend).
+    suspend fun searchConfigured(): Boolean =
+        withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(preferences.values.first()["searchBackend"], credentials.get("search").isNotBlank()) == null }
 
     fun specs(projectId: String?, config: JSONObject = JSONObject()) = buildList {
         fun schema(json: String) = JSONObject(json)
@@ -113,12 +113,15 @@ constructor(
         return when (call.name) {
             "web_search" -> {
                 val settings = preferences.values.first()
-                val key = withContext(Dispatchers.IO) { credentials.get("search") }
-                val backend = dev.flak.ai.domain.research.effectiveSearchBackend(settings["searchBackend"], key.isNotBlank())
+                val backend = dev.flak.ai.domain.research.effectiveSearchBackend(settings["searchBackend"])
                 val limit = (settings["webResults"]?.toIntOrNull() ?: 5).coerceIn(1, 20)
                 val results =
                     if (backend == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) DuckDuckGoBackend().search(a.getString("query"), limit)
-                    else WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend).search(a.getString("query"), limit)
+                    else {
+                        val key = withContext(Dispatchers.IO) { credentials.get("search") }
+                        require(key.isNotBlank()) { dev.flak.ai.domain.research.keylessBackendMessage(backend) }
+                        WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend).search(a.getString("query"), limit)
+                    }
                 // "fetched": false on every result — a search hit is a title/URL/snippet only; the
                 // model must call url_reader to actually read a page before treating it as read.
                 JSONArray(results.map { it.put("fetched", false) }).toString()

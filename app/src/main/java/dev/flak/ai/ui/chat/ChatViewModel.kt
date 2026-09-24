@@ -139,7 +139,7 @@ constructor(
     private val _effects = MutableSharedFlow<ChatEffect>(extraBufferCapacity = 4)
     val effects = _effects.asSharedFlow()
     private var draftJob: Job? = null
-    /** Web search through FlaK's own tool is always available: DuckDuckGo needs no key (see effectiveSearchBackend). */
+    /** FlaK's own web search can run: DuckDuckGo (default, no key) or an explicitly chosen API backend with its key. */
     private var searchConfigured = MutableStateFlow(true)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -251,6 +251,11 @@ constructor(
                 // Opening a chat is "read": clear its result notification and refresh the group
                 // summary so it never lingers as an orphan once nothing is left in the group.
                 if (id != null) dev.flak.ai.domain.background.Notifications.cancelResult(context, id)
+            }
+        }
+        viewModelScope.launch {
+            prefs.values.map { it["searchBackend"] }.distinctUntilChanged().collect { backend ->
+                searchConfigured.value = withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(backend, credentials.get("search").isNotBlank()) == null }
             }
         }
         // Room is the source of truth for draft attachments, so other screens (gallery → chat)

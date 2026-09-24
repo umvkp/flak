@@ -1,6 +1,6 @@
 # FlaK — Master Task Ledger
 
-Стан на 2026-09-24: 0.9.0-dev.10 зібрано (проміжний APK), далі незібрані зміни dev.11.
+Стан на 2026-09-24: dev.10 перевірено на пристрої (2 FAIL, #34–#35), виправлення у dev.11.
 
 Джерела: усі вкладення з чату (40 файлів) і поточний стан репозиторію.
 
@@ -14,6 +14,31 @@
 - **PENDING** — ти ще не перевіряв на телефоні;
 - **FAIL** — на телефоні баг відтворився;
 - **PASS** — на телефоні підтверджено.
+
+## Real-device FAIL на dev.10 (2026-09-24, мають пріоритет)
+
+| # | Баг | Статус | Пристрій | Root cause / виправлення |
+|---|---|---|---|---|
+| 34 | Deep Research показує «додайте ключ пошуку (Tavily, Brave або Serper)», DuckDuckGo без ключа не працює як default | DONE (у коді dev.11) | FAIL на dev.10 → PENDING на dev.11 | Два корені. (1) Deep Research, чат і агенти вважали пошук доступним лише з API-ключем. У чаті через це для tool-моделей вимикався «Веб» (`webSearch=false`, пошук не запускався), а в Deep Research висів хибний банер. (2) `searchBackend=Tavily`, збережений старою версією, без ключа кидав «Configure a search API key» замість DDG. Тепер `effectiveSearchBackend()` — одне правило для рушія досліджень, інструмента `web_search` і всіх екранів: API-бекенд без ключа працює через DuckDuckGo, екрани більше не блокують пошук. Замість банера інформаційна примітка «Для Tavily немає ключа, тому пошук іде через DuckDuckGo». Живий html.duckduckgo.com з UA FlaK: HTTP 200, 10 результатів; сторінку збережено як фікстуру (`DuckDuckGoParserTest.parsesTheLiveResultsPageCapturedToday`). Тести `DuckDuckGoIntegrationTest.apiBackendWithoutAKeyFallsBackToDuckDuckGo`, `researchSearchWithAKeylessApiBackendRunsOnDuckDuckGo` замінили два старі тести, що закріплювали саме цей баг |
+| 35 | «згенеруй цю саму дівчину але світле волосся на кухні» → інша людина, промпт «girl. Setting: kitchen. Appearance: light hair.» | DONE (у коді dev.11) | FAIL на dev.10 → PENDING на dev.11 | Два корені. (1) Роутер не знав «цю саму / того самого / цього ж / її ж / його ж / те саме, але», тож запит ішов як нова генерація без попереднього фото. (2) Навіть для розпізнаного follow-up, якщо маршрут «не приймав зображення», референс мовчки відкидався. Тепер «та сама» = follow-up, і попереднє зображення йде в image-запит як `input_references` (перевірено точні байти) з вказівкою «Keep the same person as in the reference image». Якщо маршрут не приймає вхідне фото (за `referenceInput()`) або в чаті немає попереднього фото — нічого не генерується, картка «Ця модель не може взяти попереднє фото за основу» + «Використати <сумісна модель>». Тести `VisualRouterTest.sameSubjectFollowUpsContinueThePreviousImage`, `ImageRoutingTest.t10_…`, `t10b_…` |
+
+## Device verification backlog (відкрито, чекає перевірки на телефоні)
+
+Автотести зелені, але на пристрої ще не підтверджено. Real-device FAIL будь-якого з пунктів знижує відповідну задачу до PARTIAL/FAIL.
+
+| Перевірка | Задачі | Стан |
+|---|---|---|
+| STOP під час генерації, особливо після зміни вибраної моделі | #4, #10 | PENDING (FAIL до фіксу) |
+| Контекст, ідентичність і повтори персонажа після зміни текстової моделі | #8, #19, #28 | FAIL (generic-відповідь), потрібен приклад «Деталі» |
+| `/clear`: роздільник, модель не бачить попереднього | #9 | PENDING |
+| Скрол довгих і стрімінгових відповідей + action bar + IME | #1, #28 | PENDING |
+| Повні назви та ID моделей на 320–430 dp і з великим шрифтом | #2, #26 | PENDING |
+| Process death / Force Stop + Retry без phantom run і дублів | #5, #29 | PARTIAL PASS («Генерацію перервано»), Retry PENDING |
+| Фон + сповіщення + Cancel (Home, екран, блокування, Wi-Fi↔LTE, дотик) | #29 | PENDING |
+| Реальний TTFT тексту і час генерації фото | #6, #7 | PENDING |
+| Маршрутизація reference-capable моделей / несумісна image-модель | #3a, #35 | PENDING |
+| Deep Research і «Веб» у чаті через DuckDuckGo без ключа | #20, #34 | PENDING (FAIL на dev.10) |
+| «Та сама» людина у follow-up фото | #25, #35 | PENDING (FAIL на dev.10) |
 
 ## Пріоритетний список (твій порядок від 11:54)
 
@@ -37,7 +62,7 @@
 | 8 | Контекст і повтори персонажа після зміни моделі; generic-відповідь gemini (a6efc531) | PARTIAL | Зроблено trace реального тіла запиту після зміни моделі для OpenRouter, OpenAI-сумісного (пресет Gemini) та Anthropic (`ModelSwitchContextTest`): system prompt персонажа доставляється один раз і першим (Anthropic — полем `system`), історія від попередньої моделі повна й по порядку, поточне повідомлення останнє й без дубля, питаємо нову модель. Усе проходить без змін у коді, тобто збирання запиту не є причиною. Лишилось: поведінка живої моделі. Потрібен приклад з пристрою («Деталі» відповіді: модель, контекст, стадії) або доступ до ключа, щоб відтворити |
 | 9 | Команда `/clear` має очищати контекст чату (скрін 10:48) | DONE | `/clear` і `/очистити` більше не йдуть моделі. У чаті з'являється роздільник «Контекст очищено», історія лишається на екрані, але все до роздільника не потрапляє ні в контекст відповіді, ні в summary, ні у фото-пайплайн (фільтр у `recentHistory`, без міграції БД). Довготривала пам'ять агента чи персонажа не стирається: це не контекст чату. Тест `AppUiTest.clearCommandResetsTheChatContextWithoutSendingIt`. На пристрої не перевірено |
 | 10 | STOP / cancellation загалом (51cadf66) | DONE | Стан STOP: один реєстр завдань (див. #4). Автотестами покрито Stop на кожному етапі: підготовка контексту (очікування першого summary, `NetworkFailureTest.stopWhilePreparingContext…`, новий: запит на відповідь так і не йде), очікування першого токена й стрімінг (`AppUiTest.waitingAndStreaming…`), генерація зображення (`AppUiTest.stoppingImageGeneration…`), Retry зображення, «Скасувати» зі сповіщення, зміна моделі під час генерації. На пристрої не перевірено (разом з #4) |
-| 11 | DuckDuckGo без ключа (676f4f31) | DONE | Фікстури зроблені вручну. На пристрої не перевірено |
+| 11 | DuckDuckGo без ключа (676f4f31) | PARTIAL (FAIL на пристрої dev.10, виправлено в #34) | Фікстури зроблені вручну. На пристрої не перевірено |
 | 12 | Capability gate генерації зображень для агента (a37f6f81) | DONE | — |
 | 13 | Групування сповіщень (b3a2f22e) | DONE | MessagingStyle не використано. На пристрої не перевірено |
 | 14 | Послідовність стану персонажа, anti-assistant drift (eae6d5f7) | DONE | Поведінку живої моделі не перевірено |
@@ -53,12 +78,12 @@
 | 17 | Початкова специфікація (f655b3f3) | DONE для відомих напрямів | Усі 13 відомих напрямів (чат, провайдери, стрімінг, Markdown, мультимодальність, зображення, персонажі, агенти, проєкти, Deep Research, локальні дані, налаштування моделей, native UX) реалізовані й покриті тестами з рядків нижче | PENDING | UNRESOLVED_REQUIREMENT: повний текст f655b3f3 не відновлено, інші критерії невідомі |
 | 18 | Projects / Agents (56d64040) | DONE | `ContextIsolationTest` (9: ізоляція всіх типів, агенти не бачать одне одного, персонажі не ділять пам'ять, модель: розмова → власник → глобальна, звіт контексту), `OwnersTest` (8), `ResearchToolsTest`, `AndroidActionsTest` (інструменти лише дозволені), `MigrationTest` (5), `ChatLifecycleTest.eachChatSendsItsOwnSettings…` (налаштування доходять до запиту), `ProtocolTest.tokenWindowDoesNotOverflow` | PENDING | — |
 | 19 | Character Realism Engine (8009c94a) | PARTIAL | `CharacterContinuityTest` (9: позиції, межі не знижуються, без автозгоди, anti-drift за формою), `CharacterEngineTest` (16), `CharacterSuiteTest` (пам'ять і канон переживають 100 повідомлень і рестарт), `ModelSwitchContextTest` (3, контекст після зміни моделі), фото: `ImageRoutingTest`, `VisualEngineTest`, `CharacterIdentityReferenceTest` | FAIL (generic-відповідь після зміни моделі, див. #8) | За вимогою generic-відповідь після зміни моделі означає «не закрито». Запит зібрано правильно, потрібен приклад з пристрою. «Не вигадувати біографію» перевірено лише непрямо (канон і інструкції дослівно) |
-| 20 | Deep Research Engine (8aff1e78) | DONE | `ResearchEngineTest` (source-first pipeline з перевіреним звітом, план чекає підтвердження, виключені домени, пауза), `ResearchRecoveryTest` (3), `ResearchToolsTest` (скоуп), `DuckDuckGo*Test` (24, search ≠ fetch: `fetchOutcomeDeterminesProvenanceReadVsFailed`), `SsrfTest` (7, включно з редиректами). У коді: `FIND_PRIMARY_SOURCE`, пошук суперечностей, `verify(quote)` | PENDING | — |
+| 20 | Deep Research Engine (8aff1e78) | PARTIAL (FAIL на пристрої dev.10, див. #34) | `ResearchEngineTest` (source-first pipeline з перевіреним звітом, план чекає підтвердження, виключені домени, пауза), `ResearchRecoveryTest` (3), `ResearchToolsTest` (скоуп), `DuckDuckGo*Test` (24, search ≠ fetch: `fetchOutcomeDeterminesProvenanceReadVsFailed`), `SsrfTest` (7, включно з редиректами). У коді: `FIND_PRIMARY_SOURCE`, пошук суперечностей, `verify(quote)` | PENDING | — |
 | 21 | UI/UX Gemini-рівня, продуктивність, Android actions (4ce8f703) | PARTIAL | `AndroidActionsTest` (8), стабільні ключі/типи списку, кеш Markdown (`Markdown.kt` LruCache), `StreamingStateTest`, `AppUiTest.acceptanceLongChat…` | NEEDS_DEVICE | Плавність і продуктивність на реальному телефоні не виміряні. UNRESOLVED_REQUIREMENT: повний текст 4ce8f703 не відновлено |
 | 22 | Адаптивний UI для всіх екранів (b8d54965) | PARTIAL | `ModelNameUiTest` (7, 320 dp і шрифт ×2), `ModelPickerStabilityTest`, `AppUiTest` (клавіатура, композер, код-блок, чіп моделі) | NEEDS_DEVICE | Автотестами покрито лише чат, заголовок, пікер і композер. Інші екрани (налаштування, профіль персонажа, проєкти, sheets з полями) на малих екранах, з великим шрифтом і відкритою клавіатурою не перевірено |
 | 23 | Фінальний аудит, версіонування, документація (040319cf) | DONE | Єдине джерело `version.properties` → `BuildConfig`, About і Diagnostics (`AppUiTest.aboutShowsTheBuildVersion…`), `ProductFeaturesTest.everyReleaseHasNotesAndAChangelogEntry…`, ім'я APK `FlaK-<версія>-<тип>.apk` (перевірено збіркою dev.10), діагностика без секретів (`ChatLifecycleTest.diagnostics…`) | — | Виправлено під час аудиту: README показував 0.9.0-dev.7 і неправильний шаблон імені APK, а також містив дві застарілі заяви (повторна спроба після відмови модерації; модель у головному чаті змінює типову) |
 | 24 | Critical UX/UI/Image/Research remediation (8345e600) | DONE для відомих критеріїв | Одна причина = одна картка: `NetworkFailureTest`, `AppUiTest.imageNetworkFailureShowsOneCompactCard…`, `ReferenceFidelityTest.aRefusalIsOneFailureWithOneRequest`. Сирий виняток не буває основним текстом (`dnsFailure…`). Атрибуція провайдера (`t5_moderationIsTerminalAndAttributedToXai`), Retry на місці | PENDING | UNRESOLVED_REQUIREMENT: повний текст 8345e600 не відновлено |
-| 25 | Контекстний мультимодальний чат / Image intent (aceaf108) | DONE | `VisualRouterTest` (12: без режиму, «ще одне», ракурс, фон, ordinal), `VisualEngineTest` (9), `ImageRoutingTest.t9_identityStatement…DoesNotGenerate` («оце твоє фото» не генерує), `MultimodalPayloadTest` (7: фото йде як зображення), стан сцени в Room | PENDING | — |
+| 25 | Контекстний мультимодальний чат / Image intent (aceaf108) | PARTIAL (FAIL на пристрої dev.10, див. #35) | `VisualRouterTest` (12: без режиму, «ще одне», ракурс, фон, ordinal), `VisualEngineTest` (9), `ImageRoutingTest.t9_identityStatement…DoesNotGenerate` («оце твоє фото» не генерує), `MultimodalPayloadTest` (7: фото йде як зображення), стан сцени в Room | PENDING | — |
 | 26 | Dropdown / Model Picker (6d227bc9) | DONE | `AppUiTest.modelPickerDoesNotJumpAtTheBottom…`, `ModelPickerStabilityTest.bottomRowStaysPut`, `ModelNameUiTest` (повні ID, 320 dp, шрифт ×2), `ModelAvailabilityTest.imageGenerationIsNotVision`, фільтри `PickerFilter`, `AppUiTest.modelDetailsListCapabilities…` | PENDING | — |
 | 27 | Глибоке доведення якості (5fe77a24) | PARTIAL (процесна задача) | Цей аудит: знайдено й виправлено false-DONE у README, застарілий тест міток, реальний bug у телеметрії TTFT (під час розробки), бере STOP із запізненням (#4) | — | UNRESOLVED_REQUIREMENT: повний текст 5fe77a24 не відновлено. Робота безперервна |
 | 28 | Баги зі скріншотів (c49cc9ea) | PARTIAL | Композер і action bar: `composerNeverCoversTheLastMessage`, `completedMessageWithLargeCodeBlock…`. Стрибок пікера: вище. Клавіатура: `withTheKeyboardOpen…`. Назва моделі: `ModelNameUiTest`. Чіпи файлів структуровані (`FileRef`). Одна картка помилки: вище. Референс: `ImageRoutingTest`. Статус стріму: `StreamingStateTest`. STOP: #4. `/clear`: #9 | FAIL: STOP (#4) і generic-відповідь (#8) відтворені до фіксу | Відкриті: generic-відповідь після зміни моделі (#8); STOP (#4) чекає перевірки на пристрої. Без старих скріншотів список неповний |
@@ -79,11 +104,10 @@
 
 | Статус | Кількість |
 |---|---|
-| Усього позицій (з підпунктами 3a–3d) | 36 |
-| DONE (за автотестами; перевірка на пристрої окремо) | 26 |
-| PARTIAL | 9 |
+| Усього позицій (з підпунктами 3a–3d і #34–#35) | 38 |
+| DONE (за автотестами; перевірка на пристрої окремо) | 25 |
+| PARTIAL (зокрема через real-device FAIL) | 12 |
 | TODO | 0 |
 | DECLINED | 1 |
-| UNAUDITED | 0 |
 
-Жодна позиція не має PASS на пристрої, крім екрана «Генерацію перервано» (#5/#29). Решта — PENDING / NEEDS_DEVICE.
+Real-device FAIL мають пріоритет над DONE за автотестами. Відкриті перевірки на телефоні — у розділі «Device verification backlog».

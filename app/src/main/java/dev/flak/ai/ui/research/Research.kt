@@ -73,7 +73,7 @@ constructor(
         combine(models.catalog, prefs.values) { catalog, s ->
             (s[ModelSlot.RESEARCH.key]?.takeIf { it.isNotBlank() } ?: s[ModelSlot.TEXT.key])?.let { ref -> catalog.find { it.ref == ref } }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    /** An API backend chosen without a key (DuckDuckGo is used instead), or null. Search itself always works. */
+    /** The explicitly chosen API backend that has no key (a configuration error to show), or null. DuckDuckGo needs none. */
     val keylessBackend = MutableStateFlow<String?>(null)
 
     init {
@@ -394,8 +394,8 @@ fun ResearchListRoute(onBack: () -> Unit, open: (String) -> Unit, pickModel: () 
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, top = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             keyless?.let { name ->
                 item {
-                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Text("Для $name немає ключа, тому пошук іде через DuckDuckGo (без ключа). Ключ або інший backend — у Налаштування → Дослідження.", Modifier.padding(14.dp).testTag("search-fallback-note"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                        Text(dev.flak.ai.domain.research.keylessBackendMessage(name), Modifier.padding(14.dp).testTag("search-config-error"), color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
             }
