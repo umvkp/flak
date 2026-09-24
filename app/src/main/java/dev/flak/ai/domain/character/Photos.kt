@@ -7,6 +7,7 @@ import dev.flak.ai.domain.context.ModelResolver
 import dev.flak.ai.domain.visual.maxReferences
 import dev.flak.ai.domain.visual.referenceInput
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 import javax.inject.Singleton
 import org.json.JSONArray
 import org.json.JSONObject
@@ -616,8 +617,19 @@ constructor(
         val target = models.image(scope) ?: return
         val info = repository.info(target.model)
         if (info.referenceInput() != Support.UNSUPPORTED) return
-        if (IdentitySet.of(characters.references(scope.character.id)).primaryFace != null) throw dev.flak.ai.domain.visual.ReferenceNotSupported(target.model.id)
+        if (IdentitySet.of(characters.references(scope.character.id)).primaryFace != null) throw dev.flak.ai.domain.visual.ReferenceNotSupported(target.model.id, compatibleImageModel(target.provider.id))
     }
+
+    /**
+     * An image model from the catalog that takes reference images, offered on the failure card as
+     * one explicit tap ("Використати …"). Never used silently: the image model stays the user's
+     * explicit choice. Published support wins over unknown; the current provider wins over others.
+     */
+    suspend fun compatibleImageModel(providerId: String): CatalogEntry? =
+        repository.catalog.first()
+            .filter { it.entity.image && it.info.referenceInput() != dev.flak.ai.domain.Support.UNSUPPORTED }
+            .sortedWith(compareBy<CatalogEntry>({ it.info.referenceInput() != dev.flak.ai.domain.Support.SUPPORTED }, { it.entity.providerId != providerId }, { -it.entity.lastUsed }))
+            .firstOrNull()
 
     /** Current scene for this chat according to the character's continuity setting. */
     suspend fun scene(character: Character, conversationId: String): VisualScene =
@@ -696,7 +708,7 @@ constructor(
             it.model = target.model.id
         }
         // Never "reference dropped → text-to-image → a different person presented as the character".
-        if (identityRequired && !acceptsRefs) throw dev.flak.ai.domain.visual.ReferenceNotSupported(target.model.id)
+        if (identityRequired && !acceptsRefs) throw dev.flak.ai.domain.visual.ReferenceNotSupported(target.model.id, compatibleImageModel(target.provider.id))
         val maxRefs = info.maxReferences()
         var refs = if (acceptsRefs) CharacterImagePromptCompiler.pickReferences(request.type, selection) else emptyList()
         // The attachment just promoted above (if any) is now sent as an identity reference in [refs]

@@ -359,6 +359,10 @@ constructor(
         val err = imageError(e, scope)
         return failureJson(err, intent, userMessageId, arguments, routed).apply {
             FailurePresenter.imageKind(err)?.let { put("imageKind", it.name) }
+            // A compatible image model to offer as one explicit tap on the card (never used silently).
+            generateSequence(e) { it.cause }.take(6).filterIsInstance<dev.flak.ai.domain.visual.ReferenceNotSupported>().firstOrNull()?.suggested?.let { s ->
+                put("suggestedModel", s.ref).put("suggestedModelName", s.info.name.ifBlank { s.entity.name.ifBlank { s.entity.id } })
+            }
             (e as? dev.flak.ai.domain.visual.ImageRequestFailed)?.trace?.let { t ->
                 if (FailurePresenter.isContentBlock(err)) t.policyErrorSource = FailurePresenter.attribution(err).let { a -> listOfNotNull(a.gateway, a.provider).joinToString(" → ") }
                 put("imageRequestId", t.requestId)

@@ -101,7 +101,13 @@ val LocalSaveImage = staticCompositionLocalOf<((String) -> Unit)?> { null }
  * Actions for a failed turn. Image failures retry the same image request in place and offer only
  * image models; answer failures retry the turn and offer text models.
  */
-class PhotoActions(val retry: (Message) -> Unit, val changeModel: () -> Unit, val changeTextModel: () -> Unit = {})
+class PhotoActions(
+    val retry: (Message) -> Unit,
+    val changeModel: () -> Unit,
+    val changeTextModel: () -> Unit = {},
+    /** Makes the suggested compatible image model this chat's image model and retries [Message]. */
+    val useModel: (String, Message) -> Unit = { _, _ -> },
+)
 
 /** Image actions available on generated images (long press / viewer): follow-ups refer to the chosen one. */
 val LocalUseAsReference = staticCompositionLocalOf<((String) -> Unit)?> { null }
@@ -412,6 +418,10 @@ fun AssistantMessage(
                         else -> null
                     },
                 onChangeModel = if (meta.imageFailure != null) actions?.changeModel else actions?.changeTextModel,
+                suggested =
+                    runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull()
+                        ?.takeIf { !running && it.optString("suggestedModel").isNotBlank() }
+                        ?.let { f -> actions?.let { a -> f.optString("suggestedModelName").ifBlank { f.optString("suggestedModel") } to { a.useModel(f.optString("suggestedModel"), message) } } },
             )
         }
         if (item.last && !running && failure == null && (status == GenerationState.Cancelled || meta.truncated)) {
@@ -660,7 +670,7 @@ fun ToolCard(message: Message) {
 
 /** Compact failure: icon, short title, 1–2 lines, actions; technical details only on request. */
 @Composable
-fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?) {
+fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null) {
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
     Surface(
@@ -688,6 +698,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp)) {
+                if (suggested != null && !cancelled) TextButton(suggested.second, Modifier.testTag("use-suggested-model")) { Text("Використати ${suggested.first}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (onRetry != null) TextButton(onRetry) { Text("Повторити") }
                 if (onChangeModel != null && !cancelled) TextButton(onChangeModel) { Text("Змінити модель") }
                 if (!cancelled) TextButton({ details = true }) { Text("Деталі") }

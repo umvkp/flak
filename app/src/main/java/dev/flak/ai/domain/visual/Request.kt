@@ -1,5 +1,7 @@
 package dev.flak.ai.domain.visual
 
+import dev.flak.ai.data.CatalogEntry
+
 import dev.flak.ai.domain.ModelApi
 import dev.flak.ai.domain.ModelInfo
 import dev.flak.ai.domain.ParamSpec
@@ -33,7 +35,7 @@ fun ModelInfo.maxReferences(): Int? = (param("input_references") as? ParamSpec.R
  * The character HAS a canonical face reference, but the resolved image model cannot take a
  * reference image. Generating anyway would produce a different person, so nothing is sent.
  */
-class ReferenceNotSupported(val model: String) : IllegalStateException(MESSAGE) {
+class ReferenceNotSupported(val model: String, val suggested: CatalogEntry? = null) : IllegalStateException(MESSAGE) {
     companion object {
         const val MESSAGE = "Ця модель не підтримує референс-фото персонажа. Оберіть сумісну модель."
     }

@@ -1,5 +1,7 @@
 package dev.flak.ai
 
+import dev.flak.ai.domain.visual.referenceInput
+
 import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -190,6 +192,34 @@ class ImageRoutingTest {
         val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
         assertEquals(FailureCategory.REFERENCE_NOT_SUPPORTED, view.category)
         assertEquals("Ця модель не підтримує референс-фото персонажа", view.title)
+    }
+
+    // ---- 2b (TASKS #3a): the card offers a compatible model; one tap uses it and the same request succeeds ----
+
+    @Test
+    fun t2b_incompatibleModelOffersACompatibleOneThatTheSameRequestThenUses() {
+        val c = chat("or|inclusionai/ming-image-0.1-design")
+        val answer = send(c, "Скинь селфі")
+        val f = failure(answer)
+        val suggested = f.optString("suggestedModel")
+        assertTrue("a compatible model is suggested", suggested.isNotBlank())
+        assertTrue(f.optString("suggestedModelName").isNotBlank())
+        val entry = runBlocking { dao.catalog(provider.id) }.first { "${it.providerId}|${it.id}" == suggested }
+        assertTrue("the suggestion is an image model", entry.image)
+        assertEquals("the suggestion takes reference images", dev.flak.ai.domain.Support.SUPPORTED, ModelInfo.parse(entry.raw, entry.image).referenceInput())
+        assertTrue("nothing was sent before the user chose", imageBodies().isEmpty())
+        // What "Використати <модель>" does: this chat's image model, then Retry of the same request.
+        runBlocking {
+            val fresh = dao.conversation(c.id)!!
+            dao.save(fresh.copy(chatConfig = fresh.config.copy(imageModel = suggested).toJson()))
+            withTimeout(20_000) { engine.retryImageAsync(answer.id, c.id) {}!!.join() }
+        }
+        val done = runBlocking { dao.message(answer.id)!! }
+        assertEquals("same card, now with the photo", 1, JSONArray(done.images).length())
+        assertFalse(JSONObject(done.meta).has("imageFailure"))
+        val body = imageBodies().single()
+        assertEquals(entry.id, body.getString("model"))
+        assertTrue("the character's face goes with it", faceDataUri() in references(body) || body.toString().contains(faceDataUri().take(60)))
     }
 
     // ---- 3: parameters only where supported; explicit unsupported → actionable error ----

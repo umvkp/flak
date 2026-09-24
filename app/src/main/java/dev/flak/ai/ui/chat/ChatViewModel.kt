@@ -523,6 +523,18 @@ constructor(
         engine.retryImageAsync(message.id, message.conversationId) {}
     }
 
+    /**
+     * "Використати <модель>" on a "model cannot take the character's reference" card: that model
+     * becomes this chat's image model (explicitly, by this tap) and the same request is retried.
+     */
+    fun useSuggestedImageModel(ref: String, message: Message) = launch {
+        val entry = models.catalog.first().find { it.ref == ref } ?: return@launch notices.post("Модель більше недоступна. Оберіть іншу.")
+        dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
+        updateConfig { it.copy(imageModel = entry.ref) }.join()
+        notices.post("Модель зображень ${entry.info.name.ifBlank { entry.entity.id }} — для цього чату")
+        engine.retryImageAsync(message.id, message.conversationId) {}
+    }
+
     /** "Use as reference": follow-ups in this chat ("зроби ще таке", "зміни фон") now refer to this image. */
     fun useAsReference(value: String) = launch {
         val c = session.current.value ?: return@launch
