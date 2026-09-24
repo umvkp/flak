@@ -475,6 +475,13 @@ class ResearchEngine(
         save(ResearchStatus.SYNTHESIZING, "Пишу звіт")
         val all = rdao.sources(r.id)
         val usable = all.filter { it.status == SourceStatus.READ.name }
+        // Search hits are not sources: with nothing actually read, a "report" could only come from
+        // the model's memory while looking researched. Fail honestly instead.
+        if (usable.isEmpty())
+            throw IllegalStateException(
+                if (all.isEmpty()) "Пошук не знайшов жодного джерела — звіт без джерел не складається."
+                else "Не вдалося прочитати жодного зі знайдених джерел (${all.size}) — звіт без джерел не складається."
+            )
         val usableIds = usable.map { it.id }.toSet()
         val evidence = rdao.evidence(r.id).filter { it.sourceId in usableIds }
         val claims = rdao.claims(r.id)

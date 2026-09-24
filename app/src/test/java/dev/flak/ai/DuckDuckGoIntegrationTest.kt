@@ -177,6 +177,29 @@ class DuckDuckGoIntegrationTest {
         assertTrue("both discovered sources must have actually been attempted", fetcher.fetchedUrls.containsAll(listOf("https://good.example.com/a", "https://bad.example.com/b")))
     }
 
+    // Legacy #14: search found pages but none could be read → no report "from memory"; the research fails honestly.
+    @Test
+    fun noReadableSourceMeansNoReport() = runBlocking {
+        val r = seedResearch()
+        val hits = listOf(SearchHit("A", "https://a.example.com/x", "snippet"), SearchHit("B", "https://b.example.com/y", "snippet", rank = 1))
+        val asked = mutableListOf<String>()
+        val llm = object : ResearchLlm {
+            override suspend fun ask(role: String, prompt: String): String {
+                asked += role
+                return if (role == "planner") JSONArray().put(JSONObject().put("query", "q").put("purpose", "broad").put("subQuestion", "q1")).toString() else "Report from memory."
+            }
+        }
+        val engine = ResearchEngine(dao, rdao, listOf(SnippetOnlyProvider(hits)), FakeFetcher(ok = emptySet()), llm)
+        dao.save(r.copy(checkpoint = JSONObject().put("phase", "SEARCH").put("wave", 1).toString(), plan = ResearchPlan(mainQuestion = "Test question").toJson().toString()))
+        rdao.save(ResearchQuery(researchId = r.id, wave = 1, query = "q", status = "QUEUED"))
+        val failure = runCatching { engine.run(r.id) }.exceptionOrNull()
+        val after = dao.research(r.id)!!
+        val failedHonestly = failure?.message.orEmpty().contains("жодного") || ResearchStatus.of(after.state) == ResearchStatus.FAILED && after.progress.contains("жодного")
+        assertTrue("fails with a clear reason (${failure?.message} / ${after.state} ${after.progress})", failedHonestly)
+        assertTrue("no report text was written", after.report.isBlank())
+        assertTrue("both pages were really attempted", rdao.sources(r.id).all { it.status == SourceStatus.FAILED.name })
+    }
+
     // I: repeated/duplicate queries across waves do not accumulate without bound — the engine's
     // existing near-duplicate detection (Text.normalize/Text.similar) rejects a repeat query.
     @Test
@@ -194,7 +217,8 @@ class DuckDuckGoIntegrationTest {
         val cp = JSONObject().put("phase", "QUERIES").put("wave", 2)
         dao.save(r.copy(checkpoint = cp.toString()))
 
-        engine.run(r.id)
+        // No page is ever read here, so the run ends in "no sources" (by design); only the queries matter.
+        runCatching { engine.run(r.id) }
 
         val queries = rdao.queries(r.id).filter { it.query.equals("same exact query", ignoreCase = true) }
         assertEquals("the duplicate must be rejected, not queued a second time", 1, queries.size)
