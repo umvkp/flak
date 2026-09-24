@@ -16,6 +16,7 @@ import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.ui.characters.CharacterDetailViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -46,6 +47,7 @@ import org.robolectric.annotation.Config
  * test below now installs a deterministic Main dispatcher (UnconfinedTestDispatcher, no real Looper
  * involved) and is wrapped in withTimeout, so a real regression fails fast instead of hanging.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HiltTestApplication::class, sdk = [36])
