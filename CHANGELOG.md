@@ -2,7 +2,7 @@
 
 Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed / Known Issues.
 
-## [0.9.0-dev.10] - Unreleased
+## [0.9.0-dev.10] - 2026-09-24
 
 ### Added
 - Time-to-first-token telemetry T0…T7: tap on Send → engine job → context ready → HTTP call → connected → sent → headers / first bytes → first text (or first reasoning). Each stage's duration and the slowest stage are stored with the answer (`meta.ttft`), shown in the message details ("Час до першого токена … від натискання", "Найповільніший етап") and logged as `TTFT` in `FlaK/Job`.
