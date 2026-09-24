@@ -338,7 +338,8 @@ constructor(
         val acceptsImages = info.referenceInput() != dev.flak.ai.domain.Support.UNSUPPORTED
         // "Цю саму дівчину, але…": the subject must come from the previous picture itself. Words
         // ("same girl") cannot keep a face, so without the image as input nothing is generated.
-        val keepSubject = intent.isFollowUp && attached.isEmpty() && MultimodalIntentRouter.sameSubject(userText)
+        // An edit ("зміни тільки волосся") is a change OF the previous picture, so it needs it just as much.
+        val keepSubject = intent.isFollowUp && attached.isEmpty() && (intent == ImageIntent.EDIT_IMAGE || MultimodalIntentRouter.sameSubject(userText))
         if (keepSubject && (referent == null || !acceptsImages))
             throw ReferenceNotSupported(target.model.id, photos.compatibleImageModel(target.provider.id), if (referent == null) ReferenceNotSupported.NO_PREVIOUS else ReferenceNotSupported.PREVIOUS)
         val refs =

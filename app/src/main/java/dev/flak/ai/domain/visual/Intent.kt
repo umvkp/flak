@@ -102,7 +102,7 @@ object MultimodalIntentRouter {
      */
     private val sameSubjectRx =
         Regex(
-            "$F(${B}(ц(ю|я|ей|е|і|ього|ієї|их)|т(у|а|ой|е|і|ого|ієї|их)|так(у|а|ий|е|ого|ої|і))\\s+(ж\\s+)?сам(у|а|ий|е|і|ого|ої|их|ісіньк\\p{L}*)${B}|${B}(її|його|їх|цю|цього|цієї|ту|того|той|ту|ті)\\s+(ж|же)${B}|${B}(the )?same (girl|guy|woman|man|person|one|character|face|model|lady|boy|kid|cat|dog)${B}|${B}(her|him|them) again${B})"
+            "$F(${B}(ц(ю|я|ей|е|і|ього|ієї|их)|т(у|а|ой|е|і|ого|ієї|их)|так(у|а|ий|е|ого|ої|і))\\s+(ж\\s+)?сам(у|а|ий|е|і|ого|ої|их|ісіньк\\p{L}*)${B}|${B}(її|його|їх|цю|цього|цієї|ту|того|той|ту|ті)\\s+(ж|же)${B}|${B}залиш(те)?\\s+(її|його|їх|цю|цього|цей|це|ту|того)${B}|${B}(the )?same (girl|guy|woman|man|person|one|character|face|model|lady|boy|kid|cat|dog)${B}|${B}keep (her|him|them)${B}|${B}(her|him|them) again${B})"
         )
 
     /** The request keeps the previous picture's subject ("цю саму дівчину, але…"). */

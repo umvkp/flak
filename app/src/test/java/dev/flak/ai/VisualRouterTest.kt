@@ -62,6 +62,7 @@ class VisualRouterTest {
             "те саме, але взимку",
             "цього ж хлопця в костюмі",
             "same girl but with red hair",
+            "залиш її, але в червоній сукні",
         )
         same.forEach {
             assertTrue(it, MultimodalIntentRouter.sameSubject(it))
@@ -69,6 +70,7 @@ class VisualRouterTest {
             assertTrue("direct, not left to the text model: $it", direct(it, mainAfterImage))
             assertFalse("never self-contained: $it", MultimodalIntentRouter.route(it, mainAfterImage).selfContained)
         }
+        assertEquals(ImageIntent.EDIT_IMAGE, intent("зміни тільки волосся на світле", mainAfterImage))
         listOf("згенеруй дівчину на кухні", "намалюй кота", "зроби фото моря").forEach { assertFalse(it, MultimodalIntentRouter.sameSubject(it)) }
         // No picture in this chat: nothing to continue.
         assertFalse(intent("згенеруй цю саму дівчину але світле волосся на кухні", main).isFollowUp)

@@ -265,6 +265,16 @@ class ImageRoutingTest {
         assertTrue("a compatible model is offered", f.optString("suggestedModel").isNotBlank())
     }
 
+    @Test
+    fun t10c_editOnlyTheHairAlsoSendsThePreviousImage() {
+        val c = mainChat("or|x-ai/grok-imagine-image-quality")
+        val first = send(c, "згенеруй дівчину")
+        val next = send(c, "зміни тільки волосся на світле")
+        assertEquals(1, JSONArray(next.images).length())
+        val previousFile = java.io.File(JSONArray(first.images).getString(0).substringAfter('|'))
+        assertEquals(listOf(dev.flak.ai.network.encodeAttachment("image/png|${previousFile.absolutePath}")), references(imageBodies().last()))
+    }
+
     // ---- 3: parameters only where supported; explicit unsupported → actionable error ----
 
     @Test
