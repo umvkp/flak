@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -72,10 +73,16 @@ constructor(
         combine(models.catalog, prefs.values) { catalog, s ->
             (s[ModelSlot.RESEARCH.key]?.takeIf { it.isNotBlank() } ?: s[ModelSlot.TEXT.key])?.let { ref -> catalog.find { it.ref == ref } }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    val searchReady = MutableStateFlow(true)
+    /** An API backend chosen without a key (DuckDuckGo is used instead), or null. Search itself always works. */
+    val keylessBackend = MutableStateFlow<String?>(null)
 
     init {
-        viewModelScope.launch { searchReady.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { credentials.get("search").isNotBlank() } }
+        viewModelScope.launch {
+            prefs.values.collect { s ->
+                val hasKey = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { credentials.get("search").isNotBlank() }
+                keylessBackend.value = dev.flak.ai.domain.research.keylessApiBackend(s["searchBackend"], hasKey)
+            }
+        }
     }
 
     fun research(id: String) = dao.researchFlow(id)
@@ -365,7 +372,7 @@ private fun PlanEditorSheet(r: Research, dismiss: () -> Unit, start: (ResearchPl
 fun ResearchListRoute(onBack: () -> Unit, open: (String) -> Unit, pickModel: () -> Unit, vm: ResearchViewModel = hiltViewModel()) {
     val all by vm.all.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
-    val searchReady by vm.searchReady.collectAsStateWithLifecycle()
+    val keyless by vm.keylessBackend.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var composing by remember { mutableStateOf(false) }
     var modelDetails by remember { mutableStateOf(false) }
@@ -385,12 +392,13 @@ fun ResearchListRoute(onBack: () -> Unit, open: (String) -> Unit, pickModel: () 
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { composing = true }, icon = { Icon(Icons.Outlined.TravelExplore, null) }, text = { Text("Нове дослідження") }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, top = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!searchReady)
+            keyless?.let { name ->
                 item {
-                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.errorContainer) {
-                        Text("Для веб-досліджень додайте ключ пошуку (Tavily, Brave або Serper) у Налаштування → Дослідження.", Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text("Для $name немає ключа, тому пошук іде через DuckDuckGo (без ключа). Ключ або інший backend — у Налаштування → Дослідження.", Modifier.padding(14.dp).testTag("search-fallback-note"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
             if (all.isEmpty())
                 item { EmptyState("Досліджень ще немає", "Deep Research складає план, шукає й читає джерела, звіряє твердження між незалежними джерелами і пише звіт із перевіреними цитатами.") }
             items(all, key = { it.id }) { r ->

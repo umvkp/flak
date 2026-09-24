@@ -117,13 +117,13 @@ constructor(
     }
     val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val connectorHeaders = MutableStateFlow("")
-    val searchConfigured = MutableStateFlow(false)
+    /** DuckDuckGo needs no key, so web_search always works (see effectiveSearchBackend). */
+    val searchConfigured = MutableStateFlow(true)
     val isNew = requested == "new"
 
     init {
         viewModelScope.launch {
             agent.value = if (isNew) Agent(name = "", instruction = "", projectId = projectHint, tools = "calculator,current_datetime") else dao.agent(requested)
-            searchConfigured.value = withContext(Dispatchers.IO) { credentials.get("search").isNotBlank() }
         }
     }
 

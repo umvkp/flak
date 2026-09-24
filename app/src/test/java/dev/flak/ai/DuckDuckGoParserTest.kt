@@ -31,6 +31,16 @@ class DuckDuckGoParserTest {
         assertEquals("https://en.wikipedia.org/wiki/Jetpack_Compose", hits[1].url)
     }
 
+    // Real page captured from html.duckduckgo.com on 2026-09-24 with FlaK's User-Agent (device FAIL follow-up).
+    @Test
+    fun parsesTheLiveResultsPageCapturedToday() {
+        val result = DuckDuckGoParser.parse(ddg("live_2026_09_24.html"), limit = 10)
+        val hits = (result as? DuckDuckGoParser.Result.Hits)?.hits ?: error("live page parsed as $result")
+        assertTrue("real results found (${hits.size})", hits.size >= 5)
+        assertTrue("real destinations, not DDG wrappers", hits.all { it.url.startsWith("https://") && !it.url.contains("duckduckgo.com/l/") })
+        assertTrue(hits.all { it.title.isNotBlank() })
+    }
+
     // D: DDG's own redirect/tracking wrapper is decoded to the real destination URL.
     @Test
     fun normalizesRedirectWrapperUrls() {

@@ -69,12 +69,18 @@ class DuckDuckGoIntegrationTest {
         assertTrue("DuckDuckGo needs no key, so search must be usable out of the box", localTools.searchConfigured())
     }
 
+    // Device FAIL (dev.10): an API backend without a key (e.g. "Tavily" saved by an older version)
+    // must fall back to DuckDuckGo — never switch web search off or fail the research.
     @Test
-    fun apiBackendStillRequiresItsOwnKey() = runBlocking {
+    fun apiBackendWithoutAKeyFallsBackToDuckDuckGo() = runBlocking {
         prefs.set("searchBackend", "Tavily")
-        assertFalse("Switching to an API backend without a key must NOT be silently usable", localTools.searchConfigured())
+        assertTrue("search stays usable", localTools.searchConfigured())
+        assertEquals(SEARCH_BACKEND_DUCKDUCKGO, dev.flak.ai.domain.research.effectiveSearchBackend("Tavily", hasKey = false))
+        assertEquals("Tavily", dev.flak.ai.domain.research.keylessApiBackend("Tavily", hasKey = false))
         credentials.put("search", "sk-test")
-        assertTrue(localTools.searchConfigured())
+        assertEquals("with a key the chosen backend is used", "Tavily", dev.flak.ai.domain.research.effectiveSearchBackend("Tavily", hasKey = true))
+        assertNull(dev.flak.ai.domain.research.keylessApiBackend("Tavily", hasKey = true))
+        assertEquals(SEARCH_BACKEND_DUCKDUCKGO, dev.flak.ai.domain.research.effectiveSearchBackend(null, hasKey = true))
     }
 
     // B: per-agent web tool permission is enforced regardless of DDG needing no key.
@@ -184,11 +190,14 @@ class DuckDuckGoIntegrationTest {
 
     // N: existing API-key providers keep behaving exactly as before — unchanged by adding DuckDuckGo.
     @Test
-    fun apiBackendProviderStillRequiresKeyExactlyAsBefore() = runBlocking {
+    fun researchSearchWithAKeylessApiBackendRunsOnDuckDuckGo() = runBlocking {
         prefs.set("searchBackend", "Tavily")
         val provider = WebSearchProvider(prefs, credentials)
-        val failure = runCatching { provider.search("q", 5) }.exceptionOrNull()
-        assertTrue(failure is IllegalArgumentException)
-        assertTrue(failure!!.message.orEmpty().contains("API key"))
+        // The sandbox may or may not reach the internet; either way the search ran on DuckDuckGo,
+        // never failed on a missing Tavily key.
+        val failure = runCatching { provider.search("kotlin coroutines", 5) }.exceptionOrNull()
+        assertEquals(SEARCH_BACKEND_DUCKDUCKGO, provider.name)
+        assertFalse("no 'API key' failure", failure?.message.orEmpty().contains("API key"))
+        assertTrue("a failure, if any, is DuckDuckGo's own", failure == null || failure is dev.flak.ai.domain.DdgSearchException)
     }
 }

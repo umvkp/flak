@@ -1,0 +1,640 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<!--[if IE 6]><html class="ie6" xmlns="http://www.w3.org/1999/xhtml"><![endif]-->
+<!--[if IE 7]><html class="lt-ie8 lt-ie9" xmlns="http://www.w3.org/1999/xhtml"><![endif]-->
+<!--[if IE 8]><html class="lt-ie9" xmlns="http://www.w3.org/1999/xhtml"><![endif]-->
+<!--[if gt IE 8]><!--><html xmlns="http://www.w3.org/1999/xhtml"><!--<![endif]-->
+<head>
+  <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=1" />
+  <meta name="referrer" content="origin" />
+  <meta name="HandheldFriendly" content="true" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>kotlin coroutines at DuckDuckGo</title>
+  <link title="DuckDuckGo (HTML)" type="application/opensearchdescription+xml" rel="search" href="//duckduckgo.com/opensearch_html_v2.xml" />
+  <link href="//duckduckgo.com/favicon.ico" rel="shortcut icon" />
+  <link rel="icon" href="//duckduckgo.com/favicon.ico" type="image/x-icon" />
+  <link id="icon60" rel="apple-touch-icon" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_60x60.png?v=2"/>
+  <link id="icon76" rel="apple-touch-icon" sizes="76x76" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_76x76.png?v=2"/>
+  <link id="icon120" rel="apple-touch-icon" sizes="120x120" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_120x120.png?v=2"/>
+  <link id="icon152" rel="apple-touch-icon" sizes="152x152" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_152x152.png?v=2"/>
+  <link rel="image_src" href="//duckduckgo.com/assets/icons/meta/DDG-icon_256x256.png">
+  <link rel="stylesheet" media="handheld, all" href="//duckduckgo.com/dist/h.7bcf94631b5964fa5ad7.css" type="text/css"/>
+</head>
+
+<body class="body--html">
+  <a name="top" id="top"></a>
+
+  <form action="/html/" method="post">
+    <input type="text" name="state_hidden" id="state_hidden" />
+  </form>
+
+  <div>
+    <div class="site-wrapper-border"></div>
+
+    <div id="header" class="header cw header--html">
+      <a title="DuckDuckGo" href="/html/" class="header__logo-wrap"></a>
+
+      <form name="x" class="header__form" action="/html/" method="post">
+        <div class="search search--header">
+          <input name="q" autocomplete="off" class="search__input" id="search_form_input_homepage" type="text" value="kotlin coroutines" />
+          <input name="b" id="search_button_homepage" class="search__button search__button--html" value="" title="Search" alt="Search" type="submit" />
+        </div>
+
+        
+        
+        
+        
+
+        <div class="frm__select">
+          <select name="kl">
+            
+              <option value="" >All Regions</option>
+            
+              <option value="ar-es" >Argentina</option>
+            
+              <option value="au-en" >Australia</option>
+            
+              <option value="at-de" >Austria</option>
+            
+              <option value="be-fr" >Belgium (fr)</option>
+            
+              <option value="be-nl" >Belgium (nl)</option>
+            
+              <option value="br-pt" >Brazil</option>
+            
+              <option value="bg-bg" >Bulgaria</option>
+            
+              <option value="ca-en" >Canada (en)</option>
+            
+              <option value="ca-fr" >Canada (fr)</option>
+            
+              <option value="ct-ca" >Catalonia</option>
+            
+              <option value="cl-es" >Chile</option>
+            
+              <option value="cn-zh" >China</option>
+            
+              <option value="co-es" >Colombia</option>
+            
+              <option value="hr-hr" >Croatia</option>
+            
+              <option value="cz-cs" >Czech Republic</option>
+            
+              <option value="dk-da" >Denmark</option>
+            
+              <option value="ee-et" >Estonia</option>
+            
+              <option value="fi-fi" >Finland</option>
+            
+              <option value="fr-fr" >France</option>
+            
+              <option value="de-de" >Germany</option>
+            
+              <option value="gr-el" >Greece</option>
+            
+              <option value="hk-tzh" >Hong Kong</option>
+            
+              <option value="hu-hu" >Hungary</option>
+            
+              <option value="is-is" >Iceland</option>
+            
+              <option value="in-en" >India (en)</option>
+            
+              <option value="id-en" >Indonesia (en)</option>
+            
+              <option value="ie-en" >Ireland</option>
+            
+              <option value="il-en" >Israel (en)</option>
+            
+              <option value="it-it" >Italy</option>
+            
+              <option value="jp-jp" >Japan</option>
+            
+              <option value="kr-kr" >Korea</option>
+            
+              <option value="lv-lv" >Latvia</option>
+            
+              <option value="lt-lt" >Lithuania</option>
+            
+              <option value="my-en" >Malaysia (en)</option>
+            
+              <option value="mx-es" >Mexico</option>
+            
+              <option value="nl-nl" >Netherlands</option>
+            
+              <option value="nz-en" >New Zealand</option>
+            
+              <option value="no-no" >Norway</option>
+            
+              <option value="pk-en" >Pakistan (en)</option>
+            
+              <option value="pe-es" >Peru</option>
+            
+              <option value="ph-en" >Philippines (en)</option>
+            
+              <option value="pl-pl" >Poland</option>
+            
+              <option value="pt-pt" >Portugal</option>
+            
+              <option value="ro-ro" >Romania</option>
+            
+              <option value="ru-ru" >Russia</option>
+            
+              <option value="xa-ar" >Saudi Arabia</option>
+            
+              <option value="sg-en" >Singapore</option>
+            
+              <option value="sk-sk" >Slovakia</option>
+            
+              <option value="sl-sl" >Slovenia</option>
+            
+              <option value="za-en" >South Africa</option>
+            
+              <option value="es-ca" >Spain (ca)</option>
+            
+              <option value="es-es" >Spain (es)</option>
+            
+              <option value="se-sv" >Sweden</option>
+            
+              <option value="ch-de" >Switzerland (de)</option>
+            
+              <option value="ch-fr" >Switzerland (fr)</option>
+            
+              <option value="tw-tzh" >Taiwan</option>
+            
+              <option value="th-en" >Thailand (en)</option>
+            
+              <option value="tr-tr" >Turkey</option>
+            
+              <option value="us-en" >US (English)</option>
+            
+              <option value="us-es" >US (Spanish)</option>
+            
+              <option value="ua-uk" >Ukraine</option>
+            
+              <option value="uk-en" >United Kingdom</option>
+            
+              <option value="vn-en" >Vietnam (en)</option>
+            
+          </select>
+        </div>
+
+        <div class="frm__select frm__select--last">
+          <select class="" name="df">
+            
+              <option value="" selected>Any Time</option>
+            
+              <option value="d" >Past Day</option>
+            
+              <option value="w" >Past Week</option>
+            
+              <option value="m" >Past Month</option>
+            
+              <option value="y" >Past Year</option>
+            
+          </select>
+        </div>
+      </form>
+    </div>
+
+    
+
+    
+      <!-- Web results are present -->
+      <div>
+        <div class="serp__results">
+          <div id="links" class="results">
+            
+
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Doverview.html&amp;rut=229987373cdbab72ec90f597d4f58eb06455af5de64ba321fe9fe511143ed284">Coroutines | Kotlin Documentation</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Doverview.html&amp;rut=229987373cdbab72ec90f597d4f58eb06455af5de64ba321fe9fe511143ed284">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/kotlinlang.org.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Doverview.html&amp;rut=229987373cdbab72ec90f597d4f58eb06455af5de64ba321fe9fe511143ed284">
+                            kotlinlang.org/docs/coroutines-overview.html
+                          </a>
+                          
+                            <span>&nbsp; &nbsp; 2026-09-01T00:00:00.0000000</span>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Doverview.html&amp;rut=229987373cdbab72ec90f597d4f58eb06455af5de64ba321fe9fe511143ed284"><b>Kotlin</b> provides several ways for <b>coroutines</b> to communicate. Use one of the following options based on how you want to share values between <b>coroutines</b>: Flow produces values only when a <b>coroutine</b> actively collects them. Channel allows multiple <b>coroutines</b> to send and receive values, with each value delivered to exactly one <b>coroutine</b>.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Dguide.html&amp;rut=c14a329ae4c2117384039fab6ef01d2b59df8d958db36b28faed0b2bf00c60b7">Coroutines guide | Kotlin Documentation</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Dguide.html&amp;rut=c14a329ae4c2117384039fab6ef01d2b59df8d958db36b28faed0b2bf00c60b7">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/kotlinlang.org.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Dguide.html&amp;rut=c14a329ae4c2117384039fab6ef01d2b59df8d958db36b28faed0b2bf00c60b7">
+                            kotlinlang.org/docs/coroutines-guide.html
+                          </a>
+                          
+                            <span>&nbsp; &nbsp; 2026-08-10T00:00:00.0000000</span>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fcoroutines%2Dguide.html&amp;rut=c14a329ae4c2117384039fab6ef01d2b59df8d958db36b28faed0b2bf00c60b7">Moreover, <b>Kotlin&#x27;s</b> concept of suspending function provides a safer and less error-prone abstraction for asynchronous operations than futures and promises. kotlinx.<b>coroutines</b> is a rich library for <b>coroutines</b> developed by JetBrains.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fkotlin%2Fcoroutines&amp;rut=e37f27809e0c6cedd9e31975e80431f58a9811a476d6e8671b405e2ae9c23ee4">Kotlin coroutines on Android - Android Developers</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fkotlin%2Fcoroutines&amp;rut=e37f27809e0c6cedd9e31975e80431f58a9811a476d6e8671b405e2ae9c23ee4">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/developer.android.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fkotlin%2Fcoroutines&amp;rut=e37f27809e0c6cedd9e31975e80431f58a9811a476d6e8671b405e2ae9c23ee4">
+                            developer.android.com/kotlin/coroutines
+                          </a>
+                          
+                            <span>&nbsp; &nbsp; 2026-09-23T00:00:00.0000000</span>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fkotlin%2Fcoroutines&amp;rut=e37f27809e0c6cedd9e31975e80431f58a9811a476d6e8671b405e2ae9c23ee4">This document introduces <b>Kotlin</b> <b>Coroutines</b> on Android, explaining how they simplify asynchronous programming and manage long-running tasks to prevent UI unresponsiveness.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines%2Dseries&amp;rut=fee22297a0a9fc909d1f581ace8ad9cbd2bbf05632894da5586b5eb19d1a5b54">Kotlin Coroutines Tutorial - Baeldung</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines%2Dseries&amp;rut=fee22297a0a9fc909d1f581ace8ad9cbd2bbf05632894da5586b5eb19d1a5b54">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.baeldung.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines%2Dseries&amp;rut=fee22297a0a9fc909d1f581ace8ad9cbd2bbf05632894da5586b5eb19d1a5b54">
+                            www.baeldung.com/kotlin/coroutines-series
+                          </a>
+                          
+                            <span>&nbsp; &nbsp; 2026-05-04T00:00:00.0000000</span>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines%2Dseries&amp;rut=fee22297a0a9fc909d1f581ace8ad9cbd2bbf05632894da5586b5eb19d1a5b54"><b>Coroutines</b> in <b>Kotlin</b> provide a way to create asynchronous programs in a more fluent and scalable manner. Let&#x27;s start with the <b>Coroutines&#x27;</b> fundamental concepts to help us understand what they are and how they fit into asynchronous programming.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines&amp;rut=be76d1efc5d2b79d5671edc2e593f2ce4bf13aa03c954909b60f9b5bfd34b816">GitHub - Kotlin/kotlinx.coroutines: Library support for Kotlin ...</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines&amp;rut=be76d1efc5d2b79d5671edc2e593f2ce4bf13aa03c954909b60f9b5bfd34b816">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/github.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines&amp;rut=be76d1efc5d2b79d5671edc2e593f2ce4bf13aa03c954909b60f9b5bfd34b816">
+                            github.com/Kotlin/kotlinx.coroutines
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines&amp;rut=be76d1efc5d2b79d5671edc2e593f2ce4bf13aa03c954909b60f9b5bfd34b816">Library support for <b>Kotlin</b> <b>coroutines</b> . Contribute to <b>Kotlin</b>/kotlinx.<b>coroutines</b> development by creating an account on GitHub.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.geeksforgeeks.org%2Fandroid%2Fkotlin%2Dcoroutines%2Don%2Dandroid%2F&amp;rut=e878ac2d2548d40b10f5e1916bb995593514fdbb8da025ab0245bc5d7276181a">Asynchronous Programming and Kotlin Coroutines in Android</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.geeksforgeeks.org%2Fandroid%2Fkotlin%2Dcoroutines%2Don%2Dandroid%2F&amp;rut=e878ac2d2548d40b10f5e1916bb995593514fdbb8da025ab0245bc5d7276181a">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.geeksforgeeks.org.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.geeksforgeeks.org%2Fandroid%2Fkotlin%2Dcoroutines%2Don%2Dandroid%2F&amp;rut=e878ac2d2548d40b10f5e1916bb995593514fdbb8da025ab0245bc5d7276181a">
+                            www.geeksforgeeks.org/android/kotlin-coroutines-on-android/
+                          </a>
+                          
+                            <span>&nbsp; &nbsp; 2025-07-15T00:00:00.0000000</span>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.geeksforgeeks.org%2Fandroid%2Fkotlin%2Dcoroutines%2Don%2Dandroid%2F&amp;rut=e878ac2d2548d40b10f5e1916bb995593514fdbb8da025ab0245bc5d7276181a"><b>Kotlin</b> <b>Coroutines</b> Features <b>Coroutines</b> is the recommended solution for asynchronous programming on Android. Some highlighted features of <b>coroutines</b> are given below. Lightweight: One can run many <b>coroutines</b> on a single thread due to support for suspension, which doesn&#x27;t block the thread where the <b>coroutine</b> is running.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fbasic%2Dandroid%2Dkotlin%2Dcompose%2Dcoroutines%2Dkotlin%2Dplayground&amp;rut=cd068f6263bff415147690a6508a446be105f9648e4be993abc502186e8b1521">Introduction to Coroutines in Kotlin Playground</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fbasic%2Dandroid%2Dkotlin%2Dcompose%2Dcoroutines%2Dkotlin%2Dplayground&amp;rut=cd068f6263bff415147690a6508a446be105f9648e4be993abc502186e8b1521">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/developer.android.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fbasic%2Dandroid%2Dkotlin%2Dcompose%2Dcoroutines%2Dkotlin%2Dplayground&amp;rut=cd068f6263bff415147690a6508a446be105f9648e4be993abc502186e8b1521">
+                            developer.android.com/codelabs/basic-android-kotlin-compose-coroutines-kotlin-playground
+                          </a>
+                          
+                            <span>&nbsp; &nbsp; 2026-09-23T00:00:00.0000000</span>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fcodelabs%2Fbasic%2Dandroid%2Dkotlin%2Dcompose%2Dcoroutines%2Dkotlin%2Dplayground&amp;rut=cd068f6263bff415147690a6508a446be105f9648e4be993abc502186e8b1521"><b>Coroutines</b> in <b>Kotlin</b> follow a key concept called structured concurrency, where your code is sequential by default and cooperates with an underlying event loop, unless you explicitly ask for concurrent execution (e.g. using launch ()).</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmedium.com%2F%40mahendra89s%2Fkotlin%2Dcoroutines%2Dcomplete%2Din%2Ddepth%2Dreference%2Dea14aca829ae&amp;rut=fdc33c5dc4f0d29742b57ad2b46120964baabc38e1b654794ac5780619c78bcd">Kotlin Coroutines — Complete In-Depth Reference - Medium</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmedium.com%2F%40mahendra89s%2Fkotlin%2Dcoroutines%2Dcomplete%2Din%2Ddepth%2Dreference%2Dea14aca829ae&amp;rut=fdc33c5dc4f0d29742b57ad2b46120964baabc38e1b654794ac5780619c78bcd">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/medium.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmedium.com%2F%40mahendra89s%2Fkotlin%2Dcoroutines%2Dcomplete%2Din%2Ddepth%2Dreference%2Dea14aca829ae&amp;rut=fdc33c5dc4f0d29742b57ad2b46120964baabc38e1b654794ac5780619c78bcd">
+                            medium.com/@mahendra89s/kotlin-coroutines-complete-in-depth-reference-ea14aca829ae
+                          </a>
+                          
+                            <span>&nbsp; &nbsp; 2026-03-18T00:00:00.0000000</span>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmedium.com%2F%40mahendra89s%2Fkotlin%2Dcoroutines%2Dcomplete%2Din%2Ddepth%2Dreference%2Dea14aca829ae&amp;rut=fdc33c5dc4f0d29742b57ad2b46120964baabc38e1b654794ac5780619c78bcd">From fundamentals to internals — everything you need to use <b>coroutines</b> confidently in your <b>Kotlin</b> projects.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines&amp;rut=d88e04ea8d1c396e187c9ab7f018f9523815e8dc212a488dae77f2e6d05de495">Introduction to Kotlin Coroutines - Baeldung</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines&amp;rut=d88e04ea8d1c396e187c9ab7f018f9523815e8dc212a488dae77f2e6d05de495">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.baeldung.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines&amp;rut=d88e04ea8d1c396e187c9ab7f018f9523815e8dc212a488dae77f2e6d05de495">
+                            www.baeldung.com/kotlin/coroutines
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.baeldung.com%2Fkotlin%2Fcoroutines&amp;rut=d88e04ea8d1c396e187c9ab7f018f9523815e8dc212a488dae77f2e6d05de495">Learn how to create asynchronous programs in <b>Kotlin</b> using <b>coroutines</b>, a concept based on continuation-passing style. Explore the basic and advanced features of <b>coroutines</b>, such as buildSequence, launch, cancel, and timeout.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines%2Fblob%2Fmaster%2Fdocs%2Ftopics%2Fcoroutines%2Dguide.md&amp;rut=054b6bd4b2ed7c78a4063c1697f039c7de5c38f5f5d7aa8907aed55c56af778e">kotlinx.coroutines/docs/topics/coroutines-guide.md at master · Kotlin ...</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines%2Fblob%2Fmaster%2Fdocs%2Ftopics%2Fcoroutines%2Dguide.md&amp;rut=054b6bd4b2ed7c78a4063c1697f039c7de5c38f5f5d7aa8907aed55c56af778e">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/github.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines%2Fblob%2Fmaster%2Fdocs%2Ftopics%2Fcoroutines%2Dguide.md&amp;rut=054b6bd4b2ed7c78a4063c1697f039c7de5c38f5f5d7aa8907aed55c56af778e">
+                            github.com/Kotlin/kotlinx.coroutines/blob/master/docs/topics/coroutines-guide.md
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2FKotlin%2Fkotlinx.coroutines%2Fblob%2Fmaster%2Fdocs%2Ftopics%2Fcoroutines%2Dguide.md&amp;rut=054b6bd4b2ed7c78a4063c1697f039c7de5c38f5f5d7aa8907aed55c56af778e">Moreover, <b>Kotlin&#x27;s</b> concept of suspending function provides a safer and less error-prone abstraction for asynchronous operations than futures and promises. kotlinx.<b>coroutines</b> is a rich library for <b>coroutines</b> developed by JetBrains.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+
+            
+              
+              
+                <div class="nav-link">
+                  <form action="/html/" method="post">
+                    <input type="submit" class='btn btn--alt' value="Next" />
+                    <input type="hidden" name="q" value="kotlin coroutines" />
+                    <input type="hidden" name="s" value="10" />
+                    <input type="hidden" name="nextParams" value="" />
+                    <input type="hidden" name="v" value="l" />
+                    <input type="hidden" name="o" value="json" />
+                    <input type="hidden" name="dc" value="11" />
+                    <input type="hidden" name="api" value="d.js" />
+                    <input type="hidden" name="vqd" value="4-164232936121084629874143063996531869619" />
+
+                    
+                    
+                    
+                      <input name="kl" value="wt-wt" type="hidden" />
+                    
+                    
+                    
+                    
+                  </form>
+                </div>
+              
+            
+
+            <div class="feedback-btn">
+              <a rel="nofollow" href="//duckduckgo.com/feedback.html" target="_new">Feedback</a>
+            </div>
+            <div class="clear"></div>
+          </div>
+        </div>
+      </div> <!-- links wrapper //-->
+    
+  </div>
+
+  <div id="bottom_spacing2"></div>
+
+  
+    <img src="//duckduckgo.com/t/sl_h"/>
+  
+</body>
+</html>

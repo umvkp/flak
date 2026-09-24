@@ -139,7 +139,8 @@ constructor(
     private val _effects = MutableSharedFlow<ChatEffect>(extraBufferCapacity = 4)
     val effects = _effects.asSharedFlow()
     private var draftJob: Job? = null
-    private var searchConfigured = MutableStateFlow(false)
+    /** Web search through FlaK's own tool is always available: DuckDuckGo needs no key (see effectiveSearchBackend). */
+    private var searchConfigured = MutableStateFlow(true)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val conversation =
@@ -252,7 +253,6 @@ constructor(
                 if (id != null) dev.flak.ai.domain.background.Notifications.cancelResult(context, id)
             }
         }
-        viewModelScope.launch { searchConfigured.value = withContext(Dispatchers.IO) { credentials.get("search").isNotBlank() } }
         // Room is the source of truth for draft attachments, so other screens (gallery → chat)
         // can add to the draft and the composer reflects it.
         viewModelScope.launch {
