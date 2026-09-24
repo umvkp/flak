@@ -298,9 +298,21 @@ constructor(
      */
     fun preview(result: (String) -> Unit) =
         viewModelScope.launch {
-            val c = characters.character(id) ?: return@launch
-            val conversation = dao.ownerConversations(ConversationType.CHARACTER.name, id).maxByOrNull { it.updated } ?: Conversation.character(c)
-            val assembled = assembler.assemble(resolver.resolve(conversation), ContextAssembler.Options(model = "preview"))
+            characters.character(id) ?: return@launch
+            // A never-opened character (or a chat with only the character's own greeting so far)
+            // has no user turn to assemble a request around: ContextAssembler.assemble requires one
+            // and throws otherwise, which used to crash this screen instead of just having nothing
+            // to preview yet.
+            val conversation = dao.ownerConversations(ConversationType.CHARACTER.name, id).maxByOrNull { it.updated }
+            if (conversation == null || dao.recentHistory(conversation.id, 5000).none { it.role == "user" }) {
+                result("Ефективний контекст можна переглянути після першого вашого повідомлення в чаті з цим персонажем.")
+                return@launch
+            }
+            val assembled =
+                runCatching { assembler.assemble(resolver.resolve(conversation), ContextAssembler.Options(model = "preview")) }.getOrElse { e ->
+                    result("Не вдалося зібрати контекст: ${e.message ?: e.javaClass.simpleName}")
+                    return@launch
+                }
             result(
                 buildString {
                     append(assembled.system.ifBlank { "(системного контексту немає)" })

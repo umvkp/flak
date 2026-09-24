@@ -208,6 +208,24 @@ class CharacterEngineTest {
         assertEquals(PartKind.CHARACTER_INSTRUCTIONS, result.parts.first().kind)
     }
 
+    // Instruction-stability P0: the profile tab (identity/behavior rules/boundaries/etc.) is as
+    // canonical as custom instructions and canon — a long chat must never silently drop it just
+    // because the budget got tight. Before this fix it was priority 2 and NOT required, so it could
+    // be truncated or dropped exactly like a droppable memory or knowledge chunk.
+    @Test
+    fun characterProfileSurvivesTokenPressureLikeInstructionsAndCanon() {
+        val instructions = ContextPart(PartKind.CHARACTER_INSTRUCTIONS, "rules ".repeat(50), 0, required = true)
+        val canon = ContextPart(PartKind.CHARACTER_CANON, "canon ".repeat(50), 1, required = true)
+        val profile = ContextPart(PartKind.CHARACTER_PROFILE, "Boundaries: won't discuss her ex. ".repeat(80), 2, required = true, count = 3)
+        val knowledge = ContextPart(PartKind.KNOWLEDGE, "doc ".repeat(3000), 5)
+        val history = (1..60).map { Turn(if (it % 2 == 0) "assistant" else "user", "message $it ".repeat(30)) }
+        val result = TokenBudget.fit(listOf(knowledge, canon, instructions, profile), history, Turn("user", "now"), budget = 2500)
+        assertTrue("profile must never be silently dropped by the budget", result.parts.any { it.kind == PartKind.CHARACTER_PROFILE })
+        assertFalse(result.droppedParts.any { it.kind == PartKind.CHARACTER_PROFILE })
+        assertTrue(result.parts.any { it.kind == PartKind.CHARACTER_INSTRUCTIONS })
+        assertTrue(result.parts.any { it.kind == PartKind.CHARACTER_CANON })
+    }
+
     @Test
     fun explicitPhotoRequestDetectionIsMultilingual() {
         listOf("скинь фото", "зроби селфі", "send me a selfie", "show me what you're wearing", "Покажи себе").forEach { assertTrue(it, PhotoDecisionEngine.isExplicitRequest(it)) }

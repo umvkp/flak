@@ -338,6 +338,32 @@ class CharacterContinuityTest {
         assertTrue("T0…T7 breakdown recorded", JSONObject(answer.meta).optJSONObject("ttft")?.optString("bottleneck").orEmpty().isNotBlank())
     }
 
+    // Real-device repro: a fresh character, a short real conversation, then check that
+    // CharacterState.lastInteractionAt / scene / open topics actually reflect it — and that the
+    // NEXT turn's effective context is built from the updated state, not a stale/default one.
+    @Test
+    fun stateAndTimeUpdateAfterARealConversationAndFeedTheNextTurn() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Hi there!") }
+        val c = character(Character(id = "yulia", name = "Yulia", memoryMode = "OFF"))
+        assertTrue("no state before any turn", runBlocking { characters.state("yulia") }.let { it == null || it.lastInteractionAt == 0L })
+
+        chat(c, "hi, I'm Max")
+        val afterFirst = runBlocking { characters.state("yulia") }
+        assertNotNull("CharacterState must exist after one completed turn", afterFirst)
+        assertTrue("lastInteractionAt must be set after a completed turn (this is the 'Ще не спілкувалися' bug)", afterFirst!!.lastInteractionAt > 0L)
+        val firstStamp = afterFirst.lastInteractionAt
+
+        Thread.sleep(5)
+        chat(c, "you are my beloved wife")
+        val afterSecond = runBlocking { characters.state("yulia") }!!
+        assertTrue("a second completed turn must advance lastInteractionAt again", afterSecond.lastInteractionAt >= firstStamp)
+
+        // The next turn's effective context must be built from the just-updated state, not a
+        // default/stale snapshot: it must not describe "no interaction yet".
+        val text = system(chat(c, "so?"))
+        assertFalse("effective context must not describe the character as never having talked", text.contains("Ще не спілкувалися"))
+    }
+
     // G: drift into an assistant-shaped reply is reported (by shape, never by wording); nothing is rewritten.
     @Test
     fun voiceDriftIsReportedByShapeNotWording() {

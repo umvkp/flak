@@ -98,7 +98,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             )
             if (c.canon.isNotBlank()) add(ContextPart(PartKind.CHARACTER_CANON, c.canon, 1, required = true))
             val sections = profile.sections()
-            if (sections.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, CharacterVoice.profileFraming(c.name, profile) + sections.joinToString("\n") { (t, v) -> "$t: $v" }, 2, count = sections.size))
+            // Same protection as custom instructions and canon: identity, values, behavior/boundary
+            // rules etc. are the user's canonical definition of the character, not a droppable
+            // nicety — token trimming must never silently make them disappear from a long chat.
+            if (sections.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, CharacterVoice.profileFraming(c.name, profile) + sections.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = sections.size))
             val state = scope.state
             val snapshot = state.snapshot().decay(request.now - (state?.lastInteractionAt ?: request.now), profile.baselineEnergy, profile.baselineMood)
             val stateText =
@@ -417,9 +420,14 @@ constructor(
         // Character reference photos go to vision models as real images of the current turn.
         var referenceImages = 0
         if (scope is ConversationScope.CharacterChat && o.vision) {
-            // Same references as image generation (this chat's selection or the default set), identity first.
+            // Same references as image generation (this chat's selection or the default set), identity
+            // first: the canonical face/body always leads, same as CharacterImagePromptCompiler.pickReferences —
+            // a chat-specific picker selection that happens to exclude the face must not make the
+            // vision model blind to who the character actually is.
+            val selection = dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(scope.character.id), chat)
             val refs =
-                dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(scope.character.id), chat).references
+                (selection.identity.faces + selection.identity.body + selection.references)
+                    .distinctBy { it.id }
                     .sortedWith(compareBy<dev.flak.ai.data.CharacterReference> { it.priority }.thenBy { it.sortOrder })
                     .take(MAX_REFERENCE_IMAGES)
             val encoded = refs.mapNotNull { r -> runCatching { dev.flak.ai.network.encodeAttachment("${r.mime}|${r.path}") }.getOrNull() }

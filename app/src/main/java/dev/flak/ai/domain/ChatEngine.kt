@@ -305,16 +305,19 @@ constructor(
                 val err = NormalizedError(ErrorKind.ProviderError, reason, raw = outcome.modelResult)
                 meta.put("imageFailure", failureJson(err, intent.name, user?.id, failure.optString("arguments"), routed))
                 dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Completed.name, diagnostics = "")) }
+                text?.let { afterAnswer(scope, it.first, it.second) }
                 return reason
             }
             meta.remove("imageFailure")
             meta.put("visual", outcome.inspector)
             val fresh = dao.message(messageId) ?: return null
             dao.save(fresh.copy(images = JSONArray(fresh.images).apply { outcome.images.forEach { put(it) } }.toString(), meta = meta.toString(), status = GenerationState.Completed.name, diagnostics = ""))
+            text?.let { afterAnswer(scope, it.first, it.second) }
             null
         } catch (e: CancellationException) {
             cancelled = true
             // Stop: the same card shows "cancelled" and keeps the original request so it can be retried again.
+            // No continuity update here: a cancelled/failed run must never mutate character state.
             withContext(NonCancellable) {
                 val stopped = NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title)
                 meta.put("imageFailure", failureJson(stopped, intent.name, user?.id, failure.optString("arguments"), routed))
@@ -322,9 +325,12 @@ constructor(
             }
             throw e
         } catch (e: Throwable) {
+            // Same as the empty-images branch above: the turn still ends Completed (an explicit
+            // failure card, not a stuck run), so it still counts as a finished interaction.
             val err = imageError(e, scope)
             meta.put("imageFailure", imageFailureJson(e, scope, intent.name, user?.id, failure.optString("arguments"), routed))
             dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Completed.name, diagnostics = "")) }
+            runCatching { models.text(scope) }.getOrNull()?.let { afterAnswer(scope, it.provider, it.model) }
             err.message
         } finally {
             withContext(NonCancellable) {
@@ -506,6 +512,10 @@ constructor(
                 }
                 meta.put("latencyMs", System.currentTimeMillis() - start)
                 answer = answer.copy(status = GenerationState.Completed.name, meta = meta.toString())
+                // This branch returns before the ordinary end-of-function continuity call below, so a
+                // direct image turn must trigger it here — otherwise a character's state/memory/last-
+                // interaction time never advances on any turn that produces a photo instead of text.
+                scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }
                 return
             }
             val summary = summarize(scopeNow, provider, model, settings).also { if (it.isNotBlank()) meta.put("summaryUsed", true) }
