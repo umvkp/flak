@@ -357,7 +357,7 @@ private fun ImageComposer(
                 }
             Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                 if (prompt.isEmpty()) Text("Опишіть зображення", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                BasicTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().heightIn(max = 160.dp).semantics { contentDescription = "Запит зображення" }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
+                BasicTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().heightIn(max = 160.dp).semantics { contentDescription = "Запит зображення" }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = dev.flak.ai.ui.components.ChatTextKeyboardOptions)
             }
             Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (refLimit > 0) IconButton(onAddReference, enabled = draft.references.size < refLimit) { Icon(Icons.Outlined.AddPhotoAlternate, "Додати референс") }

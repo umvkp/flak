@@ -391,7 +391,15 @@ constructor(
                             }
                         }
                 // The model sees its own earlier service blocks (e.g. <internal_state>) again; the user never does.
-                val text = if (m.role == "assistant") dev.flak.ai.domain.HiddenBlocks.forModel(m.text, dev.flak.ai.domain.HiddenBlocks.fromJson(runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("hidden") }.getOrNull())) else m.text
+                val text =
+                    if (m.role == "assistant") {
+                        val forModel = dev.flak.ai.domain.HiddenBlocks.forModel(m.text, dev.flak.ai.domain.HiddenBlocks.fromJson(runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("hidden") }.getOrNull()))
+                        // A direct photo request (routed straight to the image pipeline) never asks the
+                        // model for text, so this turn's own text is blank even though it sent a photo.
+                        // Left as-is, the model's own history shows an empty turn where it actually sent
+                        // one, and it can then flatly deny having sent any photo at all (BUG8).
+                        if (forModel.isBlank() && imgs.isNotEmpty()) "[You sent a photo in this turn. Do not say you did not send one.]" else forModel
+                    } else m.text
                 Turn(m.role, text, images, documents(m))
             }
         val currentIndex = lastUser

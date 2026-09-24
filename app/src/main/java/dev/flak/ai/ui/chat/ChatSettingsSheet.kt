@@ -143,15 +143,19 @@ private fun Temperature(value: Double?, global: Double?, onChange: (Double?) -> 
 @Composable
 private fun Instructions(value: String, onSave: (String) -> Unit) {
     var text by remember(value) { mutableStateOf(value) }
-    OutlinedTextField(
-        text,
-        { text = it },
-        Modifier.fillMaxWidth().testTag("chat-instructions"),
-        label = { Text("Інструкції для цього чату") },
-        supportingText = { Text("Додаються до контексту лише цього чату; інструкції персонажа чи агента не замінюють.") },
-        minLines = 2,
-        trailingIcon = { if (text != value) TextButton({ onSave(text) }) { Text("Зберегти") } },
-    )
+    val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { text = it }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            text,
+            { text = it },
+            Modifier.fillMaxWidth().testTag("chat-instructions"),
+            label = { Text("Інструкції для цього чату") },
+            supportingText = { Text("Додаються до контексту лише цього чату; інструкції персонажа чи агента не замінюють.") },
+            minLines = 2,
+            trailingIcon = { if (text != value) TextButton({ onSave(text) }) { Text("Зберегти") } },
+        )
+        TextButton(importFile, Modifier.align(Alignment.End)) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+    }
 }
 
 /**

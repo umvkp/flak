@@ -215,6 +215,92 @@ class NetworkFailureTest {
         assertEquals("CANCELLED", runBlocking { jobs.forConversation(c.id) }.maxByOrNull { it.created }!!.state)
     }
 
+    // BUG3 (real-device report): STOP during Thinking/Streaming crashed the app. No exact device
+    // stack trace was available; these prove the domain layer itself never lets an exception other
+    // than the expected CancellationException escape a cancelled run, at every phase reported.
+    @Test
+    fun stopWhileThinkingBeforeAnyTokenNeverThrowsAndEndsCancelled() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r -> TestServer.sse(Fixtures.chunk("answer"), Fixtures.finish(), "[DONE]").setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "hi")) }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (dao.history(c.id).lastOrNull { it.role == "assistant" }?.status != "Thinking") kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+    }
+
+    @Test
+    fun stopMidStreamNeverThrowsAndKeepsThePartialTextCancelled() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val head = "data: ${Fixtures.chunk("Перша частина. ")}\n\n"
+        val body = head + "data: ${Fixtures.chunk("Друга частина.")}\n\ndata: ${Fixtures.finish()}\n\ndata: [DONE]\n\n"
+        TestServer.handler = { r -> MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body).throttleBody(head.toByteArray().size.toLong(), 30, java.util.concurrent.TimeUnit.SECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "hi")) }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (dao.history(c.id).lastOrNull { it.role == "assistant" }?.text?.contains("Перша") != true) kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Cancelled", answer.status)
+        assertTrue("partial text before the stop is kept, not discarded", answer.text.contains("Перша"))
+        assertFalse("text after the stop point never arrives", answer.text.contains("Друга"))
+    }
+
+    /** Rapid repeated Stop taps (double-tap, stuck finger, notification action fired twice). */
+    @Test
+    fun repeatedStopTapsNeverThrowAndTheSecondIsANoOp() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r -> TestServer.sse(Fixtures.chunk("answer"), Fixtures.finish(), "[DONE]").setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "hi")) }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.isEmpty()) kotlinx.coroutines.delay(10) }
+            // Five rapid taps: cancel() itself must be idempotent and never throw, on an active or
+            // already-cancelling job, and after the job has fully finished.
+            repeat(5) { engine.cancel(c.id) }
+            withTimeout(10_000) { job.join() }
+            repeat(5) { engine.cancel(c.id) }
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+    }
+
+    /** Stop must leave the chat immediately usable again — no stuck Send button, no zombie run. */
+    @Test
+    fun stopThenANewMessageCompletesNormally() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r -> TestServer.sse(Fixtures.chunk("stopped answer"), Fixtures.finish(), "[DONE]").setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "first")) }
+        val first = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.isEmpty()) kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+        }
+        assertTrue(c.id !in engine.active.value)
+        TestServer.handler = { r -> TestServer.sse(Fixtures.chunk("second answer"), Fixtures.finish(), "[DONE]") }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "second")) }
+        val second = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking { withTimeout(10_000) { second.join() } }
+        assertEquals("Completed", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+        assertEquals("second answer", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.text)
+    }
+
     @Test
     fun stopDuringImageRetryEndsInACancelledStateThatCanBeRetriedAgain() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
@@ -246,5 +332,32 @@ class NetworkFailureTest {
         assertEquals(1, JSONArray(done.images).length())
         assertEquals("Completed", done.status)
         assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
+    }
+
+    /**
+     * BUG7 (device report, CRITICAL): sometimes after Send the model showed nothing at all — Stop
+     * inactive, Send available again, as if the turn had quietly succeeded with an empty reply. A
+     * provider ending the stream with a bare `finish_reason` and no content delta at all (no
+     * content, no tool call) — a real, provider-side shape, not a FlaK bug to paper over — is
+     * exactly this: previously the engine still marked it "Completed" because it only asked
+     * "were there tool calls to run next", never "is there anything to show". It must now end
+     * Failed, with a specific reason, Retry offered — never an invisible Completed turn.
+     */
+    @Test
+    fun aTurnWithNoTextNoImageAndNoToolCallNeverEndsAsAQuietCompletedSuccess() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        // No content chunk at all: the stream opens and immediately finishes with an empty delta.
+        TestServer.handler = { r -> TestServer.sse(Fixtures.finish(), "[DONE]") }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "hi")) }
+        runBlocking { withTimeout(10_000) { engine.generate(c, provider, model, ChatSettings())!!.join() } }
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("an empty turn is a failure, never a silent Completed", "Failed", answer.status)
+        assertTrue("no visible text was produced", answer.text.isBlank())
+        assertEquals("EmptyResponse", JSONObject(answer.meta).getJSONObject("error").getString("kind"))
+        assertEquals(FailureCategory.EMPTY_RESPONSE, present(answer).category)
+        assertTrue("a specific reason is shown, not a generic error", present(answer).title.isNotBlank())
+        assertTrue(c.id !in engine.active.value)
     }
 }

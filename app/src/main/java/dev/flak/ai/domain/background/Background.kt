@@ -35,6 +35,7 @@ import dev.flak.ai.domain.NormalizedError
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -340,7 +341,11 @@ interface BackgroundDependencies {
  */
 class GenerationService : Service() {
     private val deps by lazy { EntryPointAccessors.fromApplication(applicationContext, BackgroundDependencies::class.java) }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Unlike ChatEngine's own scope, this one had no exception handler: any exception escaping the
+    // running-jobs observer (a STOP tap collapsing the map to empty, a startForeground refusal
+    // beyond what promote()/stop() already catch) would otherwise crash the whole app, since a
+    // Service has no default handler of its own on Dispatchers.Main.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "GenerationService background failure", e) })
     private var observer: Job? = null
     private var foreground = false
 
@@ -377,9 +382,20 @@ class GenerationService : Service() {
     }
 
     private fun stop() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        // Same defensiveness as promote(): stopping a service that was never actually promoted to
+        // foreground (a quick request finished, or promote() itself failed) can throw on some OEM
+        // builds, and this runs off a STOP tap — it must never crash the app.
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            JobLog.event("SERVICE_STOP_FOREGROUND_FAILED", detail = e.javaClass.simpleName)
+        }
         foreground = false
-        stopSelf()
+        try {
+            stopSelf()
+        } catch (e: Exception) {
+            JobLog.event("SERVICE_STOP_SELF_FAILED", detail = e.javaClass.simpleName)
+        }
     }
 
     /** Android 15+: the dataSync time budget is used up; stop the service (requests keep running). */

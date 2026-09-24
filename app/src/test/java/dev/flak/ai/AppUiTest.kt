@@ -818,6 +818,41 @@ class AppUiTest {
         release.countDown()
     }
 
+    /**
+     * BUG6 (device report): under a pure photo message (no visible text), "Гілка з цієї відповіді"
+     * (branch) didn't work and "Копіювати відповідь" (copy) copied nothing meaningful — neither
+     * belongs to an image with no text of its own. Both must disappear for an image-only message
+     * while every other action (Поділитися, Деталі відповіді…) stays, and a normal text message's
+     * action bar must be completely unaffected.
+     */
+    @Test
+    fun imageOnlyMessageHidesBranchAndCopyButKeepsOtherActions() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        val png = pngOf(4, 4)
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/images")) MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", png))).toString())
+            else TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]")
+        }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("намалюй кота на даху")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { lastAssistant()?.let { it.status == "Completed" && JSONArray(it.images).length() == 1 } == true }
+        compose.waitForIdle()
+        assertTrue("this message is genuinely image-only (no visible text)", lastAssistant()!!.text.isBlank())
+        assertTrue("copy makes no sense on a pure photo message", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
+        assertTrue("branch doesn't work under a pure photo message", compose.onAllNodesWithContentDescription("Гілка з цієї відповіді").fetchSemanticsNodes().isEmpty())
+        assertFalse("other image actions stay", compose.onAllNodesWithContentDescription("Поділитися").fetchSemanticsNodes().isEmpty())
+        assertFalse("other image actions stay", compose.onAllNodesWithContentDescription("Деталі відповіді").fetchSemanticsNodes().isEmpty())
+
+        // A normal text message's action bar is untouched.
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
+        compose.waitForIdle()
+        assertFalse("copy stays on a text answer", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
+        assertFalse("branch stays on a text answer", compose.onAllNodesWithContentDescription("Гілка з цієї відповіді").fetchSemanticsNodes().isEmpty())
+    }
+
     @Test
     fun notificationPermissionIsOfferedInContextOnlyOnce() {
         runBlocking {

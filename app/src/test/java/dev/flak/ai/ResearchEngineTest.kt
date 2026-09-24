@@ -170,6 +170,56 @@ class ResearchEngineTest {
         assertTrue(rdao.contradictions(r.id).isEmpty())
     }
 
+    /**
+     * BUG4 (device report): "Додати вказівку" (add instruction) while a research is actively
+     * running had no effect — the button/dialog wrote to the row, but [ResearchEngine.run] only
+     * reads `checkpoint`/`config` once, at the very start of its (possibly long) single execution,
+     * and every one of its own `save()` calls (many per wave) blindly overwrote the row with that
+     * stale in-memory copy, discarding the just-added instruction before the engine ever reached a
+     * point that would consume it. Root cause fixed in `ResearchEngine.save()`, which now merges any
+     * externally-added `pendingInstructions` and adopts the freshest `config` on every save instead
+     * of clobbering them.
+     */
+    @Test
+    fun instructionAddedWhileResearchIsActivelyRunningReachesALaterWave() = runBlocking {
+        dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))
+        val config = ResearchConfig(autoStart = true, maxWaves = 3, parallelFetches = 1, parallelSearches = 1)
+        val r = Research(question = "Скільки жителів мав Exampleville у 2025 році?", providerId = "or", model = "m", config = config.toJson().toString(), state = ResearchStatus.PLANNING.name)
+        dao.save(r)
+        val instruction = "Also check archived mirror snapshots for this data."
+        var injected = false
+        val watchingLlm =
+            object : ResearchLlm {
+                override suspend fun ask(role: String, prompt: String): String {
+                    if (!injected && role == "reader") {
+                        injected = true
+                        val row = dao.research(r.id)!!
+                        // This must be a genuinely active run (not paused/terminal) for the race to be real.
+                        assertTrue("research must still be actively running", ResearchStatus.of(row.state).active)
+                        val cp = JSONObject(row.checkpoint.ifBlank { "{}" })
+                        val pending = cp.optJSONArray("pendingInstructions") ?: JSONArray()
+                        pending.put(instruction)
+                        cp.put("pendingInstructions", pending)
+                        val rowConfig = ResearchConfig.parse(row.config)
+                        val merged = rowConfig.copy(instructions = listOf(rowConfig.instructions, instruction).filter { it.isNotBlank() }.joinToString("\n"))
+                        // The exact DB write ResearchService.addInstruction() makes for a non-terminal research.
+                        dao.save(row.copy(checkpoint = cp.toString(), config = merged.toJson().toString()))
+                    }
+                    return llm.ask(role, prompt)
+                }
+
+                override fun spent() = llm.spent()
+
+                override fun usageJson() = llm.usageJson()
+            }
+        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, watchingLlm).run(r.id) }
+        assertTrue("added mid-run", injected)
+        assertTrue(
+            "the instruction added while the research was running must reach a later wave's planning, not be silently dropped by the engine's own next save()",
+            prompts.any { it.first == "planner" && it.second.contains(instruction) },
+        )
+    }
+
     @Test
     fun pausedResearchDoesNotContinue() = runBlocking {
         dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))

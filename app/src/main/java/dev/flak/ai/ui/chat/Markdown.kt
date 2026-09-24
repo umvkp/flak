@@ -209,7 +209,12 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit) {
     // (no pop-in while scrolling); long uncached text is parsed off the main thread.
     var rendered by remember { mutableStateOf(renderer.cached(markdown) ?: if (markdown.length < 1500) renderer.parse(markdown) else null) }
     LaunchedEffect(markdown, renderer) {
-        rendered = renderer.cached(markdown) ?: if (markdown.length < 1500) renderer.parse(markdown) else withContext(Dispatchers.Default) { renderer.parse(markdown) }
+        // The synchronous small-text path above only ever runs once, for this composable's first
+        // frame (so a scrolled-back item has its final height immediately, no pop-in). Every later
+        // change — every token during real streaming — must never re-parse on the main thread: a
+        // growing string parsed from scratch on every ~50 ms tick is exactly what turns streaming
+        // jerky, however short the text still is.
+        rendered = renderer.cached(markdown) ?: withContext(Dispatchers.Default) { renderer.parse(markdown) }
     }
     AndroidView(
         factory = { context ->

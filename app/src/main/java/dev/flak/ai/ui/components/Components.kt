@@ -6,6 +6,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -33,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.flak.ai.data.uid
+import dev.flak.ai.domain.OfficeDocumentParser
+import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalMotion
 import java.io.File
@@ -181,6 +186,62 @@ fun EditTextDialog(title: String, initial: String = "", label: String = "", sing
         confirmButton = { TextButton({ save(value.trim()) }, enabled = value.isNotBlank()) { Text("Зберегти") } },
         dismissButton = { TextButton(dismiss) { Text("Скасувати") } },
     )
+}
+
+/**
+ * "Import from a file" for any instructions/prompt text field the user otherwise types by hand
+ * (Character/Agent/Project/chat instructions): picks TXT/MD/PDF/DOCX/XLSX/PPTX, extracts text with
+ * the same safe extractor already used for character reference files, then always opens an
+ * editable preview — titled with the file name — before anything is written, so an import can
+ * never be silently confused with ordinary knowledge attachment (a separate reference row; this
+ * only ever fills the one text field the caller owns). Returns a function that opens the picker;
+ * wire it to a button.
+ */
+@Composable
+fun rememberInstructionFileImporter(onImported: (text: String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var preview by remember { mutableStateOf<Pair<String, String>?>(null) } // fileName to extracted text
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                try {
+                    val (name, text) =
+                        withContext(Dispatchers.IO) {
+                            val displayName =
+                                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                                    val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                    if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+                                } ?: uri.lastPathSegment.orEmpty().ifBlank { "файл" }
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(20 * 1024 * 1024) } ?: error("Не вдалося прочитати файл")
+                            displayName to OfficeDocumentParser(context).parse(displayName, bytes)
+                        }
+                    if (text.isBlank()) errorMessage = "Файл «$name» порожній"
+                    else preview = name to text
+                } catch (e: Exception) {
+                    errorMessage = "Не вдалося прочитати файл: ${e.message}"
+                }
+            }
+        }
+    preview?.let { (name, text) ->
+        EditTextDialog(title = "Імпортовано з «$name»", initial = text, label = "Перевірте й відредагуйте перед збереженням", singleLine = false, dismiss = { preview = null }) {
+            onImported(it)
+            preview = null
+        }
+    }
+    errorMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { errorMessage = null },
+            title = { Text("Не вдалося імпортувати") },
+            text = { Text(message) },
+            confirmButton = { TextButton({ errorMessage = null }) { Text("OK") } },
+        )
+    }
+    return {
+        launcher.launch(arrayOf("text/plain", "text/markdown", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation"))
+    }
 }
 
 @Composable
@@ -338,6 +399,17 @@ fun formatPrice(perToken: Double?): String? =
             else -> "%.2f".format(m).trimEnd('0').trimEnd('.')
         }
     }
+
+/**
+ * Standard sentence-mode text entry (auto-capitalize after ".", autocorrect) for ordinary
+ * free-form chat/prompt text fields — [androidx.compose.foundation.text.KeyboardOptions]'s own
+ * default has `capitalization = None`, which makes the IME behave unlike every other text app.
+ */
+val ChatTextKeyboardOptions =
+    androidx.compose.foundation.text.KeyboardOptions(
+        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+        autoCorrectEnabled = true,
+    )
 
 /**
  * One consistent way to end text entry: clears focus and hides the soft keyboard. Used after

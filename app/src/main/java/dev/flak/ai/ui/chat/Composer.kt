@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import dev.flak.ai.ui.components.ChatTextKeyboardOptions
 import dev.flak.ai.ui.theme.LocalMotion
 import java.io.File
 
@@ -107,6 +108,7 @@ fun Composer(state: ChatUiState, draft: String, actions: ComposerActions, modifi
                         .semantics { contentDescription = "Повідомлення" },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = ChatTextKeyboardOptions,
                     maxLines = 10,
                 )
             }

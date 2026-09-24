@@ -466,10 +466,13 @@ fun AssistantMessage(
                 @Composable
                 fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) =
                     IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(40.dp)) { Icon(icon, label, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
+                // A pure photo message (no visible text) has nothing to copy and no branch target
+                // of its own — branching/copying belong to the text turn, not the image it made.
+                val imageOnly = shown.isBlank() && images.isNotEmpty()
+                if (!imageOnly) Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
                 if (item.last) Action(Icons.Outlined.Refresh, "Згенерувати ще раз", enabled = !running, onClick = onRetry)
                 Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
-                Action(Icons.AutoMirrored.Filled.CallSplit, "Гілка з цієї відповіді") { onBranch(message) }
+                if (!imageOnly) Action(Icons.AutoMirrored.Filled.CallSplit, "Гілка з цієї відповіді") { onBranch(message) }
                 LocalRememberMessage.current?.let { remember -> Action(Icons.Outlined.BookmarkAdd, "Запам’ятати") { remember(message) } }
                 Action(Icons.Outlined.Info, "Деталі відповіді") { info = true }
                 if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }

@@ -596,7 +596,11 @@ private fun InstructionsTab(c: Character, update: (Character) -> Unit) {
                 }
             }
         item {
-            Field(if (c.instructionMode == "advanced") "Додаткові інструкції" else "Власні інструкції", c.instructions, 8) { update(c.copy(instructions = it)) }
+            val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { update(c.copy(instructions = it)) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Field(if (c.instructionMode == "advanced") "Додаткові інструкції" else "Власні інструкції", c.instructions, 8) { update(c.copy(instructions = it)) }
+                TextButton(importFile, Modifier.align(Alignment.End)) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+            }
         }
         item { Text("Остання зміна: ${DateFormat.getDateTimeInstance().format(Date(c.instructionsUpdated))} · версія ${c.instructionVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }

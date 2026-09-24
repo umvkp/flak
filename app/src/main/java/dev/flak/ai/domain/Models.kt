@@ -175,6 +175,8 @@ enum class ErrorKind(val title: String) {
     Cancelled("Скасовано"),
     /** The app process ended before the provider answered; nothing was received. */
     Interrupted("Генерацію перервано"),
+    /** The provider ended the turn with no visible text, image or tool result — never a silent success. */
+    EmptyResponse("Модель не повернула жодної відповіді"),
     Unknown("Невідома помилка");
 
     companion object {

@@ -125,6 +125,17 @@ object MultimodalIntentRouter {
     private val doIt = Regex("$F^\\s*(так,?\\s*)?(зроби|зробиш|зробимо|давай|згенеруй|створи|намалюй|покажи|візуалізуй|do it|make it|go ahead|generate it|draw it|show me|let'?s do it|yes,? do it)(\\s+(його|її|це|їх|цей|цю|це все|таку|такий|it|this|that|one))?[.!\\s]*$")
     private val self = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}ти${B}|${B}yourself${B}|${B}you${B}|${B}your${B}|селфі|selfie)")
     private val characterPhotoNoun = Regex("$F(фот|світлин|знімок|знімк|селфі|портрет|${B}photo|${B}pic${B}|selfie|portrait|${B}snap)")
+    /**
+     * "На свій розсуд" / "as you see fit" — the user explicitly hands scene/pose/outfit choice to
+     * the character, without necessarily repeating "фото" (e.g. a one-word follow-up to an earlier
+     * photo request). Must route unambiguously to a character photo, never left for the model to
+     * maybe notice, and never treated as a generic/ambiguous request.
+     */
+    private val discretion =
+        Regex(
+            "$F(на (свій|власний|твій) розсуд|як сам[аи]?\\s*(вважа|вирішиш|захоч)|на (свій|твій) смак|" +
+                "what(ever)? you (want|like|think|prefer|feel)|your (choice|call|discretion)|as you (wish|like|see fit|prefer|choose)|you decide|surprise me)"
+        )
     private val genericSubject =
         Regex("$F(логотип|${B}лого${B}|постер|плакат|банер|іконк|ілюстрац|діаграм|схем|інфографік|${B}мем${B}|обкладинк|листівк|візитк|емблем|${B}logo|poster|banner|${B}icon|diagram|infographic|${B}meme|cover art|flyer|business card|для (мого|моєї|мене|нашого|нашої) (магазин|сайт|бренд|компані|кав|блог|канал))")
     private val reference = Regex("$F(${B}(його|її|їх|це|цей|цю|ця|цього|цієї|той|та|те|то|it|this|that|these|those|them)${B}|сам[аийіеу]${B}|same)")
@@ -178,7 +189,12 @@ object MultimodalIntentRouter {
         val isContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || continuation.containsMatchIn(t))
         val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || strongContinuation.containsMatchIn(t))
         val generic = genericSubject.containsMatchIn(t)
-        val wantsCharacter = character && !generic && (self.containsMatchIn(t) || characterPhotoNoun.containsMatchIn(t))
+        val imperative = create.containsMatchIn(t)
+        val noun = visualNoun.containsMatchIn(t)
+        // Requires a visual cue of its own (an imperative/noun) or a recent photo context — a bare
+        // "на свій розсуд" answering an unrelated question ("Kyiv or Lviv?") must not be hijacked.
+        val discretionary = discretion.containsMatchIn(t) && (imperative || noun || ctx.lastTurnWasImage || ctx.visualTopic)
+        val wantsCharacter = character && !generic && (self.containsMatchIn(t) || characterPhotoNoun.containsMatchIn(t) || discretionary)
         val contained = selfContained(t)
         fun r(i: ImageIntent, c: Double, why: String) = RoutedIntent(i, c, why, n, style, contained && !i.isFollowUp)
 
@@ -193,8 +209,6 @@ object MultimodalIntentRouter {
 
         val asksHow = howTo.containsMatchIn(t)
         val startsAsQuestion = question.containsMatchIn(t) && !create.containsMatchIn(t.substringBefore(' '))
-        val imperative = create.containsMatchIn(t)
-        val noun = visualNoun.containsMatchIn(t)
         // "How do I make a logo?", "What is a selfie?" — talking about images, not asking for one.
         if (asksHow) return r(ImageIntent.TEXT_RESPONSE, 0.8, "how-to / definition question")
         if (startsAsQuestion && !(imperative && noun) && !look.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.8, "question about the topic")
@@ -212,7 +226,7 @@ object MultimodalIntentRouter {
         if (character) {
             if (fromAttachment && !isEdit) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "photo of the character from the attached reference")
             if (wantsCharacter && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.9, "change to the character's last photo")
-            if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || noun)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue) 0.95 else 0.85, "photo of the current character")
+            if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || noun || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")
             if (!generic && isStrongContinue && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "another photo continuing the character's scene")
             if (!generic && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.85, "change to the character's last photo")
         }

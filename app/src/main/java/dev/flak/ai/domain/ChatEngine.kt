@@ -571,6 +571,9 @@ constructor(
             var activeInfo = info
             var fallbackUsed = false
             var done = false
+            // Cumulative across steps: a tool call in an earlier step already left something visible
+            // (a tool row), even if the final step's own text is empty.
+            var anyToolCalls = false
             var imageUnreachable = false
             // Set after a terminal image failure: further image tool calls this turn are not sent.
             var imageRefused = false
@@ -703,6 +706,7 @@ constructor(
                     }
                 persist()
                 modelStep?.let { runs.save(it.copy(status = "DONE", output = if (calls.isEmpty()) "${text.length} chars" else calls.joinToString { c -> c.name }, finished = System.currentTimeMillis())) }
+                if (calls.isNotEmpty()) anyToolCalls = true
                 if (calls.isEmpty()) {
                     done = true
                     break
@@ -818,14 +822,28 @@ constructor(
             }
             if (usage.length() > 0)
                 dao.save(Usage(conversationId = conversationId, provider = activeProvider.name, model = activeModel.id, raw = usage.toString(), latencyMs = latency, projectId = scopeNow.project?.id ?: scopeNow.conversation.projectId, ttftMs = firstToken))
-            answer =
-                answer.copy(
-                    status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
-                    diagnostics = if (done) "" else "Configured agent step limit ($maxSteps) reached. Continue to start another run.",
-                    meta = meta.toString(),
-                )
-            run = run?.copy(status = if (done) "COMPLETED" else "STEP_LIMIT", usage = usage.toString(), cost = usage.optDouble("cost").takeIf { !it.isNaN() }, model = activeModel.id)
-            // Real evidence for the model picker's status dot.
+            // A turn that ends with nothing visible — no text, no image, no tool activity — must
+            // never read as a quiet success: it is indistinguishable from a stuck reply otherwise
+            // (reasoning-only output, empty choices, a finish_reason with no content, malformed/
+            // partial SSE that still reached [DONE]). Never true for a step-limit stop: that already
+            // ends Cancelled with its own explicit diagnostics.
+            val silentlyEmpty = done && answer.text.isBlank() && JSONArray(answer.images).length() == 0 && !anyToolCalls
+            if (silentlyEmpty) {
+                val n = NormalizedError(ErrorKind.EmptyResponse, ErrorKind.EmptyResponse.title, activeProvider.name, activeProvider.baseUrl, raw = "finishReason=${finishReason.ifBlank { "(none)" }}")
+                meta.put("error", n.toJson())
+                answer = answer.copy(status = GenerationState.Failed.name, diagnostics = "Провайдер завершив хід без тексту, зображення чи дії інструменту (finishReason=${finishReason.ifBlank { "—" }}).", meta = meta.toString())
+                run = run?.copy(status = "FAILED", usage = usage.toString(), cost = usage.optDouble("cost").takeIf { !it.isNaN() }, model = activeModel.id)
+            } else {
+                answer =
+                    answer.copy(
+                        status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
+                        diagnostics = if (done) "" else "Configured agent step limit ($maxSteps) reached. Continue to start another run.",
+                        meta = meta.toString(),
+                    )
+                run = run?.copy(status = if (done) "COMPLETED" else "STEP_LIMIT", usage = usage.toString(), cost = usage.optDouble("cost").takeIf { !it.isNaN() }, model = activeModel.id)
+            }
+            // Real evidence for the model picker's status dot: the provider did answer (connectivity
+            // is fine), whether or not its content was usable.
             availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Available)
         } catch (e: CancellationException) {
             cancelled = true

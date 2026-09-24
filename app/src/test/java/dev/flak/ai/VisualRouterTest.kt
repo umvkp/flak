@@ -88,6 +88,26 @@ class VisualRouterTest {
         assertEquals(ImageIntent.CHARACTER_IMAGE_EDIT, intent("зміни тільки светр на білий", characterAfterPhoto))
     }
 
+    /**
+     * BUG8 (device report): "скинь фото на свій розсуд" (send a photo at your own discretion) often
+     * produced no photo at all. It must route unambiguously to a direct character photo, same as
+     * "скинь фото" — and a bare, later "на свій розсуд" answering the same photo topic (without
+     * repeating "фото") must too. But the same phrase answering an unrelated question must never be
+     * hijacked into a photo request.
+     */
+    @Test
+    fun discretionPhrasingIsAnUnambiguousCharacterPhotoRequest() {
+        listOf("скинь фото на свій розсуд", "зроби селфі на свій розсуд", "надішли фото, як сама вважаєш за потрібне").forEach {
+            assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, character))
+            assertTrue(it, direct(it, character))
+        }
+        // A bare follow-up after a photo-related exchange: no noun of its own, still unambiguous.
+        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("на свій розсуд", characterAfterPhoto))
+        assertTrue(direct("на свій розсуд", characterAfterPhoto))
+        // The same bare phrase with no visual context at all must not be hijacked into a photo.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("на свій розсуд", character))
+    }
+
     @Test
     fun genericImagesInCharacterChatDoNotUseTheCharacter() {
         listOf("створи логотип для мого магазину", "намалюй постер для концерту").forEach { assertEquals(it, ImageIntent.GENERATE_IMAGE, intent(it, character)) }

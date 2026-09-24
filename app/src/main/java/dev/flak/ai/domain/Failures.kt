@@ -29,6 +29,8 @@ enum class FailureCategory {
     SERVER,
     CANCELLED,
     INTERRUPTED,
+    /** The provider ended the turn with no visible text, image or tool result. */
+    EMPTY_RESPONSE,
     UNKNOWN;
 
     val network
@@ -129,6 +131,7 @@ object FailurePresenter {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
+            e.kind == ErrorKind.EmptyResponse -> FailureCategory.EMPTY_RESPONSE
             dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } -> FailureCategory.REFERENCE_NOT_SUPPORTED
             isContentBlock(e) -> FailureCategory.CONTENT_BLOCKED
             unsupportedParameter.containsMatchIn(raw) -> FailureCategory.UNSUPPORTED_PARAMETER
@@ -190,6 +193,7 @@ object FailurePresenter {
                 FailureCategory.INVALID_REQUEST -> "$who відхилив запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
                 FailureCategory.CANCELLED -> (if (operation == FailureOperation.IMAGE) "Створення зображення зупинено" else "Генерацію зупинено") to ""
                 FailureCategory.INTERRUPTED -> "Генерацію перервано" to "FlaK було закрито до завершення, результат не отримано. Повторіть запит."
+                FailureCategory.EMPTY_RESPONSE -> "$who не повернув відповіді" to "Хід завершився без тексту, зображення чи дії інструменту. Спробуйте ще раз або оберіть іншу модель."
                 FailureCategory.UNKNOWN -> "Не вдалося виконати запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
             }
         val typeLabel =
@@ -203,6 +207,7 @@ object FailurePresenter {
                 FailureCategory.UNSUPPORTED_PARAMETER -> "Unsupported parameter"
                 FailureCategory.REFERENCE_NOT_SUPPORTED -> "Reference image not supported"
                 FailureCategory.NO_COMPATIBLE_PROVIDER -> "No compatible provider"
+                FailureCategory.EMPTY_RESPONSE -> "Empty response"
                 else -> e.kind.name
             }
         val who2 = if (operation == FailureOperation.IMAGE || c == FailureCategory.CONTENT_BLOCKED) attribution(e) else Attribution(null, null, "")

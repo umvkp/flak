@@ -439,8 +439,12 @@ private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (S
     var pickerFor by remember { mutableStateOf<ModelSlot?>(null) }
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
+            val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instructions = it }
             OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(), label = { Text("Інструкції проєкту") }, minLines = 4)
-            TextButton({ vm.update { it.copy(instructions = instructions) } }, enabled = instructions != p.instructions) { Text("Зберегти інструкції") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(importFile) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+                TextButton({ vm.update { it.copy(instructions = instructions) } }, enabled = instructions != p.instructions) { Text("Зберегти інструкції") }
+            }
         }
         item { SectionLabel("Моделі проєкту") }
         item { ModelRefRow("Текстова модель", p.textModel) { pickerFor = ModelSlot.TEXT } }

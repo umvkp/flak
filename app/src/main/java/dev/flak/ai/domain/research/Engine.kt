@@ -51,8 +51,23 @@ class ResearchEngine(
         val latest = dao.research(r.id) ?: throw CancellationException("Research deleted")
         // Pause/cancel set by the user always win over the engine's own status updates.
         val external = ResearchStatus.of(latest.state)
+        // "Додати вказівку" (add instruction) while this research is running writes a fresh
+        // pendingInstructions entry and a merged config straight to this row from outside the
+        // engine; this engine only holds an in-memory snapshot of checkpoint/config from when it
+        // started, so without this merge its own next save() (the very next line below, historically)
+        // would silently overwrite the addition with the stale in-memory copy — the instruction is
+        // accepted but never actually reaches this run. Merge additive pendingInstructions in and
+        // adopt the freshest config outright (the engine itself never writes to config).
+        val latestPending =
+            runCatching { JSONObject(latest.checkpoint.ifBlank { "{}" }) }.getOrNull()
+                ?.optJSONArray("pendingInstructions")
+                ?.let { a -> (0 until a.length()).map { a.getString(it) } }
+                .orEmpty()
+        val minePending = pending()
+        if (latestPending.any { it !in minePending }) cp.put("pendingInstructions", JSONArray(minePending + latestPending.filterNot { it in minePending }))
+        config = ResearchConfig.parse(latest.config)
         val usage = llm.usageJson()
-        val next = transform(r).copy(checkpoint = cp.toString(), updated = now()).let { if (usage.length() > 0) it.copy(usage = usage.toString()) else it }
+        val next = transform(r).copy(checkpoint = cp.toString(), config = latest.config, updated = now()).let { if (usage.length() > 0) it.copy(usage = usage.toString()) else it }
         r =
             if (external == ResearchStatus.PAUSED || external == ResearchStatus.CANCELLED) next.copy(state = latest.state)
             else next.copy(state = status?.name ?: next.state, progress = progress ?: next.progress)

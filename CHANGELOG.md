@@ -2,6 +2,27 @@
 
 Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed / Known Issues.
 
+## [0.9.0-dev.13] - 2026-09-24
+
+Real device bug batch (8 reports from dev.12). Every fix has a regression test confirmed to fail before the fix and pass after (verified with `git stash`, not just "green once"). None of these is closed DONE on real-device evidence — all DEVICE PENDING until confirmed on a phone.
+
+### Fixed
+- **CRITICAL**: STOP during generation could crash the app. `ProviderClient.chat()`'s streaming `Callback.onFailure` treated any `IOException` as a real network failure, including the one our own `awaitClose { call.cancel() }` causes on Stop — a race that could misclassify a clean cancellation as `Failed` instead of `Cancelled` (an existing sibling function, `execute()`, already guarded against exactly this). Now checks `!isActive` and closes as a cancellation instead, mirroring `execute()`. Confirmed with a repeated-rapid-Stop-taps test that failed deterministically before the fix.
+- **CRITICAL**: a turn could end `Completed` with literally nothing shown — no text, no image, no tool call — indistinguishable from a stuck reply (reasoning-only output, empty choices, a bare `finish_reason` with no content delta). `ChatEngine.run()` only ever checked "were there tool calls", never "is there anything visible". Now such a turn ends `Failed` with a specific reason (`ErrorKind.EmptyResponse`) and Retry, never a silent success.
+- Character chat: the character's own text could deny having just sent a photo. A direct photo request bypasses the text model entirely, leaving that assistant message's `text` blank; `ContextAssembler` only ever encodes images for `user`-role turns, so on the next turn the model's own history showed a completely empty turn where it had actually sent a photo — it had no way to know otherwise. Assistant turns with images but blank text now carry a factual note in their own history ("You sent a photo in this turn").
+- "Скинь фото на свій розсуд" (send a photo at your own discretion) often produced no photo. The router already routed it the same as "скинь фото", but a bare follow-up ("на свій розсуд" alone, without repeating "фото") had no dedicated pattern. Added an explicit discretion pattern, guarded so it never hijacks an unrelated reply with no photo context.
+- The keyboard never switched to normal sentence mode (no auto-capitalize after ".", no autocorrect) in the chat composer or the image-prompt field — both left `KeyboardOptions` at its default (`capitalization = None`). Now request sentence capitalization and autocorrect, via one shared constant.
+- Character-chat streaming looked visually jerky. `MarkdownText` re-parsed the whole accumulated Markdown from scratch, synchronously on the main thread, on every streaming tick under 1500 chars — true for most of a reply, more expensive as it grows. The synchronous fast path now runs only once, for a message's very first frame (no scrollback pop-in); every later re-parse during streaming moves off the main thread.
+- Deep Research: "Додати вказівку" while a research was actively running had no effect. The UI/service already wrote the instruction to the row, but the running `ResearchEngine` only ever reads its checkpoint/config once, at the very start of a (possibly long) run, and its own frequent `save()` calls silently overwrote the addition with that stale in-memory copy before it was ever read. `save()` now merges in any externally-added pending instructions and always adopts the freshest config (the engine itself never writes to config, so this is safe); also fixes the identical race for "виключити домен" mid-run.
+- Under a pure photo message (no visible text), "Гілка з цієї відповіді" (branch, which didn't work there) and "Копіювати відповідь" (copy, which had nothing to copy) are now hidden; every other action (Поділитися, Деталі відповіді…) stays, and the text-message action bar is unaffected.
+
+### Added
+- Import instructions/prompts from a file (TXT/MD/PDF/DOCX/XLSX/PPTX — the same safe extractor already used for character reference files) wherever they were previously only typed by hand: Character → Інструкції, Agent → System instruction, Project → Інструкції проєкту, and per-chat instructions. Always opens an editable preview titled with the source file name before anything is saved; never confused with ordinary knowledge attachment (a separate reference row).
+
+### Known Issues
+- A character does not spontaneously initiate sending a photo on its own very often. The tool (`generate_character_image`) is already offered on every character-chat turn with an image model, and its description already invites autonomous use ("use when… showing is more natural than describing"); how often a given model actually chooses to call it on its own is model behavior, not a code defect, and is intentionally not forced (a photo must never appear on an ordinary text reply that didn't ask for one).
+- `ImageSpeedBenchmarkTest` (unrelated to this release) remains timing-sensitive to the build environment; confirmed to fail identically on the commit before this batch, so not a regression here.
+
 ## [0.9.0-dev.12] - 2026-09-24
 
 ### Fixed

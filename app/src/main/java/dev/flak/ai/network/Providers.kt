@@ -299,6 +299,13 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 call.enqueue(
                     object : Callback {
                         override fun onFailure(call: Call, e: IOException) {
+                            // awaitClose { call.cancel() } makes OkHttp fail the in-flight read with a
+                            // plain IOException, not a CancellationException — indistinguishable here from
+                            // a real network error unless we check whether we're the ones who cancelled.
+                            if (!isActive) {
+                                close(CancellationException("Cancelled", e))
+                                return
+                            }
                             inspect(config, req, body.toString(), 0, null, "${e.javaClass.simpleName}: ${e.message}", start, request.model)
                             close(e)
                         }

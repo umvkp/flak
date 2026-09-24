@@ -91,6 +91,25 @@ class ContextIsolationTest {
         }
     }
 
+    /**
+     * BUG8 (device report): the character's own text could deny having just sent a photo. Root
+     * cause: a direct photo request never asks the model for text, so that assistant message's
+     * `text` is blank — and the context assembler only ever encodes IMAGES for `user`-role turns
+     * (recency-limited, vision-only), never re-sends an old assistant photo. Left as a blank turn,
+     * the model's own history shows nothing where it actually sent a photo, so it can deny it next
+     * turn. `ContextAssembler` must now tell the model, in its own history, that it sent one.
+     */
+    @Test
+    fun aPastPhotoOnlyTurnIsNeverBlankInTheModelsOwnHistory() {
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "скинь фото", created = 1000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "", images = org.json.JSONArray().put("image/png|/tmp/does-not-exist.png").toString(), status = "Completed", created = 2000))
+        }
+        val body = send(c, "Ти й справді щойно надіслала фото?")
+        assertTrue("the model must be told, in its own history, that it sent a photo", body.contains("sent a photo"))
+    }
+
     @Test
     fun criticalIsolationAcrossAllConversationTypes() {
         assertOnly(send(Conversation.project("pa")), setOf("SECRET_PROJECT_A_123"))

@@ -201,6 +201,28 @@ class ChatProtocolTest {
         assertEquals(blocks.dropLast(1), more.dropLast(1))
     }
 
+    /**
+     * BUG2 (device report): character-chat streaming looked visually jerky. Root cause:
+     * `MarkdownText`'s `LaunchedEffect` re-parsed the whole accumulated Markdown from scratch on
+     * every streaming tick (every ~50 ms), synchronously on the main thread whenever the text was
+     * still under 1500 chars — true for most of a reply, and the cost grows with the string. The
+     * synchronous fast path must stay for a message's very first frame only (no scrollback
+     * pop-in); every later re-parse triggered by streaming must move off the main thread.
+     */
+    @Test
+    fun streamingReparsesAfterTheFirstFrameNeverBlockTheMainThread() {
+        val src = java.io.File("src/main/java/dev/flak/ai/ui/chat/Markdown.kt").readText()
+        val effect = src.substringAfter("LaunchedEffect(markdown, renderer) {").substringBefore("\n    }")
+        assertFalse(
+            "a length-gated synchronous parse inside LaunchedEffect reintroduces the streaming jank (BUG2)",
+            effect.contains("markdown.length"),
+        )
+        assertTrue(
+            "LaunchedEffect must always defer parsing off the main thread except on a cache hit",
+            effect.contains("withContext(Dispatchers.Default)"),
+        )
+    }
+
     @Test
     fun citationsLinkOnlyKnownNumbers() {
         assertEquals("a [[1]](flak-source:1) b [7] c [2](http://x)", linkCitations("a [1] b [7] c [2](http://x)", 2))

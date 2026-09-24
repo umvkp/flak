@@ -311,6 +311,10 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
                     OutlinedTextField(sections[key].orEmpty(), { v -> sections = sections + (key to v) }, Modifier.fillMaxWidth(), label = { Text(title) }, minLines = 2)
                 }
             item { OutlinedTextField(instruction, { instruction = it }, Modifier.fillMaxWidth(), label = { Text(if (advanced) "Instructions" else "System instruction") }, minLines = 5, supportingText = { Text("Надсилається як є, секції — у фіксованому порядку. Застосунок не додає прихованих інструкцій.") }) }
+            item {
+                val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instruction = it }
+                TextButton(importFile, Modifier.fillMaxWidth().wrapContentWidth(Alignment.End)) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+            }
             item { SectionLabel("Модель") }
             item { PickRow("Основна модель", dev.flak.ai.ui.models.modelRefLabel(model, "Поточна глобальна")) { picking = "model" } }
             item { PickRow("Резервна модель", dev.flak.ai.ui.models.modelRefLabel(fallback, "Немає"), "Використовується при мережевій, серверній помилці або rate limit на першому кроці") { picking = "fallback" } }
