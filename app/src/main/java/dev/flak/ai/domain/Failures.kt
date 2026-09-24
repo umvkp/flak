@@ -89,7 +89,7 @@ object FailurePresenter {
         val raw = e.raw + " " + e.message
         return when {
             e.kind == ErrorKind.Cancelled || e.kind == ErrorKind.Interrupted || e.kind == ErrorKind.NetworkError || e.kind == ErrorKind.Timeout -> null
-            raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.MESSAGE) || raw.contains("ReferenceNotSupported") -> ImageFailureKind.REFERENCE_NOT_SUPPORTED
+            dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } || raw.contains("ReferenceNotSupported") -> ImageFailureKind.REFERENCE_NOT_SUPPORTED
             isContentBlock(e) -> ImageFailureKind.CONTENT_POLICY
             unsupportedParameter.containsMatchIn(raw) -> ImageFailureKind.UNSUPPORTED_PARAMETER
             noProvider.containsMatchIn(raw) -> ImageFailureKind.NO_COMPATIBLE_PROVIDER
@@ -129,7 +129,7 @@ object FailurePresenter {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
-            raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.MESSAGE) -> FailureCategory.REFERENCE_NOT_SUPPORTED
+            dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } -> FailureCategory.REFERENCE_NOT_SUPPORTED
             isContentBlock(e) -> FailureCategory.CONTENT_BLOCKED
             unsupportedParameter.containsMatchIn(raw) -> FailureCategory.UNSUPPORTED_PARAMETER
             noProvider.containsMatchIn(raw) -> FailureCategory.NO_COMPATIBLE_PROVIDER
@@ -155,6 +155,7 @@ object FailurePresenter {
 
     fun present(e: NormalizedError, operation: FailureOperation, noImageModel: Boolean = false, adaptationTried: Boolean = false): FailureView {
         val c = category(e, noImageModel)
+        val raw = e.raw + " " + e.message
         val provider = e.provider.ifBlank { "провайдером" }
         val who = e.provider.ifBlank { "Провайдер" }
         val host = host(e)
@@ -177,7 +178,12 @@ object FailurePresenter {
                 FailureCategory.UNSUPPORTED_PARAMETER ->
                     "Модель не підтримує параметри запиту" to
                         (if (e.message.contains(dev.flak.ai.domain.visual.ImageParameterUnsupported.MARKER)) e.message.take(200) else "FlaK більше не надсилатиме цій моделі ці параметри за замовчуванням — натисніть «Повторити». ${e.message.lineSequence().firstOrNull().orEmpty().take(160)}".trim())
-                FailureCategory.REFERENCE_NOT_SUPPORTED -> "Ця модель не підтримує референс-фото персонажа" to "Оберіть сумісну модель."
+                FailureCategory.REFERENCE_NOT_SUPPORTED ->
+                    when {
+                        raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.NO_PREVIOUS) -> "Немає зображення, на яке спертися" to "Додайте фото або опишіть, кого показати."
+                        raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.PREVIOUS) -> "Ця модель не може взяти попереднє фото за основу" to "Інакше вийде інша людина. Оберіть сумісну модель."
+                        else -> "Ця модель не підтримує референс-фото персонажа" to "Оберіть сумісну модель."
+                    }
                 FailureCategory.NO_COMPATIBLE_PROVIDER -> "Немає сумісного провайдера для цієї моделі" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
                 FailureCategory.CONTEXT_TOO_LONG -> "Контекст завеликий для моделі" to "Скоротіть розмову або оберіть модель із більшим контекстом."
                 FailureCategory.SERVER -> "Помилка сервера $provider" to "Провайдер повернув помилку${e.status?.let { " $it" } ?: ""}. Спробуйте пізніше."

@@ -35,9 +35,14 @@ fun ModelInfo.maxReferences(): Int? = (param("input_references") as? ParamSpec.R
  * The character HAS a canonical face reference, but the resolved image model cannot take a
  * reference image. Generating anyway would produce a different person, so nothing is sent.
  */
-class ReferenceNotSupported(val model: String, val suggested: CatalogEntry? = null) : IllegalStateException(MESSAGE) {
+class ReferenceNotSupported(val model: String, val suggested: CatalogEntry? = null, message: String = MESSAGE) : IllegalStateException(message) {
     companion object {
         const val MESSAGE = "Ця модель не підтримує референс-фото персонажа. Оберіть сумісну модель."
+        /** "Цю саму…" follow-up: the route cannot take the previous picture as input. */
+        const val PREVIOUS = "Ця модель не може взяти попереднє зображення за основу, тож та сама людина не збережеться. Оберіть сумісну модель."
+        /** "Цю саму…" follow-up with no previous picture in this chat. */
+        const val NO_PREVIOUS = "У цьому чаті немає попереднього зображення, на яке можна спертися. Додайте фото або опишіть, кого показати."
+        val MARKERS = listOf(MESSAGE, PREVIOUS, NO_PREVIOUS)
     }
 }
 

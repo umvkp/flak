@@ -51,6 +51,31 @@ class VisualRouterTest {
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("ще одне", main))
     }
 
+    // Device FAIL (dev.10): "згенеруй цю саму дівчину але світле волосся на кухні" made a new person.
+    @Test
+    fun sameSubjectFollowUpsContinueThePreviousImage() {
+        val same = listOf(
+            "згенеруй цю саму дівчину але світле волосся на кухні",
+            "її ж, але на пляжі",
+            "його ж у капелюсі",
+            "того самого кота, але вночі",
+            "те саме, але взимку",
+            "цього ж хлопця в костюмі",
+            "same girl but with red hair",
+        )
+        same.forEach {
+            assertTrue(it, MultimodalIntentRouter.sameSubject(it))
+            assertTrue(it, intent(it, mainAfterImage).isFollowUp)
+            assertTrue("direct, not left to the text model: $it", direct(it, mainAfterImage))
+            assertFalse("never self-contained: $it", MultimodalIntentRouter.route(it, mainAfterImage).selfContained)
+        }
+        listOf("згенеруй дівчину на кухні", "намалюй кота", "зроби фото моря").forEach { assertFalse(it, MultimodalIntentRouter.sameSubject(it)) }
+        // No picture in this chat: nothing to continue.
+        assertFalse(intent("згенеруй цю саму дівчину але світле волосся на кухні", main).isFollowUp)
+        // In a character chat it stays a photo of the character.
+        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("її ж, але на кухні, фото", characterAfterPhoto))
+    }
+
     @Test
     fun characterChatPhotoRequestsAreOfTheCharacter() {
         listOf("покажи фото", "зроби фото", "скинь фото", "селфі", "скинь селфі", "покажи себе", "покажи як ти п'єш каву", "зроби RAW фото", "фото raw дівчина та сама").forEach {

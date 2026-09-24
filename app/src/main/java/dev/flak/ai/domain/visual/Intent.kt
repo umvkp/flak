@@ -95,6 +95,19 @@ object MultimodalIntentRouter {
     private val look = Regex("$F(як (це |він |вона |воно |вони |ти |все )?(виглядатиме|виглядатимуть|буде виглядати|виглядає|виглядаєш|виглядала б|виглядав би)|how (it|this|that|you|they) (would|will|might)? ?looks?|what (it|this|you) looks? like)")
     private val question = Regex("$F^\\s*(як|що|чому|навіщо|нащо|де|коли|скільки|чи|який|яка|яке|які|розкажи|поясни|опиши|порадь|підкажи|how|what|why|where|when|which|who|explain|tell me|describe|is|are|can you explain|should)${B}")
     private val howTo = Regex("$F(як (зробити|створити|намалювати|згенерувати|сфотографувати|зробиш|правильно)|how (to|do i|do you|can i|should)|що таке|what is|what's a|tips for|поради)")
+    /**
+     * "The same one as in the previous picture": цю саму / ту саму / того самого / цього ж / її ж /
+     * його ж / те саме, але… The subject (a person above all) must be carried over by the previous
+     * image itself, not by words — see [sameSubject].
+     */
+    private val sameSubjectRx =
+        Regex(
+            "$F(${B}(ц(ю|я|ей|е|і|ього|ієї|их)|т(у|а|ой|е|і|ого|ієї|их)|так(у|а|ий|е|ого|ої|і))\\s+(ж\\s+)?сам(у|а|ий|е|і|ого|ої|их|ісіньк\\p{L}*)${B}|${B}(її|його|їх|цю|цього|цієї|ту|того|той|ту|ті)\\s+(ж|же)${B}|${B}(the )?same (girl|guy|woman|man|person|one|character|face|model|lady|boy|kid|cat|dog)${B}|${B}(her|him|them) again${B})"
+        )
+
+    /** The request keeps the previous picture's subject ("цю саму дівчину, але…"). */
+    fun sameSubject(text: String) = sameSubjectRx.containsMatchIn(text)
+
     private val continuation =
         Regex(
             "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again|more)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|такий самий|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo)|from (another|a different|the other) (angle|side)|different angle|${B}тепер${B}|^\\s*а тепер|${B}now (make|show|do|with|without|in|at)${B})"
@@ -145,7 +158,7 @@ object MultimodalIntentRouter {
     fun selfContained(text: String): Boolean {
         val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (words.size < 3) return false
-        if (reference.containsMatchIn(text) || continuation.containsMatchIn(text)) return false
+        if (reference.containsMatchIn(text) || continuation.containsMatchIn(text) || sameSubjectRx.containsMatchIn(text)) return false
         // Strip the command and the medium; what remains must still say what to depict.
         val content = words.filterNot { create.matches(it) || visualNoun.containsMatchIn(it) || it.length <= 2 }
         return content.size >= 2
@@ -161,8 +174,9 @@ object MultimodalIntentRouter {
         val character = ctx.type == ConversationType.CHARACTER
         val hasImage = ctx.hasActiveImage || ctx.attachedImages > 0
         val isEdit = hasImage && edit.containsMatchIn(t)
-        val isContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && continuation.containsMatchIn(t)
-        val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && strongContinuation.containsMatchIn(t)
+        val same = sameSubjectRx.containsMatchIn(t)
+        val isContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || continuation.containsMatchIn(t))
+        val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || strongContinuation.containsMatchIn(t))
         val generic = genericSubject.containsMatchIn(t)
         val wantsCharacter = character && !generic && (self.containsMatchIn(t) || characterPhotoNoun.containsMatchIn(t))
         val contained = selfContained(t)

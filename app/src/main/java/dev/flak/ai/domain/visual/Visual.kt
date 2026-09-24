@@ -334,7 +334,13 @@ constructor(
         val styled = routed.style?.let { next.copy(style = styleText(it)) } ?: next
         val prompt = literal ?: ImagePromptCompiler.compile(styled, intent, change).ifBlank { toolArgs?.optString("prompt").orEmpty().ifBlank { userText } }
         val attached = user?.let { imagesOf(it) }.orEmpty()
-        val acceptsImages = info.capabilities.imageEditing || info.api == ModelApi.CHAT || info.capabilities.vision
+        // Whether this route can take an input image, from the model's published reference support.
+        val acceptsImages = info.referenceInput() != dev.flak.ai.domain.Support.UNSUPPORTED
+        // "Цю саму дівчину, але…": the subject must come from the previous picture itself. Words
+        // ("same girl") cannot keep a face, so without the image as input nothing is generated.
+        val keepSubject = intent.isFollowUp && attached.isEmpty() && MultimodalIntentRouter.sameSubject(userText)
+        if (keepSubject && (referent == null || !acceptsImages))
+            throw ReferenceNotSupported(target.model.id, photos.compatibleImageModel(target.provider.id), if (referent == null) ReferenceNotSupported.NO_PREVIOUS else ReferenceNotSupported.PREVIOUS)
         val refs =
             when {
                 attached.isNotEmpty() -> attached.map { it to "attached" }
@@ -356,11 +362,14 @@ constructor(
         val lock =
             if (attached.isEmpty()) null
             else AttributeLock.build(ExplicitAttributes.extract(userText), referenceBrief, roles, StoredScene(styled.clothing, styled.environment, styled.lighting, styled.time), "", strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.STRONG)
+        val base =
+            if (keepSubject) "${prompt.trimEnd()}\nKeep the same person as in the reference image (face, identity, build); change only what this request asks.".trim()
+            else prompt
         val locked =
-            if (lock == null || lock.isEmpty) prompt
+            if (lock == null || lock.isEmpty) base
             else
                 buildString {
-                    append(prompt.trimEnd())
+                    append(base.trimEnd())
                     append("\nMatch the attached reference: ").append(lock.preserveList().joinToString("; ")).append('.')
                     if (lock.avoid.isNotEmpty()) append(" Do not show: ").append(lock.avoid.joinToString(", ")).append('.')
                     if (fidelityMode == FidelityMode.STRICT) append(" Follow the request and the reference literally.")

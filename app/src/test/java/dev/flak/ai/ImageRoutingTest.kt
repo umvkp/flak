@@ -1,7 +1,5 @@
 package dev.flak.ai
 
-import dev.flak.ai.domain.visual.referenceInput
-
 import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -220,6 +218,51 @@ class ImageRoutingTest {
         val body = imageBodies().single()
         assertEquals(entry.id, body.getString("model"))
         assertTrue("the character's face goes with it", faceDataUri() in references(body) || body.toString().contains(faceDataUri().take(60)))
+    }
+
+    // ---- 10 (device FAIL dev.10): "цю саму дівчину, але…" keeps the person through the previous image ----
+
+    private fun mainChat(imageModel: String): Conversation =
+        runBlocking { Conversation.main().copy(chatConfig = ChatConfig(imageModel = imageModel).toJson()).also { dao.save(it) } }
+
+    @Test
+    fun t10_sameSubjectFollowUpSendsThePreviousImageAsTheReference() {
+        val c = mainChat("or|x-ai/grok-imagine-image-quality")
+        val first = send(c, "згенеруй дівчину")
+        assertEquals(1, JSONArray(first.images).length())
+        val firstBody = imageBodies().single()
+        assertTrue("the first picture has no reference", references(firstBody).isEmpty())
+        val next = send(c, "згенеруй цю саму дівчину але світле волосся на кухні")
+        assertEquals(1, JSONArray(next.images).length())
+        val body = imageBodies().last()
+        val refs = references(body)
+        assertEquals("the previous picture is the input", 1, refs.size)
+        val previousFile = java.io.File(JSONArray(first.images).getString(0).substringAfter('|'))
+        val previousUri = dev.flak.ai.network.encodeAttachment("image/png|${previousFile.absolutePath}")
+        assertEquals("exactly the previous picture's bytes", previousUri, refs.single())
+        val prompt = body.getString("prompt")
+        assertTrue(prompt, prompt.contains("Keep the same person as in the reference image"))
+        assertTrue("the requested change is there: $prompt", prompt.contains("kitchen", true) || prompt.contains("кух", true))
+        val v = JSONObject(next.meta).getJSONObject("visual")
+        assertEquals("previous image", v.getString("referent"))
+        assertTrue(ImageIntent.of(v.getString("intent")).isFollowUp)
+    }
+
+    @Test
+    fun t10b_sameSubjectOnARouteWithoutImageInputGeneratesNothingAndOffersACompatibleModel() {
+        val c = mainChat("or|x-ai/grok-imagine-image-quality")
+        send(c, "згенеруй дівчину")
+        // The user switches this chat to a model that cannot take an input image.
+        runBlocking { dao.save(dao.conversation(c.id)!!.let { it.copy(chatConfig = it.config.copy(imageModel = "or|inclusionai/ming-image-0.1-design").toJson()) }) }
+        val before = imageBodies().size
+        val next = send(c, "згенеруй цю саму дівчину але світле волосся на кухні")
+        assertEquals("no other person is generated silently", before, imageBodies().size)
+        assertEquals("[]", next.images)
+        val f = failure(next)
+        assertEquals("REFERENCE_NOT_SUPPORTED", f.getString("imageKind"))
+        val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
+        assertEquals("Ця модель не може взяти попереднє фото за основу", view.title)
+        assertTrue("a compatible model is offered", f.optString("suggestedModel").isNotBlank())
     }
 
     // ---- 3: parameters only where supported; explicit unsupported → actionable error ----
