@@ -1,0 +1,624 @@
+package dev.flak.ai.network
+
+import dev.flak.ai.data.*
+import dev.flak.ai.data.Credentials
+import dev.flak.ai.domain.*
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.*
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.*
+
+/** Lists models with normalized capability metadata. */
+interface ModelDiscoveryProvider {
+    suspend fun models(config: ProviderEntity): List<CatalogModel>
+}
+
+/** Streams chat completions as normalized [StreamEvent]s. */
+interface ChatProvider {
+    fun chat(config: ProviderEntity, request: ChatRequest): Flow<StreamEvent>
+}
+
+/** Tool calling is decided per model; providers without it never receive a tool schema. */
+interface ToolCapableProvider {
+    fun supportsTools(config: ProviderEntity, model: ModelInfo?): Boolean =
+        model?.capabilities?.tools == true
+}
+
+data class ImageRequest(
+    val model: ModelInfo,
+    val prompt: String,
+    /** data: URLs or HTTPS URLs. */
+    val references: List<String> = emptyList(),
+    /** Typed, capability-checked parameters (aspect_ratio, n, seed, …). */
+    val parameters: JSONObject = JSONObject(),
+    val rawParameters: String = "{}",
+)
+
+data class ImageResult(
+    /** data: URLs or HTTPS URLs as returned by the provider. */
+    val images: List<Pair<String, String>>,
+    val usage: JSONObject?,
+    val text: String = "",
+)
+
+interface ImageProvider {
+    suspend fun generateImages(config: ProviderEntity, request: ImageRequest): ImageResult
+}
+
+interface EmbeddingProvider {
+    suspend fun embed(config: ProviderEntity, model: String, inputs: List<String>): List<FloatArray>
+}
+
+interface AiProvider :
+    ModelDiscoveryProvider, ChatProvider, ImageProvider, EmbeddingProvider, ToolCapableProvider {
+    /** Convenience for callers that only need text streaming with raw parameters. */
+    fun stream(
+        config: ProviderEntity,
+        model: String,
+        messages: JSONArray,
+        parameters: String = "{}",
+        tools: List<ToolSpec> = emptyList(),
+    ): Flow<StreamEvent> =
+        chat(config, ChatRequest(model, messages, tools, rawParameters = parameters))
+}
+
+data class Inspection(
+    val provider: String,
+    val model: String,
+    val endpoint: String,
+    val method: String,
+    val status: Int,
+    val duration: Long,
+    val requestHeaders: String,
+    val request: String,
+    val responseHeaders: String,
+    val response: String,
+    val time: Long = System.currentTimeMillis(),
+)
+
+enum class ConnectionStatus(val label: String) {
+    Connected("Connected"),
+    InvalidKey("Invalid API key"),
+    NetworkError("Network error"),
+    RateLimited("Rate limited"),
+    Unsupported("Unsupported endpoint"),
+    Failed("Error"),
+}
+
+data class ConnectionResult(val status: ConnectionStatus, val models: Int, val detail: String)
+
+fun dialect(p: ProviderEntity) = Dialect.of(p.protocol, p.baseUrl)
+
+@Singleton
+class ProviderClient
+@Inject
+constructor(private val credentials: Credentials, private val http: OkHttpClient) : AiProvider {
+    private val _inspections = MutableStateFlow<List<Inspection>>(emptyList())
+    val inspections = _inspections.asStateFlow()
+
+    fun clearInspections() {
+        _inspections.value = emptyList()
+    }
+
+    private fun url(p: ProviderEntity, path: String): String {
+        val url =
+            if (path.startsWith("https://")) path
+            else p.baseUrl.trimEnd('/') + "/" + path.trimStart('/')
+        require(url.startsWith("https://")) { "HTTPS endpoint required" }
+        return url
+    }
+
+    private fun headers(p: ProviderEntity, b: Request.Builder) {
+        val key = credentials.get(p.id)
+        if (p.protocol == "ANTHROPIC") {
+            if (key.isNotBlank()) b.header("x-api-key", key)
+            b.header("anthropic-version", "2023-06-01")
+        } else if (key.isNotBlank()) b.header("Authorization", "Bearer $key")
+        if (p.organization.isNotBlank()) b.header("OpenAI-Organization", p.organization)
+        if (p.project.isNotBlank()) b.header("OpenAI-Project", p.project)
+        if (p.baseUrl.contains("openrouter.ai")) {
+            // Optional attribution headers; they identify the app, not the user.
+            b.header("X-Title", "FlaK")
+        }
+        val custom = JSONObject(credentials.get(p.id + ".headers").ifBlank { "{}" })
+        custom.keys().forEach { name ->
+            require(!name.equals("Host", true) && !name.equals("Content-Length", true)) {
+                "Header $name is managed by the HTTP stack"
+            }
+            b.header(name, custom.getString(name))
+        }
+    }
+
+    private fun request(p: ProviderEntity, path: String, body: JSONObject? = null): Request {
+        val b = Request.Builder().url(url(p, path))
+        headers(p, b)
+        if (body != null) b.post(body.toString().toRequestBody("application/json".toMediaType()))
+        return b.build()
+    }
+
+    private fun secrets(p: ProviderEntity): List<String> {
+        val headers = JSONObject(credentials.get(p.id + ".headers").ifBlank { "{}" })
+        return listOf(credentials.get(p.id)) +
+            headers.keys().asSequence().map { headers.optString(it) }.toList()
+    }
+
+    private fun safe(p: ProviderEntity, text: String): String = redact(text, secrets(p))
+
+    private fun inspect(
+        p: ProviderEntity,
+        req: Request,
+        body: String,
+        status: Int,
+        responseHeaders: Headers?,
+        response: String,
+        start: Long,
+        model: String = "",
+    ) {
+        if (!dev.flak.ai.BuildConfig.DEBUG) return
+        fun show(headers: Headers) =
+            headers.names().joinToString("\n") { name -> "$name: ${redactHeader(name, headers[name].orEmpty())}" }
+        val entry =
+            Inspection(
+                provider = p.name,
+                model = model,
+                endpoint = req.url.toString(),
+                method = req.method,
+                status = status,
+                duration = System.currentTimeMillis() - start,
+                requestHeaders = show(req.headers),
+                request = safe(p, body.take(40000)),
+                responseHeaders = responseHeaders?.let(::show).orEmpty(),
+                response = safe(p, response.take(40000)),
+            )
+        _inspections.update { (listOf(entry) + it).take(50) }
+    }
+
+    private fun failure(p: ProviderEntity, req: Request, res: Response, raw: String) =
+        ApiFailure(
+            errorKind(res.code, raw),
+            safe(p, raw),
+            res.code,
+            req.url.toString(),
+            res.header("x-request-id") ?: res.header("request-id") ?: res.header("cf-ray").orEmpty(),
+            p.name,
+        )
+
+    @OptIn(InternalCoroutinesApi::class)
+    private suspend fun execute(p: ProviderEntity, req: Request, bodyText: String, model: String = ""): String =
+        withContext(Dispatchers.IO) {
+            val start = System.currentTimeMillis()
+            val call = http.newCall(req)
+            val handle =
+                currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) {
+                    if (it != null) call.cancel()
+                }
+            try {
+                call.execute().use { res ->
+                    val raw = res.body?.string().orEmpty()
+                    inspect(p, req, bodyText, res.code, res.headers, raw, start, model)
+                    if (!res.isSuccessful) throw failure(p, req, res, raw)
+                    raw
+                }
+            } catch (e: IOException) {
+                if (!currentCoroutineContext().isActive) throw CancellationException("Cancelled")
+                inspect(p, req, bodyText, 0, null, "${e.javaClass.simpleName}: ${e.message}", start, model)
+                throw e
+            } finally {
+                handle.dispose()
+            }
+        }
+
+    /** A 2xx body that is not JSON is a provider error with the raw body kept for diagnostics. */
+    private fun jsonBody(raw: String, p: ProviderEntity, path: String): JSONObject =
+        try {
+            JSONObject(raw)
+        } catch (e: org.json.JSONException) {
+            throw ApiFailure("ProviderError", "Provider returned a non-JSON response: ${raw.take(2000)}", endpoint = path, provider = p.name)
+        }
+
+    private suspend fun get(p: ProviderEntity, path: String): JSONObject {
+        val req = request(p, path)
+        return jsonBody(execute(p, req, ""), p, path)
+    }
+
+    private suspend fun post(p: ProviderEntity, path: String, body: JSONObject, model: String = ""): JSONObject {
+        val req = request(p, path, body)
+        return jsonBody(execute(p, req, body.toString(), model), p, path)
+    }
+
+    override suspend fun models(config: ProviderEntity): List<CatalogModel> {
+        val openRouter = config.baseUrl.contains("openrouter.ai")
+        // OpenRouter lists models without a key; /key proves the key itself is valid.
+        if (openRouter) get(config, "key")
+        val result = get(config, config.modelsPath)
+        val all = result.optJSONArray("data") ?: result.optJSONArray("models") ?: JSONArray()
+        val models =
+            (0 until all.length()).map { all.getJSONObject(it) }
+                .map { o ->
+                    if (openRouter) o.put("_api", "chat")
+                    normalizeModel(o)
+                }
+                .toMutableList()
+        if (openRouter) {
+            suspend fun extra(path: String, api: String) =
+                runCatching { get(config, path).optJSONArray("data") ?: JSONArray() }
+                    .getOrElse { if (it is CancellationException) throw it else JSONArray() }
+                    .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it).put("_api", api) } }
+            val images = extra("images/models", "images").map { normalizeModel(it, true) }
+            val embeddings = extra("embeddings/models", "embeddings").map { normalizeModel(it) }
+            val ids = (images + embeddings).map { it.id }.toSet()
+            models.removeAll { it.id in ids && ModelInfo.parse(it.raw).outputModalities.none { m -> m == "text" } }
+            models += images
+            models += embeddings.filter { e -> models.none { it.id == e.id } }
+        }
+        return models.distinctBy { it.id }
+    }
+
+    suspend fun testConnection(config: ProviderEntity): ConnectionResult =
+        try {
+            val count = models(config).size
+            ConnectionResult(ConnectionStatus.Connected, count, "$count models")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val n = e.normalized(config.name)
+            val status =
+                when (n.kind) {
+                    ErrorKind.Unauthorized -> ConnectionStatus.InvalidKey
+                    ErrorKind.NetworkError,
+                    ErrorKind.Timeout -> ConnectionStatus.NetworkError
+                    ErrorKind.RateLimited -> ConnectionStatus.RateLimited
+                    ErrorKind.UnsupportedFeature -> ConnectionStatus.Unsupported
+                    else -> ConnectionStatus.Failed
+                }
+            ConnectionResult(status, 0, n.message)
+        }
+
+    override fun chat(config: ProviderEntity, request: ChatRequest): Flow<StreamEvent> =
+        callbackFlow {
+                val dialect = dialect(config)
+                val body = buildChatBody(dialect, request)
+                val req = request(config, config.chatPath, body)
+                // Transport stages go to the engine right when OkHttp reports them (connection set
+                // up, request sent, headers, first byte), independently of any model output.
+                val call = http.newBuilder().eventListener(NetworkStages { trySend(StreamEvent.Network(it)) }).build().newCall(req)
+                val start = System.currentTimeMillis()
+                var firstByte = false
+                fun activity() {
+                    if (!firstByte) {
+                        firstByte = true
+                        trySend(StreamEvent.Network(NetStage.FIRST_BYTE))
+                    }
+                }
+                call.enqueue(
+                    object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            inspect(config, req, body.toString(), 0, null, "${e.javaClass.simpleName}: ${e.message}", start, request.model)
+                            close(e)
+                        }
+
+                        override fun onResponse(call: Call, response: Response) {
+                            response.use { res ->
+                                val diagnostic = StringBuilder()
+                                try {
+                                    if (!res.isSuccessful) {
+                                        val raw = res.body?.string().orEmpty()
+                                        inspect(config, req, body.toString(), res.code, res.headers, raw, start, request.model)
+                                        throw failure(config, req, res, raw)
+                                    }
+                                    val parser = StreamParser(dialect)
+                                    val contentType = res.header("Content-Type").orEmpty()
+                                    if (!request.stream || contentType.contains("application/json")) {
+                                        // Non-streaming response (or a provider ignoring stream=true).
+                                        val raw = res.body?.string().orEmpty()
+                                        activity()
+                                        diagnostic.append(raw.take(20000))
+                                        parser.accept(raw).forEach { trySend(it) }
+                                    } else {
+                                        readSse(res.body!!.charStream().buffered(), onLine = { activity() }) { raw ->
+                                            if (diagnostic.length < 30000) diagnostic.append(raw).append('\n')
+                                            parser.accept(raw).forEach { trySend(it) }
+                                        }
+                                        if (!parser.finished)
+                                            throw ApiFailure(
+                                                "NetworkError",
+                                                "Stream ended before completion",
+                                                res.code,
+                                                req.url.toString(),
+                                                provider = config.name,
+                                            )
+                                    }
+                                    inspect(config, req, body.toString(), res.code, res.headers, diagnostic.toString(), start, request.model)
+                                    parser.finish().forEach { trySend(it) }
+                                    close()
+                                } catch (e: ApiFailure) {
+                                    if (e.provider.isBlank())
+                                        close(ApiFailure(e.kind, safe(config, e.raw), e.status ?: res.code, req.url.toString(), e.requestId, config.name))
+                                    else close(e)
+                                } catch (e: Exception) {
+                                    if (diagnostic.isNotEmpty())
+                                        inspect(config, req, body.toString(), res.code, res.headers, diagnostic.toString(), start, request.model)
+                                    close(e)
+                                }
+                            }
+                        }
+                    }
+                )
+                awaitClose { call.cancel() }
+            }
+            .buffer(kotlinx.coroutines.channels.Channel.UNLIMITED)
+
+    /**
+     * How reference images travel for [info] on [config] — must mirror [generateImages]: chat image
+     * models get `image_url` content parts, OpenRouter's images API `input_references` (data URIs),
+     * other image APIs a multipart `/images/edits` upload.
+     */
+    fun transport(config: ProviderEntity, info: ModelInfo, references: Int): String =
+        when {
+            references == 0 -> "none"
+            info.api == ModelApi.CHAT -> "image_url"
+            config.baseUrl.contains("openrouter.ai") -> "input_references"
+            else -> "multipart"
+        }
+
+    override suspend fun generateImages(config: ProviderEntity, request: ImageRequest): ImageResult {
+        val info = request.model
+        val params = JSONObject(request.parameters.toString())
+        mergeParameters(params, request.rawParameters, info.capabilities.parameters.takeIf { it.isNotEmpty() }?.plus(setOf("provider", "size", "image_size")))
+        return when {
+            info.api == ModelApi.CHAT -> chatImages(config, request, params)
+            config.baseUrl.contains("openrouter.ai") -> {
+                val body = JSONObject().put("model", info.id).put("prompt", request.prompt)
+                if (request.references.isNotEmpty())
+                    body.put(
+                        "input_references",
+                        JSONArray(
+                            request.references.map {
+                                JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", it))
+                            }
+                        ),
+                    )
+                params.keys().forEach { body.put(it, params.get(it)) }
+                parseImages(post(config, config.imagePath, body, info.id))
+            }
+            request.references.isNotEmpty() -> editImages(config, request, params)
+            else -> {
+                val body = JSONObject().put("model", info.id).put("prompt", request.prompt)
+                params.keys().forEach { body.put(it, params.get(it)) }
+                parseImages(post(config, config.imagePath, body, info.id))
+            }
+        }
+    }
+
+    private fun parseImages(result: JSONObject): ImageResult {
+        val data = result.optJSONArray("data") ?: JSONArray()
+        val images =
+            (0 until data.length()).map { data.getJSONObject(it) }.mapNotNull { item ->
+                val b64 = item.optString("b64_json")
+                val mime = item.optString("media_type").ifBlank { item.optString("mime_type") }.ifBlank { "image/png" }
+                when {
+                    b64.isNotBlank() -> mime to "data:$mime;base64,$b64"
+                    item.optString("url").isNotBlank() -> mime to item.optString("url")
+                    else -> null
+                }
+            }
+        if (images.isEmpty()) throw ApiFailure("ProviderError", "Provider returned no image bytes or URL: ${result.toString().take(2000)}")
+        return ImageResult(images, result.optJSONObject("usage"))
+    }
+
+    /** OpenAI-style multipart edits for providers whose image API takes files. */
+    private suspend fun editImages(config: ProviderEntity, request: ImageRequest, params: JSONObject): ImageResult {
+        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+        multipart.addFormDataPart("model", request.model.id)
+        multipart.addFormDataPart("prompt", request.prompt)
+        params.keys().forEach { multipart.addFormDataPart(it, params.get(it).toString()) }
+        request.references.forEachIndexed { index, ref ->
+            require(ref.startsWith("data:")) { "Reference images must be local for this provider" }
+            val mime = ref.substringAfter("data:").substringBefore(';')
+            val bytes = android.util.Base64.decode(ref.substringAfter(','), android.util.Base64.DEFAULT)
+            multipart.addFormDataPart(
+                if (request.references.size > 1) "image[]" else "image",
+                "reference-$index.${mime.substringAfter('/')}",
+                bytes.toRequestBody(mime.toMediaType()),
+            )
+        }
+        val path = config.imagePath.replace("generations", "edits").let { if (it == config.imagePath) "images/edits" else it }
+        val b = Request.Builder().url(url(config, path)).post(multipart.build())
+        headers(config, b)
+        val raw = execute(config, b.build(), "multipart: prompt + ${request.references.size} image(s)", request.model.id)
+        return parseImages(jsonBody(raw, config, path))
+    }
+
+    /** Chat models with image output (OpenRouter `modalities`). */
+    private suspend fun chatImages(config: ProviderEntity, request: ImageRequest, params: JSONObject): ImageResult {
+        val imageConfig = JSONObject()
+        listOf("aspect_ratio", "image_size").forEach { key ->
+            if (params.has(key)) imageConfig.put(key, params.remove(key))
+        }
+        params.optString("resolution").takeIf { it.isNotBlank() }?.let {
+            imageConfig.put("image_size", it)
+            params.remove("resolution")
+        }
+        val turns = listOf(Turn("user", request.prompt, request.references))
+        val chat =
+            ChatRequest(
+                request.model.id,
+                turnsJson(turns, false),
+                rawParameters = params.toString(),
+                stream = false,
+                imageOutput = true,
+                imageConfig = imageConfig,
+            )
+        val images = mutableListOf<Pair<String, String>>()
+        val text = StringBuilder()
+        var usage: JSONObject? = null
+        chat(config, chat).collect { event ->
+            when (event) {
+                is StreamEvent.Image ->
+                    images += (event.url.substringAfter("data:", "").substringBefore(';').ifBlank { "image/png" }) to event.url
+                is StreamEvent.Text -> text.append(event.value)
+                is StreamEvent.Usage -> usage = JSONObject(event.raw)
+                else -> Unit
+            }
+        }
+        if (images.isEmpty())
+            throw ApiFailure("UnsupportedFeature", "Model returned no image. Text: ${text.take(1500)}", provider = config.name)
+        return ImageResult(images, usage, text.toString())
+    }
+
+    override suspend fun embed(config: ProviderEntity, model: String, inputs: List<String>): List<FloatArray> {
+        if (config.protocol == "ANTHROPIC")
+            throw ApiFailure("UnsupportedFeature", "Anthropic API has no embeddings endpoint", provider = config.name)
+        val body = JSONObject().put("model", model).put("input", JSONArray(inputs))
+        val result = post(config, "embeddings", body, model)
+        val data = result.optJSONArray("data") ?: JSONArray()
+        return (0 until data.length())
+            .map { data.getJSONObject(it) }
+            .sortedBy { it.optInt("index") }
+            .map { item ->
+                val v = item.getJSONArray("embedding")
+                FloatArray(v.length()) { v.getDouble(it).toFloat() }
+            }
+            .also { require(it.size == inputs.size) { "Embedding count mismatch" } }
+    }
+}
+
+fun redactHeader(name: String, value: String): String =
+    if (name.equals("Content-Type", true) || name.equals("anthropic-version", true) ||
+        name.equals("X-Title", true) || name.equals("Accept", true))
+        value
+    else if (name.equals("Authorization", true) && value.contains(' '))
+        value.substringBefore(' ') + " ••••••••"
+    else "••••••••"
+
+/** Kept for compatibility; delegates to [ModelInfo]. */
+fun normalizeModel(o: JSONObject, image: Boolean = false): CatalogModel {
+    val info = ModelInfo.parse(o, image)
+    return CatalogModel(info.id, info.name, info.description, info.context, info.capabilities, o.toString())
+}
+
+/**
+ * Image attachment ("mime|path") → provider-ready `data:` URL with the image's REAL format.
+ *
+ * Never turns bytes into text: the result is always an image data URL for an image content part.
+ * The MIME type is taken from the bytes (a ".png" that is really WebP/JPEG is labelled correctly),
+ * formats providers do not all accept (HEIC, GIF, BMP…) and oversized images are re-encoded to
+ * JPEG/PNG with the long side ≤ [ImageInput.MAX_SIDE]. Results are cached per file version.
+ */
+fun encodeAttachment(value: String): String = ImageInput.dataUrl(value)
+
+object ImageInput {
+    const val MAX_SIDE = 2048
+    const val MAX_BYTES = 4 * 1024 * 1024
+    private val direct = setOf("image/png", "image/jpeg", "image/webp")
+
+    /** Real image type from magic bytes; null when the bytes are not a recognised image. */
+    fun sniff(head: ByteArray): String? {
+        fun at(i: Int, vararg b: Int) = head.size >= i + b.size && b.indices.all { head[i + it] == b[it].toByte() }
+        return when {
+            at(0, 0x89, 'P'.code, 'N'.code, 'G'.code) -> "image/png"
+            at(0, 0xFF, 0xD8, 0xFF) -> "image/jpeg"
+            at(0, 'R'.code, 'I'.code, 'F'.code, 'F'.code) && at(8, 'W'.code, 'E'.code, 'B'.code, 'P'.code) -> "image/webp"
+            at(0, 'G'.code, 'I'.code, 'F'.code, '8'.code) -> "image/gif"
+            at(0, 'B'.code, 'M'.code) -> "image/bmp"
+            at(4, 'f'.code, 't'.code, 'y'.code, 'p'.code) && (at(8, 'h'.code, 'e'.code, 'i'.code) || at(8, 'h'.code, 'e'.code, 'v'.code) || at(8, 'm'.code, 'i'.code, 'f'.code) || at(8, 'a'.code, 'v'.code, 'i'.code)) -> if (at(8, 'a'.code, 'v'.code, 'i'.code)) "image/avif" else "image/heic"
+            else -> null
+        }
+    }
+
+    data class Prepared(val mime: String, val bytes: ByteArray, val width: Int, val height: Int, val reencoded: Boolean)
+
+    fun prepare(file: java.io.File): Prepared {
+        require(file.isFile) { "Файл зображення відсутній" }
+        val head = file.inputStream().use { input -> ByteArray(16).also { input.read(it) } }
+        val real = sniff(head) ?: throw IllegalArgumentException("Файл «${file.name}» не є зображенням підтримуваного формату")
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        // Standard formats within limits go as they are (bytes untouched, real MIME).
+        if (real in direct && file.length() <= MAX_BYTES && maxOf(w, h) <= MAX_SIDE) return Prepared(real, file.readBytes(), w, h, false)
+        // Re-encode: unsupported format for some providers, too large, or dimensions unknown.
+        var sample = 1
+        while (maxOf(w, h) / (sample * 2) >= MAX_SIDE) sample *= 2
+        val decoded =
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                ?: throw IllegalArgumentException("Не вдалося прочитати зображення «${file.name}» ($real)")
+        val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(decoded.width, decoded.height))
+        val bitmap = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+        val png = bitmap.hasAlpha() && real == "image/png"
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        return Prepared(if (png) "image/png" else "image/jpeg", out.toByteArray(), bitmap.width, bitmap.height, true)
+    }
+
+    /** Re-encoded copies live on disk (keyed by file version), never as big strings in memory. */
+    private fun cached(file: java.io.File): Prepared {
+        val dir = java.io.File(System.getProperty("java.io.tmpdir") ?: ".", "flak-prepared").apply { mkdirs() }
+        val key = Integer.toHexString("${file.absolutePath}:${file.length()}:${file.lastModified()}".hashCode())
+        dir.listFiles { f -> f.name.startsWith("$key.") }?.firstOrNull()?.let { hit ->
+            return Prepared(if (hit.extension == "png") "image/png" else "image/jpeg", hit.readBytes(), 0, 0, true)
+        }
+        val p = prepare(file)
+        if (p.reencoded) runCatching { java.io.File(dir, "$key.${if (p.mime == "image/png") "png" else "jpg"}").writeBytes(p.bytes) }
+        return p
+    }
+
+    /**
+     * Encoded data URLs of recently used files (character references are sent with every photo):
+     * a file version is read and base64-encoded once, not on every request. Bounded by size.
+     */
+    private const val URL_CACHE_CHARS = 8_000_000
+    private val urls = LinkedHashMap<String, String>(16, 0.75f, true)
+    private var urlChars = 0L
+
+    fun dataUrl(value: String): String {
+        if (value.startsWith("data:") || value.startsWith("https://")) return value
+        val file = java.io.File(value.substringAfter('|'))
+        require(file.isFile) { "Файл вкладення відсутній" }
+        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        synchronized(urls) { urls[key]?.let { return it } }
+        val p = cached(file)
+        val url = "data:${p.mime};base64," + android.util.Base64.encodeToString(p.bytes, android.util.Base64.NO_WRAP)
+        if (url.length <= URL_CACHE_CHARS / 2)
+            synchronized(urls) {
+                if (urls.put(key, url) == null) urlChars += url.length
+                val it = urls.entries.iterator()
+                while (urlChars > URL_CACHE_CHARS && it.hasNext()) {
+                    val e = it.next()
+                    if (e.key == key) continue
+                    urlChars -= e.value.length
+                    it.remove()
+                }
+            }
+        return url
+    }
+}
+
+/** OkHttp call events → [NetStage]s (first occurrence of each stage per call). */
+class NetworkStages(private val emit: (NetStage) -> Unit) : okhttp3.EventListener() {
+    private val seen = java.util.EnumSet.noneOf(NetStage::class.java)
+
+    private fun once(stage: NetStage) {
+        synchronized(seen) { if (!seen.add(stage)) return }
+        emit(stage)
+    }
+
+    override fun callStart(call: Call) = once(NetStage.STARTED)
+
+    override fun dnsStart(call: Call, domainName: String) = once(NetStage.DNS_STARTED)
+
+    override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<java.net.InetAddress>) = once(NetStage.DNS_FINISHED)
+
+    override fun connectionAcquired(call: Call, connection: okhttp3.Connection) = once(NetStage.CONNECTED)
+
+    override fun requestBodyEnd(call: Call, byteCount: Long) = once(NetStage.SENT)
+
+    override fun responseHeadersEnd(call: Call, response: Response) = once(NetStage.HEADERS)
+}

@@ -1,0 +1,116 @@
+package dev.flak.ai
+
+import dev.flak.ai.data.ConversationType
+import dev.flak.ai.domain.visual.*
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Natural-language matrix for the multimodal router (context-dependent routing). */
+class VisualRouterTest {
+    private val main = RouterContext(ConversationType.MAIN)
+    private val mainAfterImage = RouterContext(ConversationType.MAIN, hasActiveImage = true, lastTurnWasImage = true, visualTopic = true)
+    private val mainVisualTalk = RouterContext(ConversationType.MAIN, visualTopic = true)
+    private val character = RouterContext(ConversationType.CHARACTER, characterName = "Yulia")
+    private val characterAfterPhoto = RouterContext(ConversationType.CHARACTER, characterName = "Yulia", hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true)
+
+    private fun intent(text: String, ctx: RouterContext) = MultimodalIntentRouter.route(text, ctx).intent
+
+    private fun direct(text: String, ctx: RouterContext) = MultimodalIntentRouter.route(text, ctx).direct
+
+    @Test
+    fun explicitRequestsGenerateWithoutAnyMode() {
+        listOf("намалюй кота астронавта", "створи мені логотип", "згенеруй фото заходу сонця над морем", "зроби картинку з драконом", "зроби ілюстрацію до казки", "зроби аватар у стилі аніме", "draw a cat astronaut").forEach {
+            assertEquals(it, ImageIntent.GENERATE_IMAGE, intent(it, main))
+            assertTrue(it, direct(it, main))
+        }
+        assertEquals(ImageIntent.GENERATE_IMAGE, intent("покажи як виглядатиме", mainVisualTalk))
+    }
+
+    @Test
+    fun questionsAboutImagesStayText() {
+        listOf("Розкажи, як зробити логотип", "що таке селфі?", "Як зробити гарне фото на телефон?", "How to draw a cat?", "поясни, що таке RAW фото").forEach {
+            assertEquals(it, ImageIntent.TEXT_RESPONSE, intent(it, main))
+        }
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("що таке селфі?", character))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("привіт, як справи?", characterAfterPhoto))
+    }
+
+    @Test
+    fun shortCommandAfterVisualDiscussionGenerates() {
+        assertEquals(ImageIntent.GENERATE_IMAGE, intent("зроби", mainVisualTalk))
+        assertTrue(direct("зроби його", mainVisualTalk))
+        // Without a visual topic "зроби" alone is not an image request.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("зроби", main))
+    }
+
+    @Test
+    fun followUpsContinueOrEditTheCurrentImage() {
+        listOf("ще одне", "ще", "з іншого ракурсу", "таке саме", "тепер ввечері").forEach { assertEquals(it, ImageIntent.CONTINUE_IMAGE, intent(it, mainAfterImage)) }
+        listOf("зроби фон трохи світлішим, більше нічого не змінюй", "прибери це", "залиш все, тільки вечір", "зроби його квадратним", "а тепер без тексту").forEach { assertEquals(it, ImageIntent.EDIT_IMAGE, intent(it, mainAfterImage)) }
+        // No image in this chat: nothing to continue (no cross-chat inheritance).
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("ще одне", main))
+    }
+
+    @Test
+    fun characterChatPhotoRequestsAreOfTheCharacter() {
+        listOf("покажи фото", "зроби фото", "скинь фото", "селфі", "скинь селфі", "покажи себе", "покажи як ти п'єш каву", "зроби RAW фото", "фото raw дівчина та сама").forEach {
+            assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, character))
+            assertTrue(it, direct(it, character))
+        }
+        listOf("ще одне", "ще фото", "з іншого ракурсу").forEach { assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, characterAfterPhoto)) }
+        assertEquals(ImageIntent.CHARACTER_IMAGE_EDIT, intent("зміни тільки светр на білий", characterAfterPhoto))
+    }
+
+    @Test
+    fun genericImagesInCharacterChatDoNotUseTheCharacter() {
+        listOf("створи логотип для мого магазину", "намалюй постер для концерту").forEach { assertEquals(it, ImageIntent.GENERATE_IMAGE, intent(it, character)) }
+    }
+
+    @Test
+    fun sceneStatementIsNotAPhotoRequest() {
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("тепер ти вже вдома на дивані", characterAfterPhoto))
+    }
+
+    @Test
+    fun rawIsAStyleNotASubject() {
+        val r = MultimodalIntentRouter.route("зроби RAW фото", character)
+        assertEquals("RAW_PHONE", r.style)
+        assertEquals(ImageIntent.CHARACTER_PHOTO, r.intent)
+        assertEquals("RAW_PHONE", MultimodalIntentRouter.route("звичайне фото з телефону", character).style)
+    }
+
+    @Test
+    fun countAndSelfContainment() {
+        assertEquals(3, MultimodalIntentRouter.route("зроби три варіанти логотипу", main).count)
+        assertTrue(MultimodalIntentRouter.selfContained("намалюй кота астронавта на Місяці"))
+        assertFalse(MultimodalIntentRouter.selfContained("зроби його"))
+        assertFalse(MultimodalIntentRouter.selfContained("зроби логотип"))
+    }
+
+    @Test
+    fun imageModeForcesAnImageButKeepsTheSubjectRule() {
+        val forced = character.copy(forceImage = true)
+        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("фото raw дівчина та сама", forced))
+        assertEquals(ImageIntent.GENERATE_IMAGE, intent("логотип кав'ярні", forced))
+        assertEquals(ImageIntent.CONTINUE_IMAGE, intent("фото raw дівчина та сама", mainAfterImage.copy(forceImage = true)))
+    }
+
+    @Test
+    fun visualContextMergePreservesUnchangedFields() {
+        val cafe = VisualContext(subject = "woman", environment = "cafe by the window", action = "drinking coffee", clothing = "black shirt", lighting = "daylight")
+        val next = cafe.merge(VisualContext(action = "looking out of the window"))
+        assertEquals("cafe by the window", next.environment)
+        assertEquals("black shirt", next.clothing)
+        assertEquals("looking out of the window", next.action)
+        assertEquals("daylight", next.lighting)
+        val prompt = ImagePromptCompiler.compile(next, ImageIntent.CONTINUE_IMAGE, "gaze out of the window")
+        assertTrue(prompt.contains("change only: gaze out of the window"))
+    }
+
+    @Test
+    fun referentResolverPicksOrdinalFromLastBatch() {
+        val batch = listOf("image/png|/a.png", "image/png|/b.png", "image/png|/c.png")
+        assertEquals("image/png|/b.png", ImageReferentResolver.resolve("зроби ще як другий", "image/png|/a.png", batch))
+        assertEquals("image/png|/a.png", ImageReferentResolver.resolve("зроби ще", "image/png|/a.png", batch))
+    }
+}

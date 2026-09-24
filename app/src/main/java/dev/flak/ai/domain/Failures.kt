@@ -1,0 +1,205 @@
+package dev.flak.ai.domain
+
+/**
+ * One failure → one user-facing explanation. The operation (answer, image, …) is context; the
+ * category comes from the underlying cause, so a DNS failure during image generation is shown as
+ * "no connection", not as "image generation failed".
+ */
+enum class FailureCategory {
+    NO_CONNECTION,
+    DNS,
+    TIMEOUT,
+    TLS,
+    AUTH,
+    ACCESS_DENIED,
+    RATE_LIMIT,
+    MODEL_UNAVAILABLE,
+    UNSUPPORTED,
+    NO_IMAGE_MODEL,
+    /** The provider's own content rules refused the request (moderation / safety system). */
+    CONTENT_BLOCKED,
+    /** A parameter the request carried is not supported by the model / provider route. */
+    UNSUPPORTED_PARAMETER,
+    /** The character's reference photo cannot be sent to this image model. */
+    REFERENCE_NOT_SUPPORTED,
+    /** No provider route of the gateway can serve this request. */
+    NO_COMPATIBLE_PROVIDER,
+    CONTEXT_TOO_LONG,
+    INVALID_REQUEST,
+    SERVER,
+    CANCELLED,
+    INTERRUPTED,
+    UNKNOWN;
+
+    val network
+        get() = this == NO_CONNECTION || this == DNS || this == TIMEOUT || this == TLS
+}
+
+enum class FailureOperation(val label: String) {
+    ANSWER("Відповідь"),
+    IMAGE("Створення зображення"),
+}
+
+data class FailureView(
+    val category: FailureCategory,
+    val title: String,
+    val explanation: String,
+    val operation: FailureOperation,
+    val provider: String,
+    val host: String,
+    val typeLabel: String,
+    val technical: String,
+    val status: Int?,
+    val requestId: String,
+    /** Gateway the request went through when a downstream provider made the decision (e.g. OpenRouter). */
+    val gateway: String = "",
+    /** The downstream provider named by the gateway's error metadata (e.g. xAI, Black Forest Labs). */
+    val downstream: String = "",
+    /** Short reason ("Content policy", "Sexual/adult content policy", "Unsupported parameter"…). */
+    val reason: String = "",
+)
+
+/** Image failure classes shown in details (and used to decide what must not be retried automatically). */
+enum class ImageFailureKind {
+    UNSUPPORTED_PARAMETER,
+    NO_COMPATIBLE_PROVIDER,
+    REFERENCE_NOT_SUPPORTED,
+    CONTENT_POLICY,
+    PROVIDER_REJECTED,
+}
+
+/** Who decided: the gateway FlaK talked to and the provider behind it, when the error names one. */
+data class Attribution(val gateway: String?, val provider: String?, val reason: String)
+
+object FailurePresenter {
+    private val blocked =
+        Regex("(?i)(moderation|content[ _-]?polic|safety[ _-]?(system|filter|check|block)|blocked by|was blocked|flagged|prohibited[ _-]?content|image[ _-]?safety|finish_reason\"?\\s*:\\s*\"?(safety|content_filter)|content_filter|violat(es|ion|ing) (our|the) (policy|policies|usage)|responsible ai|not allowed by)")
+
+    /** The provider refused the request for its content rules (not a technical failure). */
+    fun isContentBlock(e: NormalizedError): Boolean = e.kind != ErrorKind.Cancelled && e.kind != ErrorKind.NetworkError && e.kind != ErrorKind.Timeout && blocked.containsMatchIn(e.raw + " " + e.message)
+
+    private val hostPattern = Regex("(?:host|hostname)\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+
+    private val unsupportedParameter = Regex("(?i)(support[s]? the requested parameter|unsupported parameter|does not support (the )?parameter|not supported parameter|unknown parameter|invalid parameter|${dev.flak.ai.domain.visual.ImageParameterUnsupported.MARKER})")
+    private val noProvider = Regex("(?i)(no (allowed )?(endpoints?|providers?)( found)?( for [^ ]+)? (that )?(support|can|match|available))")
+    private val blockedBy = Regex("(?i)^\\s*([A-Z][\\w .&-]{1,40}?) (blocked|rejected|refused|flagged) (this|the|your) (request|prompt|content|image)")
+
+    /** Class of an image failure, or null for transport/cancel/other failures. */
+    fun imageKind(e: NormalizedError): ImageFailureKind? {
+        val raw = e.raw + " " + e.message
+        return when {
+            e.kind == ErrorKind.Cancelled || e.kind == ErrorKind.Interrupted || e.kind == ErrorKind.NetworkError || e.kind == ErrorKind.Timeout -> null
+            raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.MESSAGE) || raw.contains("ReferenceNotSupported") -> ImageFailureKind.REFERENCE_NOT_SUPPORTED
+            isContentBlock(e) -> ImageFailureKind.CONTENT_POLICY
+            unsupportedParameter.containsMatchIn(raw) -> ImageFailureKind.UNSUPPORTED_PARAMETER
+            noProvider.containsMatchIn(raw) -> ImageFailureKind.NO_COMPATIBLE_PROVIDER
+            e.kind == ErrorKind.InvalidRequest || e.kind == ErrorKind.ProviderError || (e.status ?: 0) in 400..499 -> ImageFailureKind.PROVIDER_REJECTED
+            else -> null
+        }
+    }
+
+    /**
+     * Gateway → downstream provider → reason. OpenRouter names the provider that decided in
+     * `error.metadata.provider_name` and/or in the message ("xAI blocked this request…"); then the
+     * gateway is not blamed for the provider's decision.
+     */
+    fun attribution(e: NormalizedError): Attribution {
+        val meta = runCatching { org.json.JSONObject(e.raw).optJSONObject("error")?.optJSONObject("metadata") }.getOrNull()
+        val named = meta?.optString("provider_name")?.takeIf { it.isNotBlank() && it != "null" }
+        val text = listOf(e.message, providerMessage(e.raw), meta?.optString("raw").orEmpty()).filter { it.isNotBlank() }
+        val fromText = text.firstNotNullOfOrNull { t -> blockedBy.find(t)?.groupValues?.get(1)?.trim() }
+        val downstream = named ?: fromText
+        val gateway = e.provider.takeIf { it.isNotBlank() && downstream != null && !it.equals(downstream, true) }
+        val all = e.raw + " " + e.message
+        val reason =
+            when (imageKind(e)) {
+                ImageFailureKind.CONTENT_POLICY -> if (Regex("(?i)(sexual|adult|nsfw|nudity|explicit)").containsMatchIn(all)) "Sexual/adult content policy" else "Content policy"
+                ImageFailureKind.UNSUPPORTED_PARAMETER -> "Unsupported parameter"
+                ImageFailureKind.NO_COMPATIBLE_PROVIDER -> "No compatible provider"
+                ImageFailureKind.REFERENCE_NOT_SUPPORTED -> "Reference image not supported"
+                ImageFailureKind.PROVIDER_REJECTED -> "Provider rejected the request"
+                null -> ""
+            }
+        return Attribution(gateway, downstream, reason)
+    }
+
+    fun category(e: NormalizedError, noImageModel: Boolean = false): FailureCategory {
+        val raw = (e.raw + " " + e.message)
+        return when {
+            noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
+            e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
+            e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
+            raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.MESSAGE) -> FailureCategory.REFERENCE_NOT_SUPPORTED
+            isContentBlock(e) -> FailureCategory.CONTENT_BLOCKED
+            unsupportedParameter.containsMatchIn(raw) -> FailureCategory.UNSUPPORTED_PARAMETER
+            noProvider.containsMatchIn(raw) -> FailureCategory.NO_COMPATIBLE_PROVIDER
+            raw.contains("UnknownHostException") || raw.contains("Unable to resolve host", true) || raw.contains("No address associated", true) -> FailureCategory.DNS
+            raw.contains("SSLException") || raw.contains("SSLHandshake") || raw.contains("CertPath") -> FailureCategory.TLS
+            e.kind == ErrorKind.Timeout -> FailureCategory.TIMEOUT
+            e.kind == ErrorKind.NetworkError -> FailureCategory.NO_CONNECTION
+            e.status == 403 -> FailureCategory.ACCESS_DENIED
+            e.kind == ErrorKind.Unauthorized -> FailureCategory.AUTH
+            e.kind == ErrorKind.RateLimited -> FailureCategory.RATE_LIMIT
+            e.kind == ErrorKind.ContextLengthExceeded -> FailureCategory.CONTEXT_TOO_LONG
+            raw.contains("не приймає зображення") || e.kind == ErrorKind.UnsupportedFeature -> FailureCategory.UNSUPPORTED
+            e.status == 404 || Regex("(?i)(model[^.]{0,40}(not found|does not exist|unavailable|not available)|no endpoints found)").containsMatchIn(raw) -> FailureCategory.MODEL_UNAVAILABLE
+            e.kind == ErrorKind.ServerError || (e.status ?: 0) >= 500 -> FailureCategory.SERVER
+            e.kind == ErrorKind.InvalidRequest || e.kind == ErrorKind.ProviderError -> FailureCategory.INVALID_REQUEST
+            else -> FailureCategory.UNKNOWN
+        }
+    }
+
+    fun host(e: NormalizedError): String =
+        hostPattern.find(e.raw + " " + e.message)?.groupValues?.get(1)
+            ?: runCatching { java.net.URI(e.endpoint).host }.getOrNull().orEmpty()
+
+    fun present(e: NormalizedError, operation: FailureOperation, noImageModel: Boolean = false, adaptationTried: Boolean = false): FailureView {
+        val c = category(e, noImageModel)
+        val provider = e.provider.ifBlank { "провайдером" }
+        val who = e.provider.ifBlank { "Провайдер" }
+        val host = host(e)
+        val (title, explanation) =
+            when (c) {
+                FailureCategory.NO_CONNECTION, FailureCategory.DNS ->
+                    "Немає з’єднання з $provider" to "Не вдалося підключитися до ${host.ifBlank { "сервера" }}. Перевірте інтернет або спробуйте ще раз."
+                FailureCategory.TIMEOUT -> "$who не відповідає" to "Час очікування вичерпано. Спробуйте ще раз."
+                FailureCategory.TLS -> "Не вдалося встановити захищене з’єднання" to "Перевірте мережу (VPN, проксі, Wi‑Fi з авторизацією) і спробуйте ще раз."
+                FailureCategory.AUTH -> "Недійсний API-ключ" to "$who відхилив ключ. Перевірте його в Налаштування → Провайдери."
+                FailureCategory.ACCESS_DENIED -> "Доступ заборонено" to "$who не дозволяє цей запит для вашого ключа або моделі."
+                FailureCategory.RATE_LIMIT -> "Перевищено ліміт запитів" to "$who тимчасово обмежив запити. Зачекайте трохи й повторіть."
+                FailureCategory.MODEL_UNAVAILABLE -> "Модель недоступна" to "$who не може виконати запит цією моделлю. Оберіть іншу модель."
+                FailureCategory.UNSUPPORTED -> "Модель цього не підтримує" to e.message.take(200)
+                FailureCategory.NO_IMAGE_MODEL -> "Модель генерації зображень недоступна" to "Оберіть модель зображень і повторіть."
+                FailureCategory.CONTENT_BLOCKED ->
+                    // The model/provider behind the gateway decided; FlaK does not retry or rephrase it.
+                    "Модель відхилила запит через правила контенту" to
+                        (if (adaptationTried) "Нейтральніше формулювання теж відхилено. Змініть запит." else "Запит не повторюється автоматично. Змініть запит або оберіть іншу модель.")
+                FailureCategory.UNSUPPORTED_PARAMETER ->
+                    "Модель не підтримує параметри запиту" to
+                        (if (e.message.contains(dev.flak.ai.domain.visual.ImageParameterUnsupported.MARKER)) e.message.take(200) else "FlaK більше не надсилатиме цій моделі ці параметри за замовчуванням — натисніть «Повторити». ${e.message.lineSequence().firstOrNull().orEmpty().take(160)}".trim())
+                FailureCategory.REFERENCE_NOT_SUPPORTED -> "Ця модель не підтримує референс-фото персонажа" to "Оберіть сумісну модель."
+                FailureCategory.NO_COMPATIBLE_PROVIDER -> "Немає сумісного провайдера для цієї моделі" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+                FailureCategory.CONTEXT_TOO_LONG -> "Контекст завеликий для моделі" to "Скоротіть розмову або оберіть модель із більшим контекстом."
+                FailureCategory.SERVER -> "Помилка сервера $provider" to "Провайдер повернув помилку${e.status?.let { " $it" } ?: ""}. Спробуйте пізніше."
+                FailureCategory.INVALID_REQUEST -> "$who відхилив запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+                FailureCategory.CANCELLED -> (if (operation == FailureOperation.IMAGE) "Створення зображення зупинено" else "Генерацію зупинено") to ""
+                FailureCategory.INTERRUPTED -> "Генерацію перервано" to "FlaK було закрито до завершення, результат не отримано. Повторіть запит."
+                FailureCategory.UNKNOWN -> "Не вдалося виконати запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+            }
+        val typeLabel =
+            when (c) {
+                FailureCategory.DNS -> "DNS resolution failure"
+                FailureCategory.NO_CONNECTION -> "Connection failed"
+                FailureCategory.TIMEOUT -> "Timeout"
+                FailureCategory.TLS -> "TLS/SSL failure"
+                FailureCategory.INTERRUPTED -> "Interrupted (app process ended)"
+                FailureCategory.CONTENT_BLOCKED -> "Provider content policy"
+                FailureCategory.UNSUPPORTED_PARAMETER -> "Unsupported parameter"
+                FailureCategory.REFERENCE_NOT_SUPPORTED -> "Reference image not supported"
+                FailureCategory.NO_COMPATIBLE_PROVIDER -> "No compatible provider"
+                else -> e.kind.name
+            }
+        val who2 = if (operation == FailureOperation.IMAGE || c == FailureCategory.CONTENT_BLOCKED) attribution(e) else Attribution(null, null, "")
+        return FailureView(c, title, explanation, operation, e.provider, host, typeLabel, e.raw.ifBlank { e.message }, e.status, e.requestId, gateway = who2.gateway.orEmpty(), downstream = who2.provider.orEmpty(), reason = who2.reason)
+    }
+}

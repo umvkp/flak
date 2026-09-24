@@ -1,0 +1,409 @@
+package dev.flak.ai.domain.background
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import dev.flak.ai.BuildConfig
+import dev.flak.ai.MainActivity
+import dev.flak.ai.R
+import dev.flak.ai.data.GenerationJob
+import dev.flak.ai.data.GenerationJobDao
+import dev.flak.ai.data.JobState
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.FailureOperation
+import dev.flak.ai.domain.FailurePresenter
+import dev.flak.ai.domain.NormalizedError
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/**
+ * Debug-only lifecycle trail of generation jobs (logcat tag "FlaK/Job"). Ids, states, provider and
+ * model names only — never keys, prompts, base64 or file content.
+ */
+object JobLog {
+    const val TAG = "FlaK/Job"
+    val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    fun event(name: String, jobId: String = "", detail: String = "") {
+        if (!BuildConfig.DEBUG) return
+        val line = listOf(name, jobId.takeIf { it.isNotBlank() }?.let { "job=$it" }, detail.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" ")
+        events += line
+        if (events.size > 500) events.removeAt(0)
+        runCatching { android.util.Log.d(TAG, line) }
+    }
+}
+
+/**
+ * Whether any FlaK activity is started (visible). Driven by [MainActivity]'s onStart/onStop, so it
+ * reflects what the user actually sees; used for the notification policy (foreground → in-app
+ * state only, background → system notification).
+ */
+@Singleton
+class AppVisibility @Inject constructor() {
+    private val started = AtomicInteger(0)
+    private val _visible = MutableStateFlow(false)
+    val visible: StateFlow<Boolean> = _visible.asStateFlow()
+
+    fun started() {
+        if (started.incrementAndGet() == 1) {
+            _visible.value = true
+            JobLog.event("APP_FOREGROUND")
+        }
+    }
+
+    fun stopped() {
+        if (started.decrementAndGet() <= 0) {
+            started.set(0)
+            _visible.value = false
+            JobLog.event("APP_BACKGROUND")
+        }
+    }
+}
+
+/** A running request as the ongoing notification shows it (in memory; the DB row is the record). */
+data class RunningJob(val id: String, val conversationId: String, val kind: String, val provider: String, val model: String, val status: String = "")
+
+/**
+ * Keeps generation alive and visible outside the chat screen:
+ * - the request runs in [ChatEngine]'s application scope (not a ViewModel/Activity/Composable);
+ * - while anything runs, [GenerationService] holds a dataSync foreground service with an ongoing
+ *   notification, started at the moment the user starts the request (while FlaK is visible);
+ * - when a request ends while FlaK is in the background, one result notification is posted.
+ */
+@Singleton
+class GenerationRuntime
+@Inject
+constructor(
+    @ApplicationContext private val context: Context,
+    private val visibility: AppVisibility,
+    private val jobs: GenerationJobDao,
+) {
+    private val _running = MutableStateFlow<Map<String, RunningJob>>(emptyMap())
+    val running: StateFlow<Map<String, RunningJob>> = _running.asStateFlow()
+
+    /** Registers the request and starts foreground execution (call from the user's action). */
+    fun begin(job: RunningJob) {
+        _running.update { it + (job.id to job) }
+        JobLog.event("JOB_STARTED", job.id, "kind=${job.kind} provider=${job.provider} model=${job.model} visible=${visibility.visible.value}")
+        startService()
+    }
+
+    fun update(id: String, transform: (RunningJob) -> RunningJob) {
+        _running.update { map -> map[id]?.let { map + (id to transform(it)) } ?: map }
+    }
+
+    fun end(id: String) {
+        _running.update { it - id }
+    }
+
+    private fun startService() {
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, GenerationService::class.java))
+        } catch (e: Exception) {
+            // Background-start limits: the request still runs in the app process, just without the
+            // foreground guarantee. Logged so lifecycle problems are distinguishable from network ones.
+            JobLog.event("SERVICE_START_REFUSED", detail = e.javaClass.simpleName)
+        }
+    }
+
+    fun notificationsAllowed(): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+    /**
+     * Called once when a request reaches a terminal state. Foreground → nothing (the chat shows it).
+     * Background → exactly one notification per attempt (success or the single primary failure).
+     */
+    suspend fun finished(job: GenerationJob) {
+        end(job.id)
+        val state = job.jobState
+        when (state) {
+            JobState.COMPLETED -> JobLog.event("JOB_COMPLETED", job.id)
+            JobState.CANCELLED -> JobLog.event("JOB_CANCELLED", job.id)
+            else -> JobLog.event("JOB_FAILED", job.id, "state=${state.name} error=${runCatching { JSONObject(job.error).optString("kind") }.getOrDefault("")}")
+        }
+        if (state == JobState.CANCELLED || state == JobState.INTERRUPTED) {
+            Notifications.cancelResult(context, job.conversationId)
+            return
+        }
+        if (job.notified || visibility.visible.value) return
+        if (!notificationsAllowed()) {
+            JobLog.event("NOTIFICATION_SKIPPED", job.id, "permission")
+            return
+        }
+        Notifications.result(context, job)
+        jobs.save(job.copy(notified = true))
+        JobLog.event("NOTIFICATION_POSTED", job.id, "state=${state.name}")
+    }
+}
+
+object Notifications {
+    /** Ongoing progress of AI tasks (quiet). Research uses it too. */
+    const val TASKS = "ai_tasks"
+    /** Finished AI tasks while FlaK is in the background. */
+    const val RESULTS = "ai_results"
+    const val ONGOING_ID = 7_301
+    const val EXTRA_CONVERSATION = "dev.flak.ai.conversation"
+    const val EXTRA_MESSAGE = "dev.flak.ai.message"
+    const val ACTION_OPEN_CHAT = "dev.flak.ai.OPEN_CHAT"
+
+    /** Stable group key for every result notification, so Android collapses them in the shade. */
+    const val GROUP_AI_MESSAGES = "flak_ai_messages"
+    /** Fixed id of the single group-summary notification (distinct from ONGOING_ID and any result id). */
+    const val SUMMARY_ID = 7_399
+    /** Extra on a result notification carrying the one-line text shown for it in the group summary. */
+    private const val EXTRA_SUMMARY_LINE = "dev.flak.ai.summaryLine"
+
+    fun channels(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(NotificationChannel(TASKS, "Завдання ШІ, що виконуються", NotificationManager.IMPORTANCE_LOW).apply { description = "Генерація відповідей і зображень, поки FlaK згорнуто" })
+        manager.createNotificationChannel(NotificationChannel(RESULTS, "Готові результати", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Зображення чи відповідь готові, коли FlaK у фоні" })
+        // The old per-feature channel is replaced by the shared one above.
+        runCatching { manager.deleteNotificationChannel("research") }
+    }
+
+    /** One stable id per conversation: repeated answers in the same chat update this notification. */
+    fun resultId(conversationId: String) = 7_400 + (conversationId.hashCode() and 0x3FFFFFFF) % 1_000_000
+
+    fun openChat(context: Context, conversationId: String, messageId: String, requestCode: Int): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            requestCode,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_CHAT)
+                .putExtra(EXTRA_CONVERSATION, conversationId)
+                .putExtra(EXTRA_MESSAGE, messageId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    fun cancelIntent(context: Context, conversationId: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            conversationId.hashCode(),
+            Intent(context, GenerationActionReceiver::class.java).setAction(GenerationActionReceiver.ACTION_CANCEL).putExtra(EXTRA_CONVERSATION, conversationId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    fun ongoing(context: Context, jobs: Collection<RunningJob>): Notification {
+        channels(context)
+        val first = jobs.firstOrNull()
+        val image = jobs.any { it.kind == GenerationJob.KIND_IMAGE }
+        val title = if (image) "FlaK — Генерую зображення…" else "FlaK — Генерую відповідь…"
+        val text =
+            when {
+                first == null -> "Завершую…"
+                jobs.size > 1 -> "Завдань: ${jobs.size}"
+                else -> first.status.ifBlank { listOf(first.provider, first.model.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ") }
+            }
+        return NotificationCompat.Builder(context, TASKS)
+            .setSmallIcon(R.drawable.ic_luma)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setProgress(0, 0, true)
+            // Default behaviour: Android shows a dataSync service notification only after ~10 s, so
+            // quick answers in the foreground never flash a system notification; long ones do.
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
+            .apply {
+                if (first != null) {
+                    setContentIntent(openChat(context, first.conversationId, "", first.conversationId.hashCode()))
+                    addAction(0, "Скасувати", cancelIntent(context, first.conversationId))
+                }
+            }
+            .build()
+    }
+
+    fun result(context: Context, job: GenerationJob) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        channels(context)
+        val image = job.kind == GenerationJob.KIND_IMAGE
+        val ok = job.jobState == JobState.COMPLETED
+        val title =
+            when {
+                ok && image -> "Зображення готове"
+                ok -> "Відповідь готова"
+                image -> "Не вдалося створити зображення"
+                else -> "Не вдалося отримати відповідь"
+            }
+        // One root cause → one line (e.g. "Немає з’єднання з OpenRouter"), no raw exception text.
+        val text =
+            if (ok) "Натисніть, щоб відкрити чат"
+            else NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull())?.let { FailurePresenter.present(it, if (image) FailureOperation.IMAGE else FailureOperation.ANSWER).title } ?: "Натисніть, щоб переглянути"
+        val id = resultId(job.conversationId)
+        // Names the conversation in the group summary without a DB lookup here (job.prompt is
+        // already the short user request that started it).
+        val summaryLine = job.prompt.trim().ifBlank { title }.let { if (it.length > 60) it.take(57) + "…" else it }
+        val notification =
+            NotificationCompat.Builder(context, RESULTS)
+                .setSmallIcon(R.drawable.ic_luma)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setCategory(if (ok) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(NotificationCompat.Builder(context, RESULTS).setSmallIcon(R.drawable.ic_luma).setContentTitle(title).build())
+                .setContentIntent(openChat(context, job.conversationId, job.messageId, id))
+                .setGroup(GROUP_AI_MESSAGES)
+                .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, summaryLine) })
+                .build()
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+        updateSummary(context)
+    }
+
+    /** Cancels the one result notification for [conversationId] (e.g. the chat was opened/read). */
+    fun cancelResult(context: Context, conversationId: String) {
+        runCatching { NotificationManagerCompat.from(context).cancel(resultId(conversationId)) }
+        updateSummary(context)
+    }
+
+    /**
+     * Rebuilds (or removes) the single group-summary notification from whatever result
+     * notifications are currently posted, rather than keeping a separate store: `activeNotifications`
+     * is the source of truth Android itself uses, so it can never drift from what the shade shows.
+     */
+    private fun updateSummary(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val children =
+            runCatching {
+                manager.activeNotifications
+                    .filter { it.id != SUMMARY_ID && it.notification.group == GROUP_AI_MESSAGES }
+            }.getOrDefault(emptyList())
+        if (children.isEmpty()) {
+            runCatching { NotificationManagerCompat.from(context).cancel(SUMMARY_ID) }
+            return
+        }
+        val lines = children.mapNotNull { it.notification.extras?.getString(EXTRA_SUMMARY_LINE) }.distinct()
+        val title = "FlaK — ${children.size} ${if (children.size == 1) "нове повідомлення" else "нових повідомлень"}"
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
+        lines.take(5).forEach { style.addLine(it) }
+        if (lines.size > 5) style.setSummaryText("ще ${lines.size - 5}")
+        val summary =
+            NotificationCompat.Builder(context, RESULTS)
+                .setSmallIcon(R.drawable.ic_luma)
+                .setContentTitle(title)
+                .setContentText(lines.joinToString(" · "))
+                .setGroup(GROUP_AI_MESSAGES)
+                .setGroupSummary(true)
+                .setAutoCancel(false)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setStyle(style)
+                .build()
+        runCatching { NotificationManagerCompat.from(context).notify(SUMMARY_ID, summary) }
+    }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface BackgroundDependencies {
+    fun runtime(): GenerationRuntime
+
+    fun engine(): ChatEngine
+}
+
+/**
+ * dataSync foreground service that exists only while generation requests run. It owns no request:
+ * it keeps the process eligible to finish them (Home, screen off, other apps) and shows progress.
+ */
+class GenerationService : Service() {
+    private val deps by lazy { EntryPointAccessors.fromApplication(applicationContext, BackgroundDependencies::class.java) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var observer: Job? = null
+    private var foreground = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val running = deps.runtime().running.value
+        // startForeground must follow startForegroundService promptly, even if the work just ended.
+        promote(running.values)
+        JobLog.event("WORKER_RUNNING", detail = "service jobs=${running.size}")
+        if (observer == null)
+            observer =
+                scope.launch {
+                    deps.runtime().running.collect { jobs ->
+                        if (jobs.isEmpty()) {
+                            stop()
+                        } else {
+                            promote(jobs.values)
+                        }
+                    }
+                }
+        return START_NOT_STICKY
+    }
+
+    private fun promote(jobs: Collection<RunningJob>) {
+        val notification = Notifications.ongoing(this, jobs)
+        try {
+            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            foreground = true
+        } catch (e: Exception) {
+            JobLog.event("SERVICE_FOREGROUND_REFUSED", detail = e.javaClass.simpleName)
+            if (!foreground) stopSelf()
+        }
+    }
+
+    private fun stop() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        foreground = false
+        stopSelf()
+    }
+
+    /** Android 15+: the dataSync time budget is used up; stop the service (requests keep running). */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        JobLog.event("SERVICE_TIMEOUT")
+        stop()
+    }
+
+    override fun onDestroy() {
+        scope.coroutineContext[Job]?.cancel()
+        super.onDestroy()
+    }
+}
+
+/** "Скасувати" in the ongoing notification: cancels the request itself (job, HTTP call, state). */
+class GenerationActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_CANCEL) return
+        val conversationId = intent.getStringExtra(Notifications.EXTRA_CONVERSATION) ?: return
+        JobLog.event("CANCEL_FROM_NOTIFICATION", detail = "conversation=$conversationId")
+        EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java).engine().cancel(conversationId)
+    }
+
+    companion object {
+        const val ACTION_CANCEL = "dev.flak.ai.CANCEL_GENERATION"
+    }
+}

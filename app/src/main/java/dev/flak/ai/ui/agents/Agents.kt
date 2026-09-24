@@ -1,0 +1,436 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package dev.flak.ai.ui.agents
+
+import dev.flak.ai.ui.adaptive.ContentWidth
+import dev.flak.ai.ui.adaptive.adaptivePadding
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.domain.OwnerRepository
+import dev.flak.ai.domain.agent.AgentInstructions
+import dev.flak.ai.domain.agent.Templates
+import dev.flak.ai.ui.characters.DeleteOwnerDialog
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ToolCatalog
+import dev.flak.ai.ui.components.*
+import dev.flak.ai.ui.models.ModelPickerSheet
+import dev.flak.ai.ui.models.ModelsViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+@HiltViewModel
+class AgentsViewModel
+@Inject
+constructor(
+    @ApplicationContext private val context: Context,
+    private val dao: LumaDao,
+    private val owners: OwnerRepository,
+    private val notices: Notices,
+) : ViewModel() {
+    val agents = dao.agents().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun duplicate(a: Agent) =
+        viewModelScope.launch {
+            owners.duplicateAgent(a.id)
+            notices.post("Агента продубльовано")
+        }
+
+    fun import(uri: Uri, done: (String) -> Unit) =
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } } ?: error("Не вдалося прочитати файл")
+                require(text.length < 2_000_000) { "Файл завеликий" }
+                val a = owners.importAgent(text)
+                notices.post("Агента «${a.name}» імпортовано")
+                done(a.id)
+            } catch (e: Exception) {
+                notices.post("Імпорт не вдався: ${e.message}")
+            }
+        }
+}
+
+@HiltViewModel
+class AgentEditorViewModel
+@Inject
+constructor(
+    savedState: SavedStateHandle,
+    private val dao: LumaDao,
+    private val credentials: Credentials,
+    private val owners: OwnerRepository,
+    private val memoryDao: MemoryDao,
+    private val notices: Notices,
+    val deviceTools: dev.flak.ai.domain.android.AndroidToolRegistry,
+) : ViewModel() {
+    private val requested: String = savedState["id"] ?: "new"
+    private val projectHint: String? = savedState.get<String>("project")?.takeIf { it.isNotBlank() }
+    val agent = MutableStateFlow<Agent?>(null)
+    val memories = memoryDao.memories("AGENT", requested).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun deleteMemory(m: MemoryRecord) = viewModelScope.launch { memoryDao.delete(m) }
+
+    fun toggleMemory(m: MemoryRecord) = viewModelScope.launch { memoryDao.save(m.copy(status = if (m.status == "ACTIVE") "DISABLED" else "ACTIVE", updated = System.currentTimeMillis())) }
+
+    fun addMemory(text: String) = viewModelScope.launch { memoryDao.save(MemoryRecord(ownerType = "AGENT", ownerId = requested, type = "USER_DEFINED", certainty = "USER_DEFINED", content = text.trim(), importance = 4)) }
+
+    fun export(result: (String) -> Unit) = viewModelScope.launch { result(owners.exportAgent(requested)) }
+
+    fun applyTemplate(t: Templates.AgentTemplate) {
+        val current = agent.value ?: return
+        agent.value = Templates.agent(t, current.projectId).copy(id = current.id)
+    }
+    val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val connectorHeaders = MutableStateFlow("")
+    val searchConfigured = MutableStateFlow(false)
+    val isNew = requested == "new"
+
+    init {
+        viewModelScope.launch {
+            agent.value = if (isNew) Agent(name = "", instruction = "", projectId = projectHint, tools = "calculator,current_datetime") else dao.agent(requested)
+            searchConfigured.value = withContext(Dispatchers.IO) { credentials.get("search").isNotBlank() }
+        }
+    }
+
+    fun save(a: Agent, headers: String?, done: () -> Unit) =
+        viewModelScope.launch {
+            try {
+                require(a.name.isNotBlank()) { "Вкажіть назву" }
+                JSONObject(a.parameters.ifBlank { "{}" })
+                val config = JSONObject(a.config.ifBlank { "{}" })
+                config.optJSONObject("http")?.optString("baseUrl")?.let { require(it.isBlank() || it.startsWith("https://")) { "Base URL конектора має бути HTTPS" } }
+                if (headers != null) {
+                    JSONObject(headers.ifBlank { "{}" })
+                    withContext(Dispatchers.IO) { credentials.put("connector.${a.id}", headers.ifBlank { "{}" }) }
+                }
+                val old = dao.agent(a.id)
+                val changed = old != null && (old.instruction != a.instruction || old.sections != a.sections)
+                dao.save(a.copy(instructionVersion = if (changed) old!!.instructionVersion + 1 else a.instructionVersion, updated = System.currentTimeMillis()))
+                notices.post("Агента збережено")
+                done()
+            } catch (e: Exception) {
+                notices.post(e.message ?: "Некоректні дані")
+            }
+        }
+
+    fun delete(a: Agent, deleteChats: Boolean, done: () -> Unit) =
+        viewModelScope.launch {
+            owners.deleteAgent(a.id, deleteChats)
+            done()
+        }
+}
+
+@Composable
+fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Unit, vm: AgentsViewModel = hiltViewModel()) {
+    val agents by vm.agents.collectAsStateWithLifecycle()
+    val projects by vm.projects.collectAsStateWithLifecycle()
+    Scaffold(
+        topBar = {
+            val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.import(it, edit) } }
+            ScreenTopBar("Агенти", onBack, actions = {
+                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, "Імпортувати агента") }
+            })
+        },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { edit("new") }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий агент") }) },
+    ) { padding ->
+        LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (agents.isEmpty())
+                item {
+                    EmptyState(
+                        "Агентів ще немає",
+                        "Агент — це інструкція, модель і набір інструментів (пошук, читання сторінок, файли проєкту, зображення, API). Кожен виклик інструмента видно в чаті.",
+                    )
+                }
+            items(agents, key = { it.id }) { a ->
+                Surface(onClick = { edit(a.id) }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(44.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Text(a.avatar.ifBlank { a.name.take(1).uppercase() }, style = MaterialTheme.typography.titleLarge) }
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(a.description.ifBlank { a.instruction }, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            projects.find { it.id == a.projectId }?.let { Badge("📁 ${it.name}") }
+                            a.tools.split(',').filter { it.isNotBlank() }.forEach { Badge(ToolCatalog.label(it)) }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton({ vm.duplicate(a) }) { Text("Дублювати") }
+                            FilledTonalButton({ start(a) }) { Text("Почати чат") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = hiltViewModel()) {
+    val loaded by vm.agent.collectAsStateWithLifecycle()
+    val projects by vm.projects.collectAsStateWithLifecycle()
+    val search by vm.searchConfigured.collectAsStateWithLifecycle()
+    val a = loaded ?: return
+    val config = remember(a) { JSONObject(a.config.ifBlank { "{}" }) }
+    val params = remember(a) { JSONObject(a.parameters.ifBlank { "{}" }) }
+    var name by remember(a) { mutableStateOf(a.name) }
+    var avatar by remember(a) { mutableStateOf(a.avatar) }
+    var description by remember(a) { mutableStateOf(a.description) }
+    var instruction by remember(a) { mutableStateOf(a.instruction) }
+    var model by remember(a) { mutableStateOf(a.model) }
+    var fallback by remember(a) { mutableStateOf(a.fallbackModel) }
+    var steps by remember(a) { mutableStateOf(a.maxSteps.toString()) }
+    var tools by remember(a) { mutableStateOf(a.tools.split(',').filter { it.isNotBlank() }.toSet()) }
+    var project by remember(a) { mutableStateOf(a.projectId) }
+    var memory by remember(a) { mutableStateOf(a.memory) }
+    var temperature by remember(a) { mutableStateOf(if (params.has("temperature")) params.optDouble("temperature").toFloat() else null) }
+    var reasoning by remember(a) { mutableStateOf(config.optString("reasoning")) }
+    var schema by remember(a) { mutableStateOf(config.optJSONObject("outputSchema")?.toString(2).orEmpty()) }
+    var baseUrl by remember(a) { mutableStateOf(config.optJSONObject("http")?.optString("baseUrl").orEmpty()) }
+    var methods by remember(a) { mutableStateOf(config.optJSONObject("http")?.optJSONArray("methods")?.let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() } ?: setOf("GET")) }
+    var headers by remember(a) { mutableStateOf<String?>(null) }
+    var raw by remember(a) { mutableStateOf(JSONObject(params.toString()).apply { remove("temperature") }.toString()) }
+    var sections by remember(a) { mutableStateOf(AgentInstructions.sections(a) - "INSTRUCTIONS") }
+    var advanced by remember(a) { mutableStateOf(sections.values.any { it.isNotBlank() }) }
+    var memoryMode by remember(a) { mutableStateOf(a.memoryMode) }
+    var deviceGroups by remember(a) { mutableStateOf(config.optJSONArray("androidTools")?.let { arr -> dev.flak.ai.domain.android.ActionGroup.parse((0 until arr.length()).map { arr.getString(it) }) } ?: emptySet()) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var addingMemory by remember { mutableStateOf(false) }
+    val memories by vm.memories.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val schemaValid = remember(schema) { schema.isBlank() || runCatching { JSONObject(schema) }.isSuccess }
+    val rawValid = remember(raw) { runCatching { JSONObject(raw.ifBlank { "{}" }) }.isSuccess }
+    fun build(): Agent {
+        val p = JSONObject(raw.ifBlank { "{}" }).apply { temperature?.let { put("temperature", Math.round(it * 100) / 100.0) } }
+        val c = JSONObject(a.config.ifBlank { "{}" })
+        if (reasoning.isBlank()) c.remove("reasoning") else c.put("reasoning", reasoning)
+        if (schema.isBlank()) c.remove("outputSchema") else c.put("outputSchema", JSONObject(schema))
+        if (deviceGroups.isEmpty()) c.remove("androidTools") else c.put("androidTools", JSONArray(deviceGroups.map { it.name }))
+        if (baseUrl.isBlank()) c.remove("http") else c.put("http", JSONObject().put("baseUrl", baseUrl.trim()).put("methods", JSONArray(methods.toList())))
+        return a.copy(
+            name = name.trim(),
+            avatar = avatar.trim(),
+            description = description.trim(),
+            instruction = instruction,
+            model = model,
+            fallbackModel = fallback,
+            maxSteps = steps.toIntOrNull()?.coerceAtLeast(1) ?: a.maxSteps,
+            tools = (if (baseUrl.isBlank()) tools - "http_request" else tools).joinToString(","),
+            projectId = project,
+            memory = memory,
+            memoryMode = memoryMode,
+            sections = AgentInstructions.encode(if (advanced) sections else emptyMap()),
+            parameters = p.toString(),
+            config = c.toString(),
+        )
+    }
+    val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
+    Scaffold(
+        topBar = {
+            ScreenTopBar(if (vm.isNew) "Новий агент" else "Агент", onBack, actions = {
+                if (!vm.isNew) IconButton({ vm.export { shareText(context, it, "${a.name}.flak-agent.json") } }) { Icon(Icons.Outlined.IosShare, "Експортувати агента") }
+                if (!vm.isNew) IconButton({ deleting = true }) { Icon(Icons.Outlined.Delete, "Видалити агента") }
+                TextButton({
+                    dismissKeyboard()
+                    vm.save(build(), headers, onBack)
+                }, enabled = name.isNotBlank() && schemaValid && rawValid && (steps.toIntOrNull() ?: 0) > 0) { Text("Зберегти") }
+            })
+        }
+    ) { padding ->
+        LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Editor), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (vm.isNew)
+                item {
+                    Text("Почати з шаблону", style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Templates.agents.forEach { t -> AssistChip({ vm.applyTemplate(t) }, { Text("${t.avatar} ${t.name}") }) }
+                    }
+                }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(avatar, { avatar = it.take(2) }, Modifier.width(96.dp), label = { Text("Емодзі", maxLines = 1) }, singleLine = true)
+                    Spacer(Modifier.width(12.dp))
+                    OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text("Назва") }, singleLine = true)
+                }
+            }
+            item { OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Опис") }) }
+            item {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(!advanced, { advanced = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Одна інструкція") }
+                    SegmentedButton(advanced, { advanced = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Секції") }
+                }
+            }
+            if (advanced)
+                items(AgentInstructions.order.filter { it.first != "INSTRUCTIONS" }, key = { "s:" + it.first }) { (key, title) ->
+                    OutlinedTextField(sections[key].orEmpty(), { v -> sections = sections + (key to v) }, Modifier.fillMaxWidth(), label = { Text(title) }, minLines = 2)
+                }
+            item { OutlinedTextField(instruction, { instruction = it }, Modifier.fillMaxWidth(), label = { Text(if (advanced) "Instructions" else "System instruction") }, minLines = 5, supportingText = { Text("Надсилається як є, секції — у фіксованому порядку. Застосунок не додає прихованих інструкцій.") }) }
+            item { SectionLabel("Модель") }
+            item { PickRow("Основна модель", dev.flak.ai.ui.models.modelRefLabel(model, "Поточна глобальна")) { picking = "model" } }
+            item { PickRow("Резервна модель", dev.flak.ai.ui.models.modelRefLabel(fallback, "Немає"), "Використовується при мережевій, серверній помилці або rate limit на першому кроці") { picking = "fallback" } }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Температура", Modifier.weight(1f))
+                    Text(temperature?.let { "%.2f".format(it) } ?: "типово провайдера", color = MaterialTheme.colorScheme.primary)
+                    Switch(temperature != null, { temperature = if (it) 0.7f else null }, Modifier.padding(start = 8.dp))
+                }
+                temperature?.let { t -> Slider(t, { temperature = it }, valueRange = 0f..2f) }
+            }
+            item {
+                Text("Міркування", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("" to "Глобально", "none" to "Вимк.", "low" to "Низьке", "medium" to "Середнє", "high" to "Високе").forEach { (v, l) ->
+                        FilterChip(reasoning == v, { reasoning = v }, { Text(l) })
+                    }
+                }
+            }
+            item {
+                OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Максимум кроків (tool loop)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), supportingText = { Text("Захист від нескінченних циклів; змінюйте вільно") })
+            }
+            item { SectionLabel("Інструменти") }
+            item {
+                Text("Надсилаються лише моделям із підтримкою tool calling. Кожен виклик показується в чаті.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(ToolCatalog.all, key = { it.name }) { t ->
+                val warning =
+                    when {
+                        t.name == "web_search" && !search -> "Потрібен ключ пошуку в Налаштування → Дослідження"
+                        t.name in setOf("project_search", "file_reader") && project == null -> "Працює лише в агенті, прив’язаному до проєкту"
+                        t.name == "http_request" && baseUrl.isBlank() -> "Задайте base URL конектора нижче"
+                        else -> null
+                    }
+                ListItem(
+                    headlineContent = { Text(t.label) },
+                    supportingContent = { Text(warning ?: t.description, color = if (warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
+                    trailingContent = { Checkbox(t.name in tools, { on -> tools = if (on) tools + t.name else tools - t.name }) },
+                    modifier = Modifier.clickable { tools = if (t.name in tools) tools - t.name else tools + t.name },
+                )
+            }
+            item { SectionLabel("Дії на пристрої") }
+            item {
+                Text("Кожен агент має власний список; типово — жодних дій. Дії виконуються лише після підтвердження згідно з налаштуваннями.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                dev.flak.ai.ui.settings.ActionGroupsEditor(deviceGroups, vm.deviceTools) { deviceGroups = it }
+            }
+            item { SectionLabel("Проєкт і пам’ять") }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(project == null, { project = null }, { Text("Без проєкту") })
+                    projects.forEach { p -> FilterChip(project == p.id, { project = p.id }, { Text(p.name) }) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("conversation" to "Історія чату", "project" to "+ пам’ять проєкту", "none" to "Без пам’яті").forEach { (v, l) -> FilterChip(memory == v, { memory = v }, { Text(l) }) }
+                }
+            }
+            item { SectionLabel("Довготривала пам’ять агента") }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("MANUAL" to "Лише вручну", "AUTOMATIC" to "Автоматично", "OFF" to "Вимкнено").forEach { (v, l) -> FilterChip(memoryMode == v, { memoryMode = v }, { Text(l) }) }
+                }
+                Text("Пам’ять належить лише цьому агенту й не видна іншим агентам, персонажам чи чатам.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!vm.isNew) {
+                items(memories, key = { "m:" + it.id }) { m ->
+                    ListItem(
+                        headlineContent = { Text(m.content, color = if (m.status == "ACTIVE") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) },
+                        supportingContent = { Text("${m.type} · ${m.certainty}" + if (m.status != "ACTIVE") " · вимкнено" else "") },
+                        trailingContent = {
+                            Row {
+                                IconButton({ vm.toggleMemory(m) }) { Icon(if (m.status == "ACTIVE") Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (m.status == "ACTIVE") "Вимкнути" else "Увімкнути") }
+                                IconButton({ vm.deleteMemory(m) }) { Icon(Icons.Outlined.Delete, "Видалити запис") }
+                            }
+                        },
+                    )
+                }
+                item { TextButton({ addingMemory = true }) { Text("Додати запис пам’яті") } }
+            }
+            item { SectionLabel("Structured output") }
+            item {
+                OutlinedTextField(
+                    schema,
+                    { schema = it },
+                    Modifier.fillMaxWidth(),
+                    label = { Text("JSON Schema відповіді (необов’язково)") },
+                    isError = !schemaValid,
+                    minLines = 3,
+                    supportingText = { Text(if (schemaValid) "Надсилається як response_format лише моделям із structured outputs" else "Невалідний JSON") },
+                )
+            }
+            item { SectionLabel("HTTP/API конектор") }
+            item {
+                OutlinedTextField(baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), label = { Text("Base URL (https://…)") }, singleLine = true, isError = baseUrl.isNotBlank() && !baseUrl.startsWith("https://"))
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("GET", "POST", "PUT", "PATCH", "DELETE").forEach { m -> FilterChip(m in methods, { methods = if (m in methods) methods - m else methods + m }, { Text(m) }) }
+                }
+                OutlinedTextField(
+                    headers ?: "",
+                    { headers = it },
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    label = { Text("Секретні заголовки JSON · шифруються") },
+                    placeholder = { Text("{\"Authorization\":\"Bearer …\"} — порожньо = без змін") },
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+            }
+            item { SectionLabel("Raw parameters") }
+            item {
+                OutlinedTextField(raw, { raw = it }, Modifier.fillMaxWidth(), label = { Text("JSON, що мерджиться в запит") }, isError = !rawValid, minLines = 2)
+            }
+        }
+    }
+    picking?.let { which ->
+        val models: ModelsViewModel = hiltViewModel()
+        ModelPickerSheet(models, ModelSlot.TEXT, onPicked = { e -> if (which == "model") model = e.ref else fallback = e.ref }, onManageProviders = {}) { picking = null }
+    }
+    if (deleting) DeleteOwnerDialog("Видалити агента «${a.name}»?", "Пам’ять агента буде видалено.", dismiss = { deleting = false }) { chats -> vm.delete(a, chats, onBack) }
+    if (addingMemory) EditTextDialog("Запис пам’яті", "", singleLine = false, dismiss = { addingMemory = false }) { if (it.isNotBlank()) vm.addMemory(it); addingMemory = false }
+}
+
+@Composable
+private fun PickRow(label: String, value: String, hint: String? = null, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        supportingContent = { Text(if (hint != null) "$value\n$hint" else value) },
+        trailingContent = { Icon(Icons.Default.ChevronRight, null) },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}

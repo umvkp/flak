@@ -1,0 +1,1015 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package dev.flak.ai.ui.characters
+
+import dev.flak.ai.domain.readBounded
+import androidx.compose.foundation.background
+import androidx.compose.ui.platform.testTag
+import dev.flak.ai.ui.adaptive.ContentWidth
+import dev.flak.ai.ui.adaptive.adaptivePadding
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import coil.compose.AsyncImage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.OwnerRepository
+import dev.flak.ai.domain.agent.Templates
+import dev.flak.ai.domain.context.ContextAssembler
+import dev.flak.ai.domain.character.*
+import dev.flak.ai.ui.components.*
+import dev.flak.ai.ui.models.ModelPickerSheet
+import dev.flak.ai.ui.models.ModelsViewModel
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+// ------------------------------------------------------------------ list
+
+@HiltViewModel
+class CharactersViewModel
+@Inject
+constructor(
+    @ApplicationContext private val context: Context,
+    private val characters: CharacterDao,
+    dao: LumaDao,
+    private val owners: OwnerRepository,
+    private val notices: Notices,
+) : ViewModel() {
+    val list = characters.characters().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun create(template: Templates.CharacterTemplate, name: String, projectId: String?, done: (String) -> Unit) =
+        viewModelScope.launch {
+            val c = Templates.character(template, name.trim().ifBlank { "Персонаж" }, projectId)
+            characters.save(c)
+            done(c.id)
+        }
+
+    fun duplicate(id: String, full: Boolean) =
+        viewModelScope.launch {
+            owners.duplicateCharacter(id, full)
+            notices.post(if (full) "Створено повну копію (без чатів)" else "Скопійовано налаштування персонажа")
+        }
+
+    fun delete(id: String, deleteChats: Boolean) =
+        viewModelScope.launch {
+            owners.deleteCharacter(id, deleteChats)
+            notices.post(if (deleteChats) "Персонажа та його чати видалено" else "Персонажа видалено; чати збережено як звичайні")
+        }
+
+    fun import(uri: Uri, done: (String) -> Unit) =
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } } ?: error("Не вдалося прочитати файл")
+                require(text.length < 4_000_000) { "Файл завеликий" }
+                val c = owners.importCharacter(text)
+                notices.post("Персонажа «${c.name}» імпортовано")
+                done(c.id)
+            } catch (e: Exception) {
+                notices.post("Імпорт не вдався: ${e.message}")
+            }
+        }
+}
+
+@Composable
+fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) -> Unit, vm: CharactersViewModel = hiltViewModel()) {
+    val list by vm.list.collectAsStateWithLifecycle()
+    val projects by vm.projects.collectAsStateWithLifecycle()
+    var creating by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Character?>(null) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.import(it, open) } }
+    Scaffold(
+        topBar = {
+            ScreenTopBar("Персонажі", onBack, actions = {
+                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, "Імпортувати персонажа") }
+            })
+        },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий персонаж") }) },
+    ) { padding ->
+        LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (list.isEmpty())
+                item {
+                    EmptyState(
+                        "Персонажів ще немає",
+                        "Персонаж — окрема особистість зі своїм каноном, інструкціями, пам’яттю, станом і зовнішністю. Його контекст ніколи не змішується з іншими чатами.",
+                    )
+                }
+            items(list, key = { it.id }) { c ->
+                var menu by remember { mutableStateOf(false) }
+                Surface(onClick = { open(c.id) }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CharacterAvatar(c, 48.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val subtitle = c.description.ifBlank { CharacterProfile.parse(c.profile).identity }
+                            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                projects.find { it.id == c.projectId }?.let { Badge("📁 ${it.name}") }
+                                Badge(if (c.fictionMode == "story") "Сюжет" else "Реалістичний")
+                                if (PhotoAutonomy.of(c.photoAutonomy) != PhotoAutonomy.OFF) Badge("📷")
+                            }
+                        }
+                        Box {
+                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з персонажем") }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Почати чат") }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
+                                DropdownMenuItem({ Text("Копія налаштувань") }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                                DropdownMenuItem({ Text("Повна копія (з пам’яттю)") }, { menu = false; vm.duplicate(c.id, true) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) })
+                                DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = c }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (creating) CreateCharacterSheet(projects, dismiss = { creating = false }) { t, name, project -> vm.create(t, name, project) { creating = false; open(it) } }
+    deleting?.let { c -> DeleteOwnerDialog("Видалити персонажа «${c.name}»?", "Пам’ять, стан, референси й історія фото персонажа буде видалено.", dismiss = { deleting = null }) { chats -> vm.delete(c.id, chats) } }
+}
+
+@Composable
+private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, create: (Templates.CharacterTemplate, String, String?) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var template by remember { mutableStateOf(Templates.characters[1]) }
+    var project by remember { mutableStateOf<String?>(null) }
+    ModalBottomSheet(dismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Новий персонаж", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Ім’я") }, singleLine = true)
+            Text("Шаблон — лише стартові налаштування, усе можна змінити", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Templates.characters.forEach { t ->
+                ListItem(
+                    headlineContent = { Text(t.title) },
+                    supportingContent = { Text(t.description) },
+                    leadingContent = { RadioButton(template == t, null) },
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).selectable(template == t, role = Role.RadioButton) { template = t },
+                )
+            }
+            if (projects.isNotEmpty())
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(project == null, { project = null }, { Text("Без проєкту") })
+                    projects.forEach { p -> FilterChip(project == p.id, { project = p.id }, { Text(p.name) }) }
+                }
+            Button({ create(template, name, project) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text("Створити") }
+        }
+    }
+}
+
+/** Owner deletion: the user always chooses what happens to the owner's chats. */
+@Composable
+fun DeleteOwnerDialog(title: String, text: String, dismiss: () -> Unit, confirm: (deleteChats: Boolean) -> Unit) {
+    var deleteChats by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(text)
+                Spacer(Modifier.height(12.dp))
+                listOf(false to "Залишити чати як звичайні", true to "Видалити й усі чати").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(deleteChats == value, role = Role.RadioButton) { deleteChats = value }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(deleteChats == value, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ dismiss(); confirm(deleteChats) }) { Text("Видалити", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(dismiss) { Text("Скасувати") } },
+    )
+}
+
+@Composable
+fun CharacterAvatar(c: Character, size: androidx.compose.ui.unit.Dp, primaryReference: String? = null) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.size(size)) {
+        if (primaryReference != null) AsyncImage(File(primaryReference), c.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Box(contentAlignment = Alignment.Center) { Text(c.avatar.ifBlank { c.name.take(1).uppercase() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onTertiaryContainer) }
+    }
+}
+
+// ------------------------------------------------------------------ detail
+
+@HiltViewModel
+class CharacterDetailViewModel
+@Inject
+constructor(
+    savedState: SavedStateHandle,
+    @ApplicationContext private val context: Context,
+    private val dao: LumaDao,
+    private val characters: CharacterDao,
+    private val memory: MemoryDao,
+    private val owners: OwnerRepository,
+    private val continuity: ContinuityEngine,
+    private val assembler: dev.flak.ai.domain.context.ContextAssembler,
+    private val resolver: dev.flak.ai.domain.context.ConversationResolver,
+    private val notices: Notices,
+    val deviceTools: dev.flak.ai.domain.android.AndroidToolRegistry,
+    private val referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore,
+) : ViewModel() {
+    val id: String = savedState["id"] ?: ""
+    val character = characters.characterFlow(id).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val state = characters.stateFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val memories = memory.memories("CHARACTER", id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val loops = characters.loopsFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val references = characters.referencesFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val chats = dao.ownerChats(ConversationType.CHARACTER.name, id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val photos = MutableStateFlow<List<CharacterPhoto>>(emptyList())
+
+    init {
+        viewModelScope.launch { photos.value = characters.recentPhotos(id, 30) }
+    }
+
+    fun save(edited: Character, done: () -> Unit = {}) =
+        viewModelScope.launch {
+            val old = characters.character(id) ?: return@launch
+            val instructionsChanged = old.instructions != edited.instructions || old.instructionSections != edited.instructionSections || old.instructionMode != edited.instructionMode
+            val now = System.currentTimeMillis()
+            characters.save(
+                edited.copy(
+                    name = edited.name.trim().ifBlank { old.name },
+                    instructionVersion = if (instructionsChanged) old.instructionVersion + 1 else old.instructionVersion,
+                    instructionsUpdated = if (instructionsChanged) now else old.instructionsUpdated,
+                    updated = now,
+                )
+            )
+            notices.post(if (instructionsChanged) "Збережено · інструкції v${old.instructionVersion + 1} діють з наступної відповіді" else "Збережено")
+            done()
+        }
+
+    fun addMemory(content: String, type: String, certainty: String) =
+        viewModelScope.launch { memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = type, certainty = certainty, content = content.trim(), importance = 4)) }
+
+    fun updateMemory(m: MemoryRecord) = viewModelScope.launch { memory.save(m.copy(updated = System.currentTimeMillis())) }
+
+    fun deleteMemory(m: MemoryRecord) = viewModelScope.launch { memory.delete(m) }
+
+    /**
+     * "Preview effective character context": exactly what the assembler would send as system
+     * context for the latest chat with this character (or a new one). No provider data involved.
+     */
+    fun preview(result: (String) -> Unit) =
+        viewModelScope.launch {
+            val c = characters.character(id) ?: return@launch
+            val conversation = dao.ownerConversations(ConversationType.CHARACTER.name, id).maxByOrNull { it.updated } ?: Conversation.character(c)
+            val assembled = assembler.assemble(resolver.resolve(conversation), ContextAssembler.Options(model = "preview"))
+            result(
+                buildString {
+                    append(assembled.system.ifBlank { "(системного контексту немає)" })
+                    append("\n\n— ").append(assembled.report.toJson().toString(2))
+                }
+            )
+        }
+
+    fun consolidate() =
+        viewModelScope.launch {
+            val merged = continuity.consolidate("CHARACTER", id, threshold = 0)
+            notices.post(if (merged == 0) "Схожих записів не знайдено (закріплені й ваші записи не об’єднуються)" else "Об’єднано груп: $merged · оригінали збережено")
+        }
+
+    fun clearMemory() = viewModelScope.launch { memory.deleteOwner("CHARACTER", id); notices.post("Пам’ять персонажа очищено") }
+
+    fun resetState() = viewModelScope.launch { characters.resetState(id); notices.post("Стан скинуто до базового") }
+
+    fun setLoop(loop: OpenLoop, status: String) = viewModelScope.launch { characters.save(loop.copy(status = status, lastMentioned = System.currentTimeMillis())) }
+
+    /**
+     * Adds a reference file (JPG/PNG/WEBP photo, or TXT/MD/PDF text) — or replaces [replacing] with
+     * it. The real format is detected from the bytes; unsupported or too large files are refused
+     * with a clear message.
+     */
+    fun addReference(uri: Uri, tags: List<ReferenceTag>, replacing: CharacterReference? = null) =
+        viewModelScope.launch {
+            try {
+                val (name, bytes, declared) =
+                    withContext(Dispatchers.IO) {
+                        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+                        runCatching {
+                            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0)?.let { n -> name = n } }
+                        }
+                        val bytes =
+                            try {
+                                context.contentResolver.openInputStream(uri)!!.use { it.readBounded(dev.flak.ai.domain.character.CharacterReferenceStore.MAX_BYTES) }
+                            } catch (e: IllegalArgumentException) {
+                                throw dev.flak.ai.domain.character.CharacterReferenceStore.Rejected("Файл «$name» завеликий (максимум ${dev.flak.ai.domain.character.CharacterReferenceStore.MAX_BYTES / 1024 / 1024} МБ)")
+                            }
+                        Triple(name, bytes, context.contentResolver.getType(uri))
+                    }
+                val saved = referenceStore.add(id, name, bytes, declared, replacing = replacing, tags = tags)
+                notices.post(if (replacing != null) "Файл замінено: ${saved.name}" else if (saved.isDocument) "Файл додано: ${saved.name}" else "Референс додано")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notices.post(if (e is dev.flak.ai.domain.character.CharacterReferenceStore.Rejected) e.message.orEmpty() else "Не вдалося додати файл: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+
+    suspend fun preview(r: CharacterReference) = referenceStore.preview(r)
+
+    /** Tags (several allowed), notes and default-set membership of a reference photo. */
+    fun editReference(r: CharacterReference, tags: List<ReferenceTag>, notes: String, inDefaultSet: Boolean) =
+        viewModelScope.launch { referenceStore.update(r.copy(tags = ReferenceTag.json(tags), notes = notes.trim(), inDefaultSet = inDefaultSet)) }
+
+    /** Disabled references stay in the profile but are never sent. */
+    fun setReferenceEnabled(r: CharacterReference, enabled: Boolean) = viewModelScope.launch { referenceStore.update(r.copy(enabled = enabled)) }
+
+    fun moveReference(r: CharacterReference, delta: Int) = viewModelScope.launch { referenceStore.move(r, delta) }
+
+    fun deleteReference(r: CharacterReference) = viewModelScope.launch { referenceStore.remove(r) }
+
+    /** Mark as canon: a generated photo becomes the character's primary identity reference. */
+    fun markAsCanon(photo: CharacterPhoto) =
+        viewModelScope.launch {
+            val image = dao.image(photo.imageId) ?: return@launch notices.post("Файл фото не знайдено")
+            val copy =
+                withContext(Dispatchers.IO) {
+                    File(context.filesDir, "media/${uid()}-canon.${image.mime.substringAfter('/')}").also { File(image.path).copyTo(it) }
+                }
+            // Only by this explicit action does a generated photo become an identity reference.
+            characters.references(id).filter { it.role == "PRIMARY" }.forEach { characters.save(it.copy(role = "OTHER")) }
+            characters.references(id).forEach { characters.save(it.copy(sortOrder = it.sortOrder + 1)) }
+            characters.save(CharacterReference(characterId = id, path = copy.absolutePath, mime = image.mime, role = "PRIMARY", tags = ReferenceTag.json(listOf(ReferenceTag.FACE, ReferenceTag.HAIR)), sortOrder = 0, name = "canon.${image.mime.substringAfter('/')}"))
+            notices.post("Фото стало основним референсом зовнішності")
+        }
+
+    fun imagePath(photo: CharacterPhoto, result: (String?) -> Unit) = viewModelScope.launch { result(dao.image(photo.imageId)?.path) }
+
+    fun export(includeMemory: Boolean, result: (String) -> Unit) = viewModelScope.launch { result(owners.exportCharacter(id, includeMemory)) }
+
+    fun delete(deleteChats: Boolean, done: () -> Unit) = viewModelScope.launch { owners.deleteCharacter(id, deleteChats); done() }
+}
+
+private val tabs = listOf("Профіль", "Інструкції", "Канон", "Пам’ять", "Зовнішність", "Фото", "Стан", "Чати")
+
+@Composable
+fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, newChat: (String) -> Unit, vm: CharacterDetailViewModel = hiltViewModel()) {
+    val loaded by vm.character.collectAsStateWithLifecycle()
+    val c0 = loaded ?: return
+    val context = LocalContext.current
+    var edit by remember(c0.id) { mutableStateOf(c0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var deleting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val dirty = edit.copy(updated = c0.updated) != c0
+    val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
+    Scaffold(
+        topBar = {
+            Column {
+                ScreenTopBar(edit.name.ifBlank { "Персонаж" }, onBack, subtitle = "Персонаж · інструкції v${c0.instructionVersion}", actions = {
+                    TextButton({
+                        dismissKeyboard()
+                        vm.save(edit)
+                    }, enabled = dirty) { Text("Зберегти") }
+                    Box {
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Новий чат") }, { menu = false; newChat(c0.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
+                            DropdownMenuItem({ Text("Експорт (без пам’яті)") }, { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
+                            DropdownMenuItem({ Text("Експорт з пам’яттю") }, { menu = false; vm.export(true) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
+                            DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                        }
+                    }
+                })
+                PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 12.dp) { tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.padding(padding).imePadding()) {
+            when (tab) {
+                0 -> ProfileTab(edit, vm) { edit = it }
+                1 -> InstructionsTab(edit) { edit = it }
+                2 -> CanonTab(edit) { edit = it }
+                3 -> MemoryTab(vm, edit) { edit = it }
+                4 -> VisualTab(edit, vm) { edit = it }
+                5 -> PhotoTab(edit, vm) { edit = it }
+                6 -> StateTab(vm)
+                else -> ChatsTab(vm, openChat) { newChat(c0.id) }
+            }
+        }
+    }
+    if (deleting) DeleteOwnerDialog("Видалити «${c0.name}»?", "Пам’ять, стан, референси й історія фото персонажа буде видалено.", dismiss = { deleting = false }) { chats -> vm.delete(chats, onBack) }
+}
+
+@Composable
+private fun Field(label: String, value: String, minLines: Int = 1, hint: String? = null, onChange: (String) -> Unit) {
+    OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, minLines = minLines, singleLine = minLines == 1 && hint == null, supportingText = hint?.let { { Text(it) } })
+}
+
+@Composable
+private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (v, l) -> FilterChip(selected == v, { onSelect(v) }, { Text(l) }) }
+    }
+}
+
+@Composable
+private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
+    val projects by vm.projects.collectAsStateWithLifecycle()
+    val p = CharacterProfile.parse(c.profile)
+    fun profile(next: CharacterProfile) = update(c.copy(profile = next.toJson().toString()))
+    var picking by remember { mutableStateOf<ModelSlot?>(null) }
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(96.dp), label = { Text("Емодзі", maxLines = 1) }, singleLine = true)
+                Spacer(Modifier.width(12.dp))
+                OutlinedTextField(c.name, { update(c.copy(name = it)) }, Modifier.weight(1f), label = { Text("Ім’я") }, singleLine = true)
+            }
+        }
+        item { Field("Короткий опис (для списку)", c.description) { update(c.copy(description = it)) } }
+        item { SectionLabel("Особистість") }
+        item { Field("Хто це", p.identity, 2) { profile(p.copy(identity = it)) } }
+        item { Field("Характер", p.personality, 2) { profile(p.copy(personality = it)) } }
+        item { Field("Стиль спілкування", p.communicationStyle, 2) { profile(p.copy(communicationStyle = it)) } }
+        item { Field("Цінності", p.values, 2) { profile(p.copy(values = it)) } }
+        item { Field("Подобається", p.likes, 2) { profile(p.copy(likes = it)) } }
+        item { Field("Не подобається", p.dislikes, 2, "Через кому; перевірка якості позначить суперечності") { profile(p.copy(dislikes = it)) } }
+        item { Field("Цілі", p.goals, 2) { profile(p.copy(goals = it)) } }
+        item { Field("Правила поведінки", p.behaviorRules, 2) { profile(p.copy(behaviorRules = it)) } }
+        item { Field("Межі персонажа", p.boundaries, 2) { profile(p.copy(boundaries = it)) } }
+        item { Field("Ініціатива", p.initiative, 2) { profile(p.copy(initiative = it)) } }
+        item { Field("Поведінка залежно від стану", p.stateBehavior, 2) { profile(p.copy(stateBehavior = it)) } }
+        item { SectionLabel("Стосунки") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Відстежувати стосунки", Modifier.weight(1f))
+                Switch(c.relationshipEnabled, { update(c.copy(relationshipEnabled = it)) })
+            }
+        }
+        item { Chips(listOf("acquaintance" to "Знайомий", "friend" to "Друг", "colleague" to "Колега", "mentor" to "Наставник", "rival" to "Суперник"), p.relationshipLabel) { profile(p.copy(relationshipLabel = it)) } }
+        item { Field("Правила стосунків", p.relationshipRules, 2) { profile(p.copy(relationshipRules = it)) } }
+        item { SectionLabel("Режим і автономність") }
+        item { Chips(listOf("realistic" to "Реалістичний", "story" to "Сюжетний (вигадані події сцени)"), c.fictionMode) { update(c.copy(fictionMode = it)) } }
+        item { Chips(Autonomy.entries.map { it.name to mapOf("LOW" to "Мало ініціативи", "NORMAL" to "Звичайна", "HIGH" to "Висока", "CUSTOM" to "Власна")[it.name]!! }, c.autonomy) { update(c.copy(autonomy = it)) } }
+        item { SectionLabel("Реальні дії на пристрої") }
+        item {
+            val autonomy = runCatching { JSONObject(c.autonomyConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            val groups = autonomy.optJSONArray("androidTools")?.let { arr -> dev.flak.ai.domain.android.ActionGroup.parse((0 until arr.length()).map { arr.getString(it) }) } ?: emptySet()
+            Text(
+                "Вигадані дії в розмові лишаються вигадкою. Реальну дію (будильник, карта…) персонаж може запустити лише через інструмент із цього списку й після підтвердження. Типово — нічого.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            dev.flak.ai.ui.settings.ActionGroupsEditor(groups, vm.deviceTools) { next ->
+                update(c.copy(autonomyConfig = autonomy.apply { if (next.isEmpty()) remove("androidTools") else put("androidTools", org.json.JSONArray(next.map { it.name })) }.toString()))
+            }
+        }
+        item { SectionLabel("Моделі") }
+        item { PickRow("Текстова модель", dev.flak.ai.ui.models.modelRefLabel(c.textModel, "Як у проєкті / глобально")) { picking = ModelSlot.TEXT } }
+        item { PickRow("Модель зображень", dev.flak.ai.ui.models.modelRefLabel(c.imageModel, "Як у проєкті / глобально")) { picking = ModelSlot.IMAGE } }
+        if (c.textModel.isNotBlank() || c.imageModel.isNotBlank()) item { TextButton({ update(c.copy(textModel = "", imageModel = "")) }) { Text("Скинути моделі персонажа") } }
+        item { SectionLabel("Проєкт") }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(c.projectId == null, { update(c.copy(projectId = null)) }, { Text("Без проєкту") })
+                projects.forEach { pr -> FilterChip(c.projectId == pr.id, { update(c.copy(projectId = pr.id)) }, { Text(pr.name) }) }
+            }
+        }
+        if (c.projectId != null)
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Використовувати контекст проєкту")
+                        Text("Інструкції й файли проєкту в чатах персонажа", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(p.useProjectContext, { profile(p.copy(useProjectContext = it)) })
+                }
+            }
+        item { SectionLabel("Перевірки якості") }
+        item {
+            val q = runCatching { JSONObject(c.quality.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Позначати відхилення від персонажа")
+                    Text("Лише позначка в інспекторі; відповідь не переписується", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(q.optBoolean("enabled", true), { update(c.copy(quality = q.put("enabled", it).toString())) })
+            }
+        }
+    }
+    picking?.let { slot ->
+        val models: ModelsViewModel = hiltViewModel()
+        ModelPickerSheet(models, slot, onPicked = { e -> update(if (slot == ModelSlot.TEXT) c.copy(textModel = e.ref) else c.copy(imageModel = e.ref)) }, onManageProviders = {}) { picking = null }
+    }
+}
+
+@Composable
+private fun InstructionsTab(c: Character, update: (Character) -> Unit) {
+    val sections = remember(c.instructionSections) { CharacterInstructions.sections(c) }
+    val conflicts = remember(c) { CharacterInstructions.conflicts(c) }
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text(
+                "Власні інструкції мають найвищий пріоритет у контексті персонажа й надсилаються дослівно, без переписування. Застосунок не додає прихованих правил.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(c.instructionMode != "advanced", { update(c.copy(instructionMode = "simple")) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Просто") }
+                SegmentedButton(c.instructionMode == "advanced", { update(c.copy(instructionMode = "advanced")) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Розширено") }
+            }
+        }
+        if (conflicts.isNotEmpty())
+            item {
+                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Можливі суперечності", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
+                        conflicts.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer) }
+                    }
+                }
+            }
+        if (c.instructionMode == "advanced")
+            items(CharacterInstructions.sectionOrder, key = { it.first }) { (key, title) ->
+                Field(title, sections[key].orEmpty(), 2) { text ->
+                    val next = JSONObject(c.instructionSections.ifBlank { "{}" })
+                    if (text.isBlank()) next.remove(key) else next.put(key, text)
+                    update(c.copy(instructionSections = next.toString()))
+                }
+            }
+        item {
+            Field(if (c.instructionMode == "advanced") "Додаткові інструкції" else "Власні інструкції", c.instructions, 8) { update(c.copy(instructions = it)) }
+        }
+        item { Text("Остання зміна: ${DateFormat.getDateTimeInstance().format(Date(c.instructionsUpdated))} · версія ${c.instructionVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun CanonTab(c: Character, update: (Character) -> Unit) {
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text(
+                "Канон — стабільні факти про персонажа (біографія, світ, незмінні деталі). Лише ви змінюєте канон; модель його не переписує. Він відокремлений від пам’яті та поточного стану.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item { Field("Канон", c.canon, 12) { update(c.copy(canon = it)) } }
+    }
+}
+
+private val memoryTypes = listOf("LONG_TERM" to "Факт", "PREFERENCE" to "Вподобання", "RELATIONSHIP" to "Стосунки", "EVENT" to "Подія", "USER_DEFINED" to "Від вас", "OTHER" to "Інше")
+private val certainties = listOf("CONFIRMED" to "Підтверджено", "USER_DEFINED" to "Вказано вами", "INFERENCE" to "Припущення", "FICTIONAL" to "Вигадка сцени", "TEMPORARY" to "Тимчасово")
+
+@Composable
+private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Character) -> Unit) {
+    val memories by vm.memories.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    var editing by remember { mutableStateOf<MemoryRecord?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    val shown = remember(memories, query) { if (query.isBlank()) memories else memories.filter { it.content.contains(query, true) } }
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Chips(listOf("AUTOMATIC" to "Автоматично", "MANUAL" to "Лише вручну", "OFF" to "Вимкнено"), c.memoryMode) { update(c.copy(memoryMode = it)) }
+            Text(
+                when (MemoryMode.of(c.memoryMode)) {
+                    MemoryMode.AUTOMATIC -> "Після розмов персонаж зберігає важливі факти. Кожен запис видно й можна змінити."
+                    MemoryMode.MANUAL -> "Зберігається лише те, що ви додаєте або позначаєте «Запам’ятати»."
+                    MemoryMode.OFF -> "Пам’ять не використовується й не поповнюється."
+                },
+                Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Пошук у пам’яті") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({ adding = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Додати") }
+                if (memories.count { it.status == "ACTIVE" } > 1) TextButton({ vm.consolidate() }) { Text("Об’єднати схожі") }
+                if (memories.isNotEmpty()) TextButton({ clearing = true }) { Text("Очистити все") }
+            }
+        }
+        if (shown.isEmpty()) item { Text(if (memories.isEmpty()) "Пам’ять порожня" else "Нічого не знайдено", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(shown, key = { it.id }) { m ->
+            val disabled = m.status != "ACTIVE"
+            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
+                Column(Modifier.padding(start = 14.dp, top = 10.dp, end = 4.dp, bottom = 4.dp)) {
+                    Text(m.content, style = MaterialTheme.typography.bodyMedium, color = if (disabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Badge(memoryTypes.toMap()[m.type] ?: m.type)
+                            Badge(certainties.toMap()[m.certainty] ?: m.certainty, if (m.certainty == "INFERENCE" || m.certainty == "FICTIONAL") MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
+                            Badge("★".repeat(m.importance.coerceIn(1, 5)))
+                            if (m.sourceConversationId != null) Badge("з чату")
+                            if (m.status == "CONSOLIDATED") Badge("об’єднано") else if (disabled) Badge("вимкнено")
+                        }
+                        IconButton({ vm.updateMemory(m.copy(pinned = !m.pinned)) }) { Icon(if (m.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, if (m.pinned) "Відкріпити" else "Закріпити") }
+                        IconButton({ vm.updateMemory(m.copy(status = if (disabled) "ACTIVE" else "DISABLED")) }) { Icon(if (disabled) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (disabled) "Увімкнути" else "Вимкнути") }
+                        IconButton({ editing = m }) { Icon(Icons.Outlined.Edit, "Редагувати") }
+                        IconButton({ vm.deleteMemory(m) }) { Icon(Icons.Outlined.Delete, "Видалити") }
+                    }
+                }
+            }
+        }
+    }
+    if (adding || editing != null) MemoryEditor(editing, dismiss = { adding = false; editing = null }) { content, type, certainty, importance ->
+        val e = editing
+        if (e == null) vm.addMemory(content, type, certainty) else vm.updateMemory(e.copy(content = content, type = type, certainty = certainty, importance = importance))
+        adding = false
+        editing = null
+    }
+    if (clearing) ConfirmDialog("Очистити пам’ять?", "Усі записи пам’яті цього персонажа буде видалено. Канон і стан не зміняться.", "Очистити", dismiss = { clearing = false }) { vm.clearMemory() }
+}
+
+@Composable
+private fun MemoryEditor(existing: MemoryRecord?, dismiss: () -> Unit, save: (String, String, String, Int) -> Unit) {
+    var content by remember { mutableStateOf(existing?.content.orEmpty()) }
+    var type by remember { mutableStateOf(existing?.type ?: "USER_DEFINED") }
+    var certainty by remember { mutableStateOf(existing?.certainty ?: "USER_DEFINED") }
+    var importance by remember { mutableIntStateOf(existing?.importance ?: 4) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(if (existing == null) "Новий запис" else "Запис пам’яті") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(content, { content = it }, Modifier.fillMaxWidth(), minLines = 3)
+                Chips(memoryTypes, type) { type = it }
+                Chips(certainties, certainty) { certainty = it }
+                Text("Важливість: $importance")
+                Slider(importance.toFloat(), { importance = it.toInt() }, valueRange = 1f..5f, steps = 3)
+            }
+        },
+        confirmButton = { TextButton({ save(content.trim(), type, certainty, importance) }, enabled = content.isNotBlank()) { Text("Зберегти") } },
+        dismissButton = { TextButton(dismiss) { Text("Скасувати") } },
+    )
+}
+
+@Composable
+private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
+    val refs by vm.references.collectAsStateWithLifecycle()
+    val v = VisualIdentity.parse(c.visualIdentity)
+    fun visual(next: VisualIdentity) = update(c.copy(visualIdentity = next.toJson().toString()))
+    var newTags by remember { mutableStateOf(listOf(ReferenceTag.FACE)) }
+    var replacing by remember { mutableStateOf<CharacterReference?>(null) }
+    var editing by remember { mutableStateOf<CharacterReference?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.addReference(it, newTags) } }
+    // Photos and text files (TXT, Markdown, PDF); the real type is checked from the bytes.
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.addReference(it, newTags, replacing) }
+        replacing = null
+    }
+    val types = arrayOf("image/png", "image/jpeg", "image/webp", "text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")
+    val photos = refs.filter { !it.isDocument }
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { SectionLabel("Референси й файли", Modifier.padding(0.dp)) }
+        item {
+            Text("Фото (JPG, PNG, WEBP) задають зовнішність — вони надсилаються моделям зображень і vision-моделям як зображення. Теги кажуть, що саме показує фото; обличчя, волосся й фігура мають пріоритет над одягом, позою, стилем і сценою. Порядок — вищі першими. Вимкнене фото не надсилається. Текстові файли (TXT, MD, PDF) — довідка про персонажа для чату.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(refs, key = { it.id }) { r ->
+            var menu by remember { mutableStateOf(false) }
+            var preview by remember(r.path) { mutableStateOf("") }
+            if (r.isDocument) LaunchedEffect(r.path) { preview = vm.preview(r) }
+            val index = photos.indexOfFirst { it.id == r.id }
+            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("character-reference")) {
+                Row(Modifier.padding(10.dp).alpha(if (r.enabled || r.isDocument) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
+                    if (r.isDocument)
+                        Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                            Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                    else AsyncImage(File(r.path), "Референс: " + r.tagList.joinToString { it.label }, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.name.ifBlank { File(r.path).name }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(dev.flak.ai.domain.character.CharacterReferenceStore.typeLabel(r), r.size.takeIf { it > 0 }?.let { dev.flak.ai.ui.chat.formatSize(it) }, if (r.isDocument) "текст для чату" else null).joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!r.isDocument) {
+                            Text(
+                                r.tagList.joinToString(" · ") { it.label }.ifBlank { "Без тегів" } +
+                                    (if (!r.enabled) " · вимкнено" else if (!r.inDefaultSet) " · не в наборі за замовчуванням" else ""),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (r.tagList.any { it.identity }) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("reference-tags"),
+                            )
+                            if (r.notes.isNotBlank()) Text(r.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (!r.isDocument) Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
+                    Box {
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з файлом ${r.name}") }
+                        DropdownMenu(menu, { menu = false }) {
+                            if (!r.isDocument) {
+                                DropdownMenuItem({ Text("Теги й нотатки") }, { menu = false; editing = r }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
+                                if (index > 0) DropdownMenuItem({ Text("Вище") }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
+                                if (index in 0 until photos.lastIndex) DropdownMenuItem({ Text("Нижче") }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
+                                HorizontalDivider()
+                            }
+                            DropdownMenuItem({ Text("Замінити") }, { menu = false; replacing = r; runCatching { filePicker.launch(types) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                            DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                    Icon(Icons.Outlined.AddPhotoAlternate, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Додати фото")
+                }
+                OutlinedButton({ replacing = null; runCatching { filePicker.launch(types) } }) {
+                    Icon(Icons.Outlined.NoteAdd, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Додати файл")
+                }
+            }
+        }
+        item { Text("Теги нового фото", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { TagChips(newTags) { newTags = it } }
+        item { SectionLabel("Опис зовнішності", Modifier.padding(0.dp)) }
+        item { Field("Обличчя", v.face, 2) { visual(v.copy(face = it)) } }
+        item { Field("Фігура", v.body) { visual(v.copy(body = it)) } }
+        item { Field("Волосся", v.hair) { visual(v.copy(hair = it)) } }
+        item { Field("Очі", v.eyes) { visual(v.copy(eyes = it)) } }
+        item { Field("Шкіра", v.skin) { visual(v.copy(skin = it)) } }
+        item { Field("Особливі прикмети", v.features, 2) { visual(v.copy(features = it)) } }
+        item { Field("Звичний одяг", v.defaultAppearance, 2) { visual(v.copy(defaultAppearance = it)) } }
+        item { Field("Візуальний канон (незмінне)", v.visualCanon, 2) { visual(v.copy(visualCanon = it)) } }
+        item { SectionLabel("Стиль фото", Modifier.padding(0.dp)) }
+        item { Chips(listOf("RAW_PHONE" to "Фото з телефона", "NATURAL" to "Природне", "EDITORIAL" to "Редакційне", "CINEMATIC" to "Кіно", "ILLUSTRATION" to "Ілюстрація"), v.preferredStyle) { visual(v.copy(preferredStyle = it)) } }
+    }
+    editing?.let { r -> ReferenceEditor(r, dismiss = { editing = null }) { tags, notes, inDefault -> vm.editReference(r, tags, notes, inDefault); editing = null } }
+}
+
+/** Several tags per photo (e.g. Обличчя + Волосся). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagChips(selected: List<ReferenceTag>, onChange: (List<ReferenceTag>) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReferenceTag.entries.forEach { t ->
+            FilterChip(t in selected, { onChange(if (t in selected) selected - t else selected + t) }, { Text(t.label) }, modifier = Modifier.testTag("tag-${t.name}"))
+        }
+    }
+}
+
+@Composable
+private fun ReferenceEditor(r: CharacterReference, dismiss: () -> Unit, save: (List<ReferenceTag>, String, Boolean) -> Unit) {
+    var tags by remember(r.id) { mutableStateOf(r.tagList) }
+    var notes by remember(r.id) { mutableStateOf(r.notes) }
+    var inDefault by remember(r.id) { mutableStateOf(r.inDefaultSet) }
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("reference-editor")) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Референс", style = MaterialTheme.typography.titleLarge)
+            Text("Що показує фото", style = MaterialTheme.typography.labelLarge)
+            TagChips(tags) { tags = it }
+            OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Нотатки (необов’язково)") }, minLines = 2)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { inDefault = !inDefault }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(inDefault, { inDefault = it })
+                Text("У наборі за замовчуванням (для чатів без власного вибору)", style = MaterialTheme.typography.bodyMedium)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(dismiss) { Text("Скасувати") }
+                TextButton({ save(tags, notes, inDefault) }) { Text("Зберегти") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
+    val photos by vm.photos.collectAsStateWithLifecycle()
+    val cfg = remember(c.photoConfig) { runCatching { JSONObject(c.photoConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject()) }
+    fun config(key: String, value: Any) = update(c.copy(photoConfig = JSONObject(cfg.toString()).put(key, value).toString()))
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Персонаж може надсилати фото, коли ви просите, або з власної ініціативи — у межах цих лімітів (вони захищають від спаму й витрат, а не обмежують зміст).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Chips(listOf("OFF" to "Лише на прохання", "RARE" to "Рідко", "NATURAL" to "Природно", "FREQUENT" to "Часто", "CUSTOM" to "Власні"), c.photoAutonomy) { update(c.copy(photoAutonomy = it)) }
+        }
+        val policy = PhotoPolicy.of(c)
+        item { Text("Інтервал ≥ ${policy.minIntervalMinutes} хв · до ${policy.maxPerConversation} фото за чат · ${if (policy.allowSpontaneous) "може ініціювати" else "лише за запитом"}", style = MaterialTheme.typography.bodySmall) }
+        if (PhotoAutonomy.of(c.photoAutonomy) == PhotoAutonomy.CUSTOM) {
+            item {
+                Text("Мінімальний інтервал: ${cfg.optInt("minimumPhotoInterval", 30)} хв")
+                Slider(cfg.optInt("minimumPhotoInterval", 30).toFloat(), { config("minimumPhotoInterval", it.toInt()) }, valueRange = 0f..240f)
+                Text("Максимум за чат: ${cfg.optInt("maximumPhotosPerConversation", 5)}")
+                Slider(cfg.optInt("maximumPhotosPerConversation", 5).toFloat(), { config("maximumPhotosPerConversation", it.toInt()) }, valueRange = 1f..50f)
+            }
+            listOf("allowSpontaneousPhotos" to "Власна ініціатива", "requireExplicitUserRequest" to "Лише за явним проханням", "allowSelfies" to "Селфі", "allowFullBodyPhotos" to "На повний зріст", "allowEnvironmentPhotos" to "Фото оточення", "allowOutfitPhotos" to "Фото образу").forEach { (k, l) ->
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(l, Modifier.weight(1f))
+                        Switch(cfg.optBoolean(k, k != "requireExplicitUserRequest"), { config(k, it) })
+                    }
+                }
+            }
+        }
+        item { SectionLabel("Якість", Modifier.padding(0.dp)) }
+        item { Chips(listOf("FAST" to "Швидко", "BALANCED" to "Збалансовано", "HIGH" to "Висока", "MAX" to "Максимум"), c.photoQuality) { update(c.copy(photoQuality = it)) } }
+        item { SectionLabel("Історія фото", Modifier.padding(0.dp)) }
+        if (photos.isEmpty()) item { Text("Фото ще не було", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(photos, key = { it.imageId }) { ph ->
+            var path by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(ph.imageId) { vm.imagePath(ph) { path = it } }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                path?.let { AsyncImage(File(it), ph.scene, contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp))) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${ph.photoType} · ${if (ph.initiatedBy == "character") "з ініціативи персонажа" else "на прохання"}", style = MaterialTheme.typography.labelLarge)
+                    Text(listOf(ph.scene, ph.outfit, ph.location).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ph.created)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton({ vm.markAsCanon(ph) }) { Text("Як канон") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StateTab(vm: CharacterDetailViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val loops by vm.loops.collectAsStateWithLifecycle()
+    var resetting by remember { mutableStateOf(false) }
+    var raw by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<String?>(null) }
+    val snapshot = state.snapshot()
+    val relationship = Relationship.parse(state?.relationship ?: "{}")
+    val scene = VisualScene.parse(state?.visualScene ?: "{}")
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Стан змінюється поступово через події розмови й повертається до базового з часом. Він окремий від канону і пам’яті.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            InfoCard(
+                "Поточний стан",
+                listOfNotNull(
+                    "настрій: ${moodUa(snapshot.mood)}",
+                    "енергія: ${levelUa(snapshot.energy)}",
+                    "стрес: ${levelUa(snapshot.stress)}",
+                    "роздратування: ${levelUa(snapshot.irritation)}".takeIf { snapshot.irritation > 0.35 },
+                    "ентузіазм: ${levelUa(snapshot.enthusiasm)}",
+                    "відкритість: ${levelUa(snapshot.openness)}",
+                    snapshot.focus.takeIf { it.isNotBlank() }?.let { "фокус: $it" },
+                ).joinToString(" · "),
+            )
+        }
+        item {
+            InfoCard(
+                "Стосунки",
+                listOfNotNull(
+                    relationship.label.takeIf { it.isNotBlank() },
+                    "знайомство: ${levelUa(relationship.familiarity)}",
+                    "довіра: ${levelUa(relationship.trust)}",
+                    "напруга: ${levelUa(relationship.tension)}".takeIf { relationship.tension > 0.3 },
+                    "близькість: ${levelUa(relationship.closeness)}",
+                ).joinToString(" · "),
+            )
+        }
+        item { InfoCard("Сцена", listOf(scene.location, scene.clothing, scene.action).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Не визначено" }) }
+        item {
+            val s = state
+            InfoCard(
+                "Час",
+                if (s == null || s.lastInteractionAt == 0L) "Ще не спілкувалися"
+                else "Остання взаємодія: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastInteractionAt))}" + (describeGap(System.currentTimeMillis() - s.lastInteractionAt)?.let { "\n$it" } ?: ""),
+            )
+        }
+        item { SectionLabel("Відкриті теми", Modifier.padding(0.dp)) }
+        if (loops.isEmpty()) item { Text("Немає незавершених тем", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(loops, key = { it.id }) { l ->
+            ListItem(
+                headlineContent = { Text(l.summary) },
+                supportingContent = { Text("${l.type} · ${if (l.status == "OPEN") "відкрито" else if (l.status == "RESOLVED") "завершено" else "покинуто"}") },
+                trailingContent = {
+                    if (l.status == "OPEN") TextButton({ vm.setLoop(l, "RESOLVED") }) { Text("Завершити") } else TextButton({ vm.setLoop(l, "OPEN") }) { Text("Відкрити") }
+                },
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ resetting = true }) { Text("Скинути стан") }
+                TextButton({ raw = !raw }) { Text(if (raw) "Сховати інспектор" else "Інспектор (JSON)") }
+            }
+            TextButton({ vm.preview { preview = it } }) { Text("Переглянути ефективний контекст") }
+        }
+        preview?.let { text -> item { SelectionContainerText(text) } }
+        if (raw)
+            item {
+                SelectionContainerText(
+                    JSONObject()
+                        .put("state", JSONObject(state?.state ?: "{}"))
+                        .put("relationship", JSONObject(state?.relationship ?: "{}"))
+                        .put("visualScene", JSONObject(state?.visualScene ?: "{}"))
+                        .put("lastUserMessageAt", state?.lastUserMessageAt ?: 0)
+                        .put("lastCharacterMessageAt", state?.lastCharacterMessageAt ?: 0)
+                        .toString(2)
+                )
+            }
+    }
+    if (resetting) ConfirmDialog("Скинути стан?", "Настрій, стосунки й сцена повернуться до базових значень. Пам’ять і канон не зміняться.", "Скинути", dismiss = { resetting = false }) { vm.resetState() }
+}
+
+private fun levelUa(v: Double) =
+    when {
+        v < 0.2 -> "дуже низька"
+        v < 0.4 -> "низька"
+        v < 0.6 -> "помірна"
+        v < 0.8 -> "висока"
+        else -> "дуже висока"
+    }
+
+private fun moodUa(mood: String) =
+    mapOf(
+        "calm" to "спокійний", "happy" to "радісний", "sad" to "сумний", "tired" to "втомлений", "irritated" to "роздратований",
+        "excited" to "піднесений", "anxious" to "тривожний", "focused" to "зосереджений", "playful" to "грайливий", "neutral" to "нейтральний",
+    )[mood.lowercase()] ?: mood
+
+@Composable
+private fun SelectionContainerText(text: String) {
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(12.dp)) {
+            Text(text, Modifier.padding(12.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, body: String) {
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(4.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> Unit, newChat: () -> Unit) {
+    val chats by vm.chats.collectAsStateWithLifecycle()
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item { FilledTonalButton(newChat) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Новий чат з персонажем") } }
+        if (chats.isEmpty()) item { Text("Чатів ще немає", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(chats, key = { it.id }) { c ->
+            ListItem(
+                headlineContent = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(c.updated))) },
+                leadingContent = { Icon(if (c.pinned) Icons.Filled.PushPin else Icons.Outlined.ChatBubbleOutline, null) },
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { openChat(c) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PickRow(label: String, value: String, onClick: () -> Unit) {
+    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Default.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick))
+}

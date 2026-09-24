@@ -1,0 +1,183 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.context.ContextAssembler
+import dev.flak.ai.domain.context.ConversationResolver
+import dev.flak.ai.domain.context.ConversationScope
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Proves isolation at the provider boundary: every assertion inspects the exact JSON body that
+ * would be sent over HTTPS for a conversation of each type.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class ContextIsolationTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var resolver: ConversationResolver
+    @Inject lateinit var assembler: ContextAssembler
+
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+
+    private val secrets = listOf("SECRET_PROJECT_A_123", "SECRET_PROJECT_B_456", "SECRET_CHARACTER_A_789", "SECRET_CHARACTER_B_000", "SECRET_AGENT_A_111", "SECRET_AGENT_B_222", "SECRET_MEMORY_A_333", "SECRET_KNOWLEDGE_B_444", "SECRET_MEMORY_AGENT_A_555")
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404)
+        }
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs)
+            model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+            dao.save(Project(id = "pa", name = "A", instructions = "Rule: SECRET_PROJECT_A_123"))
+            dao.save(Project(id = "pb", name = "B", instructions = "Rule: SECRET_PROJECT_B_456"))
+            dao.saveDocument(Document(projectId = "pb", name = "b.md", text = "coffee facts SECRET_KNOWLEDGE_B_444", source = "b.md"))
+            dao.save(Agent(id = "ga", name = "AgentA", instruction = "Be A. SECRET_AGENT_A_111", tools = "", memoryMode = "MANUAL"))
+            dao.save(Agent(id = "gb", name = "AgentB", instruction = "Be B. SECRET_AGENT_B_222", tools = "", projectId = "pb"))
+            characters.save(Character(id = "ca", name = "Alice", canon = "Canon: SECRET_CHARACTER_A_789", memoryMode = "MANUAL"))
+            characters.save(Character(id = "cb", name = "Bob", canon = "Canon: SECRET_CHARACTER_B_000", memoryMode = "MANUAL", projectId = "pa"))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = "ca", content = "User loves coffee SECRET_MEMORY_A_333", importance = 5, pinned = true))
+            memory.save(MemoryRecord(ownerType = "AGENT", ownerId = "ga", content = "coffee preference SECRET_MEMORY_AGENT_A_555", importance = 5, pinned = true))
+        }
+    }
+
+    private fun send(c: Conversation, text: String = "Tell me about coffee"): String = runBlocking {
+        dao.save(c)
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        val before = TestServer.requests.size
+        withTimeout(10_000) { engine.generate(c, provider, model, ChatSettings())!!.join() }
+        val request = TestServer.requests.drop(before).single { it.path!!.endsWith("/chat/completions") }
+        request.body.readUtf8()
+    }
+
+    private fun assertOnly(body: String, allowed: Set<String>) {
+        secrets.forEach { s ->
+            if (s in allowed) assertTrue("expected $s in request", body.contains(s))
+            else assertFalse("leaked $s", body.contains(s))
+        }
+    }
+
+    @Test
+    fun criticalIsolationAcrossAllConversationTypes() {
+        assertOnly(send(Conversation.project("pa")), setOf("SECRET_PROJECT_A_123"))
+        assertOnly(send(Conversation.project("pb")), setOf("SECRET_PROJECT_B_456", "SECRET_KNOWLEDGE_B_444"))
+        val alice = runBlocking { characters.character("ca")!! }
+        assertOnly(send(Conversation.character(alice)), setOf("SECRET_CHARACTER_A_789", "SECRET_MEMORY_A_333"))
+        assertOnly(send(Conversation.main()), emptySet())
+    }
+
+    @Test
+    fun mainChatHasNoSystemContextAtAll() {
+        val body = JSONObject(send(Conversation.main(), "Hello"))
+        val messages = body.getJSONArray("messages")
+        assertEquals(1, messages.length())
+        assertEquals("user", messages.getJSONObject(0).getString("role"))
+        assertEquals("Hello", messages.getJSONObject(0).getString("content"))
+    }
+
+    @Test
+    fun agentsDoNotSeeEachOther() {
+        val a = runBlocking { dao.agent("ga")!! }
+        val b = runBlocking { dao.agent("gb")!! }
+        assertOnly(send(Conversation.agent(a)), setOf("SECRET_AGENT_A_111", "SECRET_MEMORY_AGENT_A_555"))
+        // Agent B lives in project B: gets project B instructions and knowledge, nothing of A.
+        assertOnly(send(Conversation.agent(b)), setOf("SECRET_AGENT_B_222", "SECRET_PROJECT_B_456", "SECRET_KNOWLEDGE_B_444"))
+    }
+
+    @Test
+    fun charactersDoNotShareMemoryOrCanonAndProjectCharacterSeesOnlyOwnProject() {
+        val bob = runBlocking { characters.character("cb")!! }
+        assertOnly(send(Conversation.character(bob)), setOf("SECRET_CHARACTER_B_000", "SECRET_PROJECT_A_123"))
+    }
+
+    @Test
+    fun legacyNullableFieldsCannotWidenScope() {
+        // A MAIN conversation that happens to carry a stale projectId must not get project context.
+        val tampered = Conversation(projectId = "pa")
+        assertOnly(send(tampered), emptySet())
+        // An AGENT conversation grouped under project A still uses its agent's own project (none).
+        val a = runBlocking { dao.agent("ga")!! }
+        assertOnly(send(Conversation.agent(a).copy(projectId = "pb")), setOf("SECRET_AGENT_A_111", "SECRET_MEMORY_AGENT_A_555"))
+    }
+
+    @Test
+    fun deletedOwnerFallsBackToNoContext() {
+        val c = Conversation(type = ConversationType.CHARACTER.name, ownerId = "missing")
+        runBlocking { dao.save(c) }
+        val scope = runBlocking { resolver.resolve(c.id) }
+        assertTrue(scope is ConversationScope.Orphaned)
+        assertOnly(send(c), emptySet())
+    }
+
+    @Test
+    fun conversationTypeSurvivesReload() {
+        val alice = runBlocking { characters.character("ca")!! }
+        val c = Conversation.character(alice)
+        runBlocking { dao.save(c) }
+        val reloaded = runBlocking { dao.conversation(c.id)!! }
+        assertEquals(ConversationType.CHARACTER, reloaded.kind)
+        assertEquals("ca", reloaded.characterId)
+        assertNull(reloaded.agentId)
+    }
+
+    @Test
+    fun effectiveModelPrefersConversationThenOwnerThenGlobal() {
+        runBlocking {
+            characters.save(characters.character("ca")!!.copy(textModel = "or|google/gemini-3.8-flash"))
+            val c = Conversation.character(characters.character("ca")!!)
+            dao.save(c)
+            val resolverModels = dev.flak.ai.domain.context.ModelResolver(ModelRepository(dao, prefs, dev.flak.ai.network.ProviderClient(credentials, TestServer.client())), prefs)
+            assertEquals("google/gemini-3.8-flash", resolverModels.text(resolver.resolve(c))!!.model.id)
+            dao.save(c.copy(modelOverride = "or|x-ai/grok-4.7"))
+            assertEquals("x-ai/grok-4.7", resolverModels.text(resolver.resolve(c.id))!!.model.id)
+            assertEquals("anthropic/claude-opus-5.5", resolverModels.text(resolver.resolve(Conversation.main()))!!.model.id)
+        }
+    }
+
+    @Test
+    fun contextReportIsStoredWithAnswer() {
+        val alice = runBlocking { characters.character("ca")!! }
+        val c = Conversation.character(alice)
+        send(c)
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        val report = JSONObject(answer.meta).getJSONObject("context")
+        assertEquals("Character", report.getString("type"))
+        assertTrue(report.getBoolean("characterCanon"))
+        assertFalse(report.getBoolean("projectContext"))
+        assertEquals(1, report.getInt("memories"))
+    }
+}

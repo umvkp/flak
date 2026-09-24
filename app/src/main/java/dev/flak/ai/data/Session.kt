@@ -1,0 +1,157 @@
+package dev.flak.ai.data
+
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+
+/** Short user-visible notices (snackbars) posted by any feature. */
+@Singleton
+class Notices @Inject constructor() {
+    data class Notice(val text: String, val details: String = "", val id: Long = System.nanoTime(), val actionLabel: String? = null, val action: (() -> Unit)? = null)
+
+    private val _events = MutableSharedFlow<Notice>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val events = _events.asSharedFlow()
+
+    fun post(text: String, details: String = "") {
+        _events.tryEmit(Notice(text, details))
+    }
+
+    /** Snackbar with one action (e.g. "Відкрити", "Повторити"). */
+    fun post(text: String, actionLabel: String, action: () -> Unit) {
+        _events.tryEmit(Notice(text, actionLabel = actionLabel, action = action))
+    }
+}
+
+/** The conversation shown in the chat destination; survives process death via DataStore. */
+@Singleton
+class Session @Inject constructor(private val preferences: Preferences) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _current = MutableStateFlow<String?>(null)
+    val current = _current.asStateFlow()
+    private val restored = CompletableDeferredFlag()
+
+    init {
+        scope.launch {
+            val saved = preferences.values.first()["currentConversation"]
+            if (_current.value == null && !saved.isNullOrBlank()) _current.value = saved
+            restored.complete()
+        }
+    }
+
+    suspend fun awaitRestored() = restored.await()
+
+    /**
+     * Settings of the chat that is not created yet (a new chat is created on its first message):
+     * whether it is temporary, and what the user already chose in it. Reset whenever another
+     * conversation (or a fresh new chat) is opened.
+     */
+    data class PendingChat(val incognito: Boolean = false, val config: ChatConfig = ChatConfig(), val model: String = "")
+
+    private val _pending = MutableStateFlow(PendingChat())
+    val pending = _pending.asStateFlow()
+
+    fun updatePending(transform: (PendingChat) -> PendingChat) = _pending.update(transform)
+
+    /** The open temporary chat, if any; leaving it deletes it (after the user confirms). */
+    private val _incognito = MutableStateFlow<String?>(null)
+    val incognito = _incognito.asStateFlow()
+
+    /** Leaving a temporary chat waits for this confirmation ("Закрити тимчасовий чат?"). */
+    data class LeaveRequest(val incognitoId: String?, val proceed: () -> Unit)
+
+    private val _leave = MutableStateFlow<LeaveRequest?>(null)
+    val leave = _leave.asStateFlow()
+
+    /** Runs [action] now, or — while a temporary chat is open (or being started) — after the user agrees to close it. */
+    fun leaving(action: () -> Unit) {
+        if (_incognito.value != null) _leave.value = LeaveRequest(_incognito.value, action) else action()
+    }
+
+    fun cancelLeave() {
+        _leave.value = null
+    }
+
+    /** The temporary chat was deleted from its own menu: show a fresh new chat. */
+    fun forgetIncognito(id: String) {
+        if (_incognito.value != id) return
+        _incognito.value = null
+        openNow(null)
+    }
+
+    /** Called after the temporary chat was deleted; then the requested navigation happens. */
+    fun leaveConfirmed(request: LeaveRequest) {
+        if (_leave.value === request) _leave.value = null
+        if (_incognito.value == request.incognitoId) _incognito.value = null
+        _pending.value = PendingChat()
+        request.proceed()
+    }
+
+    fun open(id: String?) {
+        if (id != null && id == _incognito.value) return
+        if (_incognito.value != null) {
+            _leave.value = LeaveRequest(_incognito.value) { openNow(id) }
+            return
+        }
+        openNow(id)
+    }
+
+    private fun openNow(id: String?) {
+        _current.value = id
+        _pending.value = PendingChat()
+        scope.launch { preferences.set("currentConversation", id.orEmpty()) }
+    }
+
+    /** A new temporary chat: nothing is created until the first message. */
+    fun openIncognito() = leaving {
+        openNow(null)
+        _pending.value = PendingChat(incognito = true)
+    }
+
+    /**
+     * Shows a conversation that was just created from the pending chat. A temporary one is never
+     * remembered as "the last open chat", so it cannot come back after a restart.
+     */
+    fun opened(c: Conversation) {
+        _current.value = c.id
+        _pending.value = PendingChat()
+        if (c.incognito) {
+            _incognito.value = c.id
+            scope.launch { preferences.set("currentConversation", "") }
+        } else scope.launch { preferences.set("currentConversation", c.id) }
+    }
+
+    /** Message the chat should scroll to once (e.g. the result a notification points to). */
+    private val _focus = MutableStateFlow<String?>(null)
+    val focus = _focus.asStateFlow()
+
+    /** Incremented when something outside the UI (a notification tap) asks to show the chat. */
+    private val _chatRequest = MutableStateFlow(0L)
+    val chatRequest = _chatRequest.asStateFlow()
+
+    fun openAt(conversationId: String, messageId: String?) {
+        if (conversationId != _incognito.value) open(conversationId)
+        _focus.value = messageId?.takeIf { it.isNotBlank() }
+        _chatRequest.value = System.nanoTime()
+    }
+
+    fun consumeFocus(messageId: String) {
+        _focus.compareAndSet(messageId, null)
+    }
+
+    fun consumeChatRequest() {
+        _chatRequest.value = 0L
+    }
+}
+
+private class CompletableDeferredFlag {
+    private val d = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    fun complete() = d.complete(Unit)
+
+    suspend fun await() = d.await()
+}

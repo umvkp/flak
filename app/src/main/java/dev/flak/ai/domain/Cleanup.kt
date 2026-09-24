@@ -1,0 +1,109 @@
+package dev.flak.ai.domain
+
+import androidx.room.withTransaction
+import dev.flak.ai.data.*
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+
+/** What each Settings → Очистка action would touch; shown in its confirmation. */
+data class CleanupCounts(
+    val chats: Int = 0,
+    val projects: Int = 0,
+    val projectChats: Int = 0,
+    val projectFiles: Int = 0,
+    val agents: Int = 0,
+    val agentChats: Int = 0,
+    val characters: Int = 0,
+    val characterChats: Int = 0,
+    val memories: Int = 0,
+)
+
+/** Bulk clean-up actions from Settings → Очистка. Each is separate; none deletes another entity class. */
+@Singleton
+class CleanupRepository
+@Inject
+constructor(
+    private val database: LumaDatabase,
+    private val dao: LumaDao,
+    private val characters: CharacterDao,
+    private val owners: OwnerRepository,
+    private val projects: ProjectRepository,
+    private val engine: ChatEngine,
+    private val session: Session,
+    private val preferences: Preferences,
+) {
+    suspend fun counts(): CleanupCounts =
+        withContext(Dispatchers.IO) {
+            database.openHelper.readableDatabase
+                .query(
+                    """SELECT (SELECT COUNT(*) FROM Conversation),
+                    (SELECT COUNT(*) FROM Project),
+                    (SELECT COUNT(*) FROM Conversation WHERE type='PROJECT'),
+                    (SELECT COUNT(DISTINCT projectId || '/' || CASE WHEN source='' THEN name ELSE source END) FROM Document),
+                    (SELECT COUNT(*) FROM Agent),
+                    (SELECT COUNT(*) FROM Conversation WHERE type='AGENT'),
+                    (SELECT COUNT(*) FROM Character),
+                    (SELECT COUNT(*) FROM Conversation WHERE type='CHARACTER'),
+                    (SELECT COUNT(*) FROM MemoryRecord)"""
+                )
+                .use { c ->
+                    c.moveToFirst()
+                    CleanupCounts(c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7), c.getInt(8))
+                }
+        }
+
+    /** Deletes every conversation of every type (main, project, agent, character) with its messages. Owners stay. */
+    suspend fun deleteAllChats(): Int {
+        val all = dao.conversations().first()
+        all.forEach { engine.cancelAndJoin(it.id) }
+        // Messages, visual state and snapshots cascade with their conversation.
+        database.withTransaction { all.forEach { dao.delete(it) } }
+        session.open(null)
+        return all.size
+    }
+
+    /** Deletes every project with its chats and files; agents/characters of a project are kept, detached. */
+    suspend fun deleteAllProjects(): Int {
+        val all = dao.projects().first()
+        all.forEach { projects.delete(it.id, deleteMembers = false) }
+        return all.size
+    }
+
+    /** Agents with their memory and runs; characters are a separate entity and are not touched. */
+    suspend fun deleteAllAgents(deleteChats: Boolean): Int {
+        val all = dao.agents().first()
+        all.forEach { owners.deleteAgent(it.id, deleteChats) }
+        return all.size
+    }
+
+    /** Characters with canon, memory, state, open loops, references and photo metadata. */
+    suspend fun deleteAllCharacters(deleteChats: Boolean): Int {
+        val all = characters.characters().first()
+        all.forEach { owners.deleteCharacter(it.id, deleteChats) }
+        return all.size
+    }
+
+    /**
+     * Clears accumulated memory and context: memory records (agents, characters), character state
+     * and relationship, open loops, photo continuity metadata, conversation visual context and
+     * snapshots, conversation summaries and project notes. Canon, instructions, profiles, chats,
+     * API keys and provider settings are not touched.
+     */
+    suspend fun clearMemoryAndContext() {
+        database.withTransaction {
+            val db = database.openHelper.writableDatabase
+            listOf("MemoryRecord", "CharacterState", "OpenLoop", "CharacterPhoto", "VisualState", "VisualSnapshot").forEach { db.execSQL("DELETE FROM `$it`") }
+            db.execSQL("UPDATE Project SET memory=''")
+            // Only the extraction bookkeeping; per-chat memory settings chosen by the user stay.
+            dao.conversations().first().filter { it.memoryConfig.contains("lastExtraction") }.forEach { c ->
+                val config = runCatching { org.json.JSONObject(c.memoryConfig) }.getOrNull() ?: return@forEach
+                config.remove("lastExtraction")
+                dao.save(c.copy(memoryConfig = config.toString()))
+            }
+        }
+        preferences.removeWithPrefix("summary.", "summaryHash.")
+    }
+}

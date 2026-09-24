@@ -1,0 +1,171 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.OwnerRepository
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Agents and characters are real owners: lifecycle operations keep their data separate. */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class OwnersTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var owners: OwnerRepository
+    @Inject lateinit var projects: ProjectRepository
+
+    @Before fun setUp() = hilt.inject()
+
+    private suspend fun seedCharacter(id: String): Character {
+        val c = Character(id = id, name = "Char $id", canon = "canon $id", textModel = "or|google/gemini-3.8-flash")
+        characters.save(c)
+        characters.save(CharacterState(characterId = id, state = "{\"mood\":\"happy\"}"))
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, content = "memory of $id"))
+        characters.save(OpenLoop(characterId = id, summary = "loop of $id"))
+        val chat = Conversation.character(c)
+        dao.save(chat)
+        dao.save(Message(conversationId = chat.id, role = "user", text = "hello $id"))
+        return c
+    }
+
+    @Test
+    fun duplicateConfigOnlyCopiesNoMemoryStateOrChats() = runBlocking {
+        seedCharacter("a")
+        val copy = owners.duplicateCharacter("a", full = false)!!
+        assertNotEquals("a", copy.id)
+        assertEquals("canon a", copy.canon)
+        assertNull(characters.state(copy.id))
+        assertTrue(memory.active("CHARACTER", copy.id).isEmpty())
+        assertTrue(dao.ownerConversations(ConversationType.CHARACTER.name, copy.id).isEmpty())
+        // The original is untouched.
+        assertEquals(1, memory.active("CHARACTER", "a").size)
+    }
+
+    @Test
+    fun fullDuplicateCopiesMemoryAndStateButNeverChats() = runBlocking {
+        seedCharacter("a")
+        val copy = owners.duplicateCharacter("a", full = true)!!
+        assertEquals(listOf("memory of a"), memory.active("CHARACTER", copy.id).map { it.content })
+        assertEquals("{\"mood\":\"happy\"}", characters.state(copy.id)!!.state)
+        assertEquals(1, characters.openLoops(copy.id, 10).size)
+        assertTrue(dao.ownerConversations(ConversationType.CHARACTER.name, copy.id).isEmpty())
+        // Editing the copy's memory does not affect the original.
+        memory.deleteOwner("CHARACTER", copy.id)
+        assertEquals(1, memory.active("CHARACTER", "a").size)
+    }
+
+    @Test
+    fun deletingCharacterKeepsChatsAsMainOrDeletesThem() = runBlocking {
+        seedCharacter("a")
+        seedCharacter("b")
+        owners.deleteCharacter("a", deleteChats = false)
+        assertNull(characters.character("a"))
+        assertTrue(memory.active("CHARACTER", "a").isEmpty())
+        assertNull(characters.state("a"))
+        val kept = dao.conversations().first().filter { it.kind == ConversationType.MAIN }
+        assertEquals(1, kept.size)
+        assertNull(kept.single().ownerId)
+        assertEquals("hello a", dao.history(kept.single().id).single().text)
+
+        owners.deleteCharacter("b", deleteChats = true)
+        assertEquals(1, dao.conversations().first().size) // only the detached chat of "a" remains
+        assertTrue(memory.active("CHARACTER", "b").isEmpty())
+    }
+
+    @Test
+    fun deletingAgentRemovesOnlyItsOwnMemory() = runBlocking {
+        dao.save(Agent(id = "x", name = "X", instruction = "x", tools = ""))
+        dao.save(Agent(id = "y", name = "Y", instruction = "y", tools = ""))
+        memory.save(MemoryRecord(ownerType = "AGENT", ownerId = "x", content = "mx"))
+        memory.save(MemoryRecord(ownerType = "AGENT", ownerId = "y", content = "my"))
+        val chat = Conversation.agent(dao.agent("x")!!)
+        dao.save(chat)
+        owners.deleteAgent("x", deleteChats = false)
+        assertNull(dao.agent("x"))
+        assertEquals(ConversationType.MAIN, dao.conversation(chat.id)!!.kind)
+        assertEquals(listOf("my"), memory.active("AGENT", "y").map { it.content })
+        assertTrue(memory.active("AGENT", "x").isEmpty())
+    }
+
+    @Test
+    fun portableCharacterRoundTripExcludesSecretsAndRemapsModels() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        credentials.put("or", "sk-or-v1-NEVER-EXPORTED")
+        seedCharacter("a")
+        val json = owners.exportCharacter("a", includeMemory = false)
+        assertFalse(json.contains("NEVER-EXPORTED"))
+        assertFalse("provider IDs are local and never exported", json.contains("or|"))
+        assertFalse(json.contains("memory of a"))
+        assertEquals(1, JSONObject(json).getInt("schemaVersion"))
+        val imported = owners.importCharacter(json)
+        assertEquals("canon a", imported.canon)
+        assertEquals("or|google/gemini-3.8-flash", imported.textModel)
+        assertTrue(memory.active("CHARACTER", imported.id).isEmpty())
+
+        val withMemory = owners.importCharacter(owners.exportCharacter("a", includeMemory = true))
+        assertEquals(listOf("memory of a"), memory.active("CHARACTER", withMemory.id).map { it.content })
+    }
+
+    @Test
+    fun portableAgentRoundTripNeverReadsConnectorHeaders() = runBlocking {
+        val agent = Agent(id = "x", name = "X", instruction = "do x", tools = "calculator", sections = "{\"ROLE\":\"r\"}", config = "{\"http\":{\"baseUrl\":\"https://api.example.com\"}}")
+        dao.save(agent)
+        credentials.put("connector.x", "{\"Authorization\":\"Bearer SECRET-HEADER\"}")
+        val json = owners.exportAgent("x")
+        assertFalse(json.contains("SECRET-HEADER"))
+        val imported = owners.importAgent(json)
+        assertNotEquals("x", imported.id)
+        assertEquals("do x", imported.instruction)
+        assertEquals("r", JSONObject(imported.sections).getString("ROLE"))
+        assertEquals("", credentials.get("connector.${imported.id}"))
+    }
+
+    @Test
+    fun importRejectsForeignFiles() = runBlocking {
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { owners.importCharacter("{\"format\":\"FlaK agent\",\"schemaVersion\":1,\"name\":\"x\"}") } }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { owners.importAgent("{\"format\":\"FlaK agent\",\"schemaVersion\":99,\"name\":\"x\"}") } }
+        Unit
+    }
+
+    @Test
+    fun deletingProjectDetachesMembersAndKeepsTheirIsolation() = runBlocking {
+        dao.save(Project(id = "p", name = "P", instructions = "proj"))
+        dao.save(Agent(id = "x", name = "X", instruction = "x", tools = "", projectId = "p"))
+        characters.save(Character(id = "c", name = "C", projectId = "p"))
+        val projectChat = Conversation.project("p")
+        val agentChat = Conversation.agent(dao.agent("x")!!)
+        val characterChat = Conversation.character(characters.character("c")!!)
+        listOf(projectChat, agentChat, characterChat).forEach { dao.save(it) }
+        projects.delete("p", deleteMembers = false)
+        assertNull(dao.project("p"))
+        assertNull(dao.conversation(projectChat.id))
+        assertNull(dao.agent("x")!!.projectId)
+        assertNull(characters.character("c")!!.projectId)
+        assertEquals(ConversationType.AGENT, dao.conversation(agentChat.id)!!.kind)
+        assertNull(dao.conversation(agentChat.id)!!.projectId)
+        assertEquals(ConversationType.CHARACTER, dao.conversation(characterChat.id)!!.kind)
+    }
+}

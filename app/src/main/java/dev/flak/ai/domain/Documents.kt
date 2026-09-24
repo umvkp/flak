@@ -1,0 +1,91 @@
+package dev.flak.ai.domain
+
+import android.content.Context
+import android.graphics.pdf.PdfRenderer
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.util.Xml
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.util.zip.ZipInputStream
+import org.xmlpull.v1.XmlPullParser
+
+fun InputStream.readBounded(limit: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        require(out.size() + count <= limit) { "File exceeds $limit bytes" }
+        out.write(buffer, 0, count)
+    }
+    return out.toByteArray()
+}
+
+class OfficeDocumentParser(private val context: Context) : DocumentParser {
+    override fun parse(name: String, bytes: ByteArray): String =
+        when (name.substringAfterLast('.').lowercase()) {
+            "pdf" -> {
+                if (Build.VERSION.SDK_INT < 35)
+                    throw IllegalArgumentException(
+                        "PDF text extraction requires Android 15 or newer"
+                    )
+                val file = File.createTempFile("document-", ".pdf", context.cacheDir)
+                try {
+                    file.writeBytes(bytes)
+                    PdfRenderer(
+                            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                        )
+                        .use { pdf ->
+                            buildString {
+                                for (i in 0 until pdf.pageCount) pdf.openPage(i).use { page ->
+                                    page.textContents.forEach { appendLine(it.text) }
+                                }
+                            }
+                        }
+                        .also {
+                            require(it.isNotBlank()) { "PDF has no text layer; OCR is required" }
+                        }
+                } finally {
+                    file.delete()
+                }
+            }
+            "docx",
+            "xlsx",
+            "pptx" ->
+                ZipInputStream(bytes.inputStream()).use { zip ->
+                    buildString {
+                            var total = 0
+                            while (true) {
+                                val entry = zip.nextEntry ?: break
+                                if (
+                                    entry.name == "word/document.xml" ||
+                                        entry.name == "xl/sharedStrings.xml" ||
+                                        entry.name.matches(Regex("ppt/slides/slide[0-9]+\\.xml"))
+                                ) {
+                                    val data = zip.readBounded(10 * 1024 * 1024)
+                                    total += data.size
+                                    require(total <= 20 * 1024 * 1024)
+                                    val parser = Xml.newPullParser()
+                                    parser.setInput(data.inputStream(), "UTF-8")
+                                    var event = parser.eventType
+                                    while (event != XmlPullParser.END_DOCUMENT) {
+                                        if (event == XmlPullParser.TEXT)
+                                            append(parser.text).append(' ')
+                                        if (
+                                            event == XmlPullParser.END_TAG &&
+                                                parser.name in listOf("p", "si")
+                                        )
+                                            appendLine()
+                                        event = parser.next()
+                                    }
+                                }
+                                zip.closeEntry()
+                            }
+                        }
+                        .also { require(it.isNotBlank()) { "Document contains no supported text" } }
+                }
+            else -> TextDocumentParser().parse(name, bytes)
+        }
+}

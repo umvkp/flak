@@ -1,0 +1,680 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+
+package dev.flak.ai.ui.images
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import coil.compose.AsyncImage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.*
+import dev.flak.ai.ui.components.*
+import dev.flak.ai.ui.theme.LocalMotion
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+@HiltViewModel
+class ImagesViewModel
+@Inject
+constructor(
+    private val dao: LumaDao,
+    private val drafts: ImageDraftStore,
+    private val models: ModelRepository,
+    private val service: ImageService,
+    private val prefs: Preferences,
+    private val notices: Notices,
+    private val session: Session,
+    private val visual: dev.flak.ai.domain.visual.VisualEngine,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
+    val images = dao.images().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val draft = drafts.state.stateIn(viewModelScope, SharingStarted.Eagerly, ImageDraft())
+    val model =
+        combine(models.catalog, prefs.values) { catalog, s -> s[ModelSlot.IMAGE.key]?.let { ref -> catalog.find { it.ref == ref } } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val raw = prefs.values.map { it["imageRaw"] ?: "{}" }.stateIn(viewModelScope, SharingStarted.Eagerly, "{}")
+    val generating = MutableStateFlow(0)
+    val error = MutableStateFlow<NormalizedError?>(null)
+    private var job: Job? = null
+
+    fun prompt(value: String) = viewModelScope.launch { drafts.update { it.copy(prompt = value) } }
+
+    fun param(name: String, value: Any?) =
+        viewModelScope.launch {
+            drafts.update { d ->
+                val o = JSONObject(d.parameters.ifBlank { "{}" })
+                if (value == null || value == "") o.remove(name) else o.put(name, value)
+                d.copy(parameters = o.toString())
+            }
+        }
+
+    fun raw(value: String) = viewModelScope.launch { prefs.set("imageRaw", value) }
+
+    fun removeReference(r: Pair<String, String>) = viewModelScope.launch { drafts.update { it.copy(references = it.references - r) } }
+
+    fun addReference(uri: Uri) =
+        viewModelScope.launch {
+            try {
+                val (name, value) =
+                    withContext(Dispatchers.IO) {
+                        val mime = context.contentResolver.getType(uri) ?: "image/png"
+                        require(mime.startsWith("image/")) { "Референсом може бути лише зображення" }
+                        val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBounded(20 * 1024 * 1024) }
+                        val file = File(context.filesDir, "media/${uid()}.${mime.substringAfter('/')}").apply {
+                            parentFile!!.mkdirs()
+                            writeBytes(bytes)
+                        }
+                        (uri.lastPathSegment?.substringAfterLast('/') ?: "reference") to "$mime|${file.absolutePath}"
+                    }
+                drafts.update { it.copy(references = it.references + (name to value)) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                notices.post(e.normalized().message)
+            }
+        }
+
+    fun useAsReference(image: GeneratedImage) =
+        viewModelScope.launch {
+            drafts.update { it.copy(prompt = image.prompt, references = it.references + ("${File(image.path).name}" to "${image.mime}|${image.path}")) }
+        }
+
+    fun editPrompt(image: GeneratedImage) =
+        viewModelScope.launch { drafts.update { it.copy(prompt = image.prompt, parameters = JSONObject(image.parameters.ifBlank { "{}" }).toString()) } }
+
+    fun generate(prompt: String = draft.value.prompt, parameters: String = draft.value.parameters, references: List<Pair<String, String>> = draft.value.references) {
+        if (prompt.isBlank() || generating.value > 0) return
+        error.value = null
+        job =
+            viewModelScope.launch {
+                val count = runCatching { JSONObject(parameters).optInt("n", 1) }.getOrDefault(1).coerceIn(1, 10)
+                generating.value = count
+                try {
+                    val made = service.generate(prompt, references.map { it.second }, JSONObject(parameters.ifBlank { "{}" }), raw.value, lenient = false, referenceLabels = references.map { it.first })
+                    notices.post(if (made.size == 1) "Зображення готове" else "Готово: ${made.size} зображень")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    error.value = e.normalized(model.value?.providerName.orEmpty())
+                } finally {
+                    generating.value = 0
+                }
+            }
+    }
+
+    fun regenerate(image: GeneratedImage) = generate(image.prompt, image.parameters, emptyList())
+
+    fun cancel() {
+        job?.cancel()
+    }
+
+    fun delete(image: GeneratedImage) =
+        viewModelScope.launch {
+            dao.delete(image)
+            withContext(Dispatchers.IO) { File(image.path).delete() }
+        }
+
+    /** Adds an image to the current conversation's draft; the chat picks it up when opened. */
+    fun sendToChat(image: GeneratedImage) =
+        viewModelScope.launch {
+            val id = session.current.value ?: Conversation().also { dao.save(it); session.open(it.id) }.id
+            val c = dao.conversation(id) ?: return@launch
+            val arr = JSONArray(c.draftAttachments)
+            arr.put(JSONObject().put("name", File(image.path).name).put("value", "${image.mime}|${image.path}"))
+            dao.draftAttachments(id, arr.toString())
+        }
+
+    /** Saves a copy into Pictures/FlaK via MediaStore (no storage permission needed). */
+    fun notify(text: String) = viewModelScope.launch { notices.post(text) }
+
+    fun saveToGallery(image: GeneratedImage) = save(image.path, image.mime)
+
+    /** Original bytes → MediaStore; the snackbar appears only after the item is finalized. */
+    fun save(path: String, mime: String? = null): Unit {
+        viewModelScope.launch {
+            runCatching { dev.flak.ai.ui.components.saveImageToGallery(context, File(path), mime) }
+                .onSuccess { uri ->
+                    notices.post("Зображення збережено", "Відкрити") {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                }
+                .onFailure { e -> if (e is CancellationException) throw e else notices.post("Не вдалося зберегти зображення: ${e.message ?: e.javaClass.simpleName}", "Повторити") { save(path, mime) } }
+        }
+    }
+
+    /** Follow-ups in the current chat ("зміни фон", "ще таке") will refer to this image. */
+    fun useInChat(value: String) =
+        viewModelScope.launch {
+            val id = session.current.value ?: return@launch
+            visual.selectReferent(id, value)
+            notices.post("Наступні зміни в чаті стосуватимуться цього зображення")
+        }
+
+    fun copyPrompt(prompt: String) {
+        dev.flak.ai.ui.components.copyToClipboard(context, prompt, "prompt")
+        notices.post("Запит скопійовано")
+    }
+}
+
+@Composable
+fun ImagesRoute(
+    sharedScope: SharedTransitionScope,
+    animatedScope: AnimatedVisibilityScope,
+    onBack: () -> Unit,
+    pickModel: () -> Unit,
+    open: (String) -> Unit,
+    toChat: () -> Unit,
+    vm: ImagesViewModel = hiltViewModel(),
+) {
+    val images by vm.images.collectAsStateWithLifecycle()
+    val draft by vm.draft.collectAsStateWithLifecycle()
+    val model by vm.model.collectAsStateWithLifecycle()
+    val generating by vm.generating.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
+    val raw by vm.raw.collectAsStateWithLifecycle()
+    var paramsSheet by remember { mutableStateOf(false) }
+    val refPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::addReference) }
+    val info = model?.info
+    val refLimit = (info?.param("input_references") as? ParamSpec.Range)?.max?.toInt() ?: if (info?.capabilities?.vision == true) 4 else 0
+    var modelDetails by remember { mutableStateOf(false) }
+    val identity = model?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
+    if (modelDetails && identity != null) dev.flak.ai.ui.models.ModelIdentitySheet(identity) { modelDetails = false }
+    Scaffold(
+        topBar = {
+            // The model is named under the title (the same pattern as Deep Research), where it has
+            // the bar's width instead of a capped chip; a tap shows its full identity.
+            ScreenTopBar(
+                "Зображення",
+                onBack,
+                subtitle = identity?.let { "Модель: ${it.title}" } ?: "Модель не вибрано",
+                onSubtitleClick = if (identity != null) ({ modelDetails = true }) else pickModel,
+                subtitleClickLabel = if (identity != null) "Деталі моделі" else "Обрати модель",
+                actions = {
+                    AssistChip(onClick = pickModel, label = { Text(if (identity != null) "Модель" else "Обрати модель") }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) })
+                    Spacer(Modifier.width(8.dp))
+                },
+            )
+        },
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().consumeWindowInsets(padding).imePadding()) {
+            Box(Modifier.weight(1f)) {
+                if (images.isEmpty() && generating == 0)
+                    EmptyState("Студія зображень", "Опишіть сцену внизу. Параметри з’являються лише ті, які підтримує вибрана модель.", Modifier.align(Alignment.Center))
+                LazyVerticalStaggeredGrid(
+                    StaggeredGridCells.Adaptive(160.dp),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalItemSpacing = 8.dp,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    error?.let { e ->
+                        item(key = "error", span = StaggeredGridItemSpan.FullLine) {
+                            dev.flak.ai.ui.chat.ErrorCard(e, "", onRetry = { vm.generate() })
+                        }
+                    }
+                    if (generating > 0)
+                        items(generating, key = { "pending$it" }) { GeneratingTile(aspect(draft.parameters)) }
+                    items(images, key = { it.id }) { image ->
+                        with(sharedScope) {
+                            AsyncImage(
+                                File(image.path),
+                                image.prompt,
+                                Modifier.fillMaxWidth()
+                                    .aspectRatio(if (image.width > 0 && image.height > 0) image.width.toFloat() / image.height else 1f)
+                                    .sharedElement(rememberSharedContentState("image-${image.id}"), animatedScope)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable(onClickLabel = "Відкрити") { open(image.id) },
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                    }
+                }
+            }
+            ImageComposer(
+                draft,
+                info,
+                generating > 0,
+                refLimit,
+                onPrompt = vm::prompt,
+                onParam = vm::param,
+                onGenerate = { vm.generate() },
+                onCancel = vm::cancel,
+                onAddReference = { refPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onRemoveReference = vm::removeReference,
+                onParams = { paramsSheet = true },
+                onPickModel = pickModel,
+            )
+        }
+    }
+    if (paramsSheet) ImageParamsSheet(info, draft.parameters, raw, vm::param, vm::raw) { paramsSheet = false }
+}
+
+private fun aspect(parameters: String): Float =
+    runCatching { JSONObject(parameters).optString("aspect_ratio") }.getOrNull()?.takeIf { it.contains(':') }?.let {
+        val (w, h) = it.split(':').map { v -> v.toFloatOrNull() ?: 1f }
+        (w / h).coerceIn(0.4f, 2.5f)
+    } ?: 1f
+
+@Composable
+private fun GeneratingTile(ratio: Float) {
+    val motion = LocalMotion.current
+    val alpha = if (motion.reduced) 0.6f else rememberInfiniteTransition(label = "t").animateFloat(0.3f, 0.75f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a").value
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha)),
+        contentAlignment = Alignment.Center,
+    ) {
+        FlakMark(size = 32.dp, active = true)
+    }
+}
+
+@Composable
+private fun ImageComposer(
+    draft: ImageDraft,
+    info: ModelInfo?,
+    busy: Boolean,
+    refLimit: Int,
+    onPrompt: (String) -> Unit,
+    onParam: (String, Any?) -> Unit,
+    onGenerate: () -> Unit,
+    onCancel: () -> Unit,
+    onAddReference: () -> Unit,
+    onRemoveReference: (Pair<String, String>) -> Unit,
+    onParams: () -> Unit,
+    onPickModel: () -> Unit,
+) {
+    val params = remember(draft.parameters) { runCatching { JSONObject(draft.parameters) }.getOrDefault(JSONObject()) }
+    // Local text state avoids a DataStore round-trip per keystroke.
+    var prompt by remember { mutableStateOf(draft.prompt) }
+    LaunchedEffect(draft.prompt) { if (draft.prompt != prompt) prompt = draft.prompt }
+    LaunchedEffect(prompt) {
+        delay(300)
+        if (prompt != draft.prompt) onPrompt(prompt)
+    }
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding().padding(bottom = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            if (draft.references.isNotEmpty())
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(draft.references, key = { it.second }) { r ->
+                        Box {
+                            AsyncImage(File(r.second.substringAfter('|')), r.first, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                            Surface(onClick = { onRemoveReference(r) }, shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface, modifier = Modifier.align(Alignment.TopEnd).size(20.dp)) {
+                                Icon(Icons.Default.Close, "Прибрати референс", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+                            }
+                        }
+                    }
+                }
+            Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                if (prompt.isEmpty()) Text("Опишіть зображення", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                BasicTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().heightIn(max = 160.dp).semantics { contentDescription = "Запит зображення" }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
+            }
+            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (refLimit > 0) IconButton(onAddReference, enabled = draft.references.size < refLimit) { Icon(Icons.Outlined.AddPhotoAlternate, "Додати референс") }
+                IconButton(onParams, enabled = info != null) { Icon(Icons.Outlined.Tune, "Параметри моделі") }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (info == null) AssistChip(onPickModel, { Text("Обрати модель") })
+                    (info?.param("aspect_ratio") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Формат", spec, params.optString("aspect_ratio"), onParam) }
+                    (info?.param("quality") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Якість", spec, params.optString("quality"), onParam) }
+                    (info?.param("resolution") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Роздільність", spec, params.optString("resolution"), onParam) }
+                }
+                if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(Icons.Default.Stop, "Зупинити") }
+                else FilledIconButton(onGenerate, enabled = prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(44.dp)) { Icon(Icons.Outlined.AutoAwesome, "Створити") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickChoice(label: String, spec: ParamSpec.Choice, value: String, onParam: (String, Any?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(value.isNotBlank(), { open = true }, label = { Text(value.ifBlank { label }) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) })
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text("За замовчуванням") }, { onParam(spec.name, null); open = false })
+            spec.values.forEach { v -> DropdownMenuItem({ Text(v) }, { onParam(spec.name, v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Default.Check, null) }) }
+        }
+    }
+}
+
+/** Capability-driven controls: only parameters the model declares are shown. */
+@Composable
+fun ImageParamsSheet(info: ModelInfo?, parameters: String, raw: String, onParam: (String, Any?) -> Unit, onRaw: (String) -> Unit, dismiss: () -> Unit) {
+    val values = remember(parameters) { runCatching { JSONObject(parameters) }.getOrDefault(JSONObject()) }
+    ModalBottomSheet(dismiss) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Параметри · ${info?.name ?: ""}", style = MaterialTheme.typography.titleLarge)
+            val specs = info?.params.orEmpty().filter { it.name != "input_references" && it !is ParamSpec.Free }
+            if (specs.isEmpty())
+                Text(
+                    if (info?.api == ModelApi.CHAT) "Ця модель генерує зображення через чат. Формат і роздільність задаються в Raw JSON (наприклад {\"aspect_ratio\":\"16:9\"})."
+                    else "Провайдер не публікує схему параметрів цієї моделі. Використайте Raw JSON за документацією провайдера.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            specs.forEach { spec ->
+                val title = paramTitle(spec.name)
+                when (spec) {
+                    is ParamSpec.Choice ->
+                        Column {
+                            Text(title, style = MaterialTheme.typography.labelLarge)
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(!values.has(spec.name), { onParam(spec.name, null) }, label = { Text("Типово") })
+                                spec.values.forEach { v -> FilterChip(values.optString(spec.name) == v, { onParam(spec.name, v) }, label = { Text(v) }) }
+                            }
+                        }
+                    is ParamSpec.Range -> {
+                        if (spec.max > spec.min) {
+                            val current = if (values.has(spec.name)) values.optDouble(spec.name).toFloat() else spec.min.toFloat()
+                            Column {
+                                Row {
+                                    Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                                    Text(if (values.has(spec.name)) (if (spec.integer) current.toInt().toString() else "%.2f".format(current)) else "типово", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    current,
+                                    { v -> onParam(spec.name, if (spec.integer) v.toInt() else v.toDouble()) },
+                                    valueRange = spec.min.toFloat()..spec.max.toFloat(),
+                                    steps = if (spec.integer) (spec.max - spec.min).toInt().coerceAtMost(100) - 1 else 0,
+                                )
+                            }
+                        }
+                    }
+                    is ParamSpec.Toggle ->
+                        if (spec.name == "seed") {
+                            var text by remember { mutableStateOf(if (values.has("seed")) values.optLong("seed").toString() else "") }
+                            OutlinedTextField(
+                                text,
+                                { v ->
+                                    text = v.filter { it.isDigit() }.take(12)
+                                    onParam("seed", text.toLongOrNull())
+                                },
+                                label = { Text("Seed (порожньо = випадковий)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, Modifier.weight(1f))
+                                Switch(values.optBoolean(spec.name), { onParam(spec.name, if (it) true else null) })
+                            }
+                    is ParamSpec.Free -> Unit
+                }
+            }
+            var rawText by remember { mutableStateOf(raw) }
+            val valid = remember(rawText) { runCatching { JSONObject(rawText.ifBlank { "{}" }) }.isSuccess }
+            OutlinedTextField(
+                rawText,
+                { rawText = it },
+                label = { Text("Raw JSON (provider-specific)") },
+                isError = !valid,
+                supportingText = { Text(if (valid) "Об’єднується з параметрами після перевірки" else "Невалідний JSON") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+            )
+            Button({ onRaw(rawText.ifBlank { "{}" }); dismiss() }, enabled = valid, modifier = Modifier.align(Alignment.End)) { Text("Готово") }
+        }
+    }
+}
+
+fun paramTitle(name: String) =
+    when (name) {
+        "aspect_ratio" -> "Співвідношення сторін"
+        "quality" -> "Якість"
+        "resolution" -> "Роздільність"
+        "size" -> "Розмір"
+        "n" -> "Кількість зображень"
+        "seed" -> "Seed"
+        "background" -> "Фон (transparent — прозорий)"
+        "output_format" -> "Формат файлу"
+        "output_compression" -> "Стиснення"
+        "style" -> "Стиль"
+        else -> name
+    }
+
+/** Full-screen viewer: pinch/double-tap zoom, swipe between images, actions, metadata. */
+@Composable
+fun ImageViewerRoute(
+    id: String = "",
+    path: String = "",
+    sharedScope: SharedTransitionScope? = null,
+    animatedScope: AnimatedVisibilityScope? = null,
+    onBack: () -> Unit,
+    toChat: () -> Unit = {},
+    vm: ImagesViewModel = hiltViewModel(),
+) {
+    val images by vm.images.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    if (path.isNotBlank()) {
+        // Chat image viewer: the original file, with its generation record when there is one.
+        var chromeVisible by remember { mutableStateOf(true) }
+        var details by remember { mutableStateOf(false) }
+        val record = images.find { it.path == path }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            ZoomableImage(File(path), record?.prompt ?: "Зображення", Modifier.fillMaxSize(), onTap = { chromeVisible = !chromeVisible })
+            AnimatedVisibility(chromeVisible, enter = fadeIn(), exit = fadeOut()) {
+                Box(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = Color.White) }
+                        Spacer(Modifier.weight(1f))
+                        if (record != null) IconButton({ details = true }) { Icon(Icons.Outlined.Info, "Деталі", tint = Color.White) }
+                    }
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).navigationBarsPadding().padding(12.dp)) {
+                        record?.prompt?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ViewerAction(Icons.Outlined.Download, "Зберегти") { vm.save(path, record?.mime) }
+                            ViewerAction(Icons.Outlined.Share, "Поділитися") { dev.flak.ai.ui.components.shareImageFile(context, "${record?.mime ?: "image/png"}|$path") }
+                            ViewerAction(Icons.Outlined.AdsClick, "Змінювати це") {
+                                vm.useInChat("${record?.mime ?: dev.flak.ai.ui.components.sniffImageMime(File(path))}|$path")
+                                onBack()
+                            }
+                            if (record != null) ViewerAction(Icons.Outlined.ContentCopy, "Копіювати запит") { vm.copyPrompt(record.prompt) }
+                        }
+                    }
+                }
+            }
+        }
+        if (details && record != null) ImageDetailsSheet(record) { details = false }
+        return
+    }
+    if (images.isEmpty()) return
+    val start = images.indexOfFirst { it.id == id }.coerceAtLeast(0)
+    val pager = rememberPagerState(start) { images.size }
+    val image = images.getOrNull(pager.currentPage) ?: return
+    var chrome by remember { mutableStateOf(true) }
+    var info by remember { mutableStateOf(false) }
+    var delete by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, key = { images[it].id }, modifier = Modifier.fillMaxSize()) { page ->
+            val item = images[page]
+            val shared =
+                if (sharedScope != null && animatedScope != null && page == start)
+                    with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("image-${item.id}"), animatedScope) }
+                else Modifier
+            ZoomableImage(File(item.path), item.prompt, Modifier.fillMaxSize().then(shared), onTap = { chrome = !chrome })
+        }
+        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = Color.White) }
+                    Text("${pager.currentPage + 1} / ${images.size}", color = Color.White, modifier = Modifier.weight(1f))
+                    IconButton({ info = true }) { Icon(Icons.Outlined.Info, "Метадані", tint = Color.White) }
+                    IconButton({ delete = true }) { Icon(Icons.Outlined.Delete, "Видалити", tint = Color.White) }
+                }
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).navigationBarsPadding().padding(12.dp)) {
+                    Text(image.prompt, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ViewerAction(Icons.Outlined.Download, "Зберегти") { vm.saveToGallery(image) }
+                        ViewerAction(Icons.Outlined.Share, "Поділитися") {
+                            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { shareFile(context, File(image.path), image.mime) }
+                        }
+                        ViewerAction(Icons.Outlined.Refresh, "Ще раз") {
+                            vm.regenerate(image)
+                            onBack()
+                        }
+                        ViewerAction(Icons.Outlined.Edit, "Редагувати запит") {
+                            vm.editPrompt(image)
+                            onBack()
+                        }
+                        ViewerAction(Icons.Outlined.AddPhotoAlternate, "Як референс") {
+                            vm.useAsReference(image)
+                            onBack()
+                        }
+                        ViewerAction(Icons.Outlined.Chat, "У чат") {
+                            vm.sendToChat(image)
+                            toChat()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (info) ImageDetailsSheet(image) { info = false }
+    if (delete) ConfirmDialog("Видалити зображення?", "Файл буде видалено з пристрою.", dismiss = { delete = false }) {
+        vm.delete(image)
+        if (images.size <= 1) onBack()
+    }
+}
+
+@Composable
+private fun ImageDetailsSheet(image: GeneratedImage, dismiss: () -> Unit) {
+    ModalBottomSheet(dismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Метадані", style = MaterialTheme.typography.titleLarge)
+            val meta = runCatching { JSONObject(image.metadata) }.getOrDefault(JSONObject())
+            listOf(
+                    "Модель" to image.model,
+                    "Провайдер" to meta.optString("provider"),
+                    "Розмір" to if (image.width > 0) "${image.width}×${image.height}" else "",
+                    "Тип" to image.mime,
+                    "Параметри" to image.parameters.takeIf { it != "{}" }.orEmpty(),
+                    "Референси" to JSONArray(image.references.ifBlank { "[]" }).strings().joinToString(),
+                    "Тривалість" to meta.optLong("latencyMs").takeIf { it > 0 }?.let { "$it мс" }.orEmpty(),
+                    "Вартість" to (meta.opt("cost")?.toString()?.let { "$$it" } ?: ""),
+                    "Токени" to (meta.opt("total_tokens")?.toString() ?: ""),
+                    "Створено" to java.text.DateFormat.getDateTimeInstance().format(java.util.Date(image.created)),
+                )
+                .filter { it.second.isNotBlank() }
+                .forEach { (k, v) ->
+                    Row {
+                        Text(k, Modifier.width(110.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(v)
+                    }
+                }
+            Text("Запит", style = MaterialTheme.typography.titleSmall)
+            SelectionContainerText(image.prompt)
+        }
+    }
+}
+
+@Composable
+private fun SelectionContainerText(text: String) {
+    androidx.compose.foundation.text.selection.SelectionContainer { Text(text) }
+}
+
+@Composable
+private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = CircleShape, color = Color.White.copy(alpha = 0.14f)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier, onTap: () -> Unit = {}) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var x by remember { mutableFloatStateOf(0f) }
+    var y by remember { mutableFloatStateOf(0f) }
+    val motion = LocalMotion.current
+    val animatedScale by animateFloatAsState(scale, motion.spring(), label = "zoom")
+    val state = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 6f)
+        if (scale > 1f) {
+            x += pan.x
+            y += pan.y
+        } else {
+            x = 0f
+            y = 0f
+        }
+    }
+    AsyncImage(
+        file,
+        description,
+        modifier
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = {
+                        if (scale > 1f) {
+                            scale = 1f
+                            x = 0f
+                            y = 0f
+                        } else scale = 2.5f
+                    },
+                )
+            }
+            .transformable(state, canPan = { scale > 1f })
+            .graphicsLayer {
+                scaleX = animatedScale
+                scaleY = animatedScale
+                translationX = x
+                translationY = y
+            },
+        contentScale = ContentScale.Fit,
+    )
+}

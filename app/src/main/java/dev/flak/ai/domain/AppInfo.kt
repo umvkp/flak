@@ -1,0 +1,143 @@
+package dev.flak.ai.domain
+
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.BuildConfig
+import dev.flak.ai.data.Preferences
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+
+/**
+ * What this APK is. Every value comes from the Android build configuration generated from
+ * `version.properties` (versionName, versionCode, release status) and the build itself (commit,
+ * build type, date) — nothing is written into the UI by hand.
+ */
+data class BuildInfo(
+    val appName: String,
+    val versionName: String,
+    val versionCode: Int,
+    val status: String,
+    val commit: String,
+    val buildType: String,
+    val buildDate: String,
+    val android: String,
+    val device: String,
+) {
+    /** "0.9.0-dev.8 (11)" */
+    val version get() = "$versionName ($versionCode)"
+
+    /** "FlaK 0.9.0-dev.8 (11)" — what "Копіювати версію" puts on the clipboard. */
+    val short get() = "$appName $version"
+
+    /**
+     * Text for a bug report. Only build and device facts plus the optional [extra] lines the caller
+     * adds (provider names, chosen models) — never API keys, headers or conversation content.
+     */
+    fun diagnostics(extra: List<String> = emptyList()) =
+        buildString {
+            appendLine(short)
+            appendLine("Version: $versionName")
+            appendLine("Build: $versionCode")
+            appendLine("Commit: $commit")
+            appendLine("Build type: $buildType")
+            appendLine("Build date: $buildDate")
+            appendLine("Status: $status")
+            appendLine("Android: $android")
+            appendLine("Device: $device")
+            extra.forEach { appendLine(it) }
+        }.trimEnd()
+
+    companion object {
+        fun current(): BuildInfo =
+            BuildInfo(
+                appName = BuildConfig.APP_NAME,
+                versionName = BuildConfig.VERSION_NAME,
+                versionCode = BuildConfig.VERSION_CODE,
+                status = BuildConfig.RELEASE_STATUS,
+                commit = BuildConfig.GIT_SHA,
+                buildType = BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() },
+                buildDate = BuildConfig.BUILD_DATE,
+                android = "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                device =
+                    listOf(android.os.Build.MANUFACTURER.orEmpty(), android.os.Build.MODEL.orEmpty())
+                        .filter { it.isNotBlank() }
+                        .let { parts -> if (parts.size == 2 && parts[1].startsWith(parts[0], ignoreCase = true)) listOf(parts[1]) else parts }
+                        .joinToString(" ")
+                        .ifBlank { "unknown" },
+            )
+    }
+}
+
+/** One version's notes from RELEASE_NOTES.md (`# FlaK 0.9.0 Dev 8` followed by lines). */
+data class ReleaseNote(val title: String, val lines: List<String>) {
+    val items get() = lines.filter { it.startsWith("- ") }.map { it.removePrefix("- ").trim() }
+}
+
+object ReleaseNotes {
+    /** RELEASE_NOTES.md is bundled into the APK assets under this name at build time. */
+    const val ASSET = "release_notes.md"
+
+    fun parse(markdown: String): List<ReleaseNote> {
+        val out = mutableListOf<ReleaseNote>()
+        var title: String? = null
+        val lines = mutableListOf<String>()
+        fun flush() {
+            title?.let { out += ReleaseNote(it, lines.dropWhile(String::isBlank).dropLastWhile(String::isBlank)) }
+            lines.clear()
+        }
+        markdown.lineSequence().forEach { raw ->
+            val line = raw.trimEnd()
+            when {
+                line.startsWith("# ") -> {
+                    flush()
+                    title = line.removePrefix("# ").trim()
+                }
+                title != null -> lines += plain(line)
+            }
+        }
+        flush()
+        return out
+    }
+
+    /** Notes are shown as plain text: Markdown emphasis and code marks are dropped. */
+    fun plain(line: String) = line.replace("**", "").replace("`", "")
+
+    /** The section whose heading is the app's display name ("FlaK 0.9.0 Dev 8"). */
+    fun forVersion(notes: List<ReleaseNote>, displayName: String) = notes.firstOrNull { it.title.equals(displayName, ignoreCase = true) }
+}
+
+@Singleton
+class AppInfo @Inject constructor(@ApplicationContext private val context: Context, private val prefs: Preferences) {
+    val build: BuildInfo = BuildInfo.current()
+
+    val notes: List<ReleaseNote> by lazy {
+        runCatching { context.assets.open(ReleaseNotes.ASSET).bufferedReader().use { it.readText() } }.map(ReleaseNotes::parse).getOrDefault(emptyList())
+    }
+
+    /** Notes of the installed version, or null when the build has none. */
+    val currentNotes: ReleaseNote? get() = ReleaseNotes.forVersion(notes, BuildConfig.DISPLAY_NAME)
+
+    /**
+     * The installed version's notes if the user has not seen them since an update; null on a fresh
+     * install (nothing "new" there) and once they were shown.
+     */
+    suspend fun unseenNotes(): ReleaseNote? {
+        val seen = prefs.values.first()[SEEN_KEY]
+        if (seen == build.versionName) return null
+        val updated = seen != null || runCatching { context.packageManager.getPackageInfo(context.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } }.getOrDefault(false)
+        val notes = currentNotes
+        if (!updated || notes == null) {
+            markSeen()
+            return null
+        }
+        return notes
+    }
+
+    suspend fun markSeen() = prefs.set(SEEN_KEY, build.versionName)
+
+    companion object {
+        /** versionName whose "Що нового" the user has already seen. */
+        const val SEEN_KEY = "whatsNewSeen"
+    }
+}

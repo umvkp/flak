@@ -1,0 +1,139 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.CleanupRepository
+import dev.flak.ai.testing.FakeCredentials
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Settings → Очистка: each action removes exactly its entity class and nothing else. */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class CleanupTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var visual: VisualDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var cleanup: CleanupRepository
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        runBlocking {
+            dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))
+            credentials.put("or", "sk-secret")
+            dao.save(Project(id = "p", name = "P", instructions = "Project rule", memory = "derived project notes"))
+            dao.saveDocument(Document(projectId = "p", name = "a.md", text = "knowledge", source = "a.md"))
+            dao.save(Agent(id = "g", name = "Agent", instruction = "Agent instruction", projectId = "p"))
+            characters.save(Character(id = "c", name = "Char", canon = "User-defined canon", instructions = "Custom instruction", projectId = "p"))
+            characters.save(CharacterState(characterId = "c", state = "{\"mood\":\"happy\"}", visualScene = "{\"location\":\"cafe\"}"))
+            characters.save(OpenLoop(characterId = "c", summary = "open topic"))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = "c", content = "auto memory about user"))
+            memory.save(MemoryRecord(ownerType = "AGENT", ownerId = "g", content = "agent memory"))
+            val main = Conversation(id = "main").also { dao.save(it) }
+            dao.save(Conversation.project("p").copy(id = "pc"))
+            dao.save(Conversation.agent(dao.agent("g")!!).copy(id = "ac"))
+            dao.save(Conversation.character(characters.character("c")!!).copy(id = "cc", memoryConfig = "{\"mode\":\"OFF\",\"lastExtraction\":5}"))
+            listOf("main", "pc", "ac", "cc").forEach { dao.save(Message(conversationId = it, role = "user", text = "hi $it")) }
+            visual.save(VisualState(conversationId = "cc", characterId = "c", scene = "{\"location\":\"cafe\"}", context = "{\"subject\":\"Char\"}"))
+            prefs.set("summary.main", "summary text")
+            prefs.set("summaryHash.main", "1")
+            prefs.set("textModel", "or|m")
+            assertEquals(4, cleanup.counts().chats)
+            assertEquals(main.id, "main")
+        }
+    }
+
+    private fun conversations() = runBlocking { dao.conversations().first().map { it.id }.toSet() }
+
+    @Test
+    fun deleteAllChatsKeepsOwnersAndMemory() = runBlocking {
+        assertEquals(4, cleanup.deleteAllChats())
+        assertTrue(conversations().isEmpty())
+        assertNull(visual.state("cc"))
+        assertNotNull(dao.project("p"))
+        assertNotNull(dao.agent("g"))
+        assertNotNull(characters.character("c"))
+        assertEquals(1, memory.active("CHARACTER", "c").size)
+    }
+
+    @Test
+    fun deleteAllAgentsKeepsCharacters() = runBlocking {
+        assertEquals(1, cleanup.deleteAllAgents(deleteChats = true))
+        assertNull(dao.agent("g"))
+        assertTrue(memory.active("AGENT", "g").isEmpty())
+        assertFalse("ac" in conversations())
+        assertNotNull(characters.character("c"))
+        assertTrue("cc" in conversations())
+        assertEquals(1, memory.active("CHARACTER", "c").size)
+    }
+
+    @Test
+    fun deleteAllCharactersKeepsProjectsAndAgents() = runBlocking {
+        assertEquals(1, cleanup.deleteAllCharacters(deleteChats = true))
+        assertNull(characters.character("c"))
+        assertNull(characters.state("c"))
+        assertTrue(characters.openLoops("c", 10).isEmpty())
+        assertTrue(memory.active("CHARACTER", "c").isEmpty())
+        assertFalse("cc" in conversations())
+        assertNotNull(dao.project("p"))
+        assertNotNull(dao.agent("g"))
+        assertTrue("pc" in conversations() && "main" in conversations())
+    }
+
+    @Test
+    fun deleteAllProjectsDetachesMembers() = runBlocking {
+        assertEquals(1, cleanup.deleteAllProjects())
+        assertNull(dao.project("p"))
+        assertTrue(dao.projectDocuments("p").isEmpty())
+        assertFalse("pc" in conversations())
+        assertNull(dao.agent("g")!!.projectId)
+        assertNull(characters.character("c")!!.projectId)
+        assertTrue("main" in conversations())
+    }
+
+    @Test
+    fun clearMemoryKeepsCanonInstructionsChatsAndKeys() = runBlocking {
+        cleanup.clearMemoryAndContext()
+        assertTrue(memory.active("CHARACTER", "c").isEmpty())
+        assertTrue(memory.active("AGENT", "g").isEmpty())
+        assertNull(characters.state("c"))
+        assertTrue(characters.openLoops("c", 10).isEmpty())
+        assertNull(visual.state("cc"))
+        assertEquals("", dao.project("p")!!.memory)
+        val values = prefs.values.first()
+        assertNull(values["summary.main"])
+        assertNull(values["summaryHash.main"])
+        // Preserved:
+        val c = characters.character("c")!!
+        assertEquals("User-defined canon", c.canon)
+        assertEquals("Custom instruction", c.instructions)
+        assertEquals("Agent instruction", dao.agent("g")!!.instruction)
+        assertEquals("Project rule", dao.project("p")!!.instructions)
+        assertEquals(setOf("main", "pc", "ac", "cc"), conversations())
+        assertEquals(4, dao.history("main").size + dao.history("pc").size + dao.history("ac").size + dao.history("cc").size)
+        assertEquals("sk-secret", credentials.get("or"))
+        assertEquals("or|m", values["textModel"])
+        // The user's per-chat memory choice stays; only extraction bookkeeping is reset.
+        assertEquals("{\"mode\":\"OFF\"}", dao.conversation("cc")!!.memoryConfig)
+    }
+}

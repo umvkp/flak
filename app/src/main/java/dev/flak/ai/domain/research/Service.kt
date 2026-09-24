@@ -1,0 +1,291 @@
+package dev.flak.ai.domain.research
+
+import android.content.Context
+import androidx.room.withTransaction
+import androidx.work.WorkManager
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.*
+import dev.flak.ai.network.ProviderClient
+import dev.flak.ai.network.dialect
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Real model calls for research roles, with optional per-role models, an explicit fallback model
+ * (never silent: the model used per step is recorded) and usage accounting per role.
+ */
+class ProviderResearchLlm(
+    private val dao: LumaDao,
+    private val client: ProviderClient,
+    private val research: Research,
+    private val config: ResearchConfig,
+) : ResearchLlm {
+    private val usage = runCatching { JSONObject(research.usage.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+
+    override fun spent(): Pair<Int, Double> {
+        var tokens = 0
+        var cost = 0.0
+        usage.keys().forEach { k -> usage.optJSONObject(k)?.let { tokens += it.optInt("tokens"); cost += it.optDouble("cost", 0.0) } }
+        return tokens to cost
+    }
+
+    override fun usageJson(): JSONObject = JSONObject(usage.toString())
+
+    private suspend fun target(ref: String): Pair<ProviderEntity, ModelEntity>? {
+        if (ref.isBlank()) return null
+        val provider = dao.provider(ref.substringBefore('|')) ?: return null
+        val model = dao.catalog(provider.id).find { it.id == ref.substringAfter('|') } ?: return null
+        return provider to model
+    }
+
+    override suspend fun ask(role: String, prompt: String): String {
+        if (role != "synthesis") {
+            val (tokens, cost) = spent()
+            if (config.maxTokens > 0 && tokens >= config.maxTokens) throw BudgetReached("Досягнуто бюджету токенів (${config.maxTokens})")
+            if (config.maxCostUsd > 0 && cost >= config.maxCostUsd) throw BudgetReached("Досягнуто бюджету вартості ($${config.maxCostUsd})")
+        }
+        val roleRef = when (role) { "planner" -> config.plannerModel; "reader" -> config.readerModel; "synthesis" -> config.synthesisModel; else -> "" }
+        val primary = target(roleRef) ?: (dao.provider(research.providerId) ?: error("Провайдер дослідження видалено")).let { p -> p to (dao.catalog(p.id).find { it.id == research.model } ?: ModelEntity(p.id, research.model, research.model, "{}", false)) }
+        return try {
+            call(role, primary.first, primary.second, prompt)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val fallback = target(config.fallbackModel) ?: throw e
+            val kind = e.normalized().kind
+            if (kind !in setOf(ErrorKind.RateLimited, ErrorKind.ServerError, ErrorKind.NetworkError, ErrorKind.Timeout, ErrorKind.ProviderError)) throw e
+            call(role, fallback.first, fallback.second, prompt, fallbackFrom = primary.second.id)
+        }
+    }
+
+    private suspend fun call(role: String, provider: ProviderEntity, model: ModelEntity, prompt: String, fallbackFrom: String? = null): String {
+        val out = StringBuilder()
+        val u = JSONObject()
+        val started = System.currentTimeMillis()
+        val info = ModelInfo.parse(model.raw, model.image)
+        client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), info = info, stream = false)).collect { e ->
+            when (e) {
+                is StreamEvent.Text -> out.append(e.value)
+                is StreamEvent.Usage -> JSONObject(e.raw).let { x -> x.keys().forEach { u.put(it, x.get(it)) } }
+                else -> Unit
+            }
+        }
+        val tokens = u.optInt("total_tokens", u.optInt("input_tokens") + u.optInt("output_tokens")).takeIf { it > 0 } ?: ((prompt.length + out.length) / 3)
+        val entry = usage.optJSONObject(role) ?: JSONObject()
+        entry.put("tokens", entry.optInt("tokens") + tokens).put("calls", entry.optInt("calls") + 1).put("model", model.id)
+        u.optDouble("cost").takeIf { !it.isNaN() }?.let { entry.put("cost", entry.optDouble("cost", 0.0) + it) }
+        if (fallbackFrom != null) entry.put("fallbackFrom", fallbackFrom)
+        usage.put(role, entry)
+        dao.save(Usage(conversationId = research.id, provider = provider.name, model = model.id, raw = u.toString(), latencyMs = System.currentTimeMillis() - started, projectId = research.projectId, kind = "research"))
+        return out.toString()
+    }
+}
+
+/** All user operations on research sessions. State lives in Room; the worker runs the engine. */
+@Singleton
+class ResearchService
+@Inject
+constructor(
+    @ApplicationContext private val context: Context,
+    private val database: LumaDatabase,
+    private val dao: LumaDao,
+    private val rdao: ResearchDao,
+    private val client: ProviderClient,
+    private val prefs: Preferences,
+    private val credentials: Credentials,
+    private val retriever: Retriever,
+) {
+    // A failure here must never take app startup down; it is logged instead.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Research reconcile failure", e) })
+
+    init {
+        scope.launch { reconcileInterrupted() }
+    }
+
+    /**
+     * A Research row can be left in an "active" state ([ResearchStatus.active]) by a process that no
+     * longer exists: WorkManager itself is the only real source of truth for whether anything is
+     * still executing it, so each such row is checked against it directly (no boot-time heuristic).
+     * Genuinely re-scheduled WorkManager work (the normal, correct way this survives process death)
+     * is left untouched; a row nobody is executing any more becomes PAUSED — same terminal-ish state
+     * a graceful stop already leaves it in — with its collected plan/sources/claims intact and no
+     * automatic resume (the user presses "Продовжити").
+     */
+    suspend fun reconcileInterrupted() {
+        val workManager = WorkManager.getInstance(context)
+        for (r in dao.activeResearch()) {
+            val infos = runCatching { workManager.getWorkInfosForUniqueWork("research-${r.id}").get() }.getOrDefault(emptyList())
+            val alive = infos.any { !it.state.isFinished }
+            if (!alive) dao.save(r.copy(state = ResearchStatus.PAUSED.name, progress = "Перервано перезапуском застосунку · натисніть «Продовжити»"))
+        }
+    }
+
+    /** Engine with real providers; tests build [ResearchEngine] with fakes instead. */
+    fun engine(r: Research): ResearchEngine {
+        val config = ResearchConfig.parse(r.config)
+        val providers =
+            buildList {
+                if (config.useWeb) add(WebSearchProvider(prefs, credentials))
+                // Project files only for this research's own project (isolation).
+                if (config.useProjectFiles && r.projectId != null) add(ProjectFilesProvider(dao, retriever, r.projectId))
+            }
+        return ResearchEngine(dao, rdao, providers, HttpDocumentFetcher(context), ProviderResearchLlm(dao, client, r, config))
+    }
+
+    suspend fun create(question: String, provider: ProviderEntity, model: ModelEntity, config: ResearchConfig, projectId: String?, conversationId: String? = null, parentId: String? = null): Research {
+        val r = Research(question = question, providerId = provider.id, model = model.id, projectId = projectId, conversationId = conversationId, parentId = parentId, config = config.toJson().toString(), state = ResearchStatus.PLANNING.name, progress = "Планую дослідження")
+        dao.save(r)
+        ResearchScheduler.enqueue(context, r.id)
+        return r
+    }
+
+    /** User approved (possibly edited) plan. */
+    suspend fun start(id: String, plan: ResearchPlan? = null) {
+        val r = dao.research(id) ?: return
+        val cp = JSONObject(r.checkpoint.ifBlank { "{}" }).put("phase", "QUERIES").put("wave", 1)
+        dao.save(r.copy(state = ResearchStatus.SEARCHING.name, plan = plan?.toJson()?.toString(2) ?: r.plan, checkpoint = cp.toString(), config = ResearchConfig.parse(r.config).copy(autoStart = true).toJson().toString(), progress = "Починаю пошук"))
+        ResearchScheduler.enqueue(context, id)
+    }
+
+    suspend fun pause(id: String) {
+        dao.research(id)?.let { dao.save(it.copy(state = ResearchStatus.PAUSED.name, progress = "Призупинено · зібране збережено")) }
+        ResearchScheduler.cancel(context, id)
+    }
+
+    suspend fun cancel(id: String) {
+        dao.research(id)?.let { dao.save(it.copy(state = ResearchStatus.CANCELLED.name, progress = "Скасовано · зібране збережено")) }
+        ResearchScheduler.cancel(context, id)
+    }
+
+    /** Resume from collected data (after pause, cancel, failure or process death). */
+    suspend fun resume(id: String) {
+        val r = dao.research(id) ?: return
+        val phase = runCatching { JSONObject(r.checkpoint.ifBlank { "{}" }).optString("phase") }.getOrDefault("")
+        val status =
+            when {
+                r.plan.isBlank() || ResearchPlan.parse(r.plan) == null -> ResearchStatus.PLANNING
+                phase == "READ" -> ResearchStatus.READING
+                phase == "ANALYZE" -> ResearchStatus.ANALYZING
+                phase == "GAPS" -> ResearchStatus.VERIFYING
+                phase == "SYNTH" -> ResearchStatus.SYNTHESIZING
+                phase == "VALIDATE" -> ResearchStatus.VALIDATING
+                else -> ResearchStatus.SEARCHING
+            }
+        dao.save(r.copy(state = status.name, config = ResearchConfig.parse(r.config).copy(autoStart = true).toJson().toString(), progress = "Продовжую"))
+        ResearchScheduler.enqueue(context, id)
+    }
+
+    /** "Also check German sources": becomes a new research task, not a restart. */
+    suspend fun addInstruction(id: String, instruction: String) {
+        val r = dao.research(id) ?: return
+        val cp = JSONObject(r.checkpoint.ifBlank { "{}" })
+        val pending = cp.optJSONArray("pendingInstructions") ?: JSONArray()
+        pending.put(instruction.trim())
+        cp.put("pendingInstructions", pending)
+        val config = ResearchConfig.parse(r.config)
+        val merged = config.copy(instructions = listOf(config.instructions, instruction.trim()).filter { it.isNotBlank() }.joinToString("\n"))
+        val status = ResearchStatus.of(r.state)
+        if (status == ResearchStatus.COMPLETED || status == ResearchStatus.CANCELLED || status == ResearchStatus.FAILED) {
+            cp.put("phase", "GAPS")
+            dao.save(r.copy(checkpoint = cp.toString(), config = merged.copy(autoStart = true).toJson().toString(), state = ResearchStatus.VERIFYING.name, progress = "Додаю задачу: $instruction"))
+            ResearchScheduler.enqueue(context, id)
+        } else dao.save(r.copy(checkpoint = cp.toString(), config = merged.toJson().toString()))
+    }
+
+    /** "Make sure to use this source": USER_PROVIDED, analysed like any other source. */
+    suspend fun addSource(id: String, url: String): Boolean {
+        val r = dao.research(id) ?: return false
+        val canonical = UrlNormalizer.canonical(url) ?: return false
+        if (rdao.sourceByUrl(id, canonical) != null) return false
+        rdao.save(ResearchSource(researchId = id, url = url.trim(), canonicalUrl = canonical, domain = UrlNormalizer.domain(canonical), origin = "USER_PROVIDED", priority = 10, sourceType = SourceClassifier.classify(canonical).name))
+        if (ResearchStatus.of(r.state) == ResearchStatus.COMPLETED) {
+            val cp = JSONObject(r.checkpoint.ifBlank { "{}" }).put("phase", "READ")
+            dao.save(r.copy(checkpoint = cp.toString(), state = ResearchStatus.READING.name, progress = "Читаю додане джерело"))
+            ResearchScheduler.enqueue(context, id)
+        }
+        return true
+    }
+
+    suspend fun excludeSource(sourceId: String) {
+        rdao.source(sourceId)?.let { rdao.save(it.copy(status = SourceStatus.EXCLUDED.name, number = 0)) }
+    }
+
+    suspend fun excludeDomain(researchId: String, domain: String) {
+        val r = dao.research(researchId) ?: return
+        val config = ResearchConfig.parse(r.config)
+        dao.save(r.copy(config = config.copy(excludedDomains = (config.excludedDomains + domain).distinct()).toJson().toString()))
+        rdao.sources(researchId).filter { it.domain == domain || it.domain.endsWith(".$domain") }.forEach { rdao.save(it.copy(status = SourceStatus.EXCLUDED.name, number = 0)) }
+    }
+
+    /** Child session that reuses already read sources and their text (no refetch). */
+    suspend fun followUp(parentId: String, question: String): Research? {
+        val parent = dao.research(parentId) ?: return null
+        val provider = dao.provider(parent.providerId) ?: return null
+        val model = dao.catalog(provider.id).find { it.id == parent.model } ?: ModelEntity(provider.id, parent.model, parent.model, "{}", false)
+        val child = Research(question = question, providerId = provider.id, model = model.id, projectId = parent.projectId, conversationId = parent.conversationId, parentId = parent.id, config = parent.config, state = ResearchStatus.PLANNING.name, progress = "Планую поглиблення")
+        database.withTransaction {
+            dao.save(child)
+            rdao.sources(parentId).filter { it.status == SourceStatus.READ.name }.forEach { s ->
+                val copy = s.copy(id = uid(), researchId = child.id, number = 0, discoveredBy = null, citedBy = null, lineageId = null, priority = s.priority)
+                rdao.save(copy)
+                rdao.insertChunks(rdao.chunks(s.id).map { it.copy(id = uid(), researchId = child.id, sourceId = copy.id) })
+            }
+        }
+        ResearchScheduler.enqueue(context, child.id)
+        return child
+    }
+
+    suspend fun delete(id: String) {
+        ResearchScheduler.cancel(context, id)
+        dao.research(id)?.let { dao.delete(it) } // children cascade
+    }
+
+    fun markdown(r: Research, sources: List<ResearchSource>): String =
+        buildString {
+            append("# ").append(r.question).append("\n\n")
+            if (r.summary.isNotBlank()) append("## Коротко\n\n").append(r.summary).append("\n\n")
+            append(r.report).append("\n\n## Джерела\n\n")
+            sources.filter { it.number > 0 }.sortedBy { it.number }.forEach { s ->
+                append("[${s.number}] ${s.title.ifBlank { s.domain }} — ${s.canonicalUrl}")
+                s.publishedAt?.let { append(" (").append(java.time.Instant.ofEpochMilli(it).toString().take(10)).append(')') }
+                append(" · отримано ").append(java.time.Instant.ofEpochMilli(s.retrievedAt).toString().take(10)).append('\n')
+            }
+        }
+
+    /** Structured archive: plan, queries, sources, claims, evidence, report. No secrets. */
+    suspend fun json(id: String): String {
+        val r = dao.research(id) ?: return "{}"
+        fun <T> arr(items: List<T>, f: (T) -> JSONObject) = JSONArray(items.map(f))
+        return JSONObject()
+            .put("format", "FlaK research").put("version", 1)
+            .put("question", r.question).put("status", r.state).put("model", r.model).put("config", JSONObject(r.config.ifBlank { "{}" }))
+            .put("plan", runCatching { JSONObject(r.plan) }.getOrDefault(JSONObject()))
+            .put("queries", arr(rdao.queries(id)) { JSONObject().put("wave", it.wave).put("query", it.query).put("purpose", it.purpose).put("status", it.status).put("results", it.resultCount) })
+            .put("sources", arr(rdao.sources(id)) { JSONObject().put("id", it.id).put("number", it.number).put("url", it.canonicalUrl).put("title", it.title).put("type", it.sourceType).put("status", it.status).put("publishedAt", it.publishedAt ?: JSONObject.NULL).put("retrievedAt", it.retrievedAt).put("lineage", it.lineageId ?: JSONObject.NULL).put("citedBy", it.citedBy ?: JSONObject.NULL) })
+            .put("claims", arr(rdao.claims(id)) { JSONObject().put("id", it.id).put("statement", it.statement).put("status", it.status).put("subQuestion", it.subQuestion) })
+            .put("evidence", arr(rdao.evidence(id)) { JSONObject().put("claimId", it.claimId).put("sourceId", it.sourceId).put("stance", it.stance).put("passage", it.passage).put("page", it.page ?: JSONObject.NULL) })
+            .put("contradictions", arr(rdao.contradictions(id)) { JSONObject().put("claimId", it.claimId).put("a", it.sourceA).put("b", it.sourceB).put("resolution", it.resolution) })
+            .put("summary", r.summary).put("report", r.report).put("usage", JSONObject(r.usage.ifBlank { "{}" }))
+            .toString(2)
+    }
+
+    /** Saves the report as a derived project document that references the session. */
+    suspend fun addToProject(id: String): Boolean {
+        val r = dao.research(id) ?: return false
+        val projectId = r.projectId ?: return false
+        val text = markdown(r, rdao.sources(id))
+        Chunker.chunk(listOf(Page(null, text)), 3800, 300).forEachIndexed { i, (_, chunk) ->
+            dao.saveDocument(Document(projectId = projectId, name = "Research: ${r.question.take(60)}" + if (i > 0) " · ${i + 1}" else "", text = chunk, source = "research:$id", chunk = i))
+        }
+        return true
+    }
+}

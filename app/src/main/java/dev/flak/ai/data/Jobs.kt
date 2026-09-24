@@ -1,0 +1,99 @@
+package dev.flak.ai.data
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Lifecycle of one generation request. The UI and notifications observe it; the request itself is
+ * owned by the application-scoped engine (kept alive by a foreground service), never by a screen.
+ */
+enum class JobState(val terminal: Boolean = false) {
+    QUEUED,
+    CONNECTING,
+    /** Connection failed before the request was sent; waiting before a controlled retry. */
+    WAITING_NETWORK,
+    GENERATING,
+    COMPLETED(true),
+    FAILED(true),
+    CANCELLED(true),
+    /** The process died before the provider answered (system kill / force stop). */
+    INTERRUPTED(true);
+
+    companion object {
+        fun of(name: String?) = entries.find { it.name == name } ?: QUEUED
+    }
+}
+
+/**
+ * One generation request = one stable id. Everything a background run needs is stored here or in
+ * the referenced messages (prompt, attachments, character, provider, model, destination chat), so
+ * nothing depends on an open screen. No keys, no base64, no file content.
+ */
+@Entity(
+    indices = [Index("conversationId"), Index("messageId"), Index("state")],
+    foreignKeys = [ForeignKey(entity = Conversation::class, parentColumns = ["id"], childColumns = ["conversationId"], onDelete = ForeignKey.CASCADE)],
+)
+data class GenerationJob(
+    @PrimaryKey val id: String = uid(),
+    val conversationId: String,
+    /** Assistant message that shows this operation (placeholder → result or failure). */
+    @ColumnInfo(defaultValue = "''") val messageId: String = "",
+    /** The user turn that asked for it. */
+    @ColumnInfo(defaultValue = "''") val requestMessageId: String = "",
+    /** CHAT | IMAGE */
+    @ColumnInfo(defaultValue = "'CHAT'") val kind: String = KIND_CHAT,
+    @ColumnInfo(defaultValue = "''") val providerId: String = "",
+    @ColumnInfo(defaultValue = "''") val provider: String = "",
+    @ColumnInfo(defaultValue = "''") val model: String = "",
+    /** The user's request text (shortened; the full text stays in the message). */
+    @ColumnInfo(defaultValue = "''") val prompt: String = "",
+    /** File references of the request ("mime|path" / names), never bytes. */
+    @ColumnInfo(defaultValue = "'[]'") val attachments: String = "[]",
+    /** Image tool arguments when the model asked for the image (for an identical retry). */
+    @ColumnInfo(defaultValue = "''") val arguments: String = "",
+    @ColumnInfo(defaultValue = "''") val characterId: String = "",
+    @ColumnInfo(defaultValue = "'QUEUED'") val state: String = JobState.QUEUED.name,
+    /** Short human status ("Генерую зображення…"). */
+    @ColumnInfo(defaultValue = "''") val status: String = "",
+    /** Provider-side job id for asynchronous APIs (empty for single-request APIs). */
+    @ColumnInfo(defaultValue = "''") val remoteJobId: String = "",
+    @ColumnInfo(defaultValue = "1") val attempt: Int = 1,
+    /** NormalizedError JSON of the last failure. */
+    @ColumnInfo(defaultValue = "''") val error: String = "",
+    /** A completion notification was posted for the current attempt (never twice). */
+    @ColumnInfo(defaultValue = "0") val notified: Boolean = false,
+    val created: Long = System.currentTimeMillis(),
+    val updated: Long = System.currentTimeMillis(),
+) {
+    val jobState get() = JobState.of(state)
+
+    companion object {
+        const val KIND_CHAT = "CHAT"
+        const val KIND_IMAGE = "IMAGE"
+    }
+}
+
+@Dao
+interface GenerationJobDao {
+    @Upsert suspend fun save(job: GenerationJob)
+
+    @Query("SELECT * FROM GenerationJob WHERE id=:id") suspend fun job(id: String): GenerationJob?
+
+    @Query("SELECT * FROM GenerationJob WHERE messageId=:messageId ORDER BY created DESC LIMIT 1") suspend fun forMessage(messageId: String): GenerationJob?
+
+    @Query("SELECT * FROM GenerationJob WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') ORDER BY created")
+    suspend fun unfinished(): List<GenerationJob>
+
+    @Query("SELECT * FROM GenerationJob WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') ORDER BY created")
+    fun active(): Flow<List<GenerationJob>>
+
+    @Query("SELECT * FROM GenerationJob WHERE conversationId=:conversationId ORDER BY created DESC")
+    suspend fun forConversation(conversationId: String): List<GenerationJob>
+
+    /** Recent failures for Settings → Діагностика (errors only; prompts are not read from here). */
+    @Query("SELECT * FROM GenerationJob WHERE state IN ('FAILED','INTERRUPTED') AND error != '' ORDER BY updated DESC LIMIT 20")
+    suspend fun recentFailures(): List<GenerationJob>
+
+    @Query("DELETE FROM GenerationJob WHERE state IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') AND updated < :before")
+    suspend fun prune(before: Long)
+}

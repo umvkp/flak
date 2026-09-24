@@ -1,0 +1,293 @@
+package dev.flak.ai.domain
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Which provider API a model is served through. */
+enum class ModelApi {
+    CHAT,
+    IMAGES,
+    EMBEDDINGS,
+}
+
+/** A typed parameter a provider declares for a model (OpenRouter image schemas, etc.). */
+sealed interface ParamSpec {
+    val name: String
+
+    data class Choice(override val name: String, val values: List<String>) : ParamSpec
+
+    data class Range(override val name: String, val min: Double, val max: Double, val integer: Boolean) :
+        ParamSpec
+
+    data class Toggle(override val name: String) : ParamSpec
+
+    /** Declared as supported but without a schema; UI offers a typed field from known defaults. */
+    data class Free(override val name: String) : ParamSpec
+}
+
+data class ReasoningInfo(
+    val supported: Boolean,
+    val efforts: List<String> = emptyList(),
+    val defaultEffort: String = "",
+    val mandatory: Boolean = false,
+    val supportsBudget: Boolean = false,
+)
+
+/** Prices are per token strings as published; null means the provider published nothing. */
+data class Pricing(val prompt: Double?, val completion: Double?, val image: Double? = null, val request: Double? = null) {
+    val known
+        get() = prompt != null || completion != null || image != null || request != null
+
+    fun perMillion(value: Double?) = value?.times(1_000_000)
+}
+
+data class ModelInfo(
+    val id: String,
+    val name: String,
+    val description: String,
+    val context: Int,
+    val maxOutput: Int,
+    val inputModalities: List<String>,
+    val outputModalities: List<String>,
+    val capabilities: Capabilities,
+    val params: List<ParamSpec>,
+    val reasoning: ReasoningInfo,
+    val pricing: Pricing,
+    val api: ModelApi,
+    val userConfigured: Boolean,
+    val raw: JSONObject,
+    /** Where [inputModalities]/[outputModalities] came from: "provider", "hint" (FlaK's fallback list) or "none". */
+    val modalitySource: String = "provider",
+) {
+    val vendor: String
+        get() = id.substringBefore('/', "").ifBlank { name.substringBefore(':', "") }
+
+    fun param(name: String) = params.find { it.name == name }
+
+    fun supports(parameter: String) =
+        capabilities.parameters.isEmpty() || parameter in capabilities.parameters
+
+    /** True when the provider published a parameter list (otherwise capabilities are unknown). */
+    val parametersKnown
+        get() = capabilities.parameters.isNotEmpty()
+
+    companion object {
+        fun parse(raw: String, imageHint: Boolean = false): ModelInfo =
+            parse(runCatching { JSONObject(raw) }.getOrDefault(JSONObject()), imageHint)
+
+        fun parse(o: JSONObject, imageHint: Boolean = false): ModelInfo {
+            val arch = o.optJSONObject("architecture")
+            var input =
+                arch?.optJSONArray("input_modalities")?.strings()
+                    ?: modalityPart(arch?.optString("modality"), true)
+            var output =
+                arch?.optJSONArray("output_modalities")?.strings()
+                    ?: modalityPart(arch?.optString("modality"), false)
+            // Providers that publish no modalities (plain OpenAI-style /models): central fallback.
+            val published = input.isNotEmpty() || output.isNotEmpty()
+            val hint = if (!published) CapabilityRegistry.hint(o.optString("id").ifBlank { o.optString("name") }) else null
+            if (hint != null) {
+                input = hint.input
+                output = hint.output
+            }
+            val declaredApi = o.optString("_api")
+            val api =
+                when {
+                    declaredApi == "images" -> ModelApi.IMAGES
+                    declaredApi == "embeddings" -> ModelApi.EMBEDDINGS
+                    declaredApi == "chat" -> ModelApi.CHAT
+                    o.optString("endpoints").contains("/images/") -> ModelApi.IMAGES
+                    output == listOf("embeddings") || output.contains("embeddings") ->
+                        ModelApi.EMBEDDINGS
+                    imageHint && !output.contains("text") -> ModelApi.IMAGES
+                    hint != null && output == listOf("image") -> ModelApi.IMAGES
+                    else -> ModelApi.CHAT
+                }
+            val params = mutableListOf<ParamSpec>()
+            val supported =
+                when (val p = o.opt("supported_parameters")) {
+                    is JSONArray -> p.strings().toSet().also { set -> set.forEach { params += ParamSpec.Free(it) } }
+                    is JSONObject ->
+                        p.keys().asSequence().toSet().also { keys ->
+                            keys.forEach { key -> params += spec(key, p.optJSONObject(key)) }
+                        }
+                    else -> emptySet()
+                }
+            val reasoningObject = o.optJSONObject("reasoning")
+            val reasoningSupported =
+                "reasoning" in supported ||
+                    "reasoning_effort" in supported ||
+                    "include_reasoning" in supported ||
+                    reasoningObject?.has("supported_efforts") == true ||
+                    reasoningObject?.optBoolean("mandatory") == true
+            val reasoning =
+                ReasoningInfo(
+                    reasoningSupported,
+                    reasoningObject
+                        ?.optJSONArray("supported_efforts")
+                        ?.strings()
+                        ?.filter { it.isNotBlank() }
+                        ?: if (reasoningSupported) listOf("high", "medium", "low") else emptyList(),
+                    reasoningObject?.optString("default_effort").orEmpty().takeIf { it != "null" }.orEmpty(),
+                    reasoningObject?.optBoolean("mandatory") == true,
+                    reasoningObject?.optBoolean("supports_max_tokens") == true,
+                )
+            val pricingObject = o.optJSONObject("pricing")
+            fun price(key: String) =
+                pricingObject?.optString(key)?.toDoubleOrNull()?.takeIf { it >= 0 }
+            val imageOut = imageHint || output.contains("image") || api == ModelApi.IMAGES
+            val refs = (params.find { it.name == "input_references" } as? ParamSpec.Range)
+            val capabilities =
+                Capabilities(
+                    vision = input.contains("image"),
+                    images = imageOut,
+                    tools = "tools" in supported,
+                    reasoning = reasoningSupported,
+                    parameters = supported,
+                    text = api == ModelApi.CHAT && (output.isEmpty() || output.contains("text")),
+                    streaming = api != ModelApi.IMAGES || o.optBoolean("supports_streaming"),
+                    imageEditing =
+                        imageOut && (input.contains("image") || (refs != null && refs.max > 0)),
+                    structuredOutput =
+                        "structured_outputs" in supported || "response_format" in supported,
+                    embeddings = api == ModelApi.EMBEDDINGS,
+                    webSearch = "web_search_options" in supported,
+                    files = input.contains("file"),
+                    audio = input.contains("audio"),
+                )
+            val id = o.optString("id").ifBlank { o.optString("name").removePrefix("models/") }
+            return ModelInfo(
+                id = id,
+                name = o.optString("name").ifBlank { o.optString("display_name", id) }.ifBlank { id },
+                description = o.optString("description"),
+                context =
+                    o.optInt("context_length").takeIf { it > 0 }
+                        ?: o.optJSONObject("top_provider")?.optInt("context_length")
+                        ?: o.optInt("context_window"),
+                maxOutput =
+                    o.optJSONObject("top_provider")?.optInt("max_completion_tokens")?.takeIf { it > 0 }
+                        ?: o.optInt("max_tokens").takeIf { it > 0 } ?: 0,
+                inputModalities = input,
+                outputModalities = output,
+                capabilities = capabilities,
+                params = params,
+                reasoning = reasoning,
+                pricing =
+                    Pricing(price("prompt"), price("completion"), price("image"), price("request")),
+                api = api,
+                userConfigured = o.optBoolean("_userConfigured"),
+                raw = o,
+                modalitySource = if (published) "provider" else if (hint != null) "hint" else "none",
+            )
+        }
+
+        private fun modalityPart(modality: String?, input: Boolean): List<String> {
+            if (modality.isNullOrBlank() || !modality.contains("->")) return emptyList()
+            val side = if (input) modality.substringBefore("->") else modality.substringAfter("->")
+            return side.split('+').map { it.trim() }.filter { it.isNotBlank() }
+        }
+
+        private fun spec(name: String, schema: JSONObject?): ParamSpec =
+            when (schema?.optString("type")) {
+                "enum" ->
+                    ParamSpec.Choice(
+                        name,
+                        schema.optJSONArray("values")?.let { arr ->
+                            (0 until arr.length()).map { arr.get(it).toString() }
+                        } ?: emptyList(),
+                    )
+                "range" -> {
+                    val min = schema.optDouble("min", 0.0)
+                    val max = schema.optDouble("max", min)
+                    ParamSpec.Range(name, min, max, isWhole(min) && isWhole(max))
+                }
+                "boolean" -> ParamSpec.Toggle(name)
+                else -> ParamSpec.Free(name)
+            }
+
+        private fun isWhole(v: Double) = v == Math.floor(v) && !v.isInfinite()
+    }
+}
+
+/**
+ * Central fallback for providers whose model list carries no modality metadata. Used only when the
+ * provider published nothing; provider data always wins. Views never decide capabilities.
+ * Image generation (output image) and vision (input image) are separate facts.
+ */
+object CapabilityRegistry {
+    data class Hint(val input: List<String>, val output: List<String>)
+
+    private val imageOnly = Regex("(dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|sd3|midjourney|ideogram|recraft|seedream|playground-v|grok-2-image|grok-imagine|kandinsky)")
+    private val imageEditable = Regex("(gpt-image|flux.*kontext|seedream|imagen-.*edit|qwen-image-edit)")
+    private val textAndImage = Regex("(gemini-[\\w.-]*image|nano-banana)")
+    private val embeddings = Regex("(embed|text-embedding)")
+    private val vision = Regex("(gpt-4o|gpt-4\\.1|gpt-4-turbo|gpt-5|^o1(?!-mini)|^o3|^o4|chatgpt-4o|claude-3|claude-(sonnet|opus|haiku)-[4-9]|claude-[4-9]|gemini|gemma-3|pixtral|llava|qwen[\\w.-]*vl|grok-(2-vision|4|vision)|llama-(3\\.2-(11|90)b-vision|4)|mistral-(medium|small)-3|minicpm-v|internvl|moondream)")
+
+    fun hint(rawId: String): Hint? {
+        val id = rawId.lowercase().substringAfterLast('/').removePrefix("models/")
+        return when {
+            textAndImage.containsMatchIn(id) -> Hint(listOf("text", "image"), listOf("text", "image"))
+            imageOnly.containsMatchIn(id) -> Hint(if (imageEditable.containsMatchIn(id)) listOf("text", "image") else listOf("text"), listOf("image"))
+            embeddings.containsMatchIn(id) -> Hint(listOf("text"), listOf("embeddings"))
+            vision.containsMatchIn(id) -> Hint(listOf("text", "image"), listOf("text"))
+            else -> null
+        }
+    }
+}
+
+/** Whether a model can do something. Unknown is not "unsupported": FlaK just has no reliable data. */
+enum class Support(val label: String) {
+    SUPPORTED("Підтримується"),
+    UNSUPPORTED("Не підтримується"),
+    UNKNOWN("Невідомо"),
+}
+
+enum class Capability(val label: String) {
+    TEXT("Текст"),
+    IMAGE_INPUT("Vision / вхідні зображення"),
+    IMAGE_GENERATION("Генерація зображень"),
+    IMAGE_EDITING("Редагування зображень"),
+    FILES("Файли"),
+    TOOLS("Інструменти (tools)"),
+    REASONING("Міркування"),
+    AUDIO_INPUT("Аудіо на вході"),
+    AUDIO_OUTPUT("Аудіо на виході"),
+    REALTIME_VOICE("Голос у реальному часі"),
+    VIDEO_INPUT("Відео на вході"),
+    VIDEO_GENERATION("Генерація відео"),
+}
+
+/**
+ * Capability matrix from what the provider actually published. Audio input, audio output, realtime
+ * voice, video input and video generation are separate facts and never inferred from each other.
+ * A missing fact is [Support.UNKNOWN]; only a published list can make something unsupported.
+ */
+fun ModelInfo.capabilityMatrix(): Map<Capability, Support> {
+    val modalities = modalitySource == "provider"
+    val params = parametersKnown
+    fun fromInput(value: String) = when { value in inputModalities -> Support.SUPPORTED; modalities -> Support.UNSUPPORTED; else -> Support.UNKNOWN }
+    fun fromOutput(value: String) = when { value in outputModalities -> Support.SUPPORTED; modalities -> Support.UNSUPPORTED; else -> Support.UNKNOWN }
+    val imageOut = capabilities.images || api == ModelApi.IMAGES
+    val lowerId = id.lowercase()
+    return linkedMapOf(
+        Capability.TEXT to when { api == ModelApi.CHAT && (outputModalities.isEmpty() || "text" in outputModalities) -> Support.SUPPORTED; api != ModelApi.CHAT || modalities -> Support.UNSUPPORTED; else -> Support.UNKNOWN },
+        Capability.IMAGE_INPUT to fromInput("image"),
+        Capability.IMAGE_GENERATION to if (imageOut) Support.SUPPORTED else fromOutput("image"),
+        Capability.IMAGE_EDITING to
+            when {
+                capabilities.imageEditing -> Support.SUPPORTED
+                !imageOut && (modalities || api != ModelApi.CHAT) -> Support.UNSUPPORTED
+                imageOut && modalities && "image" !in inputModalities && param("input_references") == null -> Support.UNSUPPORTED
+                else -> Support.UNKNOWN
+            },
+        Capability.FILES to fromInput("file"),
+        Capability.TOOLS to when { capabilities.tools -> Support.SUPPORTED; params -> Support.UNSUPPORTED; else -> Support.UNKNOWN },
+        Capability.REASONING to when { reasoning.supported -> Support.SUPPORTED; params -> Support.UNSUPPORTED; else -> Support.UNKNOWN },
+        Capability.AUDIO_INPUT to fromInput("audio"),
+        Capability.AUDIO_OUTPUT to fromOutput("audio"),
+        // No provider list publishes realtime sessions; only realtime models name themselves so.
+        Capability.REALTIME_VOICE to if (lowerId.contains("realtime")) Support.SUPPORTED else Support.UNKNOWN,
+        Capability.VIDEO_INPUT to fromInput("video"),
+        Capability.VIDEO_GENERATION to fromOutput("video"),
+    )
+}

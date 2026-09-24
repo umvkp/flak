@@ -1,0 +1,185 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package dev.flak.ai.ui.models
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.flak.ai.data.CatalogEntry
+import dev.flak.ai.ui.components.copyToClipboard
+
+/**
+ * How a model is named in the UI, as three separate facts: the provider it is served through, the
+ * display name the provider published (metadata, never derived by chopping the id) and the exact
+ * API id. Similar models differ only in the id's suffix, so wherever the id is shown it is shown
+ * whole: it wraps, it is never cut to a common prefix.
+ */
+@Immutable
+data class ModelIdentity(val provider: String, val id: String, val displayName: String = "") {
+    /** The provider's display name when it published one, otherwise the exact id. */
+    val title: String
+        get() = displayName.ifBlank { id }
+
+    /** True when [title] is not already the id (so the id needs a line of its own). */
+    val hasDisplayName: Boolean
+        get() = displayName.isNotBlank() && displayName != id
+
+    companion object {
+        fun of(e: CatalogEntry) = ModelIdentity(e.providerName, e.entity.id, e.info.name.takeIf { it != e.entity.id }.orEmpty())
+    }
+}
+
+/**
+ * Display names from the provider catalogs, for models that are known only by provider name and
+ * id (stored messages, image results). A name is used only when the catalog has one for exactly
+ * that model; otherwise the exact id is shown.
+ */
+@Immutable
+class ModelNames private constructor(private val byProvider: Map<String, String>, private val byId: Map<String, String>) {
+    fun identity(provider: String, id: String): ModelIdentity = ModelIdentity(provider, id, byProvider["$provider|$id"] ?: byId[id].orEmpty())
+
+    companion object {
+        val EMPTY = ModelNames(emptyMap(), emptyMap())
+
+        fun of(catalog: List<CatalogEntry>): ModelNames {
+            val named = catalog.filter { it.info.name.isNotBlank() && it.info.name != it.entity.id }
+            return ModelNames(
+                named.associate { "${it.providerName}|${it.entity.id}" to it.info.name },
+                // By id alone only when every provider that serves this id calls it the same.
+                named.groupBy { it.entity.id }.mapNotNull { (id, entries) -> entries.map { it.info.name }.distinct().singleOrNull()?.let { id to it } }.toMap(),
+            )
+        }
+    }
+}
+
+/**
+ * Label for a stored model reference ("providerId|modelId") in settings rows: "name · provider"
+ * and the exact id on its own line; the exact id alone when the catalog does not know the model.
+ */
+@Composable
+fun modelRefLabel(ref: String, empty: String): String {
+    val vm: ModelsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val catalog by vm.catalog.collectAsStateWithLifecycle()
+    if (ref.isBlank()) return empty
+    val identity = catalog?.find { it.ref == ref }?.let { ModelIdentity.of(it) } ?: return ref.substringAfter('|')
+    return if (identity.hasDisplayName) "${identity.title} · ${identity.provider}\n${identity.id}" else "${identity.id} · ${identity.provider}"
+}
+
+/** Catalog display names for model labels inside a screen (empty: labels fall back to exact ids). */
+val LocalModelNames = compositionLocalOf { ModelNames.EMPTY }
+
+/** Text style for an exact model id: wraps anywhere it must, never adds hyphens that are not in the id. */
+@Composable
+fun modelIdStyle() = MaterialTheme.typography.bodySmall.copy(hyphens = Hyphens.None)
+
+private const val BREAK_OPPORTUNITY = '\u200B'
+
+/**
+ * Display form of an exact id: an invisible break opportunity (zero-width space) after each
+ * separator, so a long id wraps between its parts ("…-vision-" / "thinking") instead of after the
+ * vendor prefix and then mid-word (Android does not break after "-" when hyphenation is off). Only
+ * for drawing: semantics, copying and every comparison use the exact id.
+ */
+fun breakableId(id: String): String =
+    buildString(id.length + 16) {
+        id.forEachIndexed { i, c ->
+            append(c)
+            if (c in "/-_.:@" && i < id.lastIndex) append(BREAK_OPPORTUNITY)
+        }
+    }
+
+/** An exact model id, whole and wrapping between its parts; accessibility reads the exact id. */
+@Composable
+fun ModelIdText(
+    id: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = modelIdStyle(),
+    color: Color = Color.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    Text(breakableId(id), modifier.semantics { text = AnnotatedString(id) }, style = style.copy(hyphens = Hyphens.None), color = color, maxLines = maxLines, overflow = overflow)
+}
+
+/** A model's title: its display name, or (when the provider published none) its exact id. */
+@Composable
+fun ModelTitleText(
+    identity: ModelIdentity,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    if (identity.hasDisplayName) Text(identity.title, modifier, style = style, color = color, maxLines = maxLines, overflow = overflow)
+    else ModelIdText(identity.id, modifier, style, color, maxLines, overflow)
+}
+
+/** "Копіювати ID моделі": copies the exact API id; the label confirms it was copied. */
+@Composable
+fun CopyModelIdButton(id: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var copied by remember(id) { mutableStateOf(false) }
+    FilledTonalButton(
+        {
+            copyToClipboard(context, id, "Model ID")
+            copied = true
+        },
+        modifier.testTag("copy-model-id"),
+    ) {
+        Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if (copied) "ID скопійовано" else "Копіювати ID моделі")
+    }
+}
+
+/**
+ * Compact sheet with the full identity of a model: provider, display name and the exact id (all
+ * wrapping, selectable) plus a copy action. Opened wherever a model name cannot be shown whole.
+ */
+@Composable
+fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("model-identity-sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Деталі моделі", style = MaterialTheme.typography.titleLarge)
+            IdentityField("Провайдер", identity.provider.ifBlank { "Невідомо" })
+            IdentityField("Модель", identity.displayName.ifBlank { "Провайдер не публікує назву" })
+            // The id is copied with the button (exactly, without the display-only break marks).
+            IdentityField("ID моделі") { ModelIdText(identity.id, Modifier.testTag("model-identity-id"), MaterialTheme.typography.bodyLarge) }
+            CopyModelIdButton(identity.id, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** Label above its value: the value always gets the full width and wraps (narrow screens, large fonts). */
+@Composable
+private fun IdentityField(label: String, value: String) = IdentityField(label) { SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge) } }
+
+@Composable
+private fun IdentityField(label: String, value: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        value()
+    }
+}

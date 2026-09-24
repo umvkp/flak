@@ -1,0 +1,141 @@
+package dev.flak.ai.domain
+
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.data.*
+import dev.flak.ai.network.ProviderClient
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.sqrt
+
+/** Paragraph-aware chunking with overlap so retrieval keeps local context. */
+class Chunker(private val size: Int = 4000, private val overlap: Int = 400) {
+    fun chunks(text: String): List<String> {
+        val clean = text.replace("\r\n", "\n").trim()
+        if (clean.isEmpty()) return emptyList()
+        if (clean.length <= size) return listOf(clean)
+        val out = mutableListOf<String>()
+        var start = 0
+        while (start < clean.length) {
+            var end = (start + size).coerceAtMost(clean.length)
+            if (end < clean.length) {
+                val window = clean.substring(start, end)
+                val cut =
+                    listOf(window.lastIndexOf("\n\n"), window.lastIndexOf('\n'), window.lastIndexOf(". "), window.lastIndexOf(' '))
+                        .firstOrNull { it > size / 2 }
+                if (cut != null) end = start + cut + 1
+            }
+            out += clean.substring(start, end).trim()
+            if (end >= clean.length) break
+            start = (end - overlap).coerceAtLeast(start + 1)
+        }
+        return out.filter { it.isNotBlank() }
+    }
+}
+
+fun encodeVector(v: FloatArray): String {
+    val buffer = ByteBuffer.allocate(v.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+    v.forEach(buffer::putFloat)
+    return java.util.Base64.getEncoder().encodeToString(buffer.array())
+}
+
+fun decodeVector(s: String): FloatArray {
+    val bytes = java.util.Base64.getDecoder().decode(s)
+    val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    return FloatArray(bytes.size / 4) { buffer.getFloat() }
+}
+
+fun cosine(a: FloatArray, b: FloatArray): Float {
+    if (a.size != b.size || a.isEmpty()) return 0f
+    var dot = 0f
+    var na = 0f
+    var nb = 0f
+    for (i in a.indices) {
+        dot += a[i] * b[i]
+        na += a[i] * a[i]
+        nb += b[i] * b[i]
+    }
+    return if (na == 0f || nb == 0f) 0f else dot / (sqrt(na) * sqrt(nb))
+}
+
+/**
+ * Retrieval over a project's files. Always uses FTS; adds semantic ranking when an embedding
+ * model is selected and chunks were embedded with it. Embeddings are never required.
+ */
+@Singleton
+class Retriever
+@Inject
+constructor(private val dao: LumaDao, private val models: ModelRepository, private val client: ProviderClient) {
+    suspend fun retrieve(query: String, projectId: String, limit: Int = 8): List<Document> {
+        val terms = Regex("[\\p{L}\\p{N}]+").findAll(query).take(12).map { "\"${it.value}\"" }.toList()
+        val lexical =
+            if (terms.isEmpty()) emptyList()
+            else dao.retrieve(terms.joinToString(" OR "), projectId).map { Document(it.documentId, it.projectId, it.name, it.text) }
+        val semantic =
+            runCatching {
+                    val (provider, model) = models.selected(ModelSlot.EMBEDDING) ?: return@runCatching emptyList()
+                    val candidates = dao.embeddedDocuments(projectId, model.id)
+                    if (candidates.isEmpty() || query.isBlank()) return@runCatching emptyList()
+                    val q = client.embed(provider, model.id, listOf(query.take(8000))).single()
+                    candidates
+                        .map { it to cosine(q, decodeVector(it.embedding!!)) }
+                        .sortedByDescending { it.second }
+                        .take(limit)
+                        .filter { it.second > 0.2f }
+                        .map { it.first }
+                }
+                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else emptyList() }
+        // Interleave so both signals contribute, then de-duplicate.
+        val merged = LinkedHashMap<String, Document>()
+        val max = maxOf(lexical.size, semantic.size)
+        for (i in 0 until max) {
+            semantic.getOrNull(i)?.let { merged.putIfAbsent(it.id, it) }
+            lexical.getOrNull(i)?.let { merged.putIfAbsent(it.id, it) }
+        }
+        return merged.values.take(limit)
+    }
+}
+
+/** Parses, chunks, indexes and (optionally) embeds a project file. */
+@Singleton
+class Ingestor
+@Inject
+constructor(
+    @ApplicationContext private val context: Context,
+    private val dao: LumaDao,
+    private val models: ModelRepository,
+    private val client: ProviderClient,
+) {
+    data class Result(val chunks: Int, val embedded: Int, val embeddingError: String?)
+
+    suspend fun ingest(projectId: String, name: String, bytes: ByteArray): Result {
+        val text = OfficeDocumentParser(context).parse(name, bytes)
+        val chunks = Chunker().chunks(text)
+        require(chunks.isNotEmpty()) { "Файл не містить тексту" }
+        val docs =
+            chunks.mapIndexed { i, chunk ->
+                Document(projectId = projectId, name = if (chunks.size > 1) "$name · ${i + 1}" else name, text = chunk, source = name, chunk = i)
+            }
+        docs.forEach { dao.saveDocument(it) }
+        var embedded = 0
+        var error: String? = null
+        models.selected(ModelSlot.EMBEDDING)?.let { (provider, model) ->
+            try {
+                docs.chunked(32).forEach { batch ->
+                    val vectors = client.embed(provider, model.id, batch.map { it.text })
+                    batch.zip(vectors).forEach { (doc, v) ->
+                        dao.saveEmbedding(doc.id, encodeVector(v), model.id)
+                        embedded++
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.normalized(provider.name).message
+            }
+        }
+        return Result(docs.size, embedded, error)
+    }
+}

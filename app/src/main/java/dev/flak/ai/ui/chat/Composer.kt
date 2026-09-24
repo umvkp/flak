@@ -1,0 +1,345 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package dev.flak.ai.ui.chat
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import dev.flak.ai.ui.theme.LocalMotion
+import java.io.File
+
+data class ComposerActions(
+    val onDraft: (String) -> Unit,
+    val onSend: () -> Unit,
+    val onStop: () -> Unit,
+    val onAttachCamera: () -> Unit,
+    val onAttachGallery: () -> Unit,
+    val onAttachFile: () -> Unit,
+    val onPaste: () -> Unit,
+    val onRemoveAttachment: (Attachment) -> Unit,
+    val onMode: (ComposerMode) -> Unit,
+    val onToggleWeb: () -> Unit,
+    val onReasoning: (String?) -> Unit,
+    val onVoice: (() -> Unit)?,
+    val onPickModel: (String) -> Unit,
+)
+
+@Composable
+fun Composer(state: ChatUiState, draft: String, actions: ComposerActions, modifier: Modifier = Modifier) {
+    val motion = LocalMotion.current
+    val haptics = LocalHapticFeedback.current
+    var attachSheet by remember { mutableStateOf(false) }
+    var toolsSheet by remember { mutableStateOf(false) }
+    val canSend = !state.running && (draft.isNotBlank() || state.attachments.isNotEmpty())
+    Surface(
+        modifier.fillMaxWidth().animateContentSize(motion.spring()),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+    ) {
+        Column(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
+            AnimatedVisibility(state.attachments.isNotEmpty() || state.attaching, enter = expandVertically(motion.spring()) + fadeIn(motion.quick()), exit = shrinkVertically(motion.spring()) + fadeOut(motion.quick())) {
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.attachments, key = { it.value }) { a -> AttachmentPreview(a, { actions.onRemoveAttachment(a) }, Modifier.animateItem()) }
+                    if (state.attaching) item(key = "loading") {
+                        Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                }
+            }
+            Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                if (draft.isEmpty())
+                    Text(
+                        when (state.mode) {
+                            ComposerMode.IMAGE -> "Опишіть зображення"
+                            ComposerMode.RESEARCH -> "Що дослідити?"
+                            ComposerMode.CHAT -> if (state.agentName != null) "Запитайте ${state.agentName}" else "Запитайте FlaK"
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                BasicTextField(
+                    draft,
+                    actions.onDraft,
+                    Modifier.fillMaxWidth()
+                        // Short windows (landscape + keyboard) keep most of the height for the chat.
+                        .heightIn(min = 24.dp, max = if (LocalWindowInfo.current.containerSize.height < 1400) 96.dp else 200.dp)
+                        .onPreviewKeyEvent { e ->
+                            // Hardware keyboard: Enter sends, Shift+Enter inserts a newline.
+                            if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && !e.isShiftPressed && e.nativeKeyEvent.device?.isVirtual == false) {
+                                if (!state.running && canSend) actions.onSend()
+                                true
+                            } else false
+                        }
+                        .semantics { contentDescription = "Повідомлення" },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    maxLines = 10,
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    attachSheet = true
+                }) {
+                    Icon(Icons.Default.Add, "Додати файл, фото або вміст буфера")
+                }
+                IconButton({ toolsSheet = true }) { Icon(Icons.Outlined.Tune, "Інструменти і режими") }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedVisibility(state.mode != ComposerMode.CHAT, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
+                        ActiveChip(
+                            if (state.mode == ComposerMode.IMAGE) Icons.Outlined.Image else Icons.Outlined.TravelExplore,
+                            state.mode.label,
+                        ) { actions.onMode(ComposerMode.CHAT) }
+                    }
+                    AnimatedVisibility(state.mode == ComposerMode.CHAT && state.web, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
+                        ActiveChip(Icons.Outlined.Language, "Веб") { actions.onToggleWeb() }
+                    }
+                    AnimatedVisibility(state.mode == ComposerMode.CHAT && state.reasoning != null && state.reasoning != "none", enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
+                        ActiveChip(Icons.Outlined.Psychology, "Міркування · ${effortLabel(state.reasoning)}") { actions.onReasoning(null) }
+                    }
+                }
+                AnimatedVisibility(draft.isEmpty() && !state.running && actions.onVoice != null && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
+                    IconButton({ actions.onVoice?.invoke() }) { Icon(Icons.Outlined.Mic, "Голосовий ввід") }
+                }
+                SendButton(state.running, canSend, state.mode) {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    if (state.running) actions.onStop() else actions.onSend()
+                }
+            }
+        }
+    }
+    if (attachSheet) AttachSheet(actions, state) { attachSheet = false }
+    if (toolsSheet) ToolsSheet(state, actions) { toolsSheet = false }
+}
+
+fun effortLabel(effort: String?) =
+    when (effort) {
+        "minimal" -> "мінімум"
+        "low" -> "низьке"
+        "medium" -> "середнє"
+        "high" -> "високе"
+        "xhigh" -> "дуже високе"
+        "max" -> "максимум"
+        "none" -> "вимкнено"
+        null, "" -> "за замовчуванням"
+        else -> effort
+    }
+
+@Composable
+private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
+    InputChip(
+        selected = true,
+        onClick = onClose,
+        label = { Text(label, maxLines = 1) },
+        leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
+        trailingIcon = { Icon(Icons.Default.Close, "Вимкнути $label", Modifier.size(16.dp)) },
+        shape = CircleShape,
+    )
+}
+
+/** Send ↔ stop morph: the container keeps its place, the glyph cross-fades with a spring. */
+@Composable
+private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, onClick: () -> Unit) {
+    val motion = LocalMotion.current
+    val active = running || enabled
+    val scale by animateFloatAsState(if (active) 1f else 0.92f, motion.spring(stiffness = 700f), label = "scale")
+    FilledIconButton(
+        onClick,
+        enabled = active,
+        modifier = Modifier.padding(end = 4.dp).size(44.dp).scale(scale),
+        shape = CircleShape,
+    ) {
+        AnimatedContent(
+            running,
+            transitionSpec = { (scaleIn(motion.spring(stiffness = 800f)) + fadeIn(motion.quick(120))).togetherWith(scaleOut(motion.quick(120)) + fadeOut(motion.quick(120))) },
+            label = "send",
+        ) { isRunning ->
+            if (isRunning) Icon(Icons.Default.Stop, "Зупинити генерацію")
+            else
+                Icon(
+                    when (mode) {
+                        ComposerMode.IMAGE -> Icons.Outlined.AutoAwesome
+                        ComposerMode.RESEARCH -> Icons.AutoMirrored.Filled.ArrowForward
+                        ComposerMode.CHAT -> Icons.Default.ArrowUpward
+                    },
+                    when (mode) {
+                        ComposerMode.IMAGE -> "Створити зображення"
+                        ComposerMode.RESEARCH -> "Створити план дослідження"
+                        ComposerMode.CHAT -> "Надіслати"
+                    },
+                )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        if (a.isImage)
+            AsyncImage(File(a.path), a.name, Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+        else
+            Surface(Modifier.height(64.dp).widthIn(min = 64.dp, max = 180.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(a.name, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        Surface(
+            onClick = onRemove,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.inverseSurface,
+            modifier = Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(22.dp),
+        ) {
+            Icon(Icons.Default.Close, "Прибрати ${a.name}", Modifier.padding(4.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+        }
+    }
+}
+
+@Composable
+private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: () -> Unit) {
+    ModalBottomSheet(dismiss) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(
+                    Triple(Icons.Outlined.PhotoCamera, "Камера", actions.onAttachCamera),
+                    Triple(Icons.Outlined.PhotoLibrary, "Галерея", actions.onAttachGallery),
+                    Triple(Icons.Outlined.AttachFile, "Файли", actions.onAttachFile),
+                    Triple(Icons.Outlined.ContentPaste, "Буфер", actions.onPaste),
+                )
+                .forEach { (icon, label, action) ->
+                    Surface(
+                        onClick = {
+                            dismiss()
+                            action()
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.weight(1f).height(92.dp),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(8.dp))
+                            Text(label, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+        }
+        val vision = state.model?.info?.capabilities?.vision
+        Text(
+            when {
+                state.model == null -> "Оберіть модель, щоб бачити, які вкладення вона приймає."
+                vision == true -> "${state.model.info.name} приймає зображення. PDF, TXT, Markdown, код, JSON, CSV, DOCX, XLSX, PPTX додаються як текст."
+                else -> "${state.model.info.name} не приймає зображення. Документи додаються як текст."
+            },
+            Modifier.padding(20.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: () -> Unit) {
+    ModalBottomSheet(dismiss) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Text("Інструменти", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            ListItem(
+                headlineContent = { Text("Deep Research") },
+                supportingContent = { Text("План → пошук → джерела → звіт з цитатами" + (state.researchModel?.let { " · ${it.info.name}" } ?: "")) },
+                leadingContent = { Icon(Icons.Outlined.TravelExplore, null) },
+                trailingContent = { RadioButton(state.mode == ComposerMode.RESEARCH, null) },
+                modifier = Modifier.clickable {
+                    actions.onMode(if (state.mode == ComposerMode.RESEARCH) ComposerMode.CHAT else ComposerMode.RESEARCH)
+                    dismiss()
+                },
+            )
+            ListItem(
+                headlineContent = { Text("Створити зображення") },
+                supportingContent = { Text(state.imageModel?.info?.name ?: "Модель зображень не вибрано") },
+                leadingContent = { Icon(Icons.Outlined.Image, null) },
+                trailingContent = { RadioButton(state.mode == ComposerMode.IMAGE, null) },
+                modifier = Modifier.clickable {
+                    if (state.imageModel == null) actions.onPickModel("image")
+                    else actions.onMode(if (state.mode == ComposerMode.IMAGE) ComposerMode.CHAT else ComposerMode.IMAGE)
+                    dismiss()
+                },
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
+            ListItem(
+                headlineContent = { Text("Пошук в інтернеті") },
+                supportingContent = {
+                    Text(
+                        if (state.canWeb) "Відповіді з джерелами та цитатами"
+                        else "Недоступно для цієї моделі: потрібен OpenRouter, Anthropic, вбудований пошук моделі або tool calling + ключ пошуку"
+                    )
+                },
+                leadingContent = { Icon(Icons.Outlined.Language, null) },
+                trailingContent = { Switch(state.web, { actions.onToggleWeb() }, enabled = state.canWeb) },
+                modifier = Modifier.clickable(enabled = state.canWeb) { actions.onToggleWeb() },
+            )
+            val reasoning = state.model?.info?.reasoning
+            if (reasoning?.supported == true) {
+                ListItem(
+                    headlineContent = { Text("Міркування") },
+                    supportingContent = { Text("Модель думає перед відповіддю. Зміст міркувань не показується.") },
+                    leadingContent = { Icon(Icons.Outlined.Psychology, null) },
+                )
+                Row(Modifier.padding(horizontal = 24.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val options = buildList {
+                        add(null)
+                        if (!reasoning.mandatory) add("none")
+                        addAll(reasoning.efforts.filter { it != "none" })
+                    }
+                    options.forEach { effort ->
+                        FilterChip(state.reasoning == effort, { actions.onReasoning(effort) }, label = { Text(effortLabel(effort)) })
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
+            ListItem(
+                headlineContent = { Text("Модель") },
+                supportingContent = { Text(state.model?.info?.name ?: "Не вибрано") },
+                leadingContent = { Icon(Icons.Outlined.SmartToy, null) },
+                modifier = Modifier.clickable {
+                    dismiss()
+                    actions.onPickModel("text")
+                },
+            )
+        }
+    }
+}

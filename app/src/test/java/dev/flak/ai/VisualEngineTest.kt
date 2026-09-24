@@ -1,0 +1,268 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Context-aware multimodal chat through the real engine and HTTP: automatic image intent,
+ * character identity lock, per-chat scene continuity, contextual briefs, follow-ups and isolation.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class VisualEngineTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var visual: VisualDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+    private val bodies = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+    @Volatile private var sceneBrief = JSONObject()
+    @Volatile private var visualBrief = JSONObject()
+
+    private fun png(): ByteArray {
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += r.path!! to body
+            when {
+                r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(sceneBrief.toString())
+                body.contains("VISUAL_BRIEF") -> plain(visualBrief.toString())
+                body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
+                else -> TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")
+            }
+        }
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs)
+            model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+            val dir = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media").apply { mkdirs() }
+            characters.save(Character(id = "A", name = "Ann", memoryMode = "OFF"))
+            characters.save(Character(id = "B", name = "Bea", memoryMode = "OFF"))
+            characters.save(CharacterReference(id = "ra", characterId = "A", path = File(dir, "refA.png").apply { writeBytes(png()) }.absolutePath, role = "PRIMARY"))
+            characters.save(CharacterReference(id = "rb", characterId = "B", path = File(dir, "refB.png").apply { writeBytes(png()) }.absolutePath, role = "PRIMARY"))
+        }
+    }
+
+    private fun chat(c: Conversation): Conversation = runBlocking { dao.save(c); c }
+
+    private fun seed(c: Conversation, role: String, text: String) = runBlocking { dao.save(Message(conversationId = c.id, role = role, text = text, created = System.currentTimeMillis())); Thread.sleep(2) }
+
+    /** Sends like the chat screen does and returns the assistant message of this turn. */
+    private fun send(c: Conversation, text: String, force: Boolean = false): Message = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        withTimeout(20_000) {
+            engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(forceImage = force))!!.join()
+            engine.background.first { it == 0 }
+        }
+        dao.history(c.id).last { it.role == "assistant" }
+    }
+
+    private fun meta(m: Message) = JSONObject(m.meta)
+
+    private fun imageBodies() = bodies.filter { it.first.contains("/images") }.map { it.second }
+
+    @Test
+    fun rawPhotoIsTheCurrentCharacterWithOnlyItsOwnReferences() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        val answer = send(a, "зроби RAW фото")
+        assertEquals(1, JSONArray(answer.images).length())
+        val v = meta(answer).getJSONObject("visual")
+        assertEquals("CHARACTER_PHOTO", v.getString("intent"))
+        assertEquals("A", v.getString("characterId"))
+        assertEquals("Ann", v.getString("resolvedSubject"))
+        assertEquals("RAW_PHONE", v.getString("photoStyle"))
+        val prompt = imageBodies().single()
+        assertTrue("identity first", prompt.contains("Subject: Ann"))
+        assertTrue("reference identity lock", prompt.contains("exactly the person in the face reference images"))
+        assertTrue("RAW is capture style", prompt.contains("Ordinary smartphone photo"))
+        val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
+        assertEquals(listOf("ra"), JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } })
+        // No text model answer pretending to send a photo.
+        assertEquals("", answer.text)
+
+        bodies.clear()
+        val b = chat(Conversation.character(runBlocking { characters.character("B")!! }))
+        val second = send(b, "зроби RAW фото")
+        val snapshotB = runBlocking { visual.snapshotFor(second.id)!! }
+        assertEquals("[\"rb\"]", snapshotB.references)
+        assertFalse("A must not leak into B", imageBodies().single().contains("Ann"))
+        assertTrue(imageBodies().single().contains("Subject: Bea"))
+    }
+
+    @Test
+    fun aNewSelfieGetsOnlyTheRequestAndAContinuationKeepsTheStoredScene() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        seed(a, "user", "Що робиш?")
+        seed(a, "assistant", "Сиджу в кафе біля вікна, п'ю капучино. На мені чорний светр.")
+        sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "cafe by the window").put("activity", "drinking cappuccino").put("clothing", "black sweater").put("held_objects", "cappuccino cup").put("hair", "loose")
+        val selfie = send(a, "скинь селфі")
+        val v = meta(selfie).getJSONObject("visual")
+        assertEquals("CHARACTER_PHOTO", v.getString("intent"))
+        assertFalse("a new scene", v.getBoolean("sceneContinuation"))
+        // NEW SCENE: the scene brief sees the latest request only — no chat transcript, no stored
+        // scene (earlier roleplay never leaks into a new photo).
+        val firstBrief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertFalse(firstBrief.contains("капучино"))
+        assertFalse(firstBrief.contains("Stored scene"))
+        val prompt = imageBodies().last()
+        assertTrue(prompt.contains("cafe by the window") && prompt.contains("black sweater") && prompt.contains("cappuccino cup"))
+        assertTrue(runBlocking { visual.state(a.id)!! }.scene.contains("cafe"))
+
+        // Scene change in words only: no photo is generated for it.
+        val imagesBefore = imageBodies().size
+        val statement = send(a, "тепер ти вже вдома на дивані")
+        assertEquals(imagesBefore, imageBodies().size)
+        assertEquals("[]", statement.images)
+
+        // An explicit continuation: the stored scene is the starting point, the request the change.
+        sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "home, on the sofa").put("activity", "relaxing on the sofa")
+        val home = send(a, "ще одне селфі, тепер вдома на дивані")
+        val hv = meta(home).getJSONObject("visual")
+        assertTrue(hv.getBoolean("sceneContinuation"))
+        // The explicit words win ("на дивані" → "on the couch"), never the old cafe.
+        assertTrue(hv.toString(), hv.getString("location").let { it.contains("sofa") || it.contains("couch") })
+        assertFalse(hv.toString(), hv.getString("location").contains("cafe"))
+        assertEquals("A", hv.getString("characterId"))
+        assertTrue("brief saw the stored scene and the change", bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.let { it.contains("cafe by the window") && it.contains("вдома на дивані") })
+        // Clothing not changed by the request is preserved in a continuation.
+        assertTrue(imageBodies().last().contains("black sweater"))
+    }
+
+    @Test
+    fun anotherPhotoContinuesThePreviousShotAsSceneOnlyReference() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "park").put("activity", "walking")
+        send(a, "покажи себе")
+        val next = send(a, "ще одне")
+        val snapshot = runBlocking { visual.snapshotFor(next.id)!! }
+        assertEquals("CHARACTER_PHOTO", snapshot.intent)
+        val refs = JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } }
+        assertEquals("canonical reference first, previous shot only as scene continuity", listOf("ra", "previous_shot"), refs)
+        assertTrue(snapshot.prompt.contains("Same moment and place as the previous photo"))
+    }
+
+    @Test
+    fun shortCommandBuildsTheLogoFromTheWholeConversationAndFollowUpPreservesIt() {
+        val c = chat(Conversation())
+        seed(c, "user", "Створюємо логотип для AIHub. Темний rounded square.")
+        seed(c, "assistant", "Можна зробити маскота — футуристичного кота.")
+        seed(c, "user", "Маскот — м'ятний футуристичний кіт. Без фіолетового.")
+        seed(c, "assistant", "Чудово, м'ятний кіт на темному квадраті.")
+        visualBrief = JSONObject().put("subject", "AIHub logo with a mint futuristic cat mascot").put("composition", "dark rounded square").put("avoid", "purple")
+        val logo = send(c, "зроби")
+        val v = meta(logo).getJSONObject("visual")
+        assertEquals("GENERATE_IMAGE", v.getString("intent"))
+        assertTrue(bodies.any { it.second.contains("VISUAL_BRIEF") && it.second.contains("Без фіолетового") && it.second.contains("AIHub") })
+        val prompt = imageBodies().single()
+        assertTrue(prompt.contains("AIHub") && prompt.contains("dark rounded square") && prompt.contains("purple"))
+        val state = runBlocking { visual.state(c.id)!! }
+        assertEquals(v.getString("snapshotId"), state.activeSnapshotId)
+
+        visualBrief = JSONObject().put("lighting", "slightly lighter background").put("change", "lighter background")
+        val edited = send(c, "зроби фон трохи світлішим, більше нічого не змінюй")
+        val ev = meta(edited).getJSONObject("visual")
+        assertEquals("EDIT_IMAGE", ev.getString("intent"))
+        assertEquals("previous image", ev.getString("referent"))
+        val editPrompt = imageBodies().last()
+        assertTrue("subject preserved", editPrompt.contains("AIHub") && editPrompt.contains("dark rounded square"))
+        assertTrue(editPrompt.contains("change only: lighter background"))
+    }
+
+    @Test
+    fun newChatDoesNotInheritAnotherChatsVisualContext() {
+        val a = chat(Conversation())
+        send(a, "намалюй червоне спортивне авто на трасі")
+        assertTrue(imageBodies().single().contains("червоне спортивне авто"))
+        bodies.clear()
+        val b = chat(Conversation())
+        val answer = send(b, "зроби ще одну")
+        assertTrue("no image in chat B", imageBodies().isEmpty())
+        assertEquals("[]", answer.images)
+        assertTrue(bodies.none { it.second.contains("спортивне") })
+        assertNull(runBlocking { visual.state(b.id) })
+    }
+
+    @Test
+    fun howToQuestionStaysText() {
+        val c = chat(Conversation())
+        val answer = send(c, "Розкажи, як зробити логотип")
+        assertTrue(imageBodies().isEmpty())
+        assertEquals("Добре.", answer.text)
+    }
+
+    @Test
+    fun genericImageInCharacterChatDoesNotUseTheCharacter() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        val answer = send(a, "створи логотип для мого магазину кави")
+        val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
+        assertEquals("GENERATE_IMAGE", snapshot.intent)
+        assertNull(snapshot.characterId)
+        assertFalse(imageBodies().single().contains("Subject: Ann"))
+    }
+
+    @Test
+    fun missingImageModelIsReportedNotFaked() {
+        runBlocking { prefs.set("imageModel", "") }
+        val c = chat(Conversation())
+        val answer = send(c, "намалюй кота астронавта")
+        assertEquals("[]", answer.images)
+        assertEquals("", answer.text)
+        val failure = meta(answer).getJSONObject("imageFailure")
+        assertTrue(failure.getBoolean("noImageModel"))
+        assertEquals("GENERATE_IMAGE", failure.getString("intent"))
+        // Retry after choosing a model produces the image in the same message.
+        runBlocking { prefs.set("imageModel", "or|openai/gpt-image-2.5-flare") }
+        assertNull(runBlocking { engine.retryImage(answer.id) })
+        assertEquals(1, JSONArray(runBlocking { dao.message(answer.id)!! }.images).length())
+    }
+
+    @Test
+    fun imageModeInCharacterChatIsACharacterPhoto() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        val answer = send(a, "дівчина та сама", force = true)
+        assertEquals("CHARACTER_PHOTO", meta(answer).getJSONObject("visual").getString("intent"))
+        assertTrue(imageBodies().single().contains("Subject: Ann"))
+    }
+}

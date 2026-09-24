@@ -1,0 +1,208 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.RequestTrace
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The "20 s «Підключення…» → instant full answer" bug. The request, the transport stages and the
+ * first tokens are observed through the real engine, OkHttp and SSE parser against a local HTTPS
+ * server that reproduces provider timing (thinking before the first token, headers only with the
+ * first token, keep-alive comments, a chunk followed by a pause).
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class StreamingStateTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs)
+            model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        }
+    }
+
+    private fun sse(vararg texts: String) = texts.joinToString("") { "data: ${Fixtures.chunk(it)}\n\n" } + "data: ${Fixtures.finish()}\n\ndata: [DONE]\n\n"
+
+    private fun respond(body: String, configure: MockResponse.() -> MockResponse = { this }) {
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body).configure()
+            else MockResponse().setResponseCode(404)
+        }
+    }
+
+    private data class Observed(val answer: Message, val statuses: List<String>, val lengths: List<Int>)
+
+    /** Sends like the chat does and samples what the UI would see (the stored message) every 15 ms. */
+    private fun send(c: Conversation, text: String = "Привіт"): Observed = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        Thread.sleep(2)
+        val seen = CopyOnWriteArrayList<String>()
+        val lengths = CopyOnWriteArrayList<Int>()
+        val job = engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!
+        val sampler =
+            launch(Dispatchers.IO) {
+                while (isActive) {
+                    dao.history(c.id).lastOrNull { it.role == "assistant" }?.let { m ->
+                        if (seen.lastOrNull() != m.status) seen += m.status
+                        lengths += m.text.length
+                    }
+                    delay(15)
+                }
+            }
+        withTimeout(30_000) {
+            job.join()
+            engine.background.first { it == 0 }
+        }
+        sampler.cancel()
+        Observed(dao.history(c.id).last { it.role == "assistant" }, seen, lengths)
+    }
+
+    private fun timings(m: Message) = JSONObject(m.meta).getJSONObject("timings")
+
+    private fun states(m: Message) = JSONObject(m.meta).getJSONArray("states").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("state") } }
+
+    private val expected = listOf("Preparing", "Connecting", "Thinking", "Streaming", "Completed")
+
+    @Test
+    fun whileTheModelThinksTheStatusIsThinkingNotConnecting() {
+        // Headers at once (as OpenRouter does), first token only after 1.5 s of "thinking".
+        respond(sse("Перший ", "фрагмент ", "відповіді.")) { setBodyDelay(1500, TimeUnit.MILLISECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val o = send(c)
+        assertEquals(expected, states(o.answer))
+        assertTrue("the UI saw Thinking, got ${o.statuses}", "Thinking" in o.statuses)
+        val t = timings(o.answer)
+        assertTrue(t.getLong(RequestTrace.CONNECTED) < 1000)
+        assertTrue(t.getLong(RequestTrace.HEADERS) < 1000)
+        assertTrue("first token after the thinking pause", t.getLong(RequestTrace.FIRST_TEXT) >= 1400)
+        // "Connecting" lasted only until the connection was up, not until the first token.
+        val connectingMs = JSONObject(o.answer.meta).getJSONArray("states").let { a -> a.getJSONObject(2).getLong("ms") - a.getJSONObject(1).getLong("ms") }
+        assertTrue("connecting took $connectingMs ms", connectingMs < 1000)
+        assertEquals("Перший фрагмент відповіді.", o.answer.text)
+    }
+
+    @Test
+    fun headersThatArriveOnlyWithTheFirstTokenAreStillThinking() {
+        // Some endpoints send nothing, not even headers, until the model has its first token.
+        respond(sse("Відповідь.")) { setHeadersDelay(1500, TimeUnit.MILLISECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val o = send(c)
+        assertEquals(expected, states(o.answer))
+        val t = timings(o.answer)
+        assertTrue(t.getLong(RequestTrace.SENT) < 1000)
+        assertTrue(t.getLong(RequestTrace.HEADERS) >= 1400)
+        assertTrue("Thinking" in o.statuses)
+    }
+
+    @Test
+    fun keepAliveCommentsAreActivityButNotText() {
+        val rest = sse("Готово.")
+        // One keep-alive comment in the first packet, the answer 1.2 s later (comment padded so the
+        // rest fits into the next throttle slice).
+        val comment = ": OPENROUTER PROCESSING" + " ".repeat(rest.toByteArray().size) + "\n\n"
+        val body = comment + rest
+        respond(body) { throttleBody(comment.toByteArray().size.toLong(), 1200, TimeUnit.MILLISECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val o = send(c)
+        val t = timings(o.answer)
+        assertTrue(t.getLong(RequestTrace.FIRST_CHUNK) < t.getLong(RequestTrace.FIRST_TEXT))
+        assertTrue(t.getLong(RequestTrace.FIRST_TEXT) - t.getLong(RequestTrace.FIRST_CHUNK) >= 1000)
+        assertEquals(expected, states(o.answer))
+        assertEquals("Готово.", o.answer.text)
+    }
+
+    @Test
+    fun aChunkFollowedByAPauseIsShownWithoutWaitingForTheNextChunk() {
+        // Two chunks in one network packet, then the provider pauses for 2 s.
+        val head = "data: ${Fixtures.chunk("Перша частина. ")}\n\ndata: ${Fixtures.chunk("ДРУГА ЧАСТИНА. ")}\n\n"
+        val body = head + "data: ${Fixtures.chunk("Третя.")}\n\ndata: ${Fixtures.finish()}\n\ndata: [DONE]\n\n"
+        respond(body) { throttleBody(head.toByteArray().size.toLong(), 2000, TimeUnit.MILLISECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        var visibleDuringPause = false
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Привіт"))
+            val job = engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!
+            withTimeout(10_000) {
+                while (dao.history(c.id).lastOrNull { it.role == "assistant" }?.text?.contains("Перша") != true) delay(10)
+            }
+            // Well inside the 2 s pause: the second chunk must already be on screen.
+            delay(400)
+            val m = dao.history(c.id).last { it.role == "assistant" }
+            visibleDuringPause = m.text.contains("ДРУГА ЧАСТИНА") && !m.text.contains("Третя")
+            withTimeout(15_000) { job.join() }
+        }
+        assertTrue("second chunk held back until the next one arrived", visibleDuringPause)
+        assertEquals("Перша частина. ДРУГА ЧАСТИНА. Третя.", runBlocking { dao.history(c.id).last { it.role == "assistant" } }.text)
+    }
+
+    @Test
+    fun tenIdenticalRequestsFollowTheSameSequenceAndStreamProgressively() {
+        val words = (1..24).map { "слово$it " }.toTypedArray()
+        val body = sse(*words)
+        respond(body) { setBodyDelay(300, TimeUnit.MILLISECONDS).throttleBody(160, 40, TimeUnit.MILLISECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        repeat(10) { run ->
+            val o = send(c, "Однаковий запит")
+            assertEquals("run ${run + 1}", expected, states(o.answer))
+            val t = timings(o.answer)
+            val order = listOf(RequestTrace.CREATED, RequestTrace.STARTED, RequestTrace.CONNECTED, RequestTrace.SENT, RequestTrace.HEADERS, RequestTrace.FIRST_CHUNK, RequestTrace.FIRST_TEXT, RequestTrace.FINISHED).map { t.getLong(it) }
+            assertEquals("run ${run + 1}: stages in order $order", order.sorted(), order)
+            assertTrue("run ${run + 1}: text arrived over time, not at once", t.getLong(RequestTrace.FINISHED) - t.getLong(RequestTrace.FIRST_TEXT) >= 150)
+            val final = o.answer.text.length
+            assertTrue("run ${run + 1}: partial text was visible before completion: ${o.lengths.distinct()}", o.lengths.any { it in 1 until final })
+        }
+    }
+
+    @Test
+    fun characterChatUsesTheSameStateMachine() {
+        runBlocking { characters.save(Character(id = "mira", name = "Міра", memoryMode = "OFF")) }
+        respond(sse("Привіт, ", "я Міра.")) { setBodyDelay(800, TimeUnit.MILLISECONDS) }
+        val c = Conversation.character(runBlocking { characters.character("mira")!! }).also { runBlocking { dao.save(it) } }
+        val o = send(c, "Як справи?")
+        assertEquals(expected, states(o.answer))
+        assertEquals("Привіт, я Міра.", o.answer.text)
+    }
+}

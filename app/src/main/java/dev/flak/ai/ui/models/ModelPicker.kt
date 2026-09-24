@@ -1,0 +1,524 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package dev.flak.ai.ui.models
+
+import dev.flak.ai.domain.capabilityMatrix
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ModelApi
+import dev.flak.ai.domain.ModelAvailability
+import dev.flak.ai.domain.ModelAvailabilityService
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.domain.ProviderLocality
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.platform.testTag
+import dev.flak.ai.domain.ParamSpec
+import dev.flak.ai.domain.normalized
+import dev.flak.ai.ui.components.*
+import dev.flak.ai.ui.theme.LocalMotion
+import javax.inject.Inject
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+class ModelsViewModel
+@Inject
+constructor(
+    private val repository: ModelRepository,
+    private val dao: LumaDao,
+    private val prefs: Preferences,
+    private val notices: Notices,
+    private val availability: ModelAvailabilityService,
+) : ViewModel() {
+    /** Null until Room has emitted once, so the picker never flashes an empty state and then jumps. */
+    val catalog: StateFlow<List<CatalogEntry>?> = repository.catalog.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val providers = dao.providers().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val selections: StateFlow<Map<ModelSlot, String>?> =
+        prefs.values.map { s -> ModelSlot.entries.associateWith { s[it.key].orEmpty() } }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val health = availability.providers
+    val runtime = availability.runtime
+    val refreshing = MutableStateFlow(false)
+
+    /** Bumped when the user refreshed the catalog: the only non-user-input event allowed to change list membership. */
+    val catalogVersion = MutableStateFlow(0)
+
+    /** Cached, asynchronous; never blocks opening the picker. */
+    fun checkAvailability(force: Boolean = false) {
+        availability.refresh(force)
+    }
+
+    fun status(e: CatalogEntry, health: Map<String, ModelAvailabilityService.ProviderHealth>, runtime: Map<String, Pair<ModelAvailability, Long>>) = availability.status(e, health, runtime)
+
+    fun select(slot: ModelSlot, entry: CatalogEntry) = viewModelScope.launch { repository.select(slot, entry.entity) }
+
+    fun clear(slot: ModelSlot) = viewModelScope.launch { repository.clear(slot) }
+
+    fun favorite(entry: CatalogEntry) = viewModelScope.launch { repository.favorite(entry.entity, !entry.entity.favorite) }
+
+    fun refresh() =
+        viewModelScope.launch {
+            refreshing.value = true
+            try {
+                var total = 0
+                dao.providers().first().forEach { p ->
+                    try {
+                        total += repository.refresh(p)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        val n = e.normalized(p.name)
+                        notices.post("${p.name}: ${n.kind.title}", n.raw)
+                    }
+                }
+                notices.post("Каталог оновлено · $total моделей")
+                availability.refresh(force = true)
+            } finally {
+                refreshing.value = false
+                catalogVersion.update { it + 1 }
+            }
+        }
+}
+
+/** Quick filters; single choice. IMAGE means image generation, never vision. */
+enum class PickerFilter(val label: String) {
+    ALL("Усі"),
+    AVAILABLE("Доступні"),
+    IMAGE("Зображення"),
+    LOCAL("Локальні"),
+    FAVORITES("Обрані"),
+}
+
+/** Order and membership of the open list. Built only from user input, never from async updates. */
+private data class PickerSnapshot(val key: List<Any>, val sections: List<Pair<String, List<String>>>, val entries: Map<String, CatalogEntry>) {
+    val isEmpty
+        get() = sections.all { it.second.isEmpty() }
+}
+
+internal fun matches(e: CatalogEntry, query: String) =
+    query.isBlank() || e.info.name.contains(query, true) || e.entity.id.contains(query, true) || e.providerName.contains(query, true)
+
+private fun buildSnapshot(
+    key: List<Any>,
+    catalog: List<CatalogEntry>,
+    slot: ModelSlot,
+    query: String,
+    filter: PickerFilter,
+    local: Set<String>,
+    status: (CatalogEntry) -> ModelAvailability,
+): PickerSnapshot {
+    val visible =
+        catalog.filter { e ->
+            slot.accepts(e.info) && matches(e, query) &&
+                when (filter) {
+                    PickerFilter.ALL -> true
+                    PickerFilter.AVAILABLE -> status(e) == ModelAvailability.Available
+                    PickerFilter.IMAGE -> e.info.capabilities.supportsImageGeneration
+                    PickerFilter.LOCAL -> e.entity.providerId in local
+                    PickerFilter.FAVORITES -> e.entity.favorite
+                }
+        }
+    val sections =
+        buildList {
+            if (query.isBlank() && filter == PickerFilter.ALL) {
+                val favorites = visible.filter { it.entity.favorite }.sortedBy { it.info.name.lowercase() }
+                if (favorites.isNotEmpty()) add("Обрані" to favorites.map { it.ref })
+                val recent = visible.filter { it.entity.lastUsed > 0 }.sortedByDescending { it.entity.lastUsed }.take(5)
+                if (recent.isNotEmpty()) add("Нещодавні" to recent.map { it.ref })
+            }
+            visible
+                .groupBy { it.providerName + (it.info.vendor.takeIf { v -> v.isNotBlank() }?.let { v -> " · $v" } ?: "") }
+                .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                .forEach { (group, entries) -> add(group to entries.sortedWith(compareBy({ it.info.name.lowercase() }, { it.ref })).map { it.ref }) }
+        }
+    return PickerSnapshot(key, sections, visible.associateBy { it.ref })
+}
+
+@Composable
+fun ModelPickerSheet(
+    vm: ModelsViewModel,
+    initial: ModelSlot,
+    onPicked: ((CatalogEntry) -> Unit)? = null,
+    onManageProviders: () -> Unit,
+    dismiss: () -> Unit,
+) {
+    val liveSelections by vm.selections.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val health by vm.health.collectAsStateWithLifecycle()
+    val runtime by vm.runtime.collectAsStateWithLifecycle()
+    val providers by vm.providers.collectAsStateWithLifecycle()
+    val catalogVersion by vm.catalogVersion.collectAsStateWithLifecycle()
+    var slot by remember { mutableStateOf(initial) }
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(PickerFilter.ALL) }
+    var details by remember { mutableStateOf<CatalogEntry?>(null) }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.checkAvailability() }
+    // While closing, catalog and selection stay frozen so nothing changes under the finger.
+    val liveCatalog by vm.catalog.collectAsStateWithLifecycle()
+    var frozen by remember { mutableStateOf<Pair<List<CatalogEntry>?, Map<ModelSlot, String>?>?>(null) }
+    if (closing && frozen == null) frozen = liveCatalog to liveSelections
+    val catalog = if (frozen != null) frozen!!.first else liveCatalog
+    val selections = if (frozen != null) frozen!!.second else liveSelections
+    val local = remember(providers) { providers.filter { ProviderLocality.isLocal(it) }.map { it.id }.toSet() }
+    val loaded = catalog != null && selections != null
+    // Snapshot key: only user-driven inputs (and a user-triggered catalog refresh). Async status
+    // results, favorite toggles, "recent" timestamps and background catalog refreshes never
+    // reorder or re-membership the open list; they only update the row's own content.
+    val snapshotKey = listOf(slot, query, filter, catalogVersion, loaded)
+    val snapshot =
+        remember(snapshotKey) {
+            if (catalog == null) null else buildSnapshot(snapshotKey, catalog, slot, query, filter, local) { vm.status(it, health, runtime) }
+        }
+    val byRef = remember(catalog) { catalog?.associateBy { it.ref }.orEmpty() }
+    val selectedRef = selections?.get(slot).orEmpty()
+    val list = rememberLazyListState()
+    // A user change of slot/query/filter may reset the scroll; nothing else does.
+    var lastKey by remember { mutableStateOf(listOf<Any>(slot, query, filter)) }
+    LaunchedEffect(slot, query, filter) {
+        val key = listOf<Any>(slot, query, filter)
+        if (key != lastKey) {
+            lastKey = key
+            list.scrollToItem(0)
+        }
+    }
+    // Leftover scroll/fling at the end of the list must not reach the sheet: that made the whole
+    // sheet bounce ("jump") when the user reached the last rows.
+    val keepInList = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = if (available.y < 0f) available else Offset.Zero
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity) = if (available.y < 0f) available else Velocity.Zero
+        }
+    }
+    ModalBottomSheet(dismiss, sheetState = sheet) {
+        Column(Modifier.fillMaxHeight(0.92f)) {
+            Row(Modifier.padding(start = 20.dp, end = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Модель", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                // Lives in the header (not as a list row) so it never shifts the list.
+                if (selectedRef.isNotBlank() && onPicked == null) TextButton({ vm.clear(slot) }) { Text("Скинути") }
+                val motion = LocalMotion.current
+                val angle =
+                    if (refreshing && !motion.reduced) rememberInfiniteTransition(label = "r").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a").value else 0f
+                IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Оновити каталог і статуси", Modifier.rotate(angle)) }
+            }
+            if (onPicked == null)
+                SecondaryScrollableTabRow(selectedTabIndex = slot.ordinal, edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    ModelSlot.entries.forEach { s -> Tab(s == slot, { slot = s }, text = { Text(s.label) }) }
+                }
+            OutlinedTextField(
+                query,
+                { query = it },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("model-search"),
+                placeholder = { Text("Пошук моделей і провайдерів") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Очистити") } },
+                singleLine = true,
+                shape = CircleShape,
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PickerFilter.entries.forEach { f -> FilterChip(f == filter, { filter = f }, label = { Text(f.label) }) }
+            }
+            when {
+                !loaded -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) { LinearProgressIndicator(Modifier.padding(top = 24.dp).width(120.dp)) }
+                catalog!!.isEmpty() ->
+                    Box(Modifier.weight(1f)) {
+                        EmptyState("Моделей ще немає", "Додайте провайдера й ключ. Каталог моделей завантажується з API провайдера та кешується на пристрої.", action = { Button(onManageProviders) { Text("Провайдери") } })
+                    }
+                snapshot == null || snapshot.isEmpty -> Box(Modifier.weight(1f)) { EmptyState("Нічого не знайдено", "Змініть запит або фільтр.") }
+                else ->
+                    LazyColumn(Modifier.weight(1f).nestedScroll(keepInList).testTag("model-list"), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                        snapshot.sections.forEach { (title, refs) ->
+                            stickyHeader(key = "h:$title", contentType = "header") {
+                                // Long provider names wrap instead of being cut.
+                                Text(
+                                    title,
+                                    Modifier.fillMaxWidth().heightIn(min = 36.dp).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 20.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            items(refs, key = { "$title:$it" }, contentType = { "model" }) { ref ->
+                                // Live data for the row's own content; the snapshot entry if the model disappeared.
+                                val e = byRef[ref] ?: snapshot.entries.getValue(ref)
+                                ModelRow(
+                                    e,
+                                    status = vm.status(e, health, runtime),
+                                    local = e.entity.providerId in local,
+                                    selected = e.ref == selectedRef,
+                                    onClick = {
+                                        // Hide first, then apply (the selection moves "recent" and the check mark).
+                                        if (!closing) {
+                                            closing = true
+                                            keyboard?.hide()
+                                            scope.launch {
+                                                sheet.hide()
+                                                if (onPicked != null) onPicked(e) else vm.select(slot, e)
+                                                dismiss()
+                                            }
+                                        }
+                                    },
+                                    onFavorite = { vm.favorite(e) },
+                                    onInfo = { details = e },
+                                )
+                            }
+                        }
+                    }
+            }
+        }
+    }
+    details?.let { ModelDetailsSheet(it, vm.status(it, health, runtime)) { details = null } }
+}
+
+/** Capability icons shown in a row: image generation is its own icon, distinct from vision. */
+internal fun capabilityIcons(info: ModelInfo): List<Pair<androidx.compose.ui.graphics.vector.ImageVector, String>> =
+    buildList {
+        val c = info.capabilities
+        if (c.supportsImageGeneration) add(Icons.Outlined.Image to "Генерація зображень")
+        if (c.supportsVision) add(Icons.Outlined.Visibility to "Розуміє зображення (vision)")
+        if (c.supportsTools) add(Icons.Outlined.Build to "Інструменти")
+        if (info.reasoning.supported) add(Icons.Outlined.Psychology to "Міркування")
+        if (c.supportsFiles) add(Icons.Outlined.Description to "Файли")
+        if (c.supportsAudio) add(Icons.Outlined.GraphicEq to "Аудіо")
+    }
+
+/** Minimum row height; rows with long names or ids grow (their content never changes while open). */
+private val ROW_HEIGHT = 64.dp
+
+@Composable
+private fun StatusDot(status: ModelAvailability) {
+    val available = androidx.compose.ui.graphics.Color(0xFF2E9E5B)
+    val color =
+        when (status) {
+            ModelAvailability.Available -> available
+            is ModelAvailability.Unavailable -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.outline
+        }
+    // "Checking" pulses its alpha only; the dot's size never changes, so rows never change height.
+    val alpha =
+        if (status == ModelAvailability.Checking && !LocalMotion.current.reduced)
+            rememberInfiniteTransition(label = "check").animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a").value
+        else 1f
+    Box(Modifier.size(10.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(color))
+}
+
+@Composable
+private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean, selected: Boolean, onClick: () -> Unit, onFavorite: () -> Unit, onInfo: () -> Unit) {
+    val info = e.info
+    val identity = remember(e) { ModelIdentity.of(e) }
+    val caps = remember(info) { capabilityIcons(info) }
+    var menu by remember { mutableStateOf(false) }
+    val tooltip = (caps.map { it.second } + status.label).joinToString(" · ")
+    // Name / provider (+ status) / exact id, all wrapping: the whole identity is readable before
+    // choosing, and near-identical models stay distinguishable by the ends of their ids. Status and
+    // capability icons sit on the provider line (not in a right-hand column) so the text keeps the
+    // row's width on narrow screens and at large font sizes.
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = ROW_HEIGHT)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(onClickLabel = "Вибрати ${identity.title}", onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("model-row"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            else Text(e.providerName.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            ModelTitleText(identity, style = MaterialTheme.typography.bodyLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    e.providerName + if (local) " · локальна" else "",
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                    tooltip = { PlainTooltip { Text(tooltip) } },
+                    state = rememberTooltipState(),
+                ) {
+                    Row(
+                        Modifier.padding(start = 8.dp).semantics(mergeDescendants = true) { contentDescription = tooltip },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusDot(status)
+                        if (e.entity.favorite) Icon(Icons.Default.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        caps.take(3).forEach { (icon, _) -> Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) }
+                    }
+                }
+            }
+            if (identity.hasDisplayName) ModelIdText(identity.id, Modifier.testTag("model-id"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box {
+            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з моделлю ${info.name}") }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Деталі") }, { menu = false; onInfo() }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
+                DropdownMenuItem(
+                    { Text(if (e.entity.favorite) "Прибрати з обраних" else "До обраних") },
+                    { menu = false; onFavorite() },
+                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Default.Star else Icons.Default.StarBorder, null) },
+                )
+            }
+        }
+    }
+}
+
+fun capabilityBadges(info: ModelInfo): List<String> =
+    buildList {
+        when (info.api) {
+            ModelApi.IMAGES -> add("Image")
+            ModelApi.EMBEDDINGS -> add("Embeddings")
+            ModelApi.CHAT -> if (info.capabilities.images) add("Image out")
+        }
+        if (info.capabilities.vision) add("Vision")
+        if (info.capabilities.tools) add("Tools")
+        if (info.reasoning.supported) add("Reasoning")
+        if (info.capabilities.webSearch) add("Web")
+        if (info.capabilities.structuredOutput) add("JSON")
+        if (info.userConfigured) add("Вручну")
+    }
+
+fun priceLine(info: ModelInfo): String? {
+    val p = info.pricing
+    if (!p.known) return null
+    val input = formatPrice(p.prompt)
+    val output = formatPrice(p.completion)
+    return when {
+        input != null && output != null -> if (input == "0" && output == "0") "Безкоштовно" else "$$input / $$output за 1M"
+        p.image != null -> "$${formatPrice(p.image)} за 1M image-токенів"
+        p.request != null -> "$${p.request} за запит"
+        else -> null
+    }
+}
+
+@Composable
+fun ModelDetailsSheet(e: CatalogEntry, status: ModelAvailability = ModelAvailability.Unknown, dismiss: () -> Unit) {
+    val info = e.info
+    // Fully expanded from the start: the details (capabilities, parameters…) run long, and a
+    // partially expanded sheet would hide most of them until the person happens to drag it open.
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(info.name, style = MaterialTheme.typography.headlineSmall)
+            Text(e.providerName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The exact API id, whole, with a copy action.
+            ModelIdText(e.entity.id, Modifier.testTag("model-details-id"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CopyModelIdButton(e.entity.id)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(status)
+                Spacer(Modifier.width(8.dp))
+                Text(status.label, style = MaterialTheme.typography.bodyMedium)
+            }
+            // Wraps: seven badges do not fit a narrow screen in one row.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { capabilityBadges(info).forEach { Badge(it) } }
+            if (info.description.isNotBlank()) Text(info.description, style = MaterialTheme.typography.bodyMedium)
+            HorizontalDivider()
+            DetailRow("Контекст", info.context.takeIf { it > 0 }?.let { formatTokens(it) + " токенів" } ?: "Провайдер не вказав")
+            if (info.maxOutput > 0) DetailRow("Макс. відповідь", formatTokens(info.maxOutput) + " токенів")
+            DetailRow("Вхід", info.inputModalities.joinToString().ifBlank { "невідомо" })
+            DetailRow("Вихід", info.outputModalities.joinToString().ifBlank { "невідомо" })
+            DetailRow("Ціна", priceLine(info) ?: "Провайдер не публікує ціну")
+            CapabilityList(info)
+            if (info.reasoning.supported)
+                DetailRow("Міркування", (if (info.reasoning.mandatory) "обов’язкові · " else "") + info.reasoning.efforts.joinToString())
+            if (info.params.isNotEmpty()) {
+                Text("Підтримувані параметри", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    info.params.joinToString { p ->
+                        when (p) {
+                            is ParamSpec.Choice -> "${p.name} (${p.values.joinToString("/")})"
+                            is ParamSpec.Range -> "${p.name} ${p.min.clean()}–${p.max.clean()}"
+                            is ParamSpec.Toggle -> "${p.name} (так/ні)"
+                            is ParamSpec.Free -> p.name
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else Text("Провайдер не публікує список параметрів; доступні лише загальні налаштування.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun Double.clean() = if (this == Math.floor(this)) toLong().toString() else toString()
+
+/**
+ * Capabilities FlaK knows reliably (from the provider's published data) with their status; the
+ * unknown ones are listed separately and never shown as "unsupported".
+ */
+@Composable
+private fun CapabilityList(info: ModelInfo) {
+    val matrix = remember(info) { info.capabilityMatrix() }
+    val known = matrix.filterValues { it != dev.flak.ai.domain.Support.UNKNOWN }
+    val unknown = matrix.filterValues { it == dev.flak.ai.domain.Support.UNKNOWN }.keys
+    Text("Можливості", style = MaterialTheme.typography.titleSmall)
+    known.forEach { (capability, support) ->
+        Row(Modifier.fillMaxWidth().testTag("capability-${capability.name}"), verticalAlignment = Alignment.CenterVertically) {
+            Text(capability.label, Modifier.weight(1.4f).padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                support.label,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (support == dev.flak.ai.domain.Support.SUPPORTED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+    if (unknown.isNotEmpty())
+        Text(
+            "Невідомо (провайдер не публікує): " + unknown.joinToString { it.label.replaceFirstChar { c -> c.lowercase() } },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("capability-unknown"),
+        )
+    if (info.modalitySource == "hint")
+        Text("Вхід/вихід визначено за назвою моделі: провайдер не публікує модальності.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    // Proportional columns: the label never squeezes the value (or the reverse) at any width/font size.
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(1.6f), style = MaterialTheme.typography.bodyMedium)
+    }
+}

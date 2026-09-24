@@ -1,0 +1,241 @@
+package dev.flak.ai.domain.visual
+
+import dev.flak.ai.data.ConversationType
+import org.json.JSONObject
+
+/** What the user wants from this turn. Only the image intents leave the text model path. */
+enum class ImageIntent {
+    TEXT_RESPONSE,
+    GENERATE_IMAGE,
+    EDIT_IMAGE,
+    CONTINUE_IMAGE,
+    CHARACTER_PHOTO,
+    CHARACTER_IMAGE_EDIT;
+
+    val isImage
+        get() = this != TEXT_RESPONSE
+
+    val isCharacter
+        get() = this == CHARACTER_PHOTO || this == CHARACTER_IMAGE_EDIT
+
+    val isFollowUp
+        get() = this == EDIT_IMAGE || this == CONTINUE_IMAGE || this == CHARACTER_IMAGE_EDIT
+
+    companion object {
+        fun of(value: String?) = entries.find { it.name == value } ?: TEXT_RESPONSE
+    }
+}
+
+/** Conversation facts the router weighs together with the message itself. */
+data class RouterContext(
+    val type: ConversationType,
+    val characterName: String? = null,
+    /** The chat has an image that "this / it / same" can refer to (generated or attached). */
+    val hasActiveImage: Boolean = false,
+    /** The previous assistant turn delivered an image. */
+    val lastTurnWasImage: Boolean = false,
+    /** The active image is a photo of the current character. */
+    val activeImageIsCharacter: Boolean = false,
+    /** Recent turns discuss something visual (a logo, a room, an outfit, a scene…). */
+    val visualTopic: Boolean = false,
+    /** Images attached to the current message. */
+    val attachedImages: Int = 0,
+    /** The user explicitly chose image mode for this message. */
+    val forceImage: Boolean = false,
+)
+
+data class RoutedIntent(
+    val intent: ImageIntent,
+    val confidence: Double,
+    val reason: String,
+    val count: Int = 1,
+    /** Photo/capture style named in the request (RAW_PHONE, CINEMATIC, EDITORIAL), if any. */
+    val style: String? = null,
+    /** The message fully describes the picture on its own (no "it / same / that" references). */
+    val selfContained: Boolean = false,
+) {
+    /** High-confidence image turns go straight to the image pipeline; the rest to the text model with tools. */
+    val direct
+        get() = intent.isImage && confidence >= DIRECT
+
+    fun toJson(): JSONObject =
+        JSONObject().put("intent", intent.name).put("confidence", confidence).put("reason", reason).put("count", count).put("style", style ?: "").put("selfContained", selfContained)
+
+    companion object {
+        const val DIRECT = 0.8
+    }
+}
+
+/**
+ * Hybrid multimodal router. Word cues are only one signal: the decision also depends on the
+ * conversation type, whether an image is currently being worked on, whether the preceding turns
+ * are about something visual, and on attachments. Anything below [RoutedIntent.DIRECT] confidence
+ * stays with the text model, which can still call the generate_image tool itself.
+ */
+object MultimodalIntentRouter {
+    /**
+     * Case-insensitive, Unicode case folding. Deliberately NOT (?U): Android's ICU-based regex
+     * rejects UNICODE_CHARACTER_CLASS and would crash at class init. Word boundaries are spelled
+     * out with \p{L} lookarounds instead of \b, so they behave the same for Cyrillic on the JVM
+     * (tests) and on Android (ICU).
+     */
+    private const val F = "(?iu)"
+
+    /** Portable word boundary: a letter/digit/underscore on exactly one side. */
+    private const val B = "(?:(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_]))"
+
+    private val create = Regex("$F${B}(зроби|зробіть|зробиш|створи|створіть|намалюй|намалюйте|згенеруй|згенеруйте|генеруй|покажи|покажіть|скинь|скиньте|надішли|надішліть|кинь|сфоткай|сфотографуй|сфоткайся|сфотографуйся|візуалізуй|зобрази|draw|generate|create|make|render|paint|design|show|send|visuali[sz]e|sketch|imagine|snap|take)${B}")
+    /** Verbs that only ever mean "make a picture". */
+    private val drawVerb = Regex("$F${B}(намалюй|намалюйте|згенеруй|згенеруйте|візуалізуй|зобрази|draw|paint|sketch|render|illustrate|visuali[sz]e)${B}")
+    private val visualNoun =
+        Regex(
+            "$F(фот|світлин|знімок|знімк|картин|зображен|малюн|логотип|${B}лого${B}|ілюстрац|аватар|аватарк|постер|плакат|банер|іконк|селфі|селфі|портрет|шпалер|обкладинк|скетч|ескіз|рендер|візуалізац|мокап|стікер|" +
+                "${B}image|${B}picture|${B}photo|${B}pic${B}|${B}pics${B}|${B}logo|illustration|avatar|poster|banner|${B}icon|selfie|portrait|wallpaper|sketch|drawing|${B}render|mockup|artwork|sticker)"
+        )
+    private val look = Regex("$F(як (це |він |вона |воно |вони |ти |все )?(виглядатиме|виглядатимуть|буде виглядати|виглядає|виглядаєш|виглядала б|виглядав би)|how (it|this|that|you|they) (would|will|might)? ?looks?|what (it|this|you) looks? like)")
+    private val question = Regex("$F^\\s*(як|що|чому|навіщо|нащо|де|коли|скільки|чи|який|яка|яке|які|розкажи|поясни|опиши|порадь|підкажи|how|what|why|where|when|which|who|explain|tell me|describe|is|are|can you explain|should)${B}")
+    private val howTo = Regex("$F(як (зробити|створити|намалювати|згенерувати|сфотографувати|зробиш|правильно)|how (to|do i|do you|can i|should)|що таке|what is|what's a|tips for|поради)")
+    private val continuation =
+        Regex(
+            "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again|more)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|такий самий|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo)|from (another|a different|the other) (angle|side)|different angle|${B}тепер${B}|^\\s*а тепер|${B}now (make|show|do|with|without|in|at)${B})"
+        )
+    /** Continuation cues that are unambiguous even in a character chat ("тепер" alone is not). */
+    private val strongContinuation =
+        Regex(
+            "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|такий самий|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo)|from (another|a different|the other) (angle|side)|different angle)"
+        )
+    private val textVerb = Regex("$F${B}(розкажи|поясни|напиши|переклади|перекажи|порахуй|порівняй|опиши словами|tell|explain|write|translate|summari[sz]e|compare|calculate)${B}")
+    private val edit =
+        Regex(
+            "$F(${B}(зміни|змініть|поміняй|поміняйте|заміни|замініть|прибери|приберіть|видали|видаліть|додай|додайте|перефарбуй|обріж|розшир|виправ|change|replace|remove|add|recolou?r|crop|extend|fix|erase)${B}|без (тексту|напису|фону|чашки)|залиш (все|усе|решту)|більше нічого не змінюй|тільки (фон|колір|светр|одяг|волосся|освітлення)|зроби (фон|його|її|їх|це|цей|цю|картинку|фото|зображення|логотип)\\s+\\S*(світліш|темніш|більш|менш|яскравіш|квадратн|ширш|вужч|блідіш|контрастн|чорно-біл|менш|більш)|make (it|the background|the image) \\w+er|keep everything)"
+        )
+    private val doIt = Regex("$F^\\s*(так,?\\s*)?(зроби|зробиш|зробимо|давай|згенеруй|створи|намалюй|покажи|візуалізуй|do it|make it|go ahead|generate it|draw it|show me|let'?s do it|yes,? do it)(\\s+(його|її|це|їх|цей|цю|це все|таку|такий|it|this|that|one))?[.!\\s]*$")
+    private val self = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}ти${B}|${B}yourself${B}|${B}you${B}|${B}your${B}|селфі|selfie)")
+    private val characterPhotoNoun = Regex("$F(фот|світлин|знімок|знімк|селфі|портрет|${B}photo|${B}pic${B}|selfie|portrait|${B}snap)")
+    private val genericSubject =
+        Regex("$F(логотип|${B}лого${B}|постер|плакат|банер|іконк|ілюстрац|діаграм|схем|інфографік|${B}мем${B}|обкладинк|листівк|візитк|емблем|${B}logo|poster|banner|${B}icon|diagram|infographic|${B}meme|cover art|flyer|business card|для (мого|моєї|мене|нашого|нашої) (магазин|сайт|бренд|компані|кав|блог|канал))")
+    private val reference = Regex("$F(${B}(його|її|їх|це|цей|цю|ця|цього|цієї|той|та|те|то|it|this|that|these|those|them)${B}|сам[аийіеу]${B}|same)")
+    private val count = Regex("$F${B}(дв[аіе]|три|чотири|п.ять|шість|\\d{1,2}|two|three|four|five|six)\\s+(варіант|фото|картин|зображен|версі|логотип|ескіз|option|variant|version|image|picture|logo|photo)")
+    /** "зроби так", "як на фото", "like this" — only meaningful with an attached photo. */
+    private val likeThis = Regex("$F(${B}(зроби|зробиш|покажи|скинь|давай)\\s+(так|отак|таке|такий|таку)${B}|так само|як (тут|на фото|на цьому фото|на знімку|на картинці)|${B}ось так${B}|like (this|that)|this way)")
+    private val raw = Regex("$F(${B}raw${B}|${B}сир(е|ий|а)${B}|без обробки|звичайн\\w* (фото|знімок|телефон)|фото з телефону|на телефон|телефонн\\w* (фото|камер)|phone photo|ordinary phone|unprocessed|unedited|snapshot)")
+    private val cinematic = Regex("$F(кінематограф|кіношн|cinematic|film still)")
+    private val editorial = Regex("$F(editorial|журнальн|фешн|fashion shoot|студійн|studio shot)")
+
+    fun style(text: String): String? =
+        when {
+            raw.containsMatchIn(text) -> "RAW_PHONE"
+            cinematic.containsMatchIn(text) -> "CINEMATIC"
+            editorial.containsMatchIn(text) -> "EDITORIAL"
+            else -> null
+        }
+
+    fun count(text: String): Int {
+        val word = count.find(text)?.groupValues?.get(1)?.lowercase() ?: return 1
+        return (word.toIntOrNull() ?: when {
+            word.startsWith("дв") || word == "two" -> 2
+            word == "три" || word == "three" -> 3
+            word == "чотири" || word == "four" -> 4
+            word.startsWith("п") || word == "five" -> 5
+            else -> 6
+        }).coerceIn(1, 4)
+    }
+
+    /** True when the words alone describe the picture (subject present, no pointer back to context). */
+    fun selfContained(text: String): Boolean {
+        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size < 3) return false
+        if (reference.containsMatchIn(text) || continuation.containsMatchIn(text)) return false
+        // Strip the command and the medium; what remains must still say what to depict.
+        val content = words.filterNot { create.matches(it) || visualNoun.containsMatchIn(it) || it.length <= 2 }
+        return content.size >= 2
+    }
+
+    /** "ще одне", "з іншого ракурсу", "та сама"… — the request continues the previous shot. */
+    fun continues(text: String) = strongContinuation.containsMatchIn(text)
+
+    fun route(text: String, ctx: RouterContext): RoutedIntent {
+        val t = text.trim()
+        val style = style(t)
+        val n = count(t)
+        val character = ctx.type == ConversationType.CHARACTER
+        val hasImage = ctx.hasActiveImage || ctx.attachedImages > 0
+        val isEdit = hasImage && edit.containsMatchIn(t)
+        val isContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && continuation.containsMatchIn(t)
+        val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && strongContinuation.containsMatchIn(t)
+        val generic = genericSubject.containsMatchIn(t)
+        val wantsCharacter = character && !generic && (self.containsMatchIn(t) || characterPhotoNoun.containsMatchIn(t))
+        val contained = selfContained(t)
+        fun r(i: ImageIntent, c: Double, why: String) = RoutedIntent(i, c, why, n, style, contained && !i.isFollowUp)
+
+        if (ctx.forceImage)
+            return when {
+                character && !generic && isEdit && ctx.activeImageIsCharacter -> r(ImageIntent.CHARACTER_IMAGE_EDIT, 1.0, "image mode; edit of the character photo")
+                character && !generic -> r(ImageIntent.CHARACTER_PHOTO, 1.0, "image mode in a character chat")
+                isEdit -> r(ImageIntent.EDIT_IMAGE, 1.0, "image mode; change to the current image")
+                isContinue -> r(ImageIntent.CONTINUE_IMAGE, 1.0, "image mode; continues the current image")
+                else -> r(ImageIntent.GENERATE_IMAGE, 1.0, "image mode")
+            }
+
+        val asksHow = howTo.containsMatchIn(t)
+        val startsAsQuestion = question.containsMatchIn(t) && !create.containsMatchIn(t.substringBefore(' '))
+        val imperative = create.containsMatchIn(t)
+        val noun = visualNoun.containsMatchIn(t)
+        // "How do I make a logo?", "What is a selfie?" — talking about images, not asking for one.
+        if (asksHow) return r(ImageIntent.TEXT_RESPONSE, 0.8, "how-to / definition question")
+        if (startsAsQuestion && !(imperative && noun) && !look.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.8, "question about the topic")
+        if (textVerb.containsMatchIn(t) && !noun) return r(ImageIntent.TEXT_RESPONSE, 0.8, "asks for text")
+
+        // "Оце твоє фото. Люблю його" + an attached photo: a statement that the photo IS the
+        // character (it becomes a canonical reference), not a request to generate a new one.
+        if (character && ctx.attachedImages > 0 && !imperative && !likeThis.containsMatchIn(t) && ReferenceModes.explicitIdentity(t))
+            return r(ImageIntent.TEXT_RESPONSE, 0.9, "identity statement about the attached photo")
+        // Sharing a photo ("ось фото мого кота") without asking for one is a message, not an order.
+        if (character && ctx.attachedImages > 0 && !imperative && !likeThis.containsMatchIn(t) && !isEdit && !isStrongContinue)
+            return r(ImageIntent.TEXT_RESPONSE, 0.8, "the user shares a photo; no request for a new one")
+        // An attached photo + "зроби так / як на фото": a picture from that reference.
+        val fromAttachment = ctx.attachedImages > 0 && !generic && (likeThis.containsMatchIn(t) || (imperative && (noun || self.containsMatchIn(t))))
+        if (character) {
+            if (fromAttachment && !isEdit) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "photo of the character from the attached reference")
+            if (wantsCharacter && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.9, "change to the character's last photo")
+            if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || noun)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue) 0.95 else 0.85, "photo of the current character")
+            if (!generic && isStrongContinue && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "another photo continuing the character's scene")
+            if (!generic && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.85, "change to the character's last photo")
+        }
+        if (isEdit) return r(ImageIntent.EDIT_IMAGE, 0.85, "change to the current image")
+        if (fromAttachment && likeThis.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.85, "picture from the attached reference")
+        // In a character chat "тепер ти вдома" is a scene statement, not a new picture.
+        val continues = if (character) isStrongContinue else isContinue
+        if (continues && (noun || imperative || t.split(' ').size <= 6)) return r(ImageIntent.CONTINUE_IMAGE, 0.85, "continues the current visual task")
+        if (imperative && noun) return r(ImageIntent.GENERATE_IMAGE, 0.9, "explicit request for a picture")
+        if (drawVerb.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.9, "drawing / generation verb")
+        if (imperative && look.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.85, "asks to see how something would look")
+        if (doIt.matches(t) && (ctx.visualTopic || ctx.hasActiveImage)) return r(if (ctx.hasActiveImage && ctx.lastTurnWasImage) ImageIntent.CONTINUE_IMAGE else ImageIntent.GENERATE_IMAGE, 0.8, "short command after a visual discussion")
+        if (noun && !imperative && t.split(Regex("\\s+")).size <= 6 && (ctx.visualTopic || ctx.hasActiveImage)) return r(ImageIntent.GENERATE_IMAGE, 0.6, "mentions a picture; left to the model")
+        if (imperative && noun.not() && ctx.visualTopic) return r(ImageIntent.GENERATE_IMAGE, 0.5, "possible image request; left to the model")
+        return r(ImageIntent.TEXT_RESPONSE, 0.7, "no image request")
+    }
+
+    /** Whether recent user/assistant text is about something visual (used for "зроби" follow-ups). */
+    fun visualTopic(recent: List<String>): Boolean = recent.takeLast(6).any { visualNoun.containsMatchIn(it) || look.containsMatchIn(it) || Regex("$F(колір|кольор|фон|стиль|дизайн|маскот|шрифт|інтер.єр|кухн|сукн|color|colour|background|style|design|mascot|font|interior|outfit)").containsMatchIn(it) }
+}
+
+/**
+ * NEW SCENE vs CONTINUE SCENE for a character photo. A photo continues the previous scene only
+ * when the user asks for it ("в тій самій сцені", "ще одне таке", "продовж", "з іншого ракурсу",
+ * "де ти зараз" — the current scene by name, an edit of the last photo…); any other request starts a new scene — identity is kept, the old
+ * scene (outfit, place, activity, an earlier roleplay or refused request) is not.
+ */
+object SceneMode {
+    private const val F = "(?iu)"
+    private val cont =
+        Regex(
+            F + "((в|у|на)\\s+т(ій|ому|ої|ій же|ому ж)\\s+(ж\\s+|же\\s+)?(сам(ій|ому|ої)\\s+)?(сцен|місц|кімнат|обстановц|локац)|т(у|ій|ієї) (ж|же|саму|самій|самої) сцен|" +
+                "продовж|ще одн(е|у|а|ого)\\s+так|ще так(е|у|ий)|там же|там само|тут же|ще (одне |одну |раз )?(фото|селфі|знімок|кадр)|ще раз|" +
+                "де ти зараз|що (ти )?(зараз )?робиш|як ти зараз виглядаєш|" +
+                "same (scene|place|room|setting|spot)|continue|keep (the )?(scene|setting)|one more|another (one|photo|shot|pic)|where are you( now)?|what are you doing)"
+        )
+
+    fun continues(text: String, intent: ImageIntent): Boolean =
+        intent == ImageIntent.CHARACTER_IMAGE_EDIT || MultimodalIntentRouter.continues(text) || cont.containsMatchIn(text)
+}

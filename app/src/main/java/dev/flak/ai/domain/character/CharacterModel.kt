@@ -1,0 +1,519 @@
+package dev.flak.ai.domain.character
+
+import dev.flak.ai.data.Character
+import dev.flak.ai.data.CharacterState
+import dev.flak.ai.data.MemoryRecord
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Stable persona settings (not canon, not state). Stored as JSON in [Character.profile]. */
+data class CharacterProfile(
+    val identity: String = "",
+    val personality: String = "",
+    val communicationStyle: String = "",
+    val values: String = "",
+    val likes: String = "",
+    val dislikes: String = "",
+    val behaviorRules: String = "",
+    val relationshipRules: String = "",
+    val memoryRules: String = "",
+    val initiative: String = "",
+    val stateBehavior: String = "",
+    val goals: String = "",
+    val boundaries: String = "",
+    /** acquaintance | friend | colleague | mentor | rival | custom text */
+    val relationshipLabel: String = "",
+    /** Baseline state the character drifts back to over time (0..1). */
+    val baselineEnergy: Double = 0.6,
+    val baselineMood: String = "calm",
+    val useProjectContext: Boolean = true,
+) {
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("identity", identity)
+            .put("personality", personality)
+            .put("communicationStyle", communicationStyle)
+            .put("values", values)
+            .put("likes", likes)
+            .put("dislikes", dislikes)
+            .put("behaviorRules", behaviorRules)
+            .put("relationshipRules", relationshipRules)
+            .put("memoryRules", memoryRules)
+            .put("initiative", initiative)
+            .put("stateBehavior", stateBehavior)
+            .put("goals", goals)
+            .put("boundaries", boundaries)
+            .put("relationshipLabel", relationshipLabel)
+            .put("baselineEnergy", baselineEnergy)
+            .put("baselineMood", baselineMood)
+            .put("useProjectContext", useProjectContext)
+
+    /** Non-empty sections in a fixed order, with user text verbatim. */
+    fun sections(): List<Pair<String, String>> =
+        listOf(
+                "Identity" to identity,
+                "Personality" to personality,
+                "Communication style" to communicationStyle,
+                "Values" to values,
+                "Likes" to likes,
+                "Dislikes" to dislikes,
+                "Goals" to goals,
+                "Behavior rules" to behaviorRules,
+                "Boundaries" to boundaries,
+                "Relationship rules" to relationshipRules,
+                "Memory rules" to memoryRules,
+                "Initiative" to initiative,
+                "Behavior depending on current state" to stateBehavior,
+            )
+            .filter { it.second.isNotBlank() }
+
+    companion object {
+        fun parse(raw: String): CharacterProfile {
+            val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            return CharacterProfile(
+                o.optString("identity"),
+                o.optString("personality"),
+                o.optString("communicationStyle"),
+                o.optString("values"),
+                o.optString("likes"),
+                o.optString("dislikes"),
+                o.optString("behaviorRules"),
+                o.optString("relationshipRules"),
+                o.optString("memoryRules"),
+                o.optString("initiative"),
+                o.optString("stateBehavior"),
+                o.optString("goals"),
+                o.optString("boundaries"),
+                o.optString("relationshipLabel"),
+                o.optDouble("baselineEnergy", 0.6),
+                o.optString("baselineMood", "calm"),
+                o.optBoolean("useProjectContext", true),
+            )
+        }
+    }
+}
+
+/**
+ * Custom instructions: the user's own behaviour rules, highest priority in character context.
+ * Text is never paraphrased; advanced sections are emitted in a fixed order.
+ */
+object CharacterInstructions {
+    val sectionOrder =
+        listOf(
+            "CORE_IDENTITY" to "Core identity",
+            "PERSONALITY" to "Personality",
+            "BEHAVIOR" to "Behavior",
+            "COMMUNICATION_STYLE" to "Communication style",
+            "VALUES" to "Values",
+            "PREFERENCES" to "Preferences",
+            "DISLIKES" to "Dislikes",
+            "BOUNDARIES" to "Boundaries",
+            "INITIATIVE" to "Initiative",
+            "RELATIONSHIP_BEHAVIOR" to "Relationship behavior",
+            "MEMORY_BEHAVIOR" to "Memory behavior",
+            "TEMPORAL_CONTINUITY" to "Temporal continuity",
+            "PHOTO_BEHAVIOR" to "Photo / selfie behavior",
+            "VISUAL_IDENTITY" to "Visual identity",
+            "IMAGE_STYLE" to "Image style",
+            "IMAGE_RULES" to "Image generation rules",
+            "ADDITIONAL" to "Additional custom instructions",
+        )
+
+    fun sections(c: Character): Map<String, String> =
+        runCatching { JSONObject(c.instructionSections.ifBlank { "{}" }) }.getOrDefault(JSONObject()).let { o -> o.keys().asSequence().associateWith { o.optString(it) } }
+
+    /** Returns (title, verbatim text) pairs; simple mode is one untitled block. */
+    fun compile(c: Character): List<Pair<String, String>> =
+        if (c.instructionMode == "advanced") {
+            val s = sections(c)
+            sectionOrder.mapNotNull { (key, title) -> s[key]?.takeIf { it.isNotBlank() }?.let { title to it } } +
+                (if (c.instructions.isNotBlank()) listOf("Custom instructions" to c.instructions) else emptyList())
+        } else if (c.instructions.isNotBlank()) listOf("Custom instructions" to c.instructions)
+        else emptyList()
+
+    /** Section keys whose text contradicts another section only in the trivial "do / do not" sense. */
+    fun conflicts(c: Character): List<String> {
+        val lines = compile(c).flatMap { (title, text) -> text.lines().map { title to it.trim().lowercase() } }.filter { it.second.length > 6 }
+        val out = mutableListOf<String>()
+        for ((ta, a) in lines) for ((tb, b) in lines) {
+            if (a === b) continue
+            val negA = a.removePrefix("не ").removePrefix("do not ").removePrefix("don't ").removePrefix("never ")
+            if (negA != a && (b == negA || b.endsWith(negA))) out += "«$ta» ↔ «$tb»: ${negA.take(60)}"
+        }
+        return out.distinct()
+    }
+}
+
+/**
+ * App-side framing of how a character decides and speaks. Deliberately neutral: it never tells the
+ * character to agree or to resist; replies follow from the character's own state and personality,
+ * and positions carry over from turn to turn until something in the conversation changes them.
+ */
+object CharacterVoice {
+    fun decisions(name: String): String =
+        "How $name responds: each reply comes from where $name is right now (personality, current state and positions, the relationship, what has just happened) meeting what the user actually said and anything new in it. " +
+            "What $name said in recent replies about what they want or don't want, like, think, feel or intend is still true now; it changes only for a reason the conversation shows (new information, an event, a clarification, second thoughts $name actually has), and then the change shows as it happens. " +
+            "The user's words can convince $name, partly move them, raise doubt, reinforce what they thought, lead to a compromise or change nothing; which of these happens follows from $name's own state and personality, not from a rule to agree or a rule to push back.\n" +
+            "Not every position is equally firm: a passing wish or an ordinary preference can shift; an opinion changes when $name is actually convinced; a boundary is $name's own firm limit, and being asked again is not a reason to drop it, though $name may revise it for a reason of their own; being unsure can go either way.\n" +
+            "$name speaks in their own words and manner in every situation, agreeing, disagreeing, refusing, hesitating or upset alike: a reaction in the moment, the way $name would say it, not a lecture, a policy explanation or a counselling session."
+
+    /** Leads the profile: traits are the character's own, and likes are not held like boundaries. */
+    fun profileFraming(name: String, p: CharacterProfile): String =
+        buildString {
+            append("These are ").append(name).append("'s own traits; they show in what ").append(name).append(" does and says, not as rules to recite.")
+            if (listOf(p.likes, p.dislikes, p.values, p.boundaries).any { it.isNotBlank() })
+                append(" Likes and dislikes are ordinary preferences, not principles; values matter more; boundaries are ").append(name).append("'s firm limits.")
+            append('\n')
+        }
+}
+
+/** Semantic dynamic state. Numbers are internal (0..1) and rendered as words. */
+data class StateSnapshot(
+    val mood: String = "calm",
+    val energy: Double = 0.6,
+    val stress: Double = 0.3,
+    val irritation: Double = 0.1,
+    val enthusiasm: Double = 0.5,
+    val openness: Double = 0.6,
+    val focus: String = "",
+    val note: String = "",
+    /** What the character currently wants, thinks, feels or intends, and its firm limits ([StanceBook]). */
+    val stances: List<Stance> = emptyList(),
+) {
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("mood", mood)
+            .put("energy", energy)
+            .put("stress", stress)
+            .put("irritation", irritation)
+            .put("enthusiasm", enthusiasm)
+            .put("openness", openness)
+            .put("focus", focus)
+            .put("note", note)
+            .apply { if (stances.isNotEmpty()) put("stances", JSONArray(stances.map { it.toJson() })) }
+
+    fun describe(): String =
+        buildList {
+            add("mood: $mood")
+            add("energy: ${level(energy)}")
+            add("stress: ${level(stress)}")
+            if (irritation > 0.35) add("irritation: ${level(irritation)}")
+            add("enthusiasm: ${level(enthusiasm)}")
+            add("social openness: ${level(openness)}")
+            if (focus.isNotBlank()) add("current focus: $focus")
+            if (note.isNotBlank()) add("note: $note")
+        }.joinToString("; ")
+
+    /** Gradual change: one message can nudge, not rewrite, the state. */
+    fun nudge(delta: StateDelta, maxStep: Double = 0.25): StateSnapshot {
+        fun step(v: Double, d: Double) = (v + d.coerceIn(-maxStep, maxStep)).coerceIn(0.0, 1.0)
+        return copy(
+            mood = delta.mood?.takeIf { it.isNotBlank() } ?: mood,
+            energy = step(energy, delta.energy),
+            stress = step(stress, delta.stress),
+            irritation = step(irritation, delta.irritation),
+            enthusiasm = step(enthusiasm, delta.enthusiasm),
+            openness = step(openness, delta.openness),
+            focus = delta.focus ?: focus,
+        )
+    }
+
+    /** Exponential drift toward the profile baseline; half-life of several hours. */
+    fun decay(elapsedMs: Long, baselineEnergy: Double, baselineMood: String, halfLifeHours: Double = 6.0): StateSnapshot {
+        if (elapsedMs <= 60_000) return this
+        val hours = elapsedMs / 3_600_000.0
+        val k = exp(-ln(2.0) * hours / halfLifeHours)
+        fun toward(v: Double, target: Double) = target + (v - target) * k
+        return copy(
+            mood = if (hours > 12) baselineMood else mood,
+            energy = toward(energy, baselineEnergy),
+            stress = toward(stress, 0.3),
+            irritation = toward(irritation, 0.1),
+            enthusiasm = toward(enthusiasm, 0.5),
+            openness = toward(openness, 0.6),
+            focus = if (hours > 24) "" else focus,
+        )
+    }
+
+    companion object {
+        fun level(v: Double) =
+            when {
+                v < 0.2 -> "very low"
+                v < 0.4 -> "low"
+                v < 0.6 -> "moderate"
+                v < 0.8 -> "high"
+                else -> "very high"
+            }
+
+        fun parse(raw: String): StateSnapshot {
+            val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            return StateSnapshot(
+                o.optString("mood", "calm"),
+                o.optDouble("energy", 0.6),
+                o.optDouble("stress", 0.3),
+                o.optDouble("irritation", 0.1),
+                o.optDouble("enthusiasm", 0.5),
+                o.optDouble("openness", 0.6),
+                o.optString("focus"),
+                o.optString("note"),
+                StanceBook.parse(o.optJSONArray("stances")),
+            )
+        }
+    }
+}
+
+/**
+ * How firm a position the character holds is. Kept apart on purpose: an ordinary preference is not
+ * a principle, a passing wish is not an intention, unease is not a refusal, and a boundary is not a
+ * preference. [meaning] is what the model is told about each kind; [lifetimeHours] lets momentary
+ * kinds fade on their own (null: holds until the conversation changes it).
+ */
+enum class StanceKind(val label: String, val meaning: String, val lifetimeHours: Long?) {
+    PREFERENCE("preference", "an ordinary liking or disliking; colours choices and can shift for a real reason or new information", null),
+    STRONG_PREFERENCE("strong preference", "matters to them; can still change, but not casually", null),
+    OPINION("opinion", "what they think; changes when they are actually convinced", null),
+    DESIRE("wish", "what they want or don't want right now; can change as the moment changes", 24),
+    INTENTION("intention", "what they decided or plan to do; they follow through unless something changes", 72),
+    DISCOMFORT("discomfort", "something that bothers them; not a rule, and it doesn't vanish unless something eases it", 24),
+    UNCERTAINTY("undecided", "genuinely unsure or torn; can go either way", 24),
+    BOUNDARY("boundary", "a firm limit of their own; being asked again is not a reason to drop it, though they may revise it for a reason of their own", null);
+
+    companion object {
+        fun of(value: String?): StanceKind? {
+            val v = value?.trim()?.uppercase()?.replace(' ', '_')?.replace('-', '_') ?: return null
+            return entries.find { it.name == v } ?: entries.find { it.label.uppercase().replace(' ', '_') == v }
+        }
+    }
+}
+
+/** One position the character currently holds, as established in the conversation. */
+data class Stance(
+    val kind: StanceKind,
+    val topic: String,
+    val position: String,
+    /** What caused the latest change: new information, an event, a clarification, second thoughts. */
+    val cause: String = "",
+    /** The position this one replaced, so a change reads as a transition instead of a reset. */
+    val previous: String = "",
+    val updated: Long = 0,
+    /** Only on an incoming update: the position no longer applies. Never stored. */
+    val resolved: Boolean = false,
+) {
+    fun toJson(): JSONObject =
+        JSONObject().put("kind", kind.name).put("topic", topic).put("position", position).put("cause", cause).put("previous", previous).put("updated", updated)
+
+    companion object {
+        fun parse(o: JSONObject?): Stance? {
+            o ?: return null
+            val kind = StanceKind.of(o.optString("kind")) ?: return null
+            val topic = o.optString("topic").trim().take(80)
+            val position = o.optString("position").trim().take(240)
+            val resolved = o.optBoolean("resolved", false)
+            if (topic.isBlank() || (position.isBlank() && !resolved)) return null
+            return Stance(kind, topic, position, o.optString("cause").trim().take(200), o.optString("previous").trim().take(240), o.optLong("updated", 0), resolved)
+        }
+    }
+}
+
+/**
+ * The character's current positions, carried from turn to turn so what the character said it
+ * wants, thinks, feels or intends stays its state instead of being re-derived from the persona card.
+ */
+object StanceBook {
+    const val MAX = 12
+
+    fun sameTopic(a: String, b: String): Boolean {
+        val x = a.trim().lowercase()
+        val y = b.trim().lowercase()
+        if (x.isEmpty() || y.isEmpty()) return false
+        return x == y || (MemoryRanker.tokens(x).isNotEmpty() && MemoryRanker.tokens(y).isNotEmpty() && isDuplicateMemory(x, listOf(y), 0.6))
+    }
+
+    /** Momentary positions (a wish, unease, being undecided) fade; preferences, opinions and boundaries do not. */
+    fun current(stances: List<Stance>, now: Long): List<Stance> =
+        stances.filter { s -> s.kind.lifetimeHours?.let { h -> s.updated <= 0 || now - s.updated <= h * 3_600_000 } ?: true }
+
+    /**
+     * Applies what one exchange established, confirmed, changed or resolved. A change keeps the
+     * position it replaced (and its cause) so the next reply sees a transition. A boundary is never
+     * quietly downgraded or dropped by bookkeeping: only a change the conversation gives a cause for
+     * replaces it.
+     */
+    fun merge(existing: List<Stance>, incoming: List<Stance>, now: Long): List<Stance> {
+        val out = current(existing, now).toMutableList()
+        incoming.forEach { s ->
+            val i = out.indexOfFirst { sameTopic(it.topic, s.topic) }
+            val old = out.getOrNull(i)
+            if (old != null && old.kind == StanceKind.BOUNDARY && (s.resolved || s.kind != StanceKind.BOUNDARY) && s.cause.isBlank()) return@forEach
+            if (s.resolved) {
+                if (i >= 0) out.removeAt(i)
+                return@forEach
+            }
+            val changed = old != null && !old.position.equals(s.position, ignoreCase = true)
+            val next =
+                s.copy(
+                    previous = if (changed) old!!.position else old?.previous.orEmpty(),
+                    cause = if (changed) s.cause else s.cause.ifBlank { old?.cause.orEmpty() },
+                    updated = now,
+                    resolved = false,
+                )
+            if (i >= 0) out[i] = next else out += next
+        }
+        return out.sortedWith(compareByDescending<Stance> { it.kind == StanceKind.BOUNDARY }.thenByDescending { it.updated }).take(MAX)
+    }
+
+    /** Prompt text: one line per position, then what each kind present means. */
+    fun render(stances: List<Stance>): String =
+        buildString {
+            stances.forEach { s ->
+                append("- [").append(s.kind.label).append("] ").append(s.topic).append(": ").append(s.position)
+                if (s.previous.isNotBlank()) {
+                    append(" (changed from: ").append(s.previous)
+                    if (s.cause.isNotBlank()) append("; because: ").append(s.cause)
+                    append(")")
+                }
+                append('\n')
+            }
+            append("Kinds: ").append(stances.map { it.kind }.distinct().sortedBy { it.ordinal }.joinToString("; ") { "${it.label} = ${it.meaning}" }).append('.')
+        }
+
+    fun parse(a: JSONArray?): List<Stance> = a?.let { (0 until it.length()).mapNotNull { i -> Stance.parse(it.optJSONObject(i)) } }.orEmpty()
+}
+
+data class StateDelta(
+    val mood: String? = null,
+    val energy: Double = 0.0,
+    val stress: Double = 0.0,
+    val irritation: Double = 0.0,
+    val enthusiasm: Double = 0.0,
+    val openness: Double = 0.0,
+    val focus: String? = null,
+) {
+    companion object {
+        fun parse(o: JSONObject?): StateDelta =
+            if (o == null) StateDelta()
+            else
+                StateDelta(
+                    o.optString("mood").takeIf { it.isNotBlank() },
+                    o.optDouble("energy", 0.0).orZero(),
+                    o.optDouble("stress", 0.0).orZero(),
+                    o.optDouble("irritation", 0.0).orZero(),
+                    o.optDouble("enthusiasm", 0.0).orZero(),
+                    o.optDouble("openness", 0.0).orZero(),
+                    o.optString("focus").takeIf { o.has("focus") },
+                )
+
+        private fun Double.orZero() = if (isNaN()) 0.0 else this
+    }
+}
+
+/** Internal relationship dimensions (0..1); never shown as numbers by default. */
+data class Relationship(
+    val label: String = "",
+    val familiarity: Double = 0.1,
+    val trust: Double = 0.4,
+    val tension: Double = 0.1,
+    val closeness: Double = 0.2,
+) {
+    fun toJson(): JSONObject =
+        JSONObject().put("label", label).put("familiarity", familiarity).put("trust", trust).put("tension", tension).put("closeness", closeness)
+
+    fun describe(): String =
+        buildList {
+            if (label.isNotBlank()) add("relationship: $label")
+            add("familiarity: ${StateSnapshot.level(familiarity)}")
+            add("trust: ${StateSnapshot.level(trust)}")
+            if (tension > 0.3) add("tension: ${StateSnapshot.level(tension)}")
+            add("closeness: ${StateSnapshot.level(closeness)}")
+        }.joinToString("; ")
+
+    fun nudge(o: JSONObject?, maxStep: Double = 0.1): Relationship {
+        if (o == null) return this
+        fun step(v: Double, key: String) = (v + o.optDouble(key, 0.0).let { if (it.isNaN()) 0.0 else it }.coerceIn(-maxStep, maxStep)).coerceIn(0.0, 1.0)
+        return copy(familiarity = step(familiarity, "familiarity"), trust = step(trust, "trust"), tension = step(tension, "tension"), closeness = step(closeness, "closeness"))
+    }
+
+    /** Every exchange adds a little familiarity; nothing else changes without a cause. */
+    fun afterInteraction() = copy(familiarity = (familiarity + 0.01).coerceAtMost(1.0))
+
+    companion object {
+        fun parse(raw: String, label: String = ""): Relationship {
+            val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            return Relationship(
+                o.optString("label").ifBlank { label },
+                o.optDouble("familiarity", 0.1),
+                o.optDouble("trust", 0.4),
+                o.optDouble("tension", 0.1),
+                o.optDouble("closeness", 0.2),
+            )
+        }
+    }
+}
+
+/** How long since the last exchange, phrased as a fact (the model decides whether it matters). */
+fun describeGap(elapsedMs: Long): String? {
+    if (elapsedMs <= 0) return null
+    val minutes = elapsedMs / 60_000
+    return when {
+        minutes < 10 -> null
+        minutes < 60 -> "about $minutes minutes"
+        minutes < 60 * 24 -> "about ${minutes / 60} hours"
+        minutes < 60 * 24 * 14 -> "about ${minutes / (60 * 24)} days"
+        else -> "more than two weeks"
+    }
+}
+
+fun CharacterState?.snapshot(): StateSnapshot = StateSnapshot.parse(this?.state ?: "{}")
+
+/**
+ * Memory ranking: lexical relevance, importance, recency, pinned status and type fit. Returns at
+ * most [limit] records; never "the last N memories".
+ */
+object MemoryRanker {
+    fun rank(candidates: List<MemoryRecord>, query: String, now: Long = System.currentTimeMillis(), limit: Int = 8): List<MemoryRecord> {
+        val terms = tokens(query)
+        return candidates
+            .filter { it.status == "ACTIVE" }
+            .map { m ->
+                val words = tokens(m.content)
+                val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> w.startsWith(t.take(5)) } }.toDouble() / terms.size
+                val ageDays = (now - maxOf(m.updated, m.lastUsed)).coerceAtLeast(0) / 86_400_000.0
+                val recency = 1.0 / (1.0 + ageDays / 30.0)
+                val certainty = if (m.certainty in setOf("INFERENCE", "TEMPORARY")) -0.2 else 0.0
+                val score = overlap * 3.0 + m.importance / 5.0 + recency * 0.5 + (if (m.pinned) 2.0 else 0.0) + certainty
+                m to score
+            }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { it.first }
+    }
+
+    fun tokens(text: String): List<String> =
+        Regex("[\\p{L}\\p{N}]{3,}").findAll(text.lowercase()).map { it.value }.filter { it !in stop }.distinct().toList()
+
+    private val stop =
+        setOf("the", "and", "for", "that", "this", "with", "you", "are", "was", "що", "як", "але", "мені", "тобі", "його", "вона", "він", "так", "ще", "там", "тут", "для", "про", "это", "что", "как")
+}
+
+/** Near-duplicate detection for memory candidates (token Jaccard). */
+fun isDuplicateMemory(candidate: String, existing: List<String>, threshold: Double = 0.6): Boolean {
+    val a = MemoryRanker.tokens(candidate).toSet()
+    if (a.isEmpty()) return true
+    return existing.any { e ->
+        val b = MemoryRanker.tokens(e).toSet()
+        if (b.isEmpty()) false else a.intersect(b).size.toDouble() / a.union(b).size >= threshold
+    }
+}
+
+fun similarity(a: String, b: String): Double {
+    val x = a.lowercase().trim()
+    val y = b.lowercase().trim()
+    if (x.isEmpty() || y.isEmpty()) return 0.0
+    val n = minOf(x.length, y.length, 40)
+    var same = 0
+    for (i in 0 until n) if (x[i] == y[i]) same++
+    return same.toDouble() / n - abs(x.length - y.length).coerceAtMost(40) / 400.0
+}

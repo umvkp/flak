@@ -1,0 +1,364 @@
+package dev.flak.ai.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.util.zip.ZipInputStream
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Additive restore: imported IDs never collide with existing rows or credential identifiers.
+ *
+ * Accepts backups written by schema 4, 5 and 6. Legacy conversations are converted to the typed
+ * (type + ownerId) representation; columns missing from older backups take neutral defaults.
+ * Dangling rows whose owner no longer exists in the archive (e.g. a photo record of a deleted
+ * image) are dropped instead of being attached to the wrong entity.
+ */
+class BackupRestore
+@Inject
+constructor(@ApplicationContext private val context: Context, private val database: LumaDatabase) {
+    suspend fun restore(uri: Uri): Int =
+        withContext(Dispatchers.IO) {
+            val stage = File(context.cacheDir, "restore-${uid()}").apply { mkdirs() }
+            val published = mutableListOf<File>()
+            var committed = false
+            try {
+                unpack(uri, stage)
+                val bundle = JSONObject(File(stage, "data.json").readText())
+                val schema = bundle.optInt("schema")
+                require(bundle.optString("format") == "FlaK backup" && bundle.optInt("version") == 1 && schema in 4..LATEST_VERSION) {
+                    "Непідтримуваний формат або версія резервної копії"
+                }
+                val rows =
+                    TABLES.associateWith { table ->
+                        val records = bundle.optJSONArray(table) ?: JSONArray()
+                        (0 until records.length()).map { records.getJSONObject(it) }.toMutableList()
+                    }
+                if (schema < 6) rows.getValue("Conversation").forEach(::legacyConversation)
+                val ids =
+                    TABLES.filter { it !in setOf("ModelEntity", "CharacterState", "CharacterPhoto", "VisualState") }
+                        .associateWith { table ->
+                            val originals = rows.getValue(table).map { it.getString("id") }
+                            require(originals.distinct().size == originals.size) { "Повторні ID в $table" }
+                            originals.associateWith { uid() }
+                        }
+                fun ref(table: String, id: String?): String? = id?.let { ids.getValue(table)[it] }
+                fun modelRef(value: String): String =
+                    if (value.isBlank()) ""
+                    else ref("ProviderEntity", value.substringBefore('|'))?.let { "$it|${value.substringAfter('|')}" }.orEmpty()
+                val media =
+                    File(stage, "media").listFiles().orEmpty().associate { source ->
+                        source.name to File(context.filesDir, "media/${uid()}-${source.name}")
+                    }
+                fun mediaPath(path: String): String =
+                    media[File(path).name]?.absolutePath ?: error("В архіві відсутнє вкладення")
+                fun attachment(value: String): String =
+                    if (value.startsWith("data:")) value
+                    else {
+                        require(value.contains('|')) { "Пошкоджене вкладення" }
+                        value.substringBefore('|') + "|" + mediaPath(value.substringAfter('|'))
+                    }
+                /** Optional link: remapped, or null when the target is not part of the archive. */
+                fun optional(row: JSONObject, field: String, table: String) {
+                    if (!row.has(field) || row.isNull(field)) return
+                    val value = row.getString(field)
+                    if (value.isEmpty()) return
+                    row.put(field, ref(table, value) ?: JSONObject.NULL)
+                }
+                /** Required link: false when the parent is missing, so the row gets dropped. */
+                fun required(row: JSONObject, field: String, table: String): Boolean {
+                    val mapped = ref(table, row.optString(field)) ?: return false
+                    row.put(field, mapped)
+                    return true
+                }
+                fun optionalText(row: JSONObject, field: String, table: String) {
+                    val value = row.optString(field)
+                    if (value.isNotEmpty()) row.put(field, ref(table, value).orEmpty())
+                }
+                val ownerTable = mapOf("PROJECT" to "Project", "AGENT" to "Agent", "CHARACTER" to "Character")
+                rows.forEach { (table, records) ->
+                    records.retainAll { row ->
+                        if (table in ids) row.put("id", ids.getValue(table).getValue(row.getString("id")))
+                        when (table) {
+                            "Project" -> {
+                                listOf("textModel", "imageModel", "researchModel").forEach { f ->
+                                    if (row.has(f)) row.put(f, modelRef(row.getString(f)))
+                                }
+                                true
+                            }
+                            "Agent" -> {
+                                optional(row, "projectId", "Project")
+                                row.put("model", modelRef(row.getString("model")))
+                                row.put("fallbackModel", modelRef(row.getString("fallbackModel")))
+                                true
+                            }
+                            "Character" -> {
+                                optional(row, "projectId", "Project")
+                                row.put("textModel", modelRef(row.optString("textModel")))
+                                row.put("imageModel", modelRef(row.optString("imageModel")))
+                                true
+                            }
+                            "Conversation" -> {
+                                optional(row, "projectId", "Project")
+                                val owner = ownerTable[row.optString("type")]
+                                val keep =
+                                    if (owner == null) { row.put("ownerId", JSONObject.NULL); true }
+                                    else required(row, "ownerId", owner)
+                                if (!keep) {
+                                    // Owner is gone: keep the history as an ordinary chat, never re-home it.
+                                    row.put("type", ConversationType.MAIN.name).put("ownerId", JSONObject.NULL)
+                                }
+                                if (row.has("modelOverride")) row.put("modelOverride", modelRef(row.getString("modelOverride")))
+                                val refs = JSONArray(row.optString("draftAttachments", "[]"))
+                                for (i in 0 until refs.length()) refs.getJSONObject(i).let {
+                                    it.put("value", attachment(it.getString("value")))
+                                }
+                                row.put("draftAttachments", refs.toString())
+                                true
+                            }
+                            "Message" -> {
+                                val images = JSONArray(row.getString("images"))
+                                for (i in 0 until images.length()) images.put(i, attachment(images.getString(i)))
+                                row.put("images", images.toString())
+                                if (row.getString("status") in setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking"))
+                                    row.put("status", "Cancelled")
+                                required(row, "conversationId", "Conversation")
+                            }
+                            "ModelEntity" -> required(row, "providerId", "ProviderEntity")
+                            "Document" -> required(row, "projectId", "Project")
+                            "Research" -> {
+                                optionalText(row, "providerId", "ProviderEntity")
+                                optional(row, "projectId", "Project")
+                                optional(row, "conversationId", "Conversation")
+                                if (row.getString("state") in setOf("Planning", "Running", "Synthesizing", "PLANNING", "SEARCHING", "READING", "ANALYZING", "VERIFYING", "SYNTHESIZING", "VALIDATING"))
+                                    row.put("state", "CANCELLED")
+                                true
+                            }
+                            "ResearchQuery", "ResearchClaim" -> required(row, "researchId", "Research")
+                            "ResearchSource" -> {
+                                optional(row, "discoveredBy", "ResearchQuery")
+                                required(row, "researchId", "Research")
+                            }
+                            "ResearchChunk" -> required(row, "researchId", "Research") && required(row, "sourceId", "ResearchSource")
+                            "ResearchEvidence" -> {
+                                optional(row, "chunkId", "ResearchChunk")
+                                required(row, "researchId", "Research") && required(row, "claimId", "ResearchClaim") && required(row, "sourceId", "ResearchSource")
+                            }
+                            "ResearchContradiction" -> required(row, "researchId", "Research") && required(row, "claimId", "ResearchClaim") && required(row, "sourceA", "ResearchSource") && required(row, "sourceB", "ResearchSource")
+                            "ResearchCitation" -> {
+                                optional(row, "sourceId", "ResearchSource")
+                                required(row, "researchId", "Research")
+                            }
+                            "Usage" -> {
+                                optionalText(row, "conversationId", "Conversation")
+                                optional(row, "projectId", "Project")
+                                true
+                            }
+                            "GeneratedImage" -> {
+                                row.put("path", mediaPath(row.getString("path")))
+                                optionalText(row, "providerId", "ProviderEntity")
+                                true
+                            }
+                            "CharacterState" -> required(row, "characterId", "Character")
+                            "MemoryRecord" -> {
+                                optional(row, "sourceConversationId", "Conversation")
+                                val source = row.optString("sourceMessageId")
+                                if (source.startsWith("consolidated:"))
+                                    row.put("sourceMessageId", "consolidated:" + source.removePrefix("consolidated:").split(',').mapNotNull { ref("MemoryRecord", it) }.joinToString(","))
+                                else optional(row, "sourceMessageId", "Message")
+                                ownerTable[row.optString("ownerType")]?.let { required(row, "ownerId", it) } ?: false
+                            }
+                            "OpenLoop" -> {
+                                optional(row, "conversationId", "Conversation")
+                                required(row, "characterId", "Character")
+                            }
+                            "CharacterReference" -> {
+                                row.put("path", mediaPath(row.getString("path")))
+                                required(row, "characterId", "Character")
+                            }
+                            "CharacterPhoto" -> {
+                                optional(row, "conversationId", "Conversation")
+                                val refs = JSONArray(row.optString("referenceIds", "[]"))
+                                val mapped = JSONArray()
+                                for (i in 0 until refs.length()) ref("CharacterReference", refs.getString(i))?.let(mapped::put)
+                                row.put("referenceIds", mapped.toString())
+                                required(row, "imageId", "GeneratedImage") && required(row, "characterId", "Character")
+                            }
+                            "AgentRun" -> {
+                                optional(row, "agentId", "Agent")
+                                required(row, "conversationId", "Conversation") && required(row, "messageId", "Message")
+                            }
+                            "AgentRunStep" -> required(row, "runId", "AgentRun")
+                            "VisualSnapshot" -> {
+                                optional(row, "characterId", "Character")
+                                optionalText(row, "requestMessageId", "Message")
+                                fun remapArray(field: String, table: String, keepUnknown: Boolean) {
+                                    val source = JSONArray(row.optString(field, "[]").ifBlank { "[]" })
+                                    val mapped = JSONArray()
+                                    for (i in 0 until source.length()) {
+                                        val v = source.getString(i)
+                                        val target = ref(table, v)
+                                        // Labels such as "previous_shot" / "attached" are kept; unknown ids are dropped.
+                                        if (target != null) mapped.put(target) else if (keepUnknown && v in setOf("previous_shot", "previous", "attached")) mapped.put(v)
+                                    }
+                                    row.put(field, mapped.toString())
+                                }
+                                remapArray("images", "GeneratedImage", false)
+                                remapArray("references", "CharacterReference", true)
+                                required(row, "conversationId", "Conversation") && required(row, "messageId", "Message")
+                            }
+                            "VisualState" -> {
+                                optional(row, "characterId", "Character")
+                                optionalText(row, "activeImageId", "GeneratedImage")
+                                optionalText(row, "activeSnapshotId", "VisualSnapshot")
+                                row.put("activeImage", row.optString("activeImage").takeIf { it.isNotBlank() }?.let { runCatching { attachment(it) }.getOrNull() }.orEmpty())
+                                required(row, "conversationId", "Conversation")
+                            }
+                            else -> true
+                        }
+                    }
+                }
+                rows.getValue("Research").forEach { optional(it, "parentId", "Research") }
+                rows.getValue("ResearchSource").forEach { optional(it, "lineageId", "ResearchSource"); optional(it, "citedBy", "ResearchSource") }
+                // Steps whose run was dropped above must go too.
+                val runs = rows.getValue("AgentRun").map { it.getString("id") }.toSet()
+                rows.getValue("AgentRunStep").retainAll { it.getString("runId") in runs }
+                currentCoroutineContext().ensureActive()
+                // Once publishing starts, complete the small commit/rollback section even if UI leaves.
+                withContext(NonCancellable) {
+                    media.forEach { (name, target) ->
+                        target.parentFile!!.mkdirs()
+                        published += target
+                        File(stage, "media/$name").copyTo(target)
+                    }
+                    database.withTransaction {
+                        val db = database.openHelper.writableDatabase
+                        TABLES.forEach { table ->
+                            val columns = columns(db, table)
+                            rows.getValue(table).forEach { row ->
+                                val keys = row.keys().asSequence().toSet()
+                                if (schema == LATEST_VERSION) require(keys == columns.keys) { "Некоректні поля $table" }
+                                else require(columns.keys.containsAll(keys)) { "Некоректні поля $table" }
+                                val names = mutableListOf<String>()
+                                val args = mutableListOf<Any?>()
+                                columns.forEach { (column, info) ->
+                                    val value = if (row.has(column)) row.get(column) else info.fallback
+                                    if (value == null) return@forEach // SQLite column default applies
+                                    names += column
+                                    args +=
+                                        when (value) {
+                                            JSONObject.NULL -> null
+                                            is Int, is Long -> (value as Number).toLong()
+                                            is Number -> value.toDouble()
+                                            is Boolean -> if (value) 1L else 0L
+                                            is String -> value
+                                            else -> error("Некоректне значення $table.$column")
+                                        }
+                                }
+                                // Identifiers are quoted: some columns (e.g. "references") are SQL keywords.
+                                db.execSQL(
+                                    "INSERT INTO \"$table\"(${names.joinToString(",") { "\"$it\"" }}) VALUES(${names.joinToString(",") { "?" }})",
+                                    args.toTypedArray(),
+                                )
+                            }
+                        }
+                        db.execSQL(
+                            "INSERT INTO document_fts(documentId,projectId,name,text) SELECT id,projectId,name,text FROM Document WHERE id NOT IN (SELECT documentId FROM document_fts)"
+                        )
+                    }
+                    committed = true
+                }
+                rows.getValue("Conversation").size
+            } finally {
+                if (!committed) published.forEach { it.delete() }
+                stage.deleteRecursively()
+            }
+        }
+
+    private class Column(val fallback: Any?)
+
+    /** Column → value used when an older backup lacks it (null = let SQLite apply its DEFAULT). */
+    private fun columns(db: androidx.sqlite.db.SupportSQLiteDatabase, table: String): Map<String, Column> =
+        db.query("PRAGMA table_info($table)").use { c ->
+            buildMap {
+                while (c.moveToNext()) {
+                    val type = c.getString(2).uppercase()
+                    val notNull = c.getInt(3) == 1
+                    val hasDefault = !c.isNull(4)
+                    val fallback: Any? =
+                        when {
+                            hasDefault -> null
+                            !notNull -> JSONObject.NULL
+                            type.contains("INT") -> 0L
+                            type.contains("REAL") -> 0.0
+                            else -> ""
+                        }
+                    put(c.getString(1), Column(fallback))
+                }
+            }
+        }
+
+    private suspend fun unpack(uri: Uri, stage: File) {
+        val entries = mutableSetOf<String>()
+        var total = 0L
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val entry = zip.nextEntry ?: break
+                    val name = entry.name
+                    require(!entry.isDirectory && (name == "data.json" || name.matches(Regex("media/[A-Za-z0-9._-]+"))) && !name.contains("..")) {
+                        "Неприпустимий шлях в архіві"
+                    }
+                    require(entries.add(name) && entries.size <= 10000) { "Повторні записи або забагато файлів" }
+                    val target = File(stage, name).apply { parentFile!!.mkdirs() }
+                    var size = 0L
+                    target.outputStream().use { out ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            size += count
+                            total += count
+                            require(size <= (if (name == "data.json") 32L else 64L) * 1024 * 1024 && total <= 512L * 1024 * 1024) {
+                                "Резервна копія перевищує технічний ліміт імпорту"
+                            }
+                            out.write(buffer, 0, count)
+                            currentCoroutineContext().ensureActive()
+                        }
+                    }
+                }
+            }
+        } ?: error("Не вдалося відкрити архів")
+        require(File(stage, "data.json").isFile) { "В архіві немає data.json" }
+    }
+
+    companion object {
+        /** Insert order respects foreign keys. */
+        val TABLES =
+            listOf(
+                "ProviderEntity", "Project", "Agent", "Character", "Conversation", "Message", "ModelEntity",
+                "Document", "Research", "Usage", "GeneratedImage", "CharacterState", "MemoryRecord",
+                "OpenLoop", "CharacterReference", "CharacterPhoto", "AgentRun", "AgentRunStep",
+                "ResearchQuery", "ResearchSource", "ResearchChunk", "ResearchClaim", "ResearchEvidence",
+                "ResearchContradiction", "ResearchCitation", "VisualSnapshot", "VisualState",
+            )
+
+        /** v4/v5 stored identity as nullable agentId/projectId; derive the typed form. */
+        fun legacyConversation(row: JSONObject) {
+            val agent = row.optString("agentId").takeIf { row.has("agentId") && !row.isNull("agentId") && it.isNotEmpty() }
+            val project = row.optString("projectId").takeIf { row.has("projectId") && !row.isNull("projectId") && it.isNotEmpty() }
+            row.remove("agentId")
+            when {
+                agent != null -> row.put("type", ConversationType.AGENT.name).put("ownerId", agent)
+                project != null -> row.put("type", ConversationType.PROJECT.name).put("ownerId", project)
+                else -> row.put("type", ConversationType.MAIN.name).put("ownerId", JSONObject.NULL)
+            }
+        }
+    }
+}

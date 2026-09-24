@@ -1,0 +1,535 @@
+package dev.flak.ai.domain
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Wire dialect. Everything provider-specific about chat requests lives behind this enum. */
+enum class Dialect {
+    OPENROUTER,
+    OPENAI_COMPATIBLE,
+    ANTHROPIC;
+
+    companion object {
+        fun of(protocol: String, baseUrl: String): Dialect =
+            when {
+                protocol == "ANTHROPIC" -> ANTHROPIC
+                baseUrl.contains("openrouter.ai") -> OPENROUTER
+                else -> OPENAI_COMPATIBLE
+            }
+    }
+}
+
+/** User-facing generation settings. Null means "not sent" so provider defaults apply. */
+data class GenerationOptions(
+    val temperature: Double? = null,
+    val topP: Double? = null,
+    val maxTokens: Int? = null,
+    val seed: Long? = null,
+    val frequencyPenalty: Double? = null,
+    val presencePenalty: Double? = null,
+    val stop: List<String> = emptyList(),
+    /** null = provider default; "none" = explicitly off; otherwise an effort level. */
+    val reasoningEffort: String? = null,
+    val webSearch: Boolean = false,
+    val webMaxResults: Int = 5,
+    val structuredSchema: JSONObject? = null,
+) {
+    fun toJson(): JSONObject =
+        JSONObject().apply {
+            temperature?.let { put("temperature", it) }
+            topP?.let { put("top_p", it) }
+            maxTokens?.let { put("max_tokens", it) }
+            seed?.let { put("seed", it) }
+            frequencyPenalty?.let { put("frequency_penalty", it) }
+            presencePenalty?.let { put("presence_penalty", it) }
+            if (stop.isNotEmpty()) put("stop", JSONArray(stop))
+        }
+
+    companion object {
+        /** Reads the persisted typed settings (same keys as the wire names). */
+        fun fromJson(raw: String?): GenerationOptions {
+            val o = runCatching { JSONObject(raw.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            fun d(k: String) = if (o.has(k) && !o.isNull(k)) o.optDouble(k).takeIf { !it.isNaN() } else null
+            return GenerationOptions(
+                temperature = d("temperature"),
+                topP = d("top_p"),
+                maxTokens = if (o.has("max_tokens")) o.optInt("max_tokens").takeIf { it > 0 } else null,
+                seed = if (o.has("seed")) o.optLong("seed") else null,
+                frequencyPenalty = d("frequency_penalty"),
+                presencePenalty = d("presence_penalty"),
+                stop = o.optJSONArray("stop")?.strings()?.filter { it.isNotEmpty() } ?: emptyList(),
+            )
+        }
+
+        fun anthropicBudget(effort: String): Int =
+            when (effort) {
+                "minimal" -> 1024
+                "low" -> 2048
+                "medium" -> 8192
+                "high" -> 16384
+                "xhigh",
+                "max" -> 32000
+                else -> 8192
+            }
+    }
+}
+
+data class ChatRequest(
+    val model: String,
+    /** OpenAI-format turns (see [turnsJson]); converted for Anthropic here. */
+    val messages: JSONArray,
+    val tools: List<ToolSpec> = emptyList(),
+    val options: GenerationOptions = GenerationOptions(),
+    val rawParameters: String = "{}",
+    val info: ModelInfo? = null,
+    val stream: Boolean = true,
+    /** Ask a chat model for image output (OpenRouter chat image models). */
+    val imageOutput: Boolean = false,
+    val imageConfig: JSONObject? = null,
+)
+
+/** Pure request construction, shared by chat, agents, research and tests. */
+fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
+    val info = request.info
+    val o = request.options
+    fun ok(param: String) = info == null || info.supports(param)
+    val body = JSONObject().put("model", request.model)
+    if (request.stream) body.put("stream", true)
+    val effort = o.reasoningEffort?.takeIf { it.isNotBlank() }
+    val reasoningAllowed = info == null || info.reasoning.supported
+    if (dialect == Dialect.ANTHROPIC) {
+        val conversation = JSONArray()
+        val systems = mutableListOf<String>()
+        for (i in 0 until request.messages.length()) {
+            val m = request.messages.getJSONObject(i)
+            if (m.optString("role") == "system") systems += m.optString("content")
+            else conversation.put(m)
+        }
+        body.put("messages", conversation)
+        if (systems.isNotEmpty()) body.put("system", systems.joinToString("\n\n"))
+        var maxTokens = o.maxTokens ?: info?.maxOutput?.takeIf { it > 0 }?.coerceAtMost(32000) ?: 8192
+        val thinking = effort != null && effort != "none" && reasoningAllowed
+        if (thinking) {
+            val budget = GenerationOptions.anthropicBudget(effort!!)
+            if (maxTokens <= budget) maxTokens = budget + 4096
+            body.put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", budget))
+        } else {
+            o.temperature?.let { body.put("temperature", it.coerceIn(0.0, 1.0)) }
+            o.topP?.let { body.put("top_p", it) }
+        }
+        body.put("max_tokens", maxTokens)
+        if (o.stop.isNotEmpty()) body.put("stop_sequences", JSONArray(o.stop))
+        val tools = JSONArray()
+        request.tools.forEach { t ->
+            tools.put(
+                JSONObject()
+                    .put("name", t.name)
+                    .put("description", t.description)
+                    .put("input_schema", t.schema)
+            )
+        }
+        if (o.webSearch)
+            tools.put(
+                JSONObject()
+                    .put("type", "web_search_20250305")
+                    .put("name", "web_search")
+                    .put("max_uses", o.webMaxResults.coerceIn(1, 20))
+            )
+        if (tools.length() > 0) body.put("tools", tools)
+    } else {
+        body.put("messages", request.messages)
+        if (request.stream) body.put("stream_options", JSONObject().put("include_usage", true))
+        o.temperature?.takeIf { ok("temperature") }?.let { body.put("temperature", it) }
+        o.topP?.takeIf { ok("top_p") }?.let { body.put("top_p", it) }
+        o.maxTokens?.let {
+            val preferCompletion =
+                info != null && "max_completion_tokens" in info.capabilities.parameters &&
+                    "max_tokens" !in info.capabilities.parameters
+            body.put(if (preferCompletion) "max_completion_tokens" else "max_tokens", it)
+        }
+        o.seed?.takeIf { ok("seed") }?.let { body.put("seed", it) }
+        o.frequencyPenalty?.takeIf { ok("frequency_penalty") }?.let { body.put("frequency_penalty", it) }
+        o.presencePenalty?.takeIf { ok("presence_penalty") }?.let { body.put("presence_penalty", it) }
+        if (o.stop.isNotEmpty() && ok("stop")) body.put("stop", JSONArray(o.stop))
+        if (effort != null && reasoningAllowed) {
+            if (dialect == Dialect.OPENROUTER) {
+                val mandatory = info?.reasoning?.mandatory == true
+                if (effort == "none" && !mandatory)
+                    body.put("reasoning", JSONObject().put("effort", "none"))
+                else if (effort != "none") body.put("reasoning", JSONObject().put("effort", effort))
+            } else if (effort != "none" && (info == null || !info.parametersKnown || info.supports("reasoning_effort")))
+                body.put("reasoning_effort", effort)
+        }
+        if (o.webSearch) {
+            if (dialect == Dialect.OPENROUTER)
+                body.put(
+                    "plugins",
+                    JSONArray().put(JSONObject().put("id", "web").put("max_results", o.webMaxResults.coerceIn(1, 25))),
+                )
+            else if (info?.capabilities?.webSearch == true) body.put("web_search_options", JSONObject())
+        }
+        o.structuredSchema?.let { schema ->
+            body.put(
+                "response_format",
+                JSONObject()
+                    .put("type", "json_schema")
+                    .put(
+                        "json_schema",
+                        JSONObject().put("name", "output").put("strict", true).put("schema", schema),
+                    ),
+            )
+        }
+        if (request.imageOutput) {
+            body.put("modalities", JSONArray(listOf("image", "text")))
+            request.imageConfig?.takeIf { it.length() > 0 }?.let { body.put("image_config", it) }
+        }
+        if (request.tools.isNotEmpty())
+            body.put(
+                "tools",
+                JSONArray(
+                    request.tools.map { t ->
+                        JSONObject()
+                            .put("type", "function")
+                            .put(
+                                "function",
+                                JSONObject()
+                                    .put("name", t.name)
+                                    .put("description", t.description)
+                                    .put("parameters", t.schema),
+                            )
+                    }
+                ),
+            )
+    }
+    return mergeParameters(body, request.rawParameters)
+}
+
+/**
+ * Incremental SSE event parser. Feed each `data:` payload to [accept]; call [finish] at EOF.
+ * Private reasoning text is measured, never retained.
+ */
+class StreamParser(private val dialect: Dialect) {
+    var finished = false
+        private set
+
+    private var finishReason: String? = null
+    private val calls = sortedMapOf<Int, Triple<String, String, StringBuilder>>()
+    private val anthropicBlocks = sortedMapOf<Int, JSONObject>()
+    private val reasoningDetails = sortedMapOf<Int, JSONObject>()
+    private val seenCitations = mutableSetOf<String>()
+
+    fun accept(raw: String): List<StreamEvent> {
+        if (raw == "[DONE]") {
+            finished = true
+            return emptyList()
+        }
+        val event = JSONObject(raw)
+        val out = mutableListOf<StreamEvent>()
+        if (event.has("error") || event.optString("type") == "error")
+            throw ApiFailure(
+                errorKindFromStreamError(event),
+                event.toString(),
+            )
+        return if (dialect == Dialect.ANTHROPIC) anthropic(event, out) else openAi(event, out)
+    }
+
+    private fun errorKindFromStreamError(event: JSONObject): String {
+        val e = event.optJSONObject("error")
+        val code = e?.optInt("code") ?: 0
+        val type = e?.optString("type").orEmpty()
+        return when {
+            code > 0 -> errorKind(code, e.toString())
+            type.contains("overloaded") -> "ServerError"
+            type.contains("rate") -> "RateLimited"
+            type.contains("invalid") -> "InvalidRequest"
+            type.contains("auth") || type.contains("permission") -> "Unauthorized"
+            else -> "ProviderError"
+        }
+    }
+
+    private fun cite(url: String, title: String, snippet: String, out: MutableList<StreamEvent>) {
+        if (url.isNotBlank() && seenCitations.add(url)) out += StreamEvent.Cite(Citation(url, title, snippet))
+    }
+
+    private fun openAi(event: JSONObject, out: MutableList<StreamEvent>): List<StreamEvent> {
+        event.optJSONObject("usage")?.let { out += StreamEvent.Usage(it.toString()) }
+        val choice = event.optJSONArray("choices")?.optJSONObject(0) ?: return out
+        val delta = choice.optJSONObject("delta") ?: choice.optJSONObject("message")
+        if (delta != null) {
+            val reasoning = delta.optString("reasoning").takeIf { it.isNotEmpty() && it != "null" }
+                ?: delta.optString("reasoning_content").takeIf { it.isNotEmpty() && it != "null" }
+            delta.optJSONArray("reasoning_details")?.let { details ->
+                for (i in 0 until details.length()) {
+                    val d = details.optJSONObject(i) ?: continue
+                    val index = d.optInt("index", reasoningDetails.size)
+                    val existing = reasoningDetails[index]
+                    if (existing == null) reasoningDetails[index] = JSONObject(d.toString())
+                    else
+                        d.keys().forEach { key ->
+                            val value = d.get(key)
+                            if (key in setOf("text", "summary", "data") && value is String)
+                                existing.put(key, existing.optString(key) + value)
+                            else existing.put(key, value)
+                        }
+                }
+                if (reasoning == null) out += StreamEvent.Reasoning(0)
+            }
+            if (reasoning != null) out += StreamEvent.Reasoning(reasoning.length)
+            delta.optString("refusal").takeIf { it.isNotBlank() && it != "null" }?.let {
+                out += StreamEvent.Text(it)
+            }
+            delta.optString("content").takeIf { it.isNotEmpty() && it != "null" }?.let {
+                out += StreamEvent.Text(it)
+            }
+            delta.optJSONArray("annotations")?.let { annotations ->
+                for (i in 0 until annotations.length()) {
+                    val a = annotations.optJSONObject(i) ?: continue
+                    val c = a.optJSONObject("url_citation") ?: a
+                    if (a.optString("type") == "url_citation" || c.has("url"))
+                        cite(c.optString("url"), c.optString("title"), c.optString("content"), out)
+                }
+            }
+            delta.optJSONArray("images")?.let { images ->
+                for (i in 0 until images.length()) {
+                    val img = images.optJSONObject(i) ?: continue
+                    val url = img.optJSONObject("image_url")?.optString("url") ?: img.optString("url")
+                    if (url.isNotBlank()) out += StreamEvent.Image(url)
+                }
+            }
+            delta.optJSONArray("tool_calls")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    val idx = item.optInt("index", i)
+                    val old = calls[idx]
+                    val fn = item.optJSONObject("function")
+                    val id = item.optString("id").takeIf { it.isNotBlank() && it != "null" } ?: old?.first.orEmpty()
+                    val name =
+                        fn?.optString("name")?.takeIf { it.isNotBlank() && it != "null" } ?: old?.second.orEmpty()
+                    val args = (old?.third ?: StringBuilder()).append(fn?.optString("arguments").orEmpty().takeIf { it != "null" }.orEmpty())
+                    calls[idx] = Triple(id, name, args)
+                }
+            }
+        }
+        choice.optString("finish_reason").takeIf { it.isNotBlank() && it != "null" }?.let {
+            if (finishReason == null) {
+                finishReason = it
+                out += StreamEvent.Finish(it)
+            }
+            finished = true
+        }
+        return out
+    }
+
+    private fun anthropic(event: JSONObject, out: MutableList<StreamEvent>): List<StreamEvent> {
+        when (event.optString("type")) {
+            "message_start" ->
+                event.optJSONObject("message")?.optJSONObject("usage")?.let {
+                    out += StreamEvent.Usage(it.toString())
+                }
+            "content_block_start" -> {
+                val index = event.optInt("index")
+                val block = event.optJSONObject("content_block") ?: JSONObject()
+                when (block.optString("type")) {
+                    "tool_use" -> calls[index] = Triple(block.optString("id"), block.optString("name"), StringBuilder())
+                    "thinking",
+                    "redacted_thinking" -> {
+                        anthropicBlocks[index] = JSONObject(block.toString())
+                        out += StreamEvent.Reasoning(0)
+                    }
+                    "server_tool_use" -> out += StreamEvent.Reasoning(0)
+                    "web_search_tool_result" -> Unit
+                }
+            }
+            "content_block_delta" -> {
+                val index = event.optInt("index")
+                val delta = event.optJSONObject("delta") ?: JSONObject()
+                when (delta.optString("type")) {
+                    "text_delta" -> out += StreamEvent.Text(delta.optString("text"))
+                    "thinking_delta" -> {
+                        val t = delta.optString("thinking")
+                        anthropicBlocks[index]?.let { it.put("thinking", it.optString("thinking") + t) }
+                        out += StreamEvent.Reasoning(t.length)
+                    }
+                    "signature_delta" ->
+                        anthropicBlocks[index]?.let {
+                            it.put("signature", it.optString("signature") + delta.optString("signature"))
+                        }
+                    "input_json_delta" -> calls[index]?.third?.append(delta.optString("partial_json"))
+                    "citations_delta" ->
+                        delta.optJSONObject("citation")?.let {
+                            cite(it.optString("url"), it.optString("title"), it.optString("cited_text"), out)
+                        }
+                }
+            }
+            "message_delta" -> {
+                event.optJSONObject("usage")?.let { out += StreamEvent.Usage(it.toString()) }
+                event.optJSONObject("delta")?.optString("stop_reason")?.takeIf { it.isNotBlank() && it != "null" }?.let {
+                    if (finishReason == null) {
+                        finishReason = it
+                        out += StreamEvent.Finish(it)
+                    }
+                }
+            }
+            "message_stop" -> finished = true
+        }
+        return out
+    }
+
+    /** Events emitted once the stream completed: echo blocks, tool calls, Done. */
+    fun finish(): List<StreamEvent> {
+        val out = mutableListOf<StreamEvent>()
+        anthropicBlocks.values.forEach { out += StreamEvent.Opaque(it) }
+        if (reasoningDetails.isNotEmpty() && calls.isNotEmpty())
+            out += StreamEvent.Opaque(JSONObject().put("reasoning_details", JSONArray(reasoningDetails.values.toList())))
+        calls.values.forEach { (id, name, args) ->
+            out += StreamEvent.Tool(ToolCall(id, name, args.toString().ifBlank { "{}" }))
+        }
+        out += StreamEvent.Done
+        return out
+    }
+}
+
+/** Assistant turn that requested tools, in the dialect's wire format (for the next loop step). */
+fun assistantToolTurn(dialect: Dialect, text: String, calls: List<ToolCall>, opaque: List<JSONObject>): JSONObject =
+    if (dialect == Dialect.ANTHROPIC)
+        JSONObject()
+            .put("role", "assistant")
+            .put(
+                "content",
+                JSONArray().apply {
+                    opaque.filter { it.has("type") }.forEach { put(it) }
+                    if (text.isNotBlank()) put(JSONObject().put("type", "text").put("text", text))
+                    calls.forEach {
+                        put(
+                            JSONObject()
+                                .put("type", "tool_use")
+                                .put("id", it.id)
+                                .put("name", it.name)
+                                .put("input", runCatching { JSONObject(it.arguments) }.getOrDefault(JSONObject()))
+                        )
+                    }
+                },
+            )
+    else
+        JSONObject()
+            .put("role", "assistant")
+            .put("content", text)
+            .put(
+                "tool_calls",
+                JSONArray(
+                    calls.map {
+                        JSONObject()
+                            .put("id", it.id)
+                            .put("type", "function")
+                            .put("function", JSONObject().put("name", it.name).put("arguments", it.arguments))
+                    }
+                ),
+            )
+            .apply {
+                opaque.firstOrNull { it.has("reasoning_details") }?.let {
+                    put("reasoning_details", it.getJSONArray("reasoning_details"))
+                }
+            }
+
+/** Tool results in the dialect's wire format. OpenAI: one message each; Anthropic: one user turn. */
+fun toolResultTurns(dialect: Dialect, results: List<Pair<ToolCall, String>>): List<JSONObject> =
+    if (dialect == Dialect.ANTHROPIC)
+        listOf(
+            JSONObject()
+                .put("role", "user")
+                .put(
+                    "content",
+                    JSONArray(
+                        results.map { (call, result) ->
+                            JSONObject()
+                                .put("type", "tool_result")
+                                .put("tool_use_id", call.id)
+                                .put("content", result)
+                        }
+                    ),
+                )
+        )
+    else
+        results.map { (call, result) ->
+            JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result)
+        }
+
+/** A document part as text: clearly delimited, never mixed into the user's own words. */
+fun documentText(name: String, text: String) = "[Файл: $name]\n$text\n[Кінець файлу: $name]"
+
+/**
+ * Provider adapter for message content (OpenAI-compatible incl. Gemini/Ollama/OpenRouter, and
+ * Anthropic). Order follows the composer: images, then files, then the user's text. Images are
+ * always native image parts; the user's text is passed through byte-for-byte.
+ */
+fun turnsJson(turns: List<Turn>, anthropic: Boolean): JSONArray =
+    JSONArray(
+        turns.map { t ->
+            val content: Any =
+                if (t.images.isEmpty() && t.documents.isEmpty()) t.text
+                else if (t.images.isEmpty())
+                    // Text-only content stays a plain string: some OpenAI-compatible servers reject part arrays.
+                    (t.documents.map { (n, d) -> documentText(n, d) } + listOf(t.text).filter { it.isNotEmpty() }).joinToString("\n\n")
+                else
+                    JSONArray().apply {
+                        t.images.forEach { image ->
+                            if (anthropic) {
+                                if (image.startsWith("data:"))
+                                    put(
+                                        JSONObject()
+                                            .put("type", "image")
+                                            .put(
+                                                "source",
+                                                JSONObject()
+                                                    .put("type", "base64")
+                                                    .put("media_type", image.substringAfter("data:").substringBefore(';'))
+                                                    .put("data", image.substringAfter(',')),
+                                            )
+                                    )
+                                else
+                                    put(
+                                        JSONObject()
+                                            .put("type", "image")
+                                            .put("source", JSONObject().put("type", "url").put("url", image))
+                                    )
+                            } else
+                                put(
+                                    JSONObject()
+                                        .put("type", "image_url")
+                                        .put("image_url", JSONObject().put("url", image))
+                                )
+                        }
+                        t.documents.forEach { (n, d) -> put(JSONObject().put("type", "text").put("text", documentText(n, d))) }
+                        if (t.text.isNotEmpty()) put(JSONObject().put("type", "text").put("text", t.text))
+                    }
+            JSONObject().put("role", t.role).put("content", content)
+        }
+    )
+
+/** What a request carries, for the message inspector and debug logs (never content or base64). */
+fun requestSummary(messages: JSONArray, adapter: String): JSONObject {
+    var text = 0
+    var images = 0
+    val mimes = JSONArray()
+    for (i in 0 until messages.length()) {
+        when (val c = messages.optJSONObject(i)?.opt("content")) {
+            is String -> if (c.isNotEmpty()) text++
+            is JSONArray ->
+                for (j in 0 until c.length()) {
+                    val part = c.optJSONObject(j) ?: continue
+                    when (part.optString("type")) {
+                        "text" -> text++
+                        "image_url" -> {
+                            images++
+                            mimes.put(part.optJSONObject("image_url")?.optString("url")?.substringAfter("data:")?.substringBefore(';') ?: "url")
+                        }
+                        "image" -> {
+                            images++
+                            mimes.put(part.optJSONObject("source")?.optString("media_type")?.ifBlank { "url" } ?: "url")
+                        }
+                    }
+                }
+        }
+    }
+    return JSONObject().put("adapter", adapter).put("textParts", text).put("imageParts", images).put("imageMimes", mimes)
+}

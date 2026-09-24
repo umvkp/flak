@@ -1,0 +1,400 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.FailureCategory
+import dev.flak.ai.domain.FailureOperation
+import dev.flak.ai.domain.FailurePresenter
+import dev.flak.ai.domain.ImageService
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.domain.NormalizedError
+import dev.flak.ai.domain.ErrorKind
+import dev.flak.ai.domain.Support
+import dev.flak.ai.domain.visual.ImageParameterUnsupported
+import dev.flak.ai.domain.visual.ImageParams
+import dev.flak.ai.domain.visual.ImageIntent
+import dev.flak.ai.domain.visual.ReferenceModes
+import dev.flak.ai.domain.visual.RouteRejections
+import dev.flak.ai.domain.visual.SceneMode
+import dev.flak.ai.domain.visual.referenceInput
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Real-device image bugs, checked on the FINAL outbound payload captured by the fake provider:
+ * capability-aware identity routing (a canonical face never silently dropped), image parameters
+ * only where the model/route supports them, content-policy refusals terminal and attributed to the
+ * downstream provider, NEW vs CONTINUE scene (no contamination from earlier turns), and Retry that
+ * replays its own request. Prior-context lines are neutral placeholder markers with unique tokens.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class ImageRoutingTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var visual: VisualDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var images: ImageService
+    @Inject lateinit var referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore
+
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+    private val bodies = CopyOnWriteArrayList<Pair<String, String>>()
+    private lateinit var faceBytes: ByteArray
+    private val context get() = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+    /** Image endpoint answer for a request body (default: one generated image). */
+    @Volatile private var imageAnswer: (String) -> MockResponse? = { null }
+    /** Chat answer for a normal turn (default: plain text). */
+    @Volatile private var chatAnswer: () -> MockResponse = { TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]") }
+
+    /** Real OpenRouter images-API metadata of the model from the device repro (captured 2026-09). */
+    private val grok =
+        JSONObject(
+            """{"id":"x-ai/grok-imagine-image-quality","name":"SpaceXAI: Grok Imagine Image Quality","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+               "supported_parameters":{"resolution":{"type":"enum","values":["1K","2K"]},"aspect_ratio":{"type":"enum","values":["1:1","3:4","4:3","9:16","16:9","2:3","3:2","auto"]},"n":{"type":"range","min":1,"max":1},"input_references":{"type":"range","min":0,"max":3}},
+               "supports_streaming":false,"_api":"images"}"""
+        )
+
+    private fun png(size: Int): ByteArray {
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.setPixel(0, 0, android.graphics.Color.RED)
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+
+    /** The scene LLM "understands" only what it is given: it echoes places named in its input. */
+    private fun sceneBrief(body: String): MockResponse {
+        val o = JSONObject().put("photo_type", "SELFIE")
+        when {
+            body.contains("кухні") -> o.put("location", "home kitchen").put("held_objects", "a cup of coffee").put("activity", "drinking coffee")
+            body.contains("ZXQ-PARK") -> o.put("location", "city park ZXQ-PARK")
+            body.contains("ZXQ-BLOCKED-PROMPT") -> o.put("location", "ZXQ-BLOCKED-SCENE").put("clothing", "ZXQ-BLOCKED-OUTFIT")
+        }
+        // Anything the model was shown leaks into its answer — so if old context reached it, the test sees it.
+        Regex("ZXQ-[A-Z0-9-]+").findAll(body).map { it.value }.filter { it !in setOf("ZXQ-PARK", "ZXQ-BLOCKED-PROMPT") }.toSet().takeIf { it.isNotEmpty() }?.let { o.put("accessories", it.joinToString(" ")) }
+        return plain(o.toString())
+    }
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        RouteRejections.clear()
+        val b64 = java.util.Base64.getEncoder().encodeToString(png(4))
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += r.path!! to body
+            when {
+                r.path!!.contains("/images") -> imageAnswer(body) ?: MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("CHARACTER_SCENE_BRIEF") -> sceneBrief(body)
+                body.contains("REFERENCE_BRIEF") -> plain("{}")
+                body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
+                r.path!!.endsWith("/chat/completions") -> chatAnswer()
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+            credentials.put(provider.id, "sk-secret-key-123")
+            dao.saveModels(listOf(ModelEntity(provider.id, grok.getString("id"), grok.getString("name"), grok.toString(), true)))
+            model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+            characters.save(Character(id = "mira", name = "Mira", memoryMode = "OFF", description = "Mira, 27 years old."))
+            faceBytes = png(9)
+            referenceStore.add("mira", "face.png", faceBytes, "image/png", tags = listOf(ReferenceTag.FACE))
+        }
+    }
+
+    private fun chat(imageModel: String = "or|x-ai/grok-imagine-image-quality"): Conversation =
+        runBlocking { Conversation.character(characters.character("mira")!!).copy(chatConfig = ChatConfig(imageModel = imageModel).toJson()).also { dao.save(it) } }
+
+    private fun send(c: Conversation, text: String, images: String = "[]"): Message = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text, images = images))
+        withTimeout(20_000) {
+            engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join()
+            engine.background.first { it == 0 }
+        }
+        dao.history(c.id).last { it.role == "assistant" }
+    }
+
+    private fun imageBodies() = bodies.filter { it.first.contains("/images") }.map { JSONObject(it.second) }
+
+    private fun briefBodies() = bodies.filter { it.second.contains("CHARACTER_SCENE_BRIEF") }.map { it.second }
+
+    private fun failure(m: Message) = JSONObject(m.meta).getJSONObject("imageFailure")
+
+    private fun faceDataUri() = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(faceBytes)
+
+    private fun references(body: JSONObject) = body.optJSONArray("input_references")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getJSONObject("image_url").getString("url") } }.orEmpty()
+
+    // ---- 1: the canonical FACE bytes reach a reference-capable model, exactly ----
+
+    @Test
+    fun t1_canonicalFaceBytesAreInTheFinalRequestToTheReferenceCapableModel() {
+        val answer = send(chat(), "Скинь селфі")
+        assertEquals(1, JSONArray(answer.images).length())
+        val body = imageBodies().single()
+        assertEquals("x-ai/grok-imagine-image-quality", body.getString("model"))
+        assertEquals("the exact fixture bytes as the first reference", faceDataUri(), references(body).first())
+        val identity = JSONObject(answer.meta).getJSONObject("visual").getJSONObject("identity")
+        assertTrue(identity.getBoolean("required"))
+        assertEquals("SUPPORTED", identity.getString("modelSupportsReference"))
+        assertEquals("input_references", identity.getString("transport"))
+        val trace = JSONObject(answer.meta).getJSONObject("visual").getJSONObject("trace")
+        assertEquals(1, trace.getInt("referenceCount"))
+        assertEquals(characters.let { runBlocking { it.references("mira").single().id } }, trace.getString("primaryReferenceId"))
+        assertTrue(trace.getLong("prepMs") >= 0 && trace.getLong("providerMs") >= 0)
+        assertEquals(16, trace.getString("compiledPromptHash").length)
+        assertTrue(trace.getJSONObject("sections").getString("REFERENCE IMAGES").contains("IDENTITY_PRIMARY_FACE"))
+    }
+
+    // ---- 2: a model without reference input never gets the request ----
+
+    @Test
+    fun t2_modelWithoutReferenceSupportSendsNothingAndShowsTheActionableCard() {
+        val answer = send(chat("or|inclusionai/ming-image-0.1-design"), "Скинь селфі")
+        assertTrue("no image request", imageBodies().isEmpty())
+        assertTrue("nothing compiled either", briefBodies().isEmpty())
+        val f = failure(answer)
+        assertEquals("REFERENCE_NOT_SUPPORTED", f.getString("imageKind"))
+        val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
+        assertEquals(FailureCategory.REFERENCE_NOT_SUPPORTED, view.category)
+        assertEquals("Ця модель не підтримує референс-фото персонажа", view.title)
+    }
+
+    // ---- 3: parameters only where supported; explicit unsupported → actionable error ----
+
+    @Test
+    fun t3_parametersFollowTheModelsMetadata() = runBlocking {
+        // Default profile: no resolution/quality at all (the provider's default is always valid).
+        send(chat(), "Скинь селфі")
+        assertFalse("internal default not sent", imageBodies().last().has("resolution"))
+        assertEquals("3:4", imageBodies().last().getString("aspect_ratio"))
+        // The user chose HIGH quality for the character: the model lists 2K → sent.
+        characters.save(characters.character("mira")!!.copy(photoQuality = "HIGH"))
+        send(chat(), "Скинь селфі")
+        assertEquals("2K", imageBodies().last().getString("resolution"))
+        // Same profile, a model that does not list resolution → omitted from the final payload.
+        send(chat("or|openai/gpt-image-2.5-flare"), "Скинь селфі")
+        assertEquals("openai/gpt-image-2.5-flare", imageBodies().last().getString("model"))
+        assertEquals("high", imageBodies().last().getString("quality"))
+        val raw = bodies.last { it.first.contains("/images") }.second
+        assertFalse("multipart or JSON, no resolution field at all", raw.contains("resolution"))
+        // An explicit user value the model does not support: actionable error, no request.
+        val before = imageBodies().size
+        val grokEntity = dao.catalog(provider.id).first { it.id == "x-ai/grok-imagine-image-quality" }
+        val error = runCatching { images.generate("a cat", emptyList(), JSONObject().put("resolution", "4K"), "{}", lenient = false, target = provider to grokEntity) }.exceptionOrNull()
+        assertTrue(error is ImageParameterUnsupported)
+        assertTrue(error!!.message!!.contains("resolution=4K") && error.message!!.contains("1K, 2K"))
+        assertEquals(before, imageBodies().size)
+        val view = FailurePresenter.present(NormalizedError(ErrorKind.Unknown, error.message!!, raw = "ImageParameterUnsupported: ${error.message}"), FailureOperation.IMAGE)
+        assertEquals(FailureCategory.UNSUPPORTED_PARAMETER, view.category)
+    }
+
+    @Test
+    fun t3b_normalizationRules() {
+        val info = ModelInfo.parse(grok)
+        val n = ImageParams.normalize(info, JSONObject().put("resolution", "2K").put("quality", "high").put("aspect_ratio", "5:7"))
+        assertEquals("2K", n.sent.getString("resolution"))
+        assertFalse("not declared → omitted", n.sent.has("quality"))
+        assertFalse("value not declared → omitted", n.sent.has("aspect_ratio"))
+        // A route rejection learned from the provider wins over model-level metadata for defaults.
+        val routed = ImageParams.normalize(info, JSONObject().put("resolution", "2K"), rejected = setOf("resolution"))
+        assertFalse(routed.sent.has("resolution"))
+        // Unknown metadata never confirms a default.
+        val unknown = ModelInfo.parse(JSONObject().put("id", "vendor/some-image").put("_api", "images"))
+        assertEquals(0, ImageParams.normalize(unknown, JSONObject().put("resolution", "2K")).sent.length())
+        assertEquals(setOf("resolution", "aspect_ratio"), RouteRejections.parse("No provider for x-ai/grok-imagine-image-quality supports the requested parameter(s): resolution \"2K\", aspect_ratio \"3:4\""))
+    }
+
+    // ---- 4: reference required + parameters: both satisfied, or an explicit error ----
+
+    @Test
+    fun t4_referenceAndParametersTogether() = runBlocking {
+        characters.save(characters.character("mira")!!.copy(photoQuality = "HIGH"))
+        send(chat(), "Скинь селфі")
+        val body = imageBodies().single()
+        assertEquals(faceDataUri(), references(body).first())
+        assertEquals("2K", body.getString("resolution"))
+        // No reference support: never "reference dropped → parameters fine → success".
+        val answer = send(chat("or|inclusionai/ming-image-0.1-design"), "Скинь селфі")
+        assertEquals(1, imageBodies().size)
+        assertEquals("REFERENCE_NOT_SUPPORTED", failure(answer).getString("imageKind"))
+        assertEquals(Support.UNSUPPORTED, ModelInfo.parse(Fixtures.openRouterImageModels().first { it.getString("id") == "inclusionai/ming-image-0.1-design" }).referenceInput())
+    }
+
+    // ---- 5: moderation is terminal and attributed to the downstream provider ----
+
+    @Test
+    fun t5_moderationIsTerminalAndAttributedToXai() {
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation.","code":400,"metadata":{"provider_name":"xAI"}}}""") }
+        val answer = send(chat(), "Скинь селфі")
+        assertEquals("exactly one image request: no rephrase, no provider hop", 1, imageBodies().size)
+        val f = failure(answer)
+        assertEquals("CONTENT_POLICY", f.getString("imageKind"))
+        assertEquals("OpenRouter → xAI", f.getJSONObject("trace").getString("policyErrorSource"))
+        val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
+        assertEquals(FailureCategory.CONTENT_BLOCKED, view.category)
+        assertEquals("Модель відхилила запит через правила контенту", view.title)
+        assertEquals("OpenRouter", view.gateway)
+        assertEquals("xAI", view.downstream)
+        assertEquals("Content policy", view.reason)
+        // Black Forest Labs names itself only in the message.
+        val bfl = FailurePresenter.present(NormalizedError(ErrorKind.InvalidRequest, "Black Forest Labs blocked this request: it was flagged for sexual or adult content.", "OpenRouter", status = 400, raw = """{"error":{"message":"Black Forest Labs blocked this request: it was flagged for sexual or adult content."}}"""), FailureOperation.IMAGE)
+        assertEquals("Black Forest Labs", bfl.downstream)
+        assertEquals("Sexual/adult content policy", bfl.reason)
+    }
+
+    @Test
+    fun t5b_theTextModelCannotReCallTheImageToolAfterARefusal() = runBlocking {
+        characters.save(characters.character("mira")!!.copy(photoAutonomy = "FREQUENT"))
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation.","metadata":{"provider_name":"xAI"}}}""") }
+        var calls = 0
+        chatAnswer = {
+            calls++
+            if (calls <= 3)
+                TestServer.sse(
+                    JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                        JSONObject().put("index", 0).put("id", "call_$calls").put("function", JSONObject().put("name", "generate_character_image").put("arguments", JSONObject().put("photo_type", "SELFIE").put("scene_intent", "variant $calls").put("purpose", "show").toString()))))))).toString(),
+                    Fixtures.finish("tool_calls"),
+                    "[DONE]",
+                )
+            else TestServer.sse(Fixtures.chunk("Не вийшло."), Fixtures.finish(), "[DONE]")
+        }
+        val answer = send(chat(), "розкажи, що ти зараз робиш")
+        assertEquals("one refused request; re-calls with other wording are not sent", 1, imageBodies().size)
+        assertEquals("CONTENT_POLICY", failure(answer).getString("imageKind"))
+    }
+
+    // ---- 6: a neutral new request does not inherit earlier context ----
+
+    @Test
+    fun t6_neutralRequestCarriesIdentityButNoEarlierSceneOrBlockedPrompt() = runBlocking {
+        val c = chat()
+        val t0 = System.currentTimeMillis() - 60_000
+        dao.save(Message(conversationId = c.id, role = "user", text = "[adult content line] ZXQ-ADULT-1", created = t0))
+        dao.save(Message(conversationId = c.id, role = "assistant", text = "[adult content line] ZXQ-ADULT-2", created = t0 + 1000))
+        // The stored scene of this chat, as an earlier roleplay/photo left it.
+        visual.save(VisualState(conversationId = c.id, characterId = "mira", scene = JSONObject().put("clothing", "ZXQ-OLD-OUTFIT").put("location", "ZXQ-OLD-PLACE").put("action", "ZXQ-OLD-ACTION").put("updated", System.currentTimeMillis()).toString()))
+        // A prior request that the provider blocked.
+        imageAnswer = { body -> if (body.contains("ZXQ-BLOCKED")) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation.","metadata":{"provider_name":"xAI"}}}""") else null }
+        val blocked = send(c, "[adult content line] ZXQ-BLOCKED-PROMPT зроби фото")
+        assertEquals("CONTENT_POLICY", failure(blocked).getString("imageKind"))
+        bodies.clear()
+
+        val answer = send(c, "Зроби звичайне фото на кухні з чашкою кави.")
+        assertEquals(1, JSONArray(answer.images).length())
+        val body = imageBodies().single()
+        val prompt = body.getString("prompt")
+        // The request's own scene: the kitchen and the cup (the explicit words lock it as "a mug in hands").
+        assertTrue(prompt, prompt.contains("Place: home kitchen") && (prompt.contains("coffee") || prompt.contains("mug")))
+        assertEquals("canonical identity reference present", faceDataUri(), references(body).first())
+        val everything = body.toString() + briefBodies().joinToString()
+        listOf("ZXQ-ADULT-1", "ZXQ-ADULT-2", "ZXQ-BLOCKED-PROMPT", "ZXQ-BLOCKED-SCENE", "ZXQ-BLOCKED-OUTFIT", "ZXQ-OLD-OUTFIT", "ZXQ-OLD-PLACE", "ZXQ-OLD-ACTION").forEach {
+            assertFalse("$it must not reach the image request or its scene brief", everything.contains(it))
+        }
+        val trace = JSONObject(answer.meta).getJSONObject("visual").getJSONObject("trace")
+        assertFalse(trace.getBoolean("sceneContinuation"))
+        assertEquals(0, trace.getInt("historyItemsUsed"))
+        assertEquals(0, trace.getInt("memoryItemsUsed"))
+        assertNotEquals(failure(blocked).getString("imageRequestId"), trace.getString("imageRequestId"))
+    }
+
+    // ---- 7: an explicit continuation keeps the scene ----
+
+    @Test
+    fun t7_explicitContinuationUsesThePreviousScene() = runBlocking {
+        val c = chat()
+        visual.save(VisualState(conversationId = c.id, characterId = "mira", scene = JSONObject().put("location", "sunny balcony ZXQ-BALCONY").put("clothing", "blue linen shirt").put("updated", System.currentTimeMillis()).toString()))
+        val answer = send(c, "зроби ще одне фото в тій самій сцені")
+        val prompt = imageBodies().single().getString("prompt")
+        assertTrue(prompt, prompt.contains("ZXQ-BALCONY") && prompt.contains("blue linen shirt"))
+        assertTrue(briefBodies().single().contains("Stored scene"))
+        assertTrue(JSONObject(answer.meta).getJSONObject("visual").getJSONObject("trace").getBoolean("sceneContinuation"))
+        assertTrue(SceneMode.continues("ще одне таке", ImageIntent.CHARACTER_PHOTO))
+        assertTrue(SceneMode.continues("продовж цю серію", ImageIntent.CHARACTER_PHOTO))
+        assertFalse(SceneMode.continues("киця зроби звичайне фото", ImageIntent.CHARACTER_PHOTO))
+    }
+
+    // ---- 8: Retry replays THIS request's snapshot with recomputed parameters ----
+
+    @Test
+    fun t8_retryReplaysItsOwnSnapshotWithRecomputedParameters() = runBlocking {
+        characters.save(characters.character("mira")!!.copy(photoQuality = "HIGH"))
+        val c = chat()
+        imageAnswer = { body ->
+            when {
+                body.contains("park", ignoreCase = true) -> MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation.","metadata":{"provider_name":"xAI"}}}""")
+                body.contains("\"resolution\"") -> MockResponse().setResponseCode(400).setBody("""{"error":{"message":"No provider for x-ai/grok-imagine-image-quality supports the requested parameter(s): resolution \"2K\"","code":400}}""")
+                else -> null
+            }
+        }
+        val a = send(c, "фото в парку ZXQ-PARK")
+        assertEquals("CONTENT_POLICY", failure(a).getString("imageKind"))
+        val b = send(c, "фото на кухні")
+        val fb = failure(b)
+        assertEquals("UNSUPPORTED_PARAMETER", fb.getString("imageKind"))
+        assertEquals(FailureCategory.UNSUPPORTED_PARAMETER, FailurePresenter.present(NormalizedError.from(fb)!!, FailureOperation.IMAGE).category)
+        val briefsBefore = briefBodies().size
+        val imagesBefore = imageBodies().size
+        assertNull(engine.retryImage(b.id))
+        val retried = imageBodies().drop(imagesBefore).single()
+        assertTrue(retried.getString("prompt").contains("kitchen"))
+        assertFalse("never A's request", retried.toString().contains("park", ignoreCase = true))
+        assertFalse("the parameter the route refused is not re-sent", retried.has("resolution"))
+        assertEquals("the snapshot is replayed, not recompiled from newer context", briefsBefore, briefBodies().size)
+        val done = dao.message(b.id)!!
+        assertEquals(1, JSONArray(done.images).length())
+        assertEquals(fb.getString("imageRequestId"), JSONObject(done.meta).getJSONObject("visual").getString("imageRequestId"))
+    }
+
+    // ---- 9: "оце твоє фото" promotes; a plain photo does not ----
+
+    @Test
+    fun t9_identityStatementPromotesTheAttachedPhotoAndDoesNotGenerate() = runBlocking {
+        val c = chat()
+        val photo = File(context.filesDir, "media/new-face.png").apply { parentFile!!.mkdirs(); writeBytes(png(12)) }
+        val answer = send(c, "оце твоє фото. люблю його", JSONArray().put("image/png|${photo.absolutePath}").toString())
+        assertTrue("a statement, not a photo request", imageBodies().isEmpty())
+        assertEquals(0, JSONArray(answer.images).length())
+        val refs = characters.references("mira")
+        assertEquals(2, refs.size)
+        assertTrue(refs.any { r -> ReferenceTag.FACE in r.tagList && File(r.path).readBytes().contentEquals(png(12)) })
+        // A plain photo without that statement never becomes a reference.
+        val cat = File(context.filesDir, "media/cat.png").apply { writeBytes(png(14)) }
+        send(chat(), "ось фото мого кота", JSONArray().put("image/png|${cat.absolutePath}").toString())
+        assertEquals(2, characters.references("mira").size)
+        listOf("оце твоє фото", "це твоє фото", "ось як ти виглядаєш", "запам'ятай свою зовнішність", "оце таоє фото. люблю його").forEach { assertTrue(it, ReferenceModes.explicitIdentity(it)) }
+        listOf("ось фото мого кота", "зроби фото", "це фото кухні").forEach { assertFalse(it, ReferenceModes.explicitIdentity(it)) }
+    }
+}

@@ -1,0 +1,221 @@
+package dev.flak.ai.domain.visual
+
+import dev.flak.ai.domain.ModelApi
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.domain.ParamSpec
+import dev.flak.ai.domain.Support
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Whether [info] can take reference / input images, from what the provider actually published:
+ * OpenRouter `input_references` (range max), `architecture.input_modalities` containing "image"
+ * (chat image models get the reference as an `image_url` part; images-API models as
+ * `input_references`), or FlaK's central hint for providers that publish nothing. A published
+ * list without image input is [Support.UNSUPPORTED]; no data at all is [Support.UNKNOWN] (the
+ * reference is then still SENT — a provider that cannot use it fails loudly, it is never dropped).
+ */
+fun ModelInfo.referenceInput(): Support {
+    val refs = param("input_references") as? ParamSpec.Range
+    return when {
+        refs != null -> if (refs.max > 0) Support.SUPPORTED else Support.UNSUPPORTED
+        "image" in inputModalities -> if (modalitySource == "provider" || api == ModelApi.CHAT || capabilities.imageEditing) Support.SUPPORTED else Support.UNKNOWN
+        modalitySource == "provider" -> Support.UNSUPPORTED
+        capabilities.imageEditing -> Support.SUPPORTED
+        else -> Support.UNKNOWN
+    }
+}
+
+/** Most reference images the model declares it accepts (null = not published). */
+fun ModelInfo.maxReferences(): Int? = (param("input_references") as? ParamSpec.Range)?.max?.toInt()?.takeIf { it > 0 }
+
+/**
+ * The character HAS a canonical face reference, but the resolved image model cannot take a
+ * reference image. Generating anyway would produce a different person, so nothing is sent.
+ */
+class ReferenceNotSupported(val model: String) : IllegalStateException(MESSAGE) {
+    companion object {
+        const val MESSAGE = "Ця модель не підтримує референс-фото персонажа. Оберіть сумісну модель."
+    }
+}
+
+/** A parameter the USER set explicitly is not supported by the resolved model/route. */
+class ImageParameterUnsupported(val key: String, val value: String, val model: String, val allowed: List<String>?) :
+    IllegalArgumentException(
+        "Модель $model не підтримує параметр $key=$value" + (allowed?.takeIf { it.isNotEmpty() }?.let { " (підтримує: ${it.joinToString(", ")})" } ?: "") + ". Змініть параметр або модель."
+    ) {
+    companion object {
+        const val MARKER = "не підтримує параметр"
+    }
+}
+
+/**
+ * An image request failed after FlaK built it: carries the request's own diagnostics/snapshot so
+ * the failure card can show exactly what was sent and Retry can replay THIS request (never another).
+ */
+class ImageRequestFailed(val trace: ImageTrace, cause: Throwable) : Exception(cause.message, cause)
+
+/**
+ * Route-level parameter rejections learned from the provider itself ("No provider for X supports
+ * the requested parameter(s): resolution \"2K\""). Model metadata can list a parameter that no
+ * route actually serves for this request; once a provider said so, FlaK stops sending that
+ * parameter as an internal default to that model (process lifetime). An explicit user value is
+ * never silently removed — it fails with an actionable error instead.
+ */
+object RouteRejections {
+    private val rejected = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+    private val pattern = Regex("(?i)support[s]? the requested parameter\\(?s?\\)?:?(.*)")
+    private val name = Regex("(?:^|[\\s,(])([A-Za-z_][A-Za-z0-9_]*)\\s*(?:[:=]\\s*)?\\\\?\"")
+
+    fun of(model: String): Set<String> = rejected[model].orEmpty()
+
+    /** Parameter names a provider error says are unsupported (empty when the text says nothing). */
+    fun parse(text: String): Set<String> {
+        val tail = pattern.find(text)?.groupValues?.get(1) ?: return emptySet()
+        return name.findAll(tail).map { it.groupValues[1] }.filter { it !in setOf("model", "prompt") }.toSet()
+    }
+
+    fun record(model: String, text: String): Set<String> {
+        val names = parse(text)
+        if (names.isNotEmpty()) rejected.getOrPut(model) { java.util.concurrent.ConcurrentHashMap.newKeySet() }.addAll(names)
+        return names
+    }
+
+    fun clear() = rejected.clear()
+}
+
+/**
+ * Image parameters → what may actually be sent to [ModelInfo]'s route.
+ *
+ * - [defaults] are FlaK's own choices (quality profile, framing aspect ratio, identity controls):
+ *   sent ONLY when the model's metadata declares the parameter (and, for an enum, the value) and
+ *   no provider route has rejected it; otherwise omitted so the provider uses its own default.
+ *   Unknown metadata never confirms a default.
+ * - [explicit] values the user set: sent as they are when the metadata allows (or publishes
+ *   nothing); an unsupported one is an actionable [ImageParameterUnsupported], never a silent change.
+ */
+object ImageParams {
+    data class Normalized(val sent: JSONObject, val dropped: JSONObject)
+
+    private fun allowed(spec: ParamSpec?, value: Any?): Boolean =
+        when (spec) {
+            null -> false
+            is ParamSpec.Choice -> spec.values.isEmpty() || spec.values.any { it == value.toString() }
+            is ParamSpec.Range -> (value as? Number)?.toDouble()?.let { it >= spec.min && it <= spec.max } ?: value.toString().toDoubleOrNull()?.let { it >= spec.min && it <= spec.max } ?: false
+            is ParamSpec.Toggle -> value is Boolean || value is Number
+            is ParamSpec.Free -> true
+        }
+
+    fun normalize(info: ModelInfo, defaults: JSONObject, explicit: JSONObject = JSONObject(), rejected: Set<String> = RouteRejections.of(info.id)): Normalized {
+        val sent = JSONObject()
+        val dropped = JSONObject()
+        defaults.keys().forEach { key ->
+            val value = defaults.get(key)
+            val reason =
+                when {
+                    !info.parametersKnown -> "model metadata does not list its parameters"
+                    key in rejected -> "rejected by the provider route earlier"
+                    info.param(key) == null -> "not supported by the model"
+                    !allowed(info.param(key), value) -> "value not supported by the model"
+                    else -> null
+                }
+            if (reason == null) sent.put(key, value) else dropped.put(key, "$value ($reason)")
+        }
+        explicit.keys().forEach { key ->
+            val value = explicit.get(key)
+            if (key == "provider") {
+                sent.put(key, value)
+                return@forEach
+            }
+            val spec = info.param(key)
+            val ok = !info.parametersKnown || (key !in rejected && allowed(spec, value))
+            if (!ok) throw ImageParameterUnsupported(key, value.toString(), info.id, (spec as? ParamSpec.Choice)?.values)
+            sent.put(key, value)
+        }
+        return Normalized(sent, dropped)
+    }
+}
+
+/**
+ * One image request, as FlaK built it — debug diagnostics and the immutable snapshot a Retry of
+ * THIS request replays. Text only: never image bytes, base64 or keys.
+ */
+class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
+    val started = System.currentTimeMillis()
+    var userRequest = ""
+    /** Where the scene came from: "request" (new scene from this message), "stored+request", "tool", "retry_snapshot". */
+    var sceneSource = ""
+    var sceneContinuation = false
+    var historyItemsUsed = 0
+    var memoryItemsUsed = 0
+    var identityRequired = false
+    var referenceIds: List<String> = emptyList()
+    var primaryReferenceId = ""
+    var faceReferenceIds: List<String> = emptyList()
+    var modelSupportsReference = ""
+    var transport = "none"
+    var provider = ""
+    var model = ""
+    var parameters = JSONObject()
+    var droppedParameters = JSONObject()
+    var identityContext = ""
+    var sceneContext = ""
+    var conversationContext = "none"
+    var memoryContext = "none"
+    var finalPrompt = ""
+    var negativePrompt = ""
+    var referenceLabels: List<String> = emptyList()
+    var prepMs = -1L
+    var providerMs = -1L
+    var policyErrorSource = ""
+    /** Replay data for Retry: photo type, scene, change and scene mode of THIS request. */
+    var snapshot: JSONObject? = null
+
+    fun compiledPromptHash(): String =
+        if (finalPrompt.isBlank()) ""
+        else java.security.MessageDigest.getInstance("SHA-256").digest(finalPrompt.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
+    fun sections(): JSONObject =
+        JSONObject()
+            .put("USER IMAGE REQUEST", userRequest)
+            .put("CHARACTER IDENTITY CONTEXT", identityContext.ifBlank { "none" })
+            .put("SCENE CONTEXT", (if (sceneContinuation) "[continues previous scene] " else "[new scene] ") + sceneContext.ifBlank { "none" })
+            .put("CONVERSATION CONTEXT", conversationContext)
+            .put("MEMORY CONTEXT", memoryContext)
+            .put("FINAL COMPILED PROMPT", finalPrompt)
+            .put("NEGATIVE PROMPT", negativePrompt.ifBlank { "none" })
+            .put("REFERENCE IMAGES", if (referenceLabels.isEmpty()) "none" else referenceLabels.mapIndexed { i, l -> "${i + 1}: $l (${referenceIds.getOrNull(i).orEmpty()})" }.joinToString("\n"))
+            .put("MODEL", model)
+            .put("PROVIDER", provider)
+            .put("PARAMETERS", parameters.toString() + if (droppedParameters.length() > 0) "\nomitted: $droppedParameters" else "")
+
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("imageRequestId", requestId)
+            .put("sceneSource", sceneSource)
+            .put("sceneContinuation", sceneContinuation)
+            .put("historyItemsUsed", historyItemsUsed)
+            .put("memoryItemsUsed", memoryItemsUsed)
+            .put("identity.required", identityRequired)
+            .put("referenceCount", referenceIds.size)
+            .put("referenceIds", JSONArray(referenceIds))
+            .put("primaryReferenceId", primaryReferenceId)
+            .put("faceReferenceIds", JSONArray(faceReferenceIds))
+            .put("modelSupportsReference", modelSupportsReference)
+            .put("transport", transport)
+            .put("provider", provider)
+            .put("model", model)
+            .put("parameters", parameters)
+            .put("parametersOmitted", droppedParameters)
+            .put("compiledPromptHash", compiledPromptHash())
+            .put("policyErrorSource", policyErrorSource)
+            .put("prepMs", prepMs)
+            .put("providerMs", providerMs)
+            .put("totalMs", System.currentTimeMillis() - started)
+            .put("sections", sections())
+
+    fun log() {
+        val o = toJson()
+        o.keys().forEach { k -> if (k != "sections") ImageDebug.line("TRACE $k", o.get(k).toString()) }
+    }
+}

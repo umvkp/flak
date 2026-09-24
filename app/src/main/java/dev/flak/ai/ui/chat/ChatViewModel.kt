@@ -1,0 +1,779 @@
+package dev.flak.ai.ui.chat
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.*
+import dev.flak.ai.network.dialect
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class ComposerMode(val label: String) {
+    CHAT("Чат"),
+    IMAGE("Зображення"),
+    RESEARCH("Deep Research"),
+}
+
+/**
+ * A composer attachment. Images keep their real bytes ("mime|path"); documents are stored as their
+ * extracted text ("text/plain|path.txt") with the original [sourceMime] and [size] for display.
+ */
+data class Attachment(val name: String, val value: String, val size: Long = 0, val sourceMime: String = "") {
+    val mime
+        get() = if (value.startsWith("data:")) value.substringAfter("data:").substringBefore(';') else value.substringBefore('|')
+
+    val isImage
+        get() = mime.startsWith("image/")
+
+    val path
+        get() = value.substringAfter('|')
+}
+
+data class ChatUiState(
+    val conversation: Conversation? = null,
+    val messages: List<Message> = emptyList(),
+    val running: Boolean = false,
+    val model: CatalogEntry? = null,
+    val imageModel: CatalogEntry? = null,
+    val researchModel: CatalogEntry? = null,
+    val attachments: List<Attachment> = emptyList(),
+    val mode: ComposerMode = ComposerMode.CHAT,
+    val reasoning: String? = null,
+    val web: Boolean = false,
+    val canWeb: Boolean = false,
+    val contextTokens: Int = 0,
+    val projectName: String? = null,
+    val agentName: String? = null,
+    val hasProviders: Boolean = true,
+    val greetingName: String = "",
+    val attaching: Boolean = false,
+    val ownerType: ConversationType = ConversationType.MAIN,
+    val ownerAvatar: String = "",
+    val ownerId: String? = null,
+    /** Temporary chat (open or about to be created): shown with an indicator in the header. */
+    val incognito: Boolean = false,
+    /** This chat's own settings (for a chat not created yet: what was already chosen in it). */
+    val config: ChatConfig = ChatConfig(),
+)
+
+/** Display and model-override info for the conversation owner. Pure; unit-tested. */
+data class OwnerInfo(
+    val type: ConversationType = ConversationType.MAIN,
+    val id: String? = null,
+    val name: String? = null,
+    val avatar: String = "",
+    val projectName: String? = null,
+    val overrides: Map<ModelSlot, String> = emptyMap(),
+) {
+    companion object {
+        fun of(c: Conversation, projects: List<Project>, agents: List<Agent>, characters: List<Character>): OwnerInfo {
+            fun project(id: String?) = projects.find { it.id == id }
+            val base =
+                when (c.kind) {
+                    ConversationType.MAIN -> OwnerInfo()
+                    ConversationType.PROJECT ->
+                        project(c.ownerId)?.let { p ->
+                            OwnerInfo(ConversationType.PROJECT, p.id, null, p.icon, p.name, mapOf(ModelSlot.TEXT to p.textModel, ModelSlot.IMAGE to p.imageModel, ModelSlot.RESEARCH to p.researchModel))
+                        } ?: OwnerInfo()
+                    ConversationType.AGENT ->
+                        agents.find { it.id == c.ownerId }?.let { a ->
+                            val p = project(a.projectId)
+                            OwnerInfo(ConversationType.AGENT, a.id, a.name, a.avatar, p?.name, mapOf(ModelSlot.TEXT to a.model.ifBlank { p?.textModel.orEmpty() }, ModelSlot.IMAGE to p?.imageModel.orEmpty(), ModelSlot.RESEARCH to p?.researchModel.orEmpty()))
+                        } ?: OwnerInfo()
+                    ConversationType.CHARACTER ->
+                        characters.find { it.id == c.ownerId }?.let { ch ->
+                            val p = project(ch.projectId)
+                            OwnerInfo(ConversationType.CHARACTER, ch.id, ch.name, ch.avatar, p?.name, mapOf(ModelSlot.TEXT to ch.textModel.ifBlank { p?.textModel.orEmpty() }, ModelSlot.IMAGE to ch.imageModel.ifBlank { p?.imageModel.orEmpty() }))
+                        } ?: OwnerInfo()
+                }
+            val withOverride = if (c.modelOverride.isNotBlank()) base.overrides + (ModelSlot.TEXT to c.modelOverride) else base.overrides
+            return base.copy(overrides = withOverride.filterValues { it.isNotBlank() })
+        }
+    }
+}
+
+sealed interface ChatEffect {
+    data class Navigate(val route: String) : ChatEffect
+
+    /** Open the text model picker (e.g. to choose a vision model for attached images). */
+    data object PickModel : ChatEffect
+
+    /** Ask for POST_NOTIFICATIONS (Android 13+) after the user agreed in context. */
+    data object RequestNotifications : ChatEffect
+}
+
+@HiltViewModel
+class ChatViewModel
+@Inject
+constructor(
+    private val dao: LumaDao,
+    private val prefs: Preferences,
+    private val models: ModelRepository,
+    private val engine: ChatEngine,
+    private val session: Session,
+    private val notices: Notices,
+    private val images: ImageService,
+    private val credentials: Credentials,
+    private val characters: CharacterDao,
+    private val memory: MemoryDao,
+    private val resolver: dev.flak.ai.domain.context.ConversationResolver,
+    private val modelResolver: dev.flak.ai.domain.context.ModelResolver,
+    private val research: dev.flak.ai.domain.research.ResearchService,
+    private val visual: dev.flak.ai.domain.visual.VisualEngine,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
+    /** Draft text is its own flow so typing never recomposes the message list. */
+    val draft = MutableStateFlow("")
+    private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
+    private val mode = MutableStateFlow(ComposerMode.CHAT)
+    private val attaching = MutableStateFlow(false)
+    private val _effects = MutableSharedFlow<ChatEffect>(extraBufferCapacity = 4)
+    val effects = _effects.asSharedFlow()
+    private var draftJob: Job? = null
+    private var searchConfigured = MutableStateFlow(false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val conversation =
+        session.current.flatMapLatest { id -> if (id == null) flowOf(null) else dao.conversations().map { list -> list.find { it.id == id } } }
+            .distinctUntilChanged()
+
+    /** Catalog display names for the model labels on messages (exact ids when a model has none). */
+    val modelNames: StateFlow<dev.flak.ai.ui.models.ModelNames> =
+        models.catalog.map { dev.flak.ai.ui.models.ModelNames.of(it) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), dev.flak.ai.ui.models.ModelNames.EMPTY)
+
+    /** Messages are windowed: very long conversations load only the newest [window] rows. */
+    private val window = MutableStateFlow(PAGE)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val messages =
+        combine(session.current, window, ::Pair).flatMapLatest { (id, limit) -> if (id == null) flowOf(emptyList()) else dao.recentMessages(id, limit) }
+
+    fun loadEarlier() {
+        window.update { it + PAGE }
+    }
+
+    /** Owner of the open conversation, derived only from its type and ownerId. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val owner: Flow<OwnerInfo> =
+        conversation.flatMapLatest { c ->
+            if (c == null) flowOf(OwnerInfo())
+            else combine(dao.projects(), dao.agents(), characters.characters()) { projects, agents, chars -> OwnerInfo.of(c, projects, agents, chars) }
+        }
+
+    private val overrides: Flow<Map<ModelSlot, String>> = owner.map { it.overrides }
+
+    /** Chat-level choices: the open chat's own, or those made in a chat that is not created yet. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val chatChoices: Flow<Pair<ChatConfig, String>> =
+        combine(conversation, session.pending) { c, pending -> if (c != null) c.config to c.modelOverride else pending.config to pending.model }
+
+    private val selections =
+        combine(models.catalog, prefs.values, overrides, chatChoices) { catalog, settings, override, (config, pendingModel) ->
+            fun pick(slot: ModelSlot) =
+                (if (slot == ModelSlot.TEXT) pendingModel.takeIf { it.isNotBlank() }?.let { ref -> catalog.find { it.ref == ref } } else null)
+                    ?: (if (slot == ModelSlot.IMAGE) config.imageModel?.let { ref -> catalog.find { it.ref == ref } } else null)
+                    ?: (override[slot]?.let { ref -> catalog.find { it.ref == ref } })
+                    ?: settings[slot.key]?.let { ref -> catalog.find { it.ref == ref } }
+            Triple(pick(ModelSlot.TEXT), pick(ModelSlot.IMAGE), pick(ModelSlot.RESEARCH)) to settings
+        }
+
+    val state: StateFlow<ChatUiState> =
+        combine(
+                conversation,
+                messages,
+                engine.active,
+                selections,
+                combine(combine(attachments, mode, attaching, ::Triple), searchConfigured, dao.providers(), session.pending) { (a, m, at), search, providers, pending -> ComposerExtras(a, m, at, search, providers, pending) },
+            ) { c, msgs, active, (selected, settings), extras ->
+                val (text, image, research) = selected
+                val info = text?.info
+                val config = c?.config ?: extras.pending.config
+                val web = config.web ?: (settings["web"] == "true")
+                val canWeb =
+                    info != null &&
+                        (dialect(providerOf(text, extras.providers)) != Dialect.OPENAI_COMPATIBLE ||
+                            info.capabilities.webSearch || (info.capabilities.tools && extras.search))
+                ChatUiState(
+                    conversation = c,
+                    messages = msgs,
+                    running = c != null && c.id in active,
+                    model = text,
+                    imageModel = image,
+                    researchModel = research,
+                    attachments = extras.attachments,
+                    mode = extras.mode,
+                    reasoning = (config.reasoning ?: settings["reasoning"])?.takeIf { it.isNotBlank() && info?.reasoning?.supported == true },
+                    web = web && canWeb,
+                    canWeb = canWeb,
+                    contextTokens = msgs.filter { it.role != "tool" }.sumOf { estimateTokens(it.text) },
+                    projectName = null,
+                    agentName = null,
+                    hasProviders = extras.providers.isNotEmpty(),
+                    greetingName = settings["displayName"].orEmpty(),
+                    attaching = extras.attaching,
+                    incognito = c?.incognito ?: extras.pending.incognito,
+                    config = config,
+                )
+            }
+            .combine(owner) { s, o -> s.copy(projectName = o.projectName, agentName = o.name, ownerType = o.type, ownerAvatar = o.avatar, ownerId = o.id) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatUiState())
+
+    private data class ComposerExtras(
+        val attachments: List<Attachment>,
+        val mode: ComposerMode,
+        val attaching: Boolean,
+        val search: Boolean,
+        val providers: List<ProviderEntity>,
+        val pending: Session.PendingChat,
+    )
+
+    private fun providerOf(entry: CatalogEntry, providers: List<ProviderEntity>) =
+        providers.find { it.id == entry.entity.providerId } ?: ProviderEntity(name = "", baseUrl = "")
+
+
+    init {
+        viewModelScope.launch {
+            session.awaitRestored()
+            session.current.collect { id ->
+                loadDraft(id)
+                // Opening a chat is "read": clear its result notification and refresh the group
+                // summary so it never lingers as an orphan once nothing is left in the group.
+                if (id != null) dev.flak.ai.domain.background.Notifications.cancelResult(context, id)
+            }
+        }
+        viewModelScope.launch { searchConfigured.value = withContext(Dispatchers.IO) { credentials.get("search").isNotBlank() } }
+        // Room is the source of truth for draft attachments, so other screens (gallery → chat)
+        // can add to the draft and the composer reflects it.
+        viewModelScope.launch {
+            conversation.collect { c ->
+                if (c != null && c.id == loadedDraftFor && c.draftAttachments != encodeAttachments(attachments.value))
+                    attachments.value = decodeAttachments(c.draftAttachments)
+            }
+        }
+    }
+
+    private fun encodeAttachments(list: List<Attachment>) =
+        JSONArray(list.map { JSONObject().put("name", it.name).put("value", it.value).put("size", it.size).put("mime", it.sourceMime) }).toString()
+
+    private fun decodeAttachments(raw: String): List<Attachment> =
+        runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { arr.getJSONObject(it).let { a -> Attachment(a.getString("name"), a.getString("value"), a.optLong("size"), a.optString("mime")) } }
+            }
+            .getOrDefault(emptyList())
+
+    private var loadedDraftFor: String? = "unset"
+
+    private suspend fun loadDraft(id: String?) {
+        if (id == loadedDraftFor) return
+        loadedDraftFor = id
+        val c = id?.let { dao.conversation(it) }
+        draft.value = c?.draft.orEmpty()
+        attachments.value = c?.draftAttachments?.let(::decodeAttachments) ?: emptyList()
+    }
+
+    private fun fail(e: Throwable) {
+        if (e is CancellationException) throw e
+        val n = e.normalized()
+        notices.post(n.message, n.raw)
+    }
+
+    private fun launch(block: suspend CoroutineScope.() -> Unit) =
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Errors (not only exceptions) become a notice; the app never closes on a send.
+                fail(e)
+            }
+        }
+
+    /** The open chat, or a new one carrying what was already chosen in it (temporary, settings, model). */
+    private suspend fun ensureConversation(): Conversation {
+        session.current.value?.let { id -> dao.conversation(id)?.let { return it } }
+        val pending = session.pending.value
+        val c = Conversation(incognito = pending.incognito, chatConfig = pending.config.toJson(), modelOverride = pending.model)
+        dao.save(c)
+        loadedDraftFor = c.id
+        session.opened(c)
+        return c
+    }
+
+    /** Changes this chat's own settings; other chats and the global defaults stay as they are. */
+    fun updateConfig(transform: (ChatConfig) -> ChatConfig) = launch {
+        val c = session.current.value?.let { dao.conversation(it) }
+        if (c == null) session.updatePending { it.copy(config = transform(it.config)) }
+        else dao.save(c.copy(chatConfig = transform(c.config).toJson()))
+    }
+
+    /** "Як у глобальних налаштуваннях": the chat follows the global defaults again. */
+    fun useGlobalDefaults() = launch {
+        val c = session.current.value?.let { dao.conversation(it) }
+        if (c == null) session.updatePending { it.copy(config = ChatConfig(), model = "") }
+        else {
+            // A character chat keeps its reference selection separate from "global" settings.
+            dao.save(c.copy(chatConfig = ChatConfig(references = c.config.references).toJson(), modelOverride = ""))
+        }
+        notices.post("Чат використовує глобальні налаштування")
+    }
+
+    /** Character references of this chat (for the per-generation selection). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val characterReferences: StateFlow<List<CharacterReference>> =
+        conversation.flatMapLatest { c -> c?.characterId?.let { characters.referencesFlow(it) } ?: flowOf(emptyList()) }
+            .map { list -> list.filter { !it.isDocument && it.enabled } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** null = the character's default set. */
+    fun selectReferences(ids: List<String>?) = updateConfig { it.copy(references = ids) }
+
+    /** The global values a chat follows while its own setting is "Глобально". */
+    data class GlobalDefaults(val adaptation: String? = null, val fidelity: String? = null, val web: Boolean = false, val reasoning: String? = null, val temperature: Double? = null)
+
+    val globalDefaults: StateFlow<GlobalDefaults> =
+        prefs.values
+            .map { s ->
+                GlobalDefaults(
+                    adaptation = s[dev.flak.ai.domain.visual.AdaptationMode.KEY],
+                    fidelity = s[dev.flak.ai.domain.visual.FidelityMode.KEY],
+                    web = s["web"] == "true",
+                    reasoning = s["reasoning"],
+                    temperature = GenerationOptions.fromJson(s["generation"]).temperature,
+                )
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GlobalDefaults())
+
+    fun updateDraft(value: String) {
+        draft.value = value
+        draftJob?.cancel()
+        draftJob =
+            viewModelScope.launch {
+                delay(300)
+                if (value.isBlank() && session.current.value == null) return@launch
+                val c = ensureConversation()
+                dao.draft(c.id, value)
+            }
+    }
+
+    fun setMode(value: ComposerMode) {
+        mode.value = value
+    }
+
+    /** Web search for this chat only. */
+    fun toggleWeb() = updateConfig { it.copy(web = !state.value.web) }
+
+    /** Reasoning for this chat only. */
+    fun setReasoning(effort: String?) = updateConfig { it.copy(reasoning = effort.orEmpty()) }
+
+    private suspend fun persistAttachments() {
+        val c = ensureConversation()
+        dao.draftAttachments(c.id, encodeAttachments(attachments.value))
+    }
+
+    fun removeAttachment(item: Attachment) = launch {
+        attachments.update { it - item }
+        persistAttachments()
+    }
+
+    /**
+     * Images keep their bytes and REAL format (sniffed, not trusted from the file name or the
+     * provider's MIME); documents are extracted to text. Bytes are never turned into prompt text.
+     */
+    fun attach(uri: Uri) = launch {
+        attaching.value = true
+        try {
+            val item =
+                withContext(Dispatchers.IO) {
+                    var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+                    runCatching {
+                        context.contentResolver.query(uri, null, null, null, null)?.use {
+                            if (it.moveToFirst()) {
+                                val idx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                if (idx >= 0) name = it.getString(idx)
+                            }
+                        }
+                    }
+                    val bytes =
+                        try {
+                            (if (uri.scheme == "file") File(uri.path!!).inputStream() else context.contentResolver.openInputStream(uri))!!.use { it.readBounded(MAX_ATTACHMENT_BYTES) }
+                        } catch (e: IllegalArgumentException) {
+                            throw IllegalArgumentException("Файл «$name» завеликий (максимум ${MAX_ATTACHMENT_BYTES / 1024 / 1024} МБ)")
+                        }
+                    val declared = (if (uri.scheme == "file") null else context.contentResolver.getType(uri)) ?: mimeFor(name)
+                    val sniffed = dev.flak.ai.network.ImageInput.sniff(bytes.copyOf(minOf(16, bytes.size)))
+                    when {
+                        sniffed != null -> {
+                            val file = File(context.filesDir, "media/${uid()}.${dev.flak.ai.ui.components.extensionFor(sniffed).let { if (sniffed == "image/heic") "heic" else if (sniffed == "image/bmp") "bmp" else if (sniffed == "image/avif") "avif" else it }}").apply {
+                                parentFile!!.mkdirs()
+                                writeBytes(bytes)
+                            }
+                            Attachment(name, "$sniffed|${file.absolutePath}", bytes.size.toLong(), sniffed)
+                        }
+                        declared.startsWith("image/") -> throw IllegalArgumentException("«$name» не схоже на зображення підтримуваного формату (PNG, JPEG, WebP, HEIC, GIF)")
+                        else -> {
+                            val text = OfficeDocumentParser(context).parse(name, bytes)
+                            val file = File(context.filesDir, "media/${uid()}.txt").apply {
+                                parentFile!!.mkdirs()
+                                writeText(text)
+                            }
+                            Attachment(name, "text/plain|${file.absolutePath}", bytes.size.toLong(), declared)
+                        }
+                    }
+                }
+            if (item.isImage && attachments.value.count { it.isImage } >= MAX_IMAGES) {
+                notices.post("В одному повідомленні — не більше $MAX_IMAGES зображень. «${item.name}» не додано.")
+                withContext(Dispatchers.IO) { File(item.value.substringAfter('|')).delete() }
+                return@launch
+            }
+            if (item.isImage && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.vision == false)
+                notices.post("Вибрана модель не приймає зображення. Оберіть модель із підтримкою зображень (vision).", "Обрати модель") { _effects.tryEmit(ChatEffect.PickModel) }
+            attachments.update { it + item }
+            persistAttachments()
+        } finally {
+            attaching.value = false
+        }
+    }
+
+    fun pasteText(text: String) = updateDraft(draft.value + text)
+
+    fun stop() {
+        session.current.value?.let(engine::cancel)
+    }
+
+    /** Global defaults with this chat's own settings on top (the chat wins). */
+    private suspend fun chatSettings(): ChatSettings {
+        val chat = session.current.value?.let { dao.conversation(it) }?.config ?: session.pending.value.config
+        return ChatSettings.resolve(prefs.values.first(), chat, state.value.canWeb)
+    }
+
+    private suspend fun textModel(): Pair<ProviderEntity, ModelEntity> = model(ModelSlot.TEXT) ?: error("Додайте провайдера й оберіть текстову модель")
+
+    /** Effective model via [dev.flak.ai.domain.context.ModelResolver]: conversation → owner → app default. */
+    private suspend fun model(slot: ModelSlot): Pair<ProviderEntity, ModelEntity>? {
+        val c = session.current.value?.let { dao.conversation(it) }
+        val scope = c?.let { resolver.resolve(it) }
+        val resolved =
+            when (slot) {
+                ModelSlot.TEXT -> scope?.let { modelResolver.text(it) }
+                ModelSlot.IMAGE -> modelResolver.image(scope)
+                ModelSlot.RESEARCH -> modelResolver.research(scope)
+                ModelSlot.EMBEDDING -> null
+            }
+        return resolved?.let { it.provider to it.model } ?: models.selected(slot)
+    }
+
+    /**
+     * A model picked inside a chat belongs to that chat only (other chats and the global default in
+     * Settings → Моделі stay as they are). In a chat that is not created yet it is kept until the
+     * first message creates it.
+     */
+    fun chooseModel(entry: CatalogEntry) = launch {
+        val c = session.current.value?.let { dao.conversation(it) }
+        dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
+        if (c != null) dao.save(c.copy(modelOverride = entry.ref)) else session.updatePending { it.copy(model = entry.ref) }
+    }
+
+    /** Image model for this chat only. */
+    fun chooseImageModel(entry: CatalogEntry) = launch {
+        dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
+        updateConfig { it.copy(imageModel = entry.ref) }.join()
+        notices.post("Модель зображень ${entry.info.name} — для цього чату")
+    }
+
+    /** Saves the original bytes via MediaStore; success is reported only after the item is finalized. */
+    fun saveImage(value: String): Unit {
+        launch {
+            val file = File(value.substringAfter('|'))
+            runCatching { dev.flak.ai.ui.components.saveImageToGallery(context, file, value.substringBefore('|')) }
+                .onSuccess { uri ->
+                    notices.post("Зображення збережено", "Відкрити") {
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }
+                }
+                .onFailure { e -> if (e is CancellationException) throw e else notices.post("Не вдалося зберегти зображення: ${e.message ?: e.javaClass.simpleName}", "Повторити") { saveImage(value) } }
+        }
+    }
+
+    /**
+     * Retries the failed image in place: the same card becomes the loading state and then the result
+     * or the updated failure (the card itself shows the error, so no second notice is posted).
+     * Runs as the conversation's job, so Stop cancels it and a double tap is ignored.
+     */
+    fun retryPhoto(message: Message) {
+        engine.retryImageAsync(message.id, message.conversationId) {}
+    }
+
+    /** "Use as reference": follow-ups in this chat ("зроби ще таке", "зміни фон") now refer to this image. */
+    fun useAsReference(value: String) = launch {
+        val c = session.current.value ?: return@launch
+        visual.selectReferent(c, value)
+        notices.post("Наступні зміни стосуватимуться цього зображення")
+    }
+
+    fun clearModelOverride() = launch { session.current.value?.let { dao.conversation(it) }?.let { dao.save(it.copy(modelOverride = "")) } }
+
+    /** Explicit "remember this" from the message menu (works in MANUAL and AUTOMATIC modes). */
+    fun remember(message: Message) = launch {
+        val c = dao.conversation(message.conversationId) ?: return@launch
+        val (type, owner) =
+            when (c.kind) {
+                ConversationType.CHARACTER -> "CHARACTER" to c.ownerId
+                ConversationType.AGENT -> "AGENT" to c.ownerId
+                else -> null to null
+            }
+        if (type == null || owner == null) {
+            notices.post("Пам’ять є в агентів і персонажів; звичайні чати нічого не запам’ятовують")
+            return@launch
+        }
+        if (c.incognito) {
+            notices.post("Тимчасовий чат нічого не записує в пам’ять")
+            return@launch
+        }
+        memory.save(MemoryRecord(ownerType = type, ownerId = owner, type = "USER_DEFINED", certainty = "USER_DEFINED", content = message.text.take(1000), importance = 4, sourceConversationId = c.id, sourceMessageId = message.id))
+        notices.post("Збережено в пам’ять")
+    }
+
+    /** The result a notification points to; the chat scrolls there once. */
+    val focus = session.focus
+
+    fun focused(messageId: String) = session.consumeFocus(messageId)
+
+    /**
+     * Notification permission is asked in context, once: when the user first starts a generation
+     * (which may finish while FlaK is in the background), never at first launch. Declining changes
+     * nothing about generation itself; only the completion notification stays invisible.
+     */
+    private suspend fun offerNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (prefs.values.first()["notificationsAsked"] == "true") return
+        prefs.set("notificationsAsked", "true")
+        notices.post("Сповіщати, коли зображення чи відповідь готові, якщо FlaK згорнуто?", "Дозволити") { _effects.tryEmit(ChatEffect.RequestNotifications) }
+    }
+
+    fun notificationPermission(granted: Boolean) {
+        if (!granted) notices.post("Сповіщення вимкнено: генерація працюватиме й у фоні, але про готовий результат FlaK не повідомить. Увімкнути можна в налаштуваннях Android.")
+    }
+
+    fun send() = launch {
+        val text = draft.value
+        val files = attachments.value
+        if (text.isBlank() && files.isEmpty()) return@launch
+        if (mode.value != ComposerMode.RESEARCH) offerNotifications()
+        when (mode.value) {
+            ComposerMode.CHAT -> sendChat(text, files)
+            ComposerMode.IMAGE -> sendImage(text, files)
+            ComposerMode.RESEARCH -> sendResearch(text)
+        }
+    }
+
+    private suspend fun consumeDraft(c: Conversation, title: String) {
+        draftJob?.cancel()
+        draft.value = ""
+        attachments.value = emptyList()
+        dao.save(
+            c.copy(
+                title = if (c.title == "Новий чат") title.take(60).ifBlank { "Вкладення" } else c.title,
+                draft = "",
+                draftAttachments = "[]",
+                updated = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    private suspend fun sendChat(text: String, files: List<Attachment>) {
+        val (provider, model) = textModel()
+        val c = ensureConversation()
+        if (c.id in engine.active.value) return
+        val imagesOut = files.filter { it.isImage }
+        if (imagesOut.isNotEmpty() && !models.info(model).capabilities.vision) {
+            // Never send an image as text: say why and offer a vision model instead.
+            notices.post("Модель ${model.name} не приймає зображення (немає vision). Оберіть модель із підтримкою зображень.", "Обрати модель") { _effects.tryEmit(ChatEffect.PickModel) }
+            return
+        }
+        val documents = files.filterNot { it.isImage }
+        // One user turn: images, files and the user's own words, stored as separate parts.
+        dao.save(
+            Message(
+                conversationId = c.id,
+                role = "user",
+                text = text,
+                images = JSONArray(imagesOut.map { it.value }).toString(),
+                meta =
+                    if (documents.isEmpty()) "{}"
+                    else JSONObject().put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size) })).toString(),
+            )
+        )
+        consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() })
+        engine.generate(dao.conversation(c.id) ?: c, provider, model, chatSettings())
+    }
+
+    /**
+     * Image mode is only a hint: the same multimodal pipeline as a normal message runs, forced to
+     * produce an image. In a character chat that means a photo of the character (identity lock).
+     */
+    private suspend fun sendImage(prompt: String, files: List<Attachment>) {
+        require(prompt.isNotBlank()) { "Опишіть зображення" }
+        val (provider, model) = textModel()
+        val c = ensureConversation()
+        if (c.id in engine.active.value) return
+        val refs = files.filter { it.isImage }
+        dao.save(Message(conversationId = c.id, role = "user", text = prompt, images = JSONArray(refs.map { it.value }).toString(), meta = JSONObject().put("mode", "image").toString()))
+        consumeDraft(c, prompt)
+        mode.value = ComposerMode.CHAT
+        engine.generate(dao.conversation(c.id) ?: c, provider, model, chatSettings().copy(forceImage = true))
+    }
+
+    /**
+     * Deep Research inside the chat (as in Gemini): the question and a live research card are
+     * posted to this conversation; the plan is reviewed and started from the card.
+     */
+    private suspend fun sendResearch(question: String) {
+        require(question.isNotBlank()) { "Сформулюйте дослідницьке питання" }
+        val (provider, model) = model(ModelSlot.RESEARCH) ?: model(ModelSlot.TEXT) ?: error("Оберіть research model")
+        val s = prefs.values.first()
+        val c = ensureConversation()
+        val depth = runCatching { dev.flak.ai.domain.research.ResearchDepth.valueOf(s["researchDepth"] ?: "STANDARD") }.getOrDefault(dev.flak.ai.domain.research.ResearchDepth.STANDARD)
+        val scope = resolver.resolve(c)
+        val config =
+            dev.flak.ai.domain.research.ResearchConfig.preset(depth).copy(
+                autoStart = s["researchAutoStart"] == "true",
+                useProjectFiles = scope.project != null && s["researchProjectFiles"] != "false",
+                parallelFetches = s["researchParallelism"]?.toIntOrNull()?.coerceIn(1, 12) ?: 4,
+            )
+        dao.save(Message(conversationId = c.id, role = "user", text = question, meta = JSONObject().put("mode", "research").toString()))
+        consumeDraft(c, question)
+        val r = research.create(question, provider, model, config, scope.project?.id, conversationId = c.id)
+        dao.save(Message(conversationId = c.id, role = "assistant", text = "", model = model.id, provider = provider.name, meta = JSONObject().put("mode", "research").put("researchId", r.id).toString()))
+        mode.value = ComposerMode.CHAT
+    }
+
+    fun retry() = launch {
+        val (provider, model) = textModel()
+        val c = ensureConversation()
+        // A second tap while the previous attempt runs is ignored (no race, no duplicate answer).
+        if (c.id in engine.active.value) return@launch
+        // The failed/previous answer is replaced by the new attempt; the user turn is reused as is.
+        val history = dao.history(c.id)
+        val lastUser = history.indexOfLast { it.role == "user" }
+        if (lastUser >= 0) history.drop(lastUser + 1).forEach { dao.delete(it) }
+        val imageTurn = history.getOrNull(lastUser)?.meta?.let { runCatching { JSONObject(it).optString("mode") }.getOrNull() } == "image"
+        engine.generate(c, provider, model, chatSettings().copy(forceImage = imageTurn), regenerate = true)
+    }
+
+    fun continueAnswer() = launch {
+        val (provider, model) = textModel()
+        val c = ensureConversation()
+        dao.save(Message(conversationId = c.id, role = "user", text = "Продовжуй"))
+        engine.generate(c, provider, model, chatSettings())
+    }
+
+    /** Edits a user message in place and regenerates from there. */
+    fun edit(message: Message, text: String) = launch {
+        val (provider, model) = textModel()
+        val c = dao.conversation(message.conversationId) ?: return@launch
+        engine.cancelAndJoin(c.id)
+        dao.deleteFrom(c.id, message.created)
+        dao.save(message.copy(id = uid(), text = text, created = System.currentTimeMillis()))
+        engine.generate(c, provider, model, chatSettings())
+    }
+
+    fun branch(message: Message) = launch {
+        val old = dao.conversation(message.conversationId) ?: return@launch
+        if (old.incognito) {
+            notices.post("Тимчасовий чат не можна розгалузити: його історія не зберігається")
+            return@launch
+        }
+        val fresh = old.copy(id = uid(), title = old.title + " · гілка", draft = "", draftAttachments = "[]", pinned = false, updated = System.currentTimeMillis())
+        dao.save(fresh)
+        for (m in dao.history(old.id)) {
+            dao.save(m.copy(id = uid(), conversationId = fresh.id, status = if (m.status in activeStates) GenerationState.Cancelled.name else m.status))
+            if (m.id == message.id) break
+        }
+        session.open(fresh.id)
+        notices.post("Створено гілку розмови")
+    }
+
+    fun exportText(json: Boolean, onResult: (String) -> Unit) = launch {
+        val c = session.current.value?.let { dao.conversation(it) } ?: return@launch
+        onResult(ConversationExport.render(c, dao.history(c.id), json))
+    }
+
+    companion object {
+        const val PAGE = 150
+        val activeStates = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking")
+
+        const val MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
+        /** Images per user turn (they are sent in order as separate image parts). */
+        const val MAX_IMAGES = 10
+
+        fun mimeFor(name: String) =
+            when (name.substringAfterLast('.').lowercase()) {
+                "png" -> "image/png"
+                "jpg",
+                "jpeg" -> "image/jpeg"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                "heic" -> "image/heic"
+                "pdf" -> "application/pdf"
+                "md" -> "text/markdown"
+                "csv" -> "text/csv"
+                "json" -> "application/json"
+                else -> "application/octet-stream"
+            }
+    }
+}
+
+object ConversationExport {
+    fun render(c: Conversation, all: List<Message>, json: Boolean): String =
+        if (json)
+            JSONObject()
+                .put("format", "FlaK conversation")
+                .put("title", c.title)
+                .put(
+                    "messages",
+                    JSONArray(
+                        all.map {
+                            JSONObject()
+                                .put("role", it.role)
+                                .put("text", if (it.role == "assistant") HiddenBlocks.visible(it.text) else it.text)
+                                .put("model", it.model)
+                                .put("provider", it.provider)
+                                .put("status", it.status)
+                                .put("created", it.created)
+                                .put("meta", JSONObject(it.meta.ifBlank { "{}" }))
+                        }
+                    ),
+                )
+                .toString(2)
+        else
+            buildString {
+                append("# ").append(c.title).append("\n\n")
+                all.filter { it.role != "tool" }.forEach { m ->
+                    append(if (m.role == "user") "## Ви\n\n" else "## FlaK${if (m.model.isNotBlank()) " · ${m.model}" else ""}\n\n")
+                    append(if (m.role == "assistant") HiddenBlocks.visible(m.text) else m.text).append("\n\n")
+                    val citations = JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("citations")
+                    if (citations != null && citations.length() > 0) {
+                        append("**Джерела**\n\n")
+                        for (i in 0 until citations.length()) citations.getJSONObject(i).let {
+                            append("${i + 1}. [${it.optString("title").ifBlank { it.optString("url") }}](${it.optString("url")})\n")
+                        }
+                        append("\n")
+                    }
+                }
+            }
+}

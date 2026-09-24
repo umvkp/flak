@@ -1,0 +1,219 @@
+package dev.flak.ai
+
+import dev.flak.ai.data.CharacterReference
+import dev.flak.ai.data.ChatConfig
+import dev.flak.ai.data.ReferenceTag
+import dev.flak.ai.domain.Capability
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.domain.ReleaseNotes
+import dev.flak.ai.domain.Support
+import dev.flak.ai.domain.UpdateChecker
+import dev.flak.ai.domain.UpdateRelease
+import dev.flak.ai.domain.UpdateState
+import dev.flak.ai.domain.VersionName
+import dev.flak.ai.domain.capabilityMatrix
+import dev.flak.ai.domain.character.CharacterImagePromptCompiler
+import dev.flak.ai.domain.character.ReferenceSelection
+import dev.flak.ai.ui.chat.PromptInspection
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Pure rules behind per-chat settings, references, updates, capabilities and the prompt inspector. */
+class ProductFeaturesTest {
+    // ---- Per-chat settings ----
+
+    @Test
+    fun chatConfigRoundTripsAndEmptyMeansGlobal() {
+        assertTrue(ChatConfig.parse("{}").inheritsEverything)
+        assertTrue(ChatConfig.parse("").inheritsEverything)
+        val c = ChatConfig(reasoning = "", web = false, temperature = 0.2, system = "Відповідай англійською", adaptation = "OFF", fidelity = "STRICT", imageModel = "or|x", tools = false, memory = false, references = listOf("a", "b"))
+        assertEquals(c, ChatConfig.parse(c.toJson()))
+        assertFalse(c.inheritsEverything)
+        // "Як у моделі" (blank reasoning) is a chat choice, not "global".
+        assertEquals("", ChatConfig.parse("""{"reasoning":""}""").reasoning)
+        assertNull(ChatConfig.parse("{}").references)
+        assertEquals(emptyList<String>(), ChatConfig.parse("""{"references":[]}""").references)
+    }
+
+    @Test
+    fun theChatSettingWinsAndUnsetOnesFollowTheGlobalDefaults() {
+        val global = mapOf("generation" to """{"temperature":0.9}""", "reasoning" to "high", "web" to "true", "contextLimit" to "12")
+        val inherited = ChatSettings.resolve(global, ChatConfig(), canWeb = true)
+        assertEquals(0.9, inherited.options.temperature!!, 0.0)
+        assertEquals("high", inherited.options.reasoningEffort)
+        assertTrue(inherited.options.webSearch)
+        assertEquals(12, inherited.limit)
+        val own = ChatSettings.resolve(global, ChatConfig(temperature = 0.2, reasoning = "none", web = false), canWeb = true)
+        assertEquals(0.2, own.options.temperature!!, 0.0)
+        assertEquals("none", own.options.reasoningEffort)
+        assertFalse(own.options.webSearch)
+        assertEquals("the chat never changes what it does not set", 12, own.limit)
+        // "Як у моделі" in a chat: no effort sent even when the global default has one.
+        assertNull(ChatSettings.resolve(global, ChatConfig(reasoning = ""), canWeb = true).options.reasoningEffort)
+        assertFalse("web only where the model can search", ChatSettings.resolve(global, ChatConfig(web = true), canWeb = false).options.webSearch)
+    }
+
+    // ---- Reference manager ----
+
+    private fun ref(id: String, vararg tags: ReferenceTag, order: Int = 0, enabled: Boolean = true, inDefault: Boolean = true) =
+        CharacterReference(id = id, characterId = "c", path = "/m/$id.png", mime = "image/png", tags = ReferenceTag.json(tags.toList()), sortOrder = order, enabled = enabled, inDefaultSet = inDefault, created = order.toLong())
+
+    @Test
+    fun tagsAreSeveralPerPhotoAndIdentityOutranksSceneAndStyle() {
+        val r = ref("p1", ReferenceTag.HAIR, ReferenceTag.FACE)
+        assertEquals(listOf(ReferenceTag.FACE, ReferenceTag.HAIR), r.tagList)
+        assertEquals("[\"FACE\",\"HAIR\"]", r.tags)
+        assertEquals(0, r.priority)
+        assertTrue(ref("s", ReferenceTag.SCENE).priority > ref("b", ReferenceTag.BODY).priority)
+        assertEquals("a photo always has a tag", "[\"OTHER\"]", ReferenceTag.json(emptyList()))
+        // Older rows without tags keep the meaning of their role.
+        assertEquals(listOf(ReferenceTag.FACE, ReferenceTag.HAIR), CharacterReference(characterId = "c", path = "/x", role = "PRIMARY").tagList)
+        assertEquals(emptyList<ReferenceTag>(), CharacterReference(characterId = "c", path = "/x.txt", mime = "text/plain", role = "DOCUMENT").tagList)
+    }
+
+    @Test
+    fun aChatSelectionIsUsedAsChosenOtherwiseTheDefaultSetDisabledNever() {
+        val all = listOf(
+            ref("scene", ReferenceTag.SCENE, order = 0),
+            ref("outfit", ReferenceTag.OUTFIT, order = 1),
+            ref("face2", ReferenceTag.FACE, order = 3),
+            ref("face1", ReferenceTag.FACE, ReferenceTag.HAIR, order = 2),
+            ref("off", ReferenceTag.FACE, order = 4, enabled = false),
+            ref("extra", ReferenceTag.POSE, order = 5, inDefault = false),
+            CharacterReference(id = "doc", characterId = "c", path = "/m/bio.txt", mime = "text/plain", role = "DOCUMENT"),
+        )
+        val defaults = ReferenceSelection.forChat(all, ChatConfig())
+        assertFalse(defaults.explicit)
+        assertEquals(setOf("scene", "outfit", "face2", "face1"), defaults.references.map { it.id }.toSet())
+        // Selfie: identity first, in the manual order; scene/outfit are not relevant here.
+        assertEquals(listOf("face1", "face2"), CharacterImagePromptCompiler.pickReferences("SELFIE", defaults).map { it.id })
+        // Full body: face first, then outfit (a random scene/style photo never outranks identity).
+        assertEquals(listOf("face1", "face2", "outfit"), CharacterImagePromptCompiler.pickReferences("FULL_BODY", defaults).map { it.id })
+        // "Select" in the chat: the canonical face is still forced in even when the user didn't pick
+        // it themselves — identity is never optional — then the chosen extras; a disabled one is
+        // never sent even if it was chosen before being disabled.
+        val chosen = ReferenceSelection.forChat(all, ChatConfig(references = listOf("extra", "outfit", "face2", "off")))
+        assertTrue(chosen.explicit)
+        assertEquals(listOf("face1", "face2", "outfit", "extra"), CharacterImagePromptCompiler.pickReferences("SELFIE", chosen).map { it.id })
+        // "Clear": none from the character.
+        assertEquals(emptyList<CharacterReference>(), ReferenceSelection.forChat(all, ChatConfig(references = emptyList())).references)
+        assertEquals(mapOf("FACE" to 2, "OUTFIT" to 1), ReferenceSelection.tagCounts(listOf(all[2], all[3], all[1])))
+        assertEquals("CHARACTER_REFERENCE:FACE+HAIR", CharacterImagePromptCompiler.label(all[3]))
+    }
+
+    // ---- Update checker ----
+
+    @Test
+    fun versionsCompareByNumbersThenStage() {
+        fun v(s: String) = VersionName.parse(s)!!
+        assertTrue(v("0.9.0-dev.9") > v("0.9.0-dev.8"))
+        assertTrue(v("0.9.0-dev.10") > v("0.9.0-dev.9"))
+        assertTrue(v("0.9.0-beta.1") > v("0.9.0-dev.12"))
+        assertTrue(v("0.9.0-rc.1") > v("0.9.0-beta.3"))
+        assertTrue(v("0.9.0") > v("0.9.0-rc.2"))
+        assertTrue(v("0.9.4") > v("0.9.3"))
+        assertTrue(v("0.10.0") > v("0.9.9"))
+        assertEquals(v("v0.9.4"), v("0.9.4"))
+        assertNull(VersionName.parse("latest"))
+    }
+
+    @Test
+    fun updateIsAvailableOnlyWhenNewer() {
+        fun state(latest: String?, code: Int? = null) = UpdateState("0.9.0-dev.8", 11, "owner/repo", latest?.let { UpdateRelease(it, code, "", "", "", "") }, 1, "")
+        assertTrue(state("0.9.0-dev.9").available)
+        assertFalse(state("0.9.0-dev.8").available)
+        assertFalse(state("0.9.0-dev.7").available)
+        assertFalse(state(null).available)
+        assertTrue("versionCode wins when published", state("0.9.0-dev.8", code = 12).available)
+        assertFalse(state("0.9.1", code = 11).available)
+        assertFalse(UpdateState("0.9.0-dev.8", 11, "", null, 0, "").configured)
+    }
+
+    @Test
+    fun githubSourcesAreRecognised() {
+        assertEquals("flak-dev/flak", UpdateChecker.githubRepo("flak-dev/flak"))
+        assertEquals("flak-dev/flak", UpdateChecker.githubRepo("https://github.com/flak-dev/flak"))
+        assertEquals("flak-dev/flak", UpdateChecker.githubRepo("github.com/flak-dev/flak/releases"))
+        assertEquals("flak-dev/flak", UpdateChecker.githubRepo("https://github.com/flak-dev/flak.git"))
+        assertNull(UpdateChecker.githubRepo("https://example.com/flak.json"))
+    }
+
+    // ---- Capabilities ----
+
+    @Test
+    fun capabilitiesAreSupportedUnsupportedOrUnknownAndAudioVoiceVideoStaySeparate() {
+        val published =
+            ModelInfo.parse(
+                JSONObject()
+                    .put("id", "vendor/omni")
+                    .put("architecture", JSONObject().put("input_modalities", JSONArray(listOf("text", "image", "audio", "video", "file"))).put("output_modalities", JSONArray(listOf("text"))))
+                    .put("supported_parameters", JSONArray(listOf("tools", "temperature")))
+                    .put("_api", "chat")
+            ).capabilityMatrix()
+        assertEquals(Support.SUPPORTED, published[Capability.TEXT])
+        assertEquals(Support.SUPPORTED, published[Capability.IMAGE_INPUT])
+        assertEquals(Support.SUPPORTED, published[Capability.AUDIO_INPUT])
+        assertEquals("audio in ≠ audio out", Support.UNSUPPORTED, published[Capability.AUDIO_OUTPUT])
+        assertEquals("audio in ≠ realtime voice", Support.UNKNOWN, published[Capability.REALTIME_VOICE])
+        assertEquals(Support.SUPPORTED, published[Capability.VIDEO_INPUT])
+        assertEquals("video in ≠ video generation", Support.UNSUPPORTED, published[Capability.VIDEO_GENERATION])
+        assertEquals(Support.SUPPORTED, published[Capability.FILES])
+        assertEquals(Support.SUPPORTED, published[Capability.TOOLS])
+        assertEquals(Support.UNSUPPORTED, published[Capability.REASONING])
+        assertEquals(Support.UNSUPPORTED, published[Capability.IMAGE_GENERATION])
+        // Nothing published: unknown, never "unsupported".
+        val silent = ModelInfo.parse(JSONObject().put("id", "some-local-model").put("_api", "chat")).capabilityMatrix()
+        for (c in listOf(Capability.IMAGE_INPUT, Capability.AUDIO_INPUT, Capability.AUDIO_OUTPUT, Capability.VIDEO_INPUT, Capability.VIDEO_GENERATION, Capability.TOOLS, Capability.REASONING, Capability.FILES))
+            assertEquals("$c", Support.UNKNOWN, silent[c])
+        val voice = ModelInfo.parse(JSONObject().put("id", "gpt-realtime-mini").put("architecture", JSONObject().put("input_modalities", JSONArray(listOf("text", "audio"))).put("output_modalities", JSONArray(listOf("text", "audio")))).put("_api", "chat")).capabilityMatrix()
+        assertEquals(Support.SUPPORTED, voice[Capability.REALTIME_VOICE])
+        assertEquals(Support.SUPPORTED, voice[Capability.AUDIO_OUTPUT])
+    }
+
+    // ---- Prompt inspector ----
+
+    @Test
+    fun promptInspectorShowsOriginalAdaptationFinalAndReferenceCounts() {
+        val visual =
+            JSONObject()
+                .put("rawRequest", "Юля в білій майці на кухні")
+                .put("prompt", "Adult woman wearing a white sleeveless tank top in a kitchen")
+                .put("adaptation", JSONObject().put("mode", "SAFE").put("original", "…").put("adapted", "Adult woman wearing a white sleeveless tank top in a kitchen").put("changed", true).put("reasons", JSONArray(listOf("colloquial wording made precise"))).put("afterBlock", false))
+                .put("referenceTags", JSONObject().put("FACE", 2).put("OUTFIT", 1))
+        val i = PromptInspection.from(visual, null)!!
+        assertEquals("Юля в білій майці на кухні", i.original)
+        assertEquals("SAFE", i.mode)
+        assertFalse(i.unchanged)
+        assertEquals(3, i.referenceCount)
+        assertEquals("Обличчя", PromptInspection.label("FACE"))
+        // Nothing changed: shown as "Запит надіслано без змін" instead of two copies.
+        val same = PromptInspection.from(JSONObject().put("rawRequest", "a red fox").put("prompt", "a red fox"), null)!!
+        assertTrue(same.unchanged)
+        assertNull(PromptInspection.from(JSONObject(), null))
+        // Never binary: the inspector only reads prompt text fields.
+        assertFalse(i.final.contains("base64"))
+    }
+
+    // ---- What's new ----
+
+    @Test
+    fun releaseNotesAreSplitByVersionHeading() {
+        val notes = ReleaseNotes.parse("# FlaK 0.9.0 Dev 8\n\nСтатус: DEV.\n\n- **Про FlaK**: версія\n- `Діагностика`\n\n# FlaK 0.9.0 Dev 7\n\n- старе\n")
+        assertEquals(listOf("FlaK 0.9.0 Dev 8", "FlaK 0.9.0 Dev 7"), notes.map { it.title })
+        assertEquals(listOf("Про FlaK: версія", "Діагностика"), notes[0].items)
+        assertEquals("старе", ReleaseNotes.forVersion(notes, "flak 0.9.0 dev 7")!!.items.single())
+    }
+
+    @Test
+    fun everyReleaseHasNotesAndAChangelogEntryForItsVersion() {
+        val props = java.util.Properties().apply { java.io.File("../version.properties").inputStream().use { load(it) } }
+        val name = "${props.getProperty("VERSION")}-${props.getProperty("RELEASE_STATUS").lowercase()}.${props.getProperty("PRERELEASE")}"
+        val display = "FlaK ${props.getProperty("VERSION")} Dev ${props.getProperty("PRERELEASE")}"
+        assertEquals(BuildConfig.VERSION_NAME, name)
+        assertNotNull("RELEASE_NOTES.md has \"# $display\"", ReleaseNotes.forVersion(ReleaseNotes.parse(java.io.File("../RELEASE_NOTES.md").readText()), display))
+        assertTrue("CHANGELOG.md has \"## [$name]\"", java.io.File("../CHANGELOG.md").readText().contains("## [$name]"))
+    }
+}

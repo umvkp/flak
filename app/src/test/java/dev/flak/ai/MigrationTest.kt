@@ -1,0 +1,157 @@
+package dev.flak.ai
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.flak.ai.data.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** Real schema migrations (exported Room schemas), executed on the JVM with Robolectric. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [36])
+class MigrationTest {
+    @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), LumaDatabase::class.java)
+
+    @Test
+    fun migrateFromVersion4KeepsDataAndBuildsSearchIndex() {
+        helper.createDatabase("m4", 4).apply {
+            execSQL("INSERT INTO Conversation(id,title,projectId,agentId,pinned,draft,draftAttachments,updated) VALUES('c','Old chat',NULL,NULL,0,'','[]',1)")
+            execSQL("INSERT INTO Message(id,conversationId,role,text,images,status,diagnostics,created) VALUES('m','c','user','Привіт світ','[]','Completed','',2)")
+            execSQL("INSERT INTO Project(id,name,description,instructions,archived,textModel,imageModel) VALUES('p','P','','',0,'','')")
+            execSQL("INSERT INTO Document(id,projectId,name,text) VALUES('d','p','notes.md','content')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m4", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT text, model, meta FROM Message WHERE id='m'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Привіт світ", it.getString(0))
+            assertEquals("", it.getString(1))
+            assertEquals("{}", it.getString(2))
+        }
+        db.query("SELECT Message.id FROM Message JOIN message_fts ON Message.rowid = message_fts.rowid WHERE message_fts MATCH 'світ*'").use { assertEquals(1, it.count) }
+        db.query("SELECT source FROM Document WHERE id='d'").use {
+            it.moveToFirst()
+            assertEquals("notes.md", it.getString(0))
+        }
+    }
+
+    @Test
+    fun migrateFrom5DerivesConversationTypesAndKeepsHistory() {
+        helper.createDatabase("m5", 5).apply {
+            execSQL("INSERT INTO Project(id,name,description,instructions,archived,textModel,imageModel,icon,color,researchModel,memory,memoryEnabled,created) VALUES('p','P','','',0,'','','','','','',0,0)")
+            execSQL("INSERT INTO Agent(id,name,instruction,model,projectId,maxSteps,tools,fallbackModel,parameters,avatar,description,memory,config) VALUES('a','A','be A','','p',5,'','','{}','','','','{}')")
+            execSQL("INSERT INTO Conversation(id,title,projectId,agentId,pinned,draft,draftAttachments,updated) VALUES('main','M',NULL,NULL,0,'','[]',1)")
+            execSQL("INSERT INTO Conversation(id,title,projectId,agentId,pinned,draft,draftAttachments,updated) VALUES('proj','P',  'p',NULL,1,'','[]',2)")
+            execSQL("INSERT INTO Conversation(id,title,projectId,agentId,pinned,draft,draftAttachments,updated) VALUES('agent','A','p','a',0,'','[]',3)")
+            // Dangling agent reference (agent deleted in an old build) must not stay AGENT.
+            execSQL("INSERT INTO Conversation(id,title,projectId,agentId,pinned,draft,draftAttachments,updated) VALUES('ghost','G',NULL,'gone',0,'','[]',4)")
+            listOf("main", "proj", "agent", "ghost").forEachIndexed { i, c ->
+                execSQL("INSERT INTO Message(id,conversationId,role,text,images,status,diagnostics,created,model,provider,meta) VALUES('m$i','$c','user','hello $c','[]','Completed','',$i,'','','{}')")
+            }
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m5", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        val types =
+            db.query("SELECT id, type, ownerId, projectId, pinned FROM Conversation").use { c ->
+                buildMap { while (c.moveToNext()) put(c.getString(0), listOf(c.getString(1), c.getString(2), c.getString(3), c.getInt(4).toString())) }
+            }
+        assertEquals(listOf("MAIN", null, null, "0"), types["main"])
+        assertEquals(listOf("PROJECT", "p", "p", "1"), types["proj"])
+        assertEquals(listOf("AGENT", "a", "p", "0"), types["agent"])
+        assertEquals("MAIN", types["ghost"]!![0])
+        assertNull(types["ghost"]!![1])
+        db.query("SELECT COUNT(*) FROM Message").use { it.moveToFirst(); assertEquals(4, it.getInt(0)) }
+        db.query("SELECT sections, memoryMode FROM Agent WHERE id='a'").use {
+            assertTrue(it.moveToFirst())
+            assertNotNull(it.getString(0))
+            assertNotNull(it.getString(1))
+        }
+        // New tables exist and are usable.
+        db.execSQL("INSERT INTO Character(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,photoQuality,visualIdentity,quality,fictionMode,created,updated) VALUES('c','C','','',NULL,'','{}','simple',1,0,'','{}','','','AUTOMATIC',1,'NORMAL','{}','OFF','{}','BALANCED','{}','{}','realistic',0,0)")
+        db.execSQL("INSERT INTO MemoryRecord(id,ownerType,ownerId,type,certainty,content,importance,pinned,status,created,updated,lastUsed) VALUES('r','CHARACTER','c','LONG_TERM','CONFIRMED','likes tea',3,0,'ACTIVE',0,0,0)")
+        db.query("SELECT MemoryRecord.id FROM MemoryRecord JOIN memory_fts ON MemoryRecord.rowid = memory_fts.rowid WHERE memory_fts MATCH 'tea'").use { assertEquals(1, it.count) }
+    }
+
+    @Test
+    fun migrateAllTheWayFromVersion1() {
+        helper.createDatabase("m1", 1).apply {
+            execSQL("INSERT INTO Conversation(id,title,projectId,agentId,pinned,draft,updated) VALUES('c','t',NULL,NULL,0,'',1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m1", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT draftAttachments FROM Conversation WHERE id='c'").use {
+            it.moveToFirst()
+            assertEquals("[]", it.getString(0))
+        }
+    }
+
+    @Test
+    fun migrateFrom6AddsResearchGraphAndConversationVisualState() {
+        helper.createDatabase("m6", 6).apply {
+            execSQL("INSERT INTO Conversation(id,title,type,ownerId,projectId,pinned,draft,draftAttachments,updated) VALUES('c','Chat','MAIN',NULL,NULL,0,'','[]',1)")
+            execSQL("INSERT INTO Message(id,conversationId,role,text,images,status,diagnostics,created) VALUES('m','c','user','намалюй кота','[]','Completed','',2)")
+            execSQL("INSERT INTO Research(id,question,plan,state,progress,report,sources,providerId,model,maxSources,timeoutMinutes) VALUES('r','Q?','[]','Completed','','Report','[]','or','m',10,30)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m6", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT report, config, checkpoint, conversationId FROM Research WHERE id='r'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Report", it.getString(0))
+            assertEquals("{}", it.getString(1))
+            assertEquals("{}", it.getString(2))
+            assertTrue(it.isNull(3))
+        }
+        db.query("SELECT text FROM Message WHERE id='m'").use { assertTrue(it.moveToFirst()); assertEquals("намалюй кота", it.getString(0)) }
+        // New conversation-scoped visual tables work and cascade with their chat.
+        db.execSQL("INSERT INTO VisualState(conversationId,updated) VALUES('c',1)")
+        db.execSQL("INSERT INTO VisualSnapshot(id,conversationId,messageId,intent,promptVersion,created) VALUES('s','c','m','GENERATE_IMAGE',1,1)")
+        db.query("SELECT context, scene, activeImage FROM VisualState WHERE conversationId='c'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("{}", it.getString(0))
+            assertEquals("{}", it.getString(1))
+            assertEquals("", it.getString(2))
+        }
+        db.execSQL("PRAGMA foreign_keys=ON")
+        db.execSQL("DELETE FROM Conversation WHERE id='c'")
+        db.query("SELECT COUNT(*) FROM VisualState").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM VisualSnapshot").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test
+    fun migrateFrom9KeepsPinnedOrderAndTurnsRolesIntoTagsAndOrder() {
+        helper.createDatabase("m9", 9).apply {
+            execSQL("INSERT INTO Conversation(id,title,type,pinned,draft,updated) VALUES('a','A','MAIN',1,'',10)")
+            execSQL("INSERT INTO Conversation(id,title,type,pinned,draft,updated) VALUES('b','B','MAIN',1,'',20)")
+            execSQL("INSERT INTO Conversation(id,title,type,pinned,draft,updated) VALUES('c','C','MAIN',0,'',30)")
+            execSQL(
+                "INSERT INTO Character(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,photoQuality,visualIdentity,quality,fictionMode,created,updated) " +
+                    "VALUES('mira','Міра','','',NULL,'','{}','APPEND',1,0,'','{}','','','MANUAL',0,'OFF','{}','OFF','{}','BALANCED','{}','{}','OFF',0,0)"
+            )
+            execSQL("INSERT INTO CharacterReference(id,characterId,path,mime,role,created) VALUES('r1','mira','/x/1.png','image/png','OUTFIT',1)")
+            execSQL("INSERT INTO CharacterReference(id,characterId,path,mime,role,created) VALUES('r2','mira','/x/2.png','image/png','PRIMARY',2)")
+            execSQL("INSERT INTO CharacterReference(id,characterId,path,mime,role,created) VALUES('r3','mira','/x/3.txt','text/plain','DOCUMENT',3)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m9", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT id, pinnedAt, incognito, chatConfig FROM Conversation ORDER BY id").use { c ->
+            val rows = buildList { while (c.moveToNext()) add(listOf(c.getString(0), c.getLong(1).toString(), c.getInt(2).toString(), c.getString(3))) }
+            assertEquals(listOf(listOf("a", "10", "0", "{}"), listOf("b", "20", "0", "{}"), listOf("c", "0", "0", "{}")), rows)
+        }
+        db.query("SELECT id, tags, enabled, sortOrder, inDefaultSet, notes FROM CharacterReference ORDER BY sortOrder").use { c ->
+            val rows = buildList { while (c.moveToNext()) add(listOf(c.getString(0), c.getString(1), c.getInt(2).toString(), c.getInt(3).toString(), c.getInt(4).toString(), c.getString(5))) }
+            // The old primary photo comes first and keeps face + hair; the rest keep their creation order.
+            assertEquals(
+                listOf(
+                    listOf("r2", "[\"FACE\",\"HAIR\"]", "1", "0", "1", ""),
+                    listOf("r1", "[\"OUTFIT\"]", "1", "1", "1", ""),
+                    listOf("r3", "[]", "1", "2", "1", ""),
+                ),
+                rows,
+            )
+        }
+    }
+}

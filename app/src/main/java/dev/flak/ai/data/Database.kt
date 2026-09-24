@@ -1,0 +1,767 @@
+package dev.flak.ai.data
+
+import androidx.room.*
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+fun uid() = UUID.randomUUID().toString()
+
+@Entity
+data class ProviderEntity(
+    @PrimaryKey val id: String = uid(),
+    val name: String,
+    val baseUrl: String,
+    val protocol: String = "OPENAI",
+    val modelsPath: String = "models",
+    val chatPath: String = "chat/completions",
+    val imagePath: String = "images/generations",
+    val organization: String = "",
+    val project: String = "",
+)
+
+@Entity(indices = [Index("projectId"), Index("updated"), Index(value = ["type", "ownerId"])])
+data class Conversation(
+    @PrimaryKey val id: String = uid(),
+    val title: String = "Новий чат",
+    /** [ConversationType] name; with [ownerId] this is the only source of conversation identity. */
+    @ColumnInfo(defaultValue = "'MAIN'") val type: String = ConversationType.MAIN.name,
+    /** MAIN → null, PROJECT → projectId, AGENT → agentId, CHARACTER → characterId. */
+    val ownerId: String? = null,
+    /** Workspace container (grouping and knowledge scope); equals ownerId for PROJECT chats. */
+    val projectId: String? = null,
+    val pinned: Boolean = false,
+    val draft: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val draftAttachments: String = "[]",
+    val updated: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val created: Long = System.currentTimeMillis(),
+    /** Conversation-level model override ("providerId|modelId"), highest precedence. */
+    @ColumnInfo(defaultValue = "''") val modelOverride: String = "",
+    /** JSON: context strategy/limit overrides for this conversation. */
+    @ColumnInfo(defaultValue = "'{}'") val contextConfig: String = "{}",
+    /** JSON: memory overrides for this conversation (e.g. {"mode":"OFF"}). */
+    @ColumnInfo(defaultValue = "'{}'") val memoryConfig: String = "{}",
+    /** Bumped when owner instructions change, recorded on each answer for debugging. */
+    @ColumnInfo(defaultValue = "0") val systemContextVersion: Int = 0,
+    /** When the chat was pinned; pinned chats keep this order (activity never reorders them). */
+    @ColumnInfo(defaultValue = "0") val pinnedAt: Long = 0,
+    /**
+     * Temporary chat: hidden from history, search and backups, writes no long-term memory and is
+     * deleted with its files when the session ends (closing it, or the next app start).
+     */
+    @ColumnInfo(defaultValue = "0") val incognito: Boolean = false,
+    /** JSON [ChatConfig]: this chat's own settings; absent keys follow the global defaults. */
+    @ColumnInfo(defaultValue = "'{}'") val chatConfig: String = "{}",
+) {
+    val kind
+        get() = ConversationType.of(type)
+
+    /** Legacy accessor used by agent-aware code paths; derived, never stored separately. */
+    val agentId
+        get() = if (kind == ConversationType.AGENT) ownerId else null
+
+    val characterId
+        get() = if (kind == ConversationType.CHARACTER) ownerId else null
+
+    companion object {
+        fun main() = Conversation()
+
+        fun project(projectId: String) = Conversation(type = ConversationType.PROJECT.name, ownerId = projectId, projectId = projectId)
+
+        fun agent(agent: Agent) = Conversation(type = ConversationType.AGENT.name, ownerId = agent.id, projectId = agent.projectId, title = agent.name)
+
+        fun character(character: Character) =
+            Conversation(type = ConversationType.CHARACTER.name, ownerId = character.id, projectId = character.projectId, title = character.name)
+    }
+}
+
+@Entity(
+    indices = [Index("conversationId")],
+    foreignKeys =
+        [
+            ForeignKey(
+                entity = Conversation::class,
+                parentColumns = ["id"],
+                childColumns = ["conversationId"],
+                onDelete = ForeignKey.CASCADE,
+            )
+        ],
+)
+data class Message(
+    @PrimaryKey val id: String = uid(),
+    val conversationId: String,
+    val role: String,
+    val text: String = "",
+    val images: String = "[]",
+    val status: String = "Completed",
+    val diagnostics: String = "",
+    val created: Long = System.currentTimeMillis(),
+    /** Provider display name and model id that produced an assistant message. */
+    @ColumnInfo(defaultValue = "''") val model: String = "",
+    @ColumnInfo(defaultValue = "''") val provider: String = "",
+    /** JSON: usage, ttftMs, latencyMs, finishReason, citations, errorKind, reasoning (bool only). */
+    @ColumnInfo(defaultValue = "'{}'") val meta: String = "{}",
+)
+
+/** External-content FTS index kept in sync by Room triggers; originals stay in Message. */
+@Fts4(contentEntity = Message::class)
+@Entity(tableName = "message_fts")
+data class MessageFts(val text: String)
+
+@Entity
+data class Project(
+    @PrimaryKey val id: String = uid(),
+    val name: String,
+    val description: String = "",
+    val instructions: String = "",
+    val archived: Boolean = false,
+    val textModel: String = "",
+    val imageModel: String = "",
+    @ColumnInfo(defaultValue = "''") val icon: String = "",
+    @ColumnInfo(defaultValue = "0") val color: Long = 0,
+    @ColumnInfo(defaultValue = "''") val researchModel: String = "",
+    /** Optional persistent notes the user curates; added to context when memoryEnabled. */
+    @ColumnInfo(defaultValue = "''") val memory: String = "",
+    @ColumnInfo(defaultValue = "0") val memoryEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val created: Long = System.currentTimeMillis(),
+)
+
+@Entity(indices = [Index("projectId")])
+data class Agent(
+    @PrimaryKey val id: String = uid(),
+    val name: String,
+    val instruction: String,
+    val model: String = "",
+    val projectId: String? = null,
+    val maxSteps: Int = 20,
+    val tools: String = "project_search,calculator",
+    @ColumnInfo(defaultValue = "''") val fallbackModel: String = "",
+    @ColumnInfo(defaultValue = "'{}'") val parameters: String = "{}",
+    @ColumnInfo(defaultValue = "''") val avatar: String = "",
+    @ColumnInfo(defaultValue = "''") val description: String = "",
+    /** conversation | project | none: which stored context the agent may reuse. */
+    @ColumnInfo(defaultValue = "'conversation'") val memory: String = "conversation",
+    /** JSON: http connector base URL, structured output schema, reasoning config. */
+    @ColumnInfo(defaultValue = "'{}'") val config: String = "{}",
+    /** Structured instruction sections JSON {IDENTITY, ROLE, GOAL, …}; compiled in fixed order. */
+    @ColumnInfo(defaultValue = "'{}'") val sections: String = "{}",
+    /** OFF | AUTOMATIC | MANUAL: long-term memory for this agent. */
+    @ColumnInfo(defaultValue = "'MANUAL'") val memoryMode: String = "MANUAL",
+    @ColumnInfo(defaultValue = "1") val instructionVersion: Int = 1,
+    @ColumnInfo(defaultValue = "0") val updated: Long = System.currentTimeMillis(),
+)
+
+@Entity(primaryKeys = ["providerId", "id"])
+data class ModelEntity(
+    val providerId: String,
+    val id: String,
+    val name: String,
+    val raw: String,
+    val image: Boolean = false,
+    val favorite: Boolean = false,
+    val lastUsed: Long = 0,
+)
+
+@Entity(indices = [Index("projectId")])
+data class Document(
+    @PrimaryKey val id: String = uid(),
+    val projectId: String,
+    val name: String,
+    val text: String,
+    @ColumnInfo(defaultValue = "''") val source: String = "",
+    @ColumnInfo(defaultValue = "0") val chunk: Int = 0,
+    /** Base64 little-endian float32 vector; null when no embedding model was configured. */
+    val embedding: String? = null,
+    @ColumnInfo(defaultValue = "''") val embeddingModel: String = "",
+)
+
+@Fts4
+@Entity(tableName = "document_fts")
+data class DocumentFts(
+    val documentId: String,
+    val projectId: String,
+    val name: String,
+    val text: String,
+)
+
+@Entity(indices = [Index("conversationId"), Index("created"), Index("projectId")])
+data class Usage(
+    @PrimaryKey val id: String = uid(),
+    val conversationId: String,
+    val provider: String,
+    val model: String,
+    val raw: String,
+    val latencyMs: Long,
+    val created: Long = System.currentTimeMillis(),
+    val projectId: String? = null,
+    @ColumnInfo(defaultValue = "0") val ttftMs: Long = 0,
+    /** chat | image | research | embedding | summary */
+    @ColumnInfo(defaultValue = "'chat'") val kind: String = "chat",
+)
+
+@Entity(indices = [Index("projectId")])
+data class Research(
+    @PrimaryKey val id: String = uid(),
+    val question: String,
+    val plan: String = "",
+    val state: String = "Draft",
+    val progress: String = "",
+    val report: String = "",
+    val sources: String = "[]",
+    val providerId: String,
+    val model: String,
+    val maxSources: Int = 12,
+    val timeoutMinutes: Int = 15,
+    @ColumnInfo(defaultValue = "''") val findings: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val completedQueries: String = "[]",
+    @ColumnInfo(defaultValue = "6") val maxSteps: Int = 6,
+    @ColumnInfo(defaultValue = "32000") val tokenBudget: Int = 32000,
+    val projectId: String? = null,
+    @ColumnInfo(defaultValue = "0") val created: Long = System.currentTimeMillis(),
+    /** ResearchConfig JSON (depth, limits, sources, instructions, models). */
+    @ColumnInfo(defaultValue = "'{}'") val config: String = "{}",
+    /** Resumable engine state: phase, wave, attempted tasks, gains, pending instructions. */
+    @ColumnInfo(defaultValue = "'{}'") val checkpoint: String = "{}",
+    /** Short answer; [report] is the full report. */
+    @ColumnInfo(defaultValue = "''") val summary: String = "",
+    @ColumnInfo(defaultValue = "''") val stopReason: String = "",
+    /** Token/cost usage per role JSON. */
+    @ColumnInfo(defaultValue = "'{}'") val usage: String = "{}",
+    val parentId: String? = null,
+    val conversationId: String? = null,
+    @ColumnInfo(defaultValue = "0") val updated: Long = System.currentTimeMillis(),
+)
+
+@Entity(indices = [Index("created")])
+data class GeneratedImage(
+    @PrimaryKey val id: String = uid(),
+    val path: String,
+    val prompt: String,
+    val model: String,
+    val metadata: String,
+    val created: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'{}'") val parameters: String = "{}",
+    @ColumnInfo(defaultValue = "''") val providerId: String = "",
+    @ColumnInfo(defaultValue = "'image/png'") val mime: String = "image/png",
+    @ColumnInfo(defaultValue = "0") val width: Int = 0,
+    @ColumnInfo(defaultValue = "0") val height: Int = 0,
+    @ColumnInfo(defaultValue = "'[]'") val references: String = "[]",
+)
+
+@Dao
+interface LumaDao {
+    @Query("SELECT * FROM ProviderEntity") fun providers(): Flow<List<ProviderEntity>>
+
+    @Query("SELECT * FROM ProviderEntity WHERE id=:id")
+    suspend fun provider(id: String): ProviderEntity?
+
+    @Upsert suspend fun save(value: ProviderEntity)
+
+    @Query("SELECT * FROM Conversation ORDER BY pinned DESC, pinnedAt DESC, updated DESC")
+    fun conversations(): Flow<List<Conversation>>
+
+    @Query("SELECT * FROM Conversation WHERE incognito = 1") suspend fun incognitoConversations(): List<Conversation>
+
+    @Query("SELECT * FROM Conversation WHERE id=:id")
+    suspend fun conversation(id: String): Conversation?
+
+    @Upsert suspend fun save(value: Conversation)
+
+    @Query("UPDATE Conversation SET draft=:draft WHERE id=:id")
+    suspend fun draft(id: String, draft: String)
+
+    @Query("UPDATE Conversation SET draftAttachments=:attachments WHERE id=:id")
+    suspend fun draftAttachments(id: String, attachments: String)
+
+    @Query("UPDATE ModelEntity SET lastUsed=:time WHERE providerId=:provider AND id=:id")
+    suspend fun touchModel(provider: String, id: String, time: Long)
+
+    @Query("DELETE FROM ModelEntity WHERE providerId=:provider")
+    suspend fun clearCatalog(provider: String)
+
+    @Transaction
+    suspend fun replaceCatalog(provider: String, models: List<ModelEntity>) {
+        clearCatalog(provider)
+        saveModels(models)
+    }
+
+    @Delete suspend fun delete(value: Conversation)
+
+    @Query("SELECT * FROM Message WHERE conversationId=:id ORDER BY created, rowid")
+    fun messages(id: String): Flow<List<Message>>
+
+    @Query("SELECT * FROM Message WHERE conversationId=:id ORDER BY created, rowid")
+    suspend fun history(id: String): List<Message>
+
+    @Upsert suspend fun save(value: Message)
+
+    @Query(
+        "UPDATE Message SET status='Cancelled' WHERE status IN ('Streaming','Connecting','Preparing','ToolCall','Thinking') AND created < :before"
+    )
+    suspend fun recoverStreams(before: Long = System.currentTimeMillis())
+
+    @Query("UPDATE Conversation SET updated=:time WHERE id=:id")
+    suspend fun touchConversation(id: String, time: Long)
+
+    @Query("SELECT * FROM Message WHERE id=:id") suspend fun message(id: String): Message?
+
+    @Delete suspend fun delete(value: Message)
+
+    @Query("DELETE FROM Message WHERE conversationId=:conversationId AND created>=:from")
+    suspend fun deleteFrom(conversationId: String, from: Long)
+
+    @Query(
+        "SELECT Message.* FROM Message JOIN message_fts ON Message.rowid = message_fts.rowid WHERE message_fts MATCH :query AND Message.conversationId NOT IN (SELECT id FROM Conversation WHERE incognito = 1) ORDER BY Message.created DESC LIMIT 100"
+    )
+    suspend fun searchMessages(query: String): List<Message>
+
+    @Query("SELECT * FROM Document WHERE projectId=:projectId AND embedding IS NOT NULL AND embeddingModel=:model")
+    suspend fun embeddedDocuments(projectId: String, model: String): List<Document>
+
+    @Query("UPDATE Document SET embedding=:vector, embeddingModel=:model WHERE id=:id")
+    suspend fun saveEmbedding(id: String, vector: String, model: String)
+
+    @Query("SELECT * FROM Research WHERE projectId=:projectId ORDER BY rowid DESC")
+    fun projectResearch(projectId: String): Flow<List<Research>>
+
+    @Delete suspend fun delete(value: Research)
+
+    @Delete suspend fun delete(value: GeneratedImage)
+
+    @Query("DELETE FROM GeneratedImage WHERE path IN (:paths)") suspend fun deleteImagesAt(paths: List<String>)
+
+    @Query("DELETE FROM Usage WHERE conversationId=:id") suspend fun deleteUsageFor(id: String)
+
+    @Query("DELETE FROM Research WHERE conversationId=:id") suspend fun deleteResearchFor(id: String)
+
+    @Query("SELECT * FROM GeneratedImage WHERE id=:id") suspend fun image(id: String): GeneratedImage?
+
+    @Query("SELECT * FROM Conversation WHERE projectId=:id AND incognito = 0 ORDER BY pinned DESC, pinnedAt DESC, updated DESC")
+    fun projectChats(id: String): Flow<List<Conversation>>
+
+    @Query("SELECT * FROM Agent WHERE projectId=:id ORDER BY name") fun projectAgentsFlow(id: String): Flow<List<Agent>>
+
+    @Query("DELETE FROM ProviderEntity WHERE id=:id") suspend fun deleteProvider(id: String)
+
+    @Query("SELECT COUNT(*) FROM Message") suspend fun messageCount(): Int
+
+    @Query("SELECT * FROM Project ORDER BY name") fun projects(): Flow<List<Project>>
+
+    @Query("SELECT * FROM Project WHERE id=:id") suspend fun project(id: String): Project?
+
+    @Query("SELECT * FROM Conversation WHERE projectId=:id ORDER BY updated")
+    suspend fun projectConversations(id: String): List<Conversation>
+
+    @Query("SELECT * FROM Agent WHERE projectId=:id")
+    suspend fun projectAgents(id: String): List<Agent>
+
+    @Query("SELECT * FROM Document WHERE projectId=:id")
+    suspend fun projectDocuments(id: String): List<Document>
+
+    @Query("DELETE FROM Usage WHERE conversationId=:id") suspend fun deleteUsage(id: String)
+
+    /** Keeps an agent's conversations as ordinary chats (explicit type change, no nullable heuristics). */
+    @Query("UPDATE Conversation SET type='MAIN', ownerId=NULL WHERE type='AGENT' AND ownerId=:id")
+    suspend fun detachAgent(id: String)
+
+    @Query("UPDATE Conversation SET type='MAIN', ownerId=NULL, projectId=NULL WHERE type='CHARACTER' AND ownerId=:id")
+    suspend fun detachCharacter(id: String)
+
+    @Query("SELECT * FROM Conversation WHERE type=:type AND ownerId=:owner AND incognito = 0 ORDER BY pinned DESC, pinnedAt DESC, updated DESC")
+    fun ownerChats(type: String, owner: String): Flow<List<Conversation>>
+
+    @Query("SELECT * FROM Conversation WHERE type=:type AND ownerId=:owner")
+    suspend fun ownerConversations(type: String, owner: String): List<Conversation>
+
+    /** Newest [limit] messages in chronological order: bounded work for very long chats. */
+    @Query("SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq")
+    fun recentMessages(id: String, limit: Int): Flow<List<Message>>
+
+    @Query("SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq")
+    suspend fun recentHistory(id: String, limit: Int): List<Message>
+
+    @Query("SELECT COUNT(*) FROM Message WHERE conversationId=:id") suspend fun count(id: String): Int
+
+    @Query("DELETE FROM document_fts WHERE projectId=:id") suspend fun deleteProjectFts(id: String)
+
+    @Query("DELETE FROM Document WHERE projectId=:id")
+    suspend fun deleteProjectDocuments(id: String)
+
+    @Query("DELETE FROM document_fts WHERE documentId=:id")
+    suspend fun deleteDocumentFts(id: String)
+
+    @Delete suspend fun deleteDocument(document: Document)
+
+    @Upsert suspend fun save(value: Project)
+
+    @Delete suspend fun delete(value: Project)
+
+    @Query("SELECT * FROM Agent ORDER BY name") fun agents(): Flow<List<Agent>>
+
+    @Query("SELECT * FROM Agent WHERE id=:id") suspend fun agent(id: String): Agent?
+
+    @Upsert suspend fun save(value: Agent)
+
+    @Delete suspend fun delete(value: Agent)
+
+    @Query("SELECT * FROM ModelEntity ORDER BY favorite DESC, lastUsed DESC, name")
+    fun models(): Flow<List<ModelEntity>>
+
+    @Upsert suspend fun saveModels(value: List<ModelEntity>)
+
+    @Query("SELECT * FROM ModelEntity WHERE providerId=:providerId")
+    suspend fun catalog(providerId: String): List<ModelEntity>
+
+    @Query("UPDATE ModelEntity SET favorite=:favorite WHERE providerId=:provider AND id=:id")
+    suspend fun favorite(provider: String, id: String, favorite: Boolean)
+
+    @Query("SELECT * FROM Document WHERE projectId=:projectId")
+    fun documents(projectId: String): Flow<List<Document>>
+
+    @Insert suspend fun insert(value: Document)
+
+    @Insert suspend fun insert(value: DocumentFts)
+
+    @Transaction
+    suspend fun saveDocument(value: Document) {
+        insert(value)
+        insert(DocumentFts(value.id, value.projectId, value.name, value.text))
+    }
+
+    @Query(
+        "SELECT * FROM document_fts WHERE document_fts MATCH :query AND projectId=:project LIMIT 8"
+    )
+    suspend fun retrieve(query: String, project: String): List<DocumentFts>
+
+    @Query("SELECT * FROM Message WHERE text LIKE '%' || :query || '%' AND conversationId NOT IN (SELECT id FROM Conversation WHERE incognito = 1) LIMIT 100")
+    suspend fun search(query: String): List<Message>
+
+    @Query(
+        "SELECT * FROM Document WHERE name LIKE '%' || :query || '%' OR text LIKE '%' || :query || '%' LIMIT 100"
+    )
+    suspend fun searchDocuments(query: String): List<Document>
+
+    @Insert suspend fun save(value: Usage)
+
+    @Query("SELECT * FROM Usage ORDER BY created DESC") fun usage(): Flow<List<Usage>>
+
+    @Upsert suspend fun save(value: Research)
+
+    @Query("SELECT * FROM Research ORDER BY rowid DESC") fun research(): Flow<List<Research>>
+
+    @Query("SELECT * FROM Research WHERE id=:id") fun researchFlow(id: String): Flow<Research?>
+
+    @Query("SELECT * FROM Research WHERE id=:id") suspend fun research(id: String): Research?
+
+    /** Rows a previous process left mid-run (see [ResearchStatus.active]); checked against WorkManager's own truth on cold start. */
+    @Query("SELECT * FROM Research WHERE state IN ('PLANNING','SEARCHING','READING','ANALYZING','VERIFYING','SYNTHESIZING','VALIDATING')")
+    suspend fun activeResearch(): List<Research>
+
+    @Insert suspend fun save(value: GeneratedImage)
+
+    /** The gallery; images made in a temporary chat are not part of it. */
+    @Query("SELECT * FROM GeneratedImage WHERE metadata NOT LIKE '%\"incognito\":true%' ORDER BY created DESC")
+    fun images(): Flow<List<GeneratedImage>>
+}
+
+const val LATEST_VERSION = 10
+
+@Database(
+    entities =
+        [
+            ProviderEntity::class,
+            Conversation::class,
+            Message::class,
+            Project::class,
+            Agent::class,
+            ModelEntity::class,
+            Document::class,
+            DocumentFts::class,
+            MessageFts::class,
+            Usage::class,
+            Research::class,
+            GeneratedImage::class,
+            Character::class,
+            CharacterState::class,
+            MemoryRecord::class,
+            MemoryFts::class,
+            OpenLoop::class,
+            CharacterReference::class,
+            CharacterPhoto::class,
+            AgentRun::class,
+            AgentRunStep::class,
+            dev.flak.ai.domain.research.ResearchQuery::class,
+            dev.flak.ai.domain.research.ResearchSource::class,
+            dev.flak.ai.domain.research.ResearchChunk::class,
+            dev.flak.ai.domain.research.ResearchClaim::class,
+            dev.flak.ai.domain.research.ResearchEvidence::class,
+            dev.flak.ai.domain.research.ResearchContradiction::class,
+            dev.flak.ai.domain.research.ResearchCitation::class,
+            VisualState::class,
+            VisualSnapshot::class,
+            GenerationJob::class,
+        ],
+    version = LATEST_VERSION,
+    exportSchema = true,
+)
+abstract class LumaDatabase : RoomDatabase() {
+    abstract fun dao(): LumaDao
+
+    abstract fun characters(): CharacterDao
+
+    abstract fun memory(): MemoryDao
+
+    abstract fun runs(): RunDao
+
+    abstract fun research(): dev.flak.ai.domain.research.ResearchDao
+
+    abstract fun visual(): VisualDao
+
+    abstract fun jobs(): GenerationJobDao
+}
+
+val MIGRATION_1_2 =
+    object : androidx.room.migration.Migration(1, 2) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE Conversation ADD COLUMN draftAttachments TEXT NOT NULL DEFAULT '[]'"
+            )
+        }
+    }
+
+val MIGRATION_2_3 =
+    object : androidx.room.migration.Migration(2, 3) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE Research ADD COLUMN findings TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "ALTER TABLE Research ADD COLUMN completedQueries TEXT NOT NULL DEFAULT '[]'"
+            )
+            db.execSQL("ALTER TABLE Research ADD COLUMN maxSteps INTEGER NOT NULL DEFAULT 6")
+            db.execSQL("ALTER TABLE Research ADD COLUMN tokenBudget INTEGER NOT NULL DEFAULT 32000")
+        }
+    }
+
+val MIGRATION_3_4 =
+    object : androidx.room.migration.Migration(3, 4) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE Agent ADD COLUMN fallbackModel TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE Agent ADD COLUMN parameters TEXT NOT NULL DEFAULT '{}'")
+        }
+    }
+
+val MIGRATION_4_5 =
+    object : androidx.room.migration.Migration(4, 5) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            listOf(
+                    "ALTER TABLE Message ADD COLUMN model TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Message ADD COLUMN provider TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Message ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'",
+                    "ALTER TABLE Project ADD COLUMN icon TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Project ADD COLUMN color INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE Project ADD COLUMN researchModel TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Project ADD COLUMN memory TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Project ADD COLUMN memoryEnabled INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE Project ADD COLUMN created INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE Agent ADD COLUMN avatar TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Agent ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Agent ADD COLUMN memory TEXT NOT NULL DEFAULT 'conversation'",
+                    "ALTER TABLE Agent ADD COLUMN config TEXT NOT NULL DEFAULT '{}'",
+                    "ALTER TABLE Document ADD COLUMN source TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Document ADD COLUMN chunk INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE Document ADD COLUMN embedding TEXT",
+                    "ALTER TABLE Document ADD COLUMN embeddingModel TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Usage ADD COLUMN projectId TEXT",
+                    "ALTER TABLE Usage ADD COLUMN ttftMs INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE Usage ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'",
+                    "ALTER TABLE Research ADD COLUMN projectId TEXT",
+                    "ALTER TABLE Research ADD COLUMN created INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE GeneratedImage ADD COLUMN parameters TEXT NOT NULL DEFAULT '{}'",
+                    "ALTER TABLE GeneratedImage ADD COLUMN providerId TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE GeneratedImage ADD COLUMN mime TEXT NOT NULL DEFAULT 'image/png'",
+                    "ALTER TABLE GeneratedImage ADD COLUMN width INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE GeneratedImage ADD COLUMN height INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE GeneratedImage ADD COLUMN `references` TEXT NOT NULL DEFAULT '[]'",
+                    "CREATE INDEX IF NOT EXISTS `index_Usage_created` ON `Usage` (`created`)",
+                    "CREATE INDEX IF NOT EXISTS `index_Usage_projectId` ON `Usage` (`projectId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_Research_projectId` ON `Research` (`projectId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_GeneratedImage_created` ON `GeneratedImage` (`created`)",
+                    // Existing project usage rows gain their project link from the conversation.
+                    "UPDATE Usage SET projectId = (SELECT projectId FROM Conversation WHERE Conversation.id = Usage.conversationId)",
+                    "UPDATE Document SET source = name",
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `message_fts` USING FTS4(`text` TEXT NOT NULL, content=`Message`)",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_message_fts_BEFORE_UPDATE BEFORE UPDATE ON `Message` BEGIN DELETE FROM `message_fts` WHERE `docid`=OLD.`rowid`; END",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_message_fts_BEFORE_DELETE BEFORE DELETE ON `Message` BEGIN DELETE FROM `message_fts` WHERE `docid`=OLD.`rowid`; END",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_message_fts_AFTER_UPDATE AFTER UPDATE ON `Message` BEGIN INSERT INTO `message_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_message_fts_AFTER_INSERT AFTER INSERT ON `Message` BEGIN INSERT INTO `message_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END",
+                    "INSERT INTO message_fts(message_fts) VALUES('rebuild')",
+                )
+                .forEach(db::execSQL)
+        }
+    }
+
+
+/**
+ * v6: conversations get an explicit type/owner (derived once from the legacy nullable columns),
+ * plus characters, state, memory, open loops, visual references, photo metadata and agent runs.
+ * The Conversation table is rebuilt; foreign keys are not enforced during Room migrations, and
+ * message rows keep their conversationId values, so history is preserved.
+ */
+val MIGRATION_5_6 =
+    object : androidx.room.migration.Migration(5, 6) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            listOf(
+                    "CREATE TABLE IF NOT EXISTS `Conversation_new` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL DEFAULT 'MAIN', `ownerId` TEXT, `projectId` TEXT, `pinned` INTEGER NOT NULL, `draft` TEXT NOT NULL, `draftAttachments` TEXT NOT NULL DEFAULT '[]', `updated` INTEGER NOT NULL, `created` INTEGER NOT NULL DEFAULT 0, `modelOverride` TEXT NOT NULL DEFAULT '', `contextConfig` TEXT NOT NULL DEFAULT '{}', `memoryConfig` TEXT NOT NULL DEFAULT '{}', `systemContextVersion` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+                    """INSERT INTO `Conversation_new` (id, title, type, ownerId, projectId, pinned, draft, draftAttachments, updated, created)
+                       SELECT c.id, c.title,
+                         CASE WHEN c.agentId IS NOT NULL AND EXISTS (SELECT 1 FROM Agent a WHERE a.id = c.agentId) THEN 'AGENT'
+                              WHEN c.projectId IS NOT NULL AND EXISTS (SELECT 1 FROM Project p WHERE p.id = c.projectId) THEN 'PROJECT'
+                              ELSE 'MAIN' END,
+                         CASE WHEN c.agentId IS NOT NULL AND EXISTS (SELECT 1 FROM Agent a WHERE a.id = c.agentId) THEN c.agentId
+                              WHEN c.projectId IS NOT NULL AND EXISTS (SELECT 1 FROM Project p WHERE p.id = c.projectId) THEN c.projectId
+                              ELSE NULL END,
+                         CASE WHEN c.projectId IS NOT NULL AND EXISTS (SELECT 1 FROM Project p WHERE p.id = c.projectId) THEN c.projectId ELSE NULL END,
+                         c.pinned, c.draft, c.draftAttachments, c.updated, c.updated
+                       FROM Conversation c""",
+                    "DROP TABLE Conversation",
+                    "ALTER TABLE Conversation_new RENAME TO Conversation",
+                    "CREATE INDEX IF NOT EXISTS `index_Conversation_projectId` ON `Conversation` (`projectId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_Conversation_updated` ON `Conversation` (`updated`)",
+                    "CREATE INDEX IF NOT EXISTS `index_Conversation_type_ownerId` ON `Conversation` (`type`, `ownerId`)",
+                    "ALTER TABLE Agent ADD COLUMN sections TEXT NOT NULL DEFAULT '{}'",
+                    "ALTER TABLE Agent ADD COLUMN memoryMode TEXT NOT NULL DEFAULT 'MANUAL'",
+                    "ALTER TABLE Agent ADD COLUMN instructionVersion INTEGER NOT NULL DEFAULT 1",
+                    "ALTER TABLE Agent ADD COLUMN updated INTEGER NOT NULL DEFAULT 0",
+                    "CREATE TABLE IF NOT EXISTS `Character` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `avatar` TEXT NOT NULL, `description` TEXT NOT NULL, `projectId` TEXT, `instructions` TEXT NOT NULL, `instructionSections` TEXT NOT NULL, `instructionMode` TEXT NOT NULL, `instructionVersion` INTEGER NOT NULL, `instructionsUpdated` INTEGER NOT NULL, `canon` TEXT NOT NULL, `profile` TEXT NOT NULL, `textModel` TEXT NOT NULL, `imageModel` TEXT NOT NULL, `memoryMode` TEXT NOT NULL, `relationshipEnabled` INTEGER NOT NULL, `autonomy` TEXT NOT NULL, `autonomyConfig` TEXT NOT NULL, `photoAutonomy` TEXT NOT NULL, `photoConfig` TEXT NOT NULL, `photoQuality` TEXT NOT NULL, `visualIdentity` TEXT NOT NULL, `quality` TEXT NOT NULL, `fictionMode` TEXT NOT NULL, `created` INTEGER NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                    "CREATE INDEX IF NOT EXISTS `index_Character_projectId` ON `Character` (`projectId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_Character_updated` ON `Character` (`updated`)",
+                    "CREATE TABLE IF NOT EXISTS `CharacterState` (`characterId` TEXT NOT NULL, `state` TEXT NOT NULL, `relationship` TEXT NOT NULL, `visualScene` TEXT NOT NULL, `lastUserMessageAt` INTEGER NOT NULL, `lastCharacterMessageAt` INTEGER NOT NULL, `lastInteractionAt` INTEGER NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`characterId`), FOREIGN KEY(`characterId`) REFERENCES `Character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE TABLE IF NOT EXISTS `MemoryRecord` (`id` TEXT NOT NULL, `ownerType` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `type` TEXT NOT NULL, `certainty` TEXT NOT NULL, `content` TEXT NOT NULL, `importance` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `status` TEXT NOT NULL, `sourceConversationId` TEXT, `sourceMessageId` TEXT, `created` INTEGER NOT NULL, `updated` INTEGER NOT NULL, `lastUsed` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                    "CREATE INDEX IF NOT EXISTS `index_MemoryRecord_ownerType_ownerId_status` ON `MemoryRecord` (`ownerType`, `ownerId`, `status`)",
+                    "CREATE INDEX IF NOT EXISTS `index_MemoryRecord_sourceConversationId` ON `MemoryRecord` (`sourceConversationId`)",
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `memory_fts` USING FTS4(`content` TEXT NOT NULL, content=`MemoryRecord`)",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_memory_fts_BEFORE_UPDATE BEFORE UPDATE ON `MemoryRecord` BEGIN DELETE FROM `memory_fts` WHERE `docid`=OLD.`rowid`; END",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_memory_fts_BEFORE_DELETE BEFORE DELETE ON `MemoryRecord` BEGIN DELETE FROM `memory_fts` WHERE `docid`=OLD.`rowid`; END",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_memory_fts_AFTER_UPDATE AFTER UPDATE ON `MemoryRecord` BEGIN INSERT INTO `memory_fts`(`docid`, `content`) VALUES (NEW.`rowid`, NEW.`content`); END",
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_memory_fts_AFTER_INSERT AFTER INSERT ON `MemoryRecord` BEGIN INSERT INTO `memory_fts`(`docid`, `content`) VALUES (NEW.`rowid`, NEW.`content`); END",
+                    "CREATE TABLE IF NOT EXISTS `OpenLoop` (`id` TEXT NOT NULL, `characterId` TEXT NOT NULL, `conversationId` TEXT, `type` TEXT NOT NULL, `summary` TEXT NOT NULL, `priority` INTEGER NOT NULL, `status` TEXT NOT NULL, `created` INTEGER NOT NULL, `lastMentioned` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                    "CREATE INDEX IF NOT EXISTS `index_OpenLoop_characterId_status` ON `OpenLoop` (`characterId`, `status`)",
+                    "CREATE INDEX IF NOT EXISTS `index_OpenLoop_conversationId` ON `OpenLoop` (`conversationId`)",
+                    "CREATE TABLE IF NOT EXISTS `CharacterReference` (`id` TEXT NOT NULL, `characterId` TEXT NOT NULL, `path` TEXT NOT NULL, `mime` TEXT NOT NULL, `role` TEXT NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`characterId`) REFERENCES `Character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_CharacterReference_characterId` ON `CharacterReference` (`characterId`)",
+                    "CREATE TABLE IF NOT EXISTS `CharacterPhoto` (`imageId` TEXT NOT NULL, `characterId` TEXT NOT NULL, `conversationId` TEXT, `photoType` TEXT NOT NULL, `scene` TEXT NOT NULL, `outfit` TEXT NOT NULL, `location` TEXT NOT NULL, `pose` TEXT NOT NULL, `camera` TEXT NOT NULL, `gaze` TEXT NOT NULL, `purpose` TEXT NOT NULL, `initiatedBy` TEXT NOT NULL, `promptVersion` INTEGER NOT NULL, `referenceIds` TEXT NOT NULL, `instructionVersion` INTEGER NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`imageId`))",
+                    "CREATE INDEX IF NOT EXISTS `index_CharacterPhoto_characterId_created` ON `CharacterPhoto` (`characterId`, `created`)",
+                    "CREATE INDEX IF NOT EXISTS `index_CharacterPhoto_conversationId` ON `CharacterPhoto` (`conversationId`)",
+                    "CREATE TABLE IF NOT EXISTS `AgentRun` (`id` TEXT NOT NULL, `agentId` TEXT, `conversationId` TEXT NOT NULL, `messageId` TEXT NOT NULL, `status` TEXT NOT NULL, `model` TEXT NOT NULL, `usage` TEXT NOT NULL, `cost` REAL, `started` INTEGER NOT NULL, `finished` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                    "CREATE INDEX IF NOT EXISTS `index_AgentRun_agentId` ON `AgentRun` (`agentId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_AgentRun_conversationId` ON `AgentRun` (`conversationId`)",
+                    "CREATE TABLE IF NOT EXISTS `AgentRunStep` (`id` TEXT NOT NULL, `runId` TEXT NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, `status` TEXT NOT NULL, `input` TEXT NOT NULL, `output` TEXT NOT NULL, `started` INTEGER NOT NULL, `finished` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`runId`) REFERENCES `AgentRun`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_AgentRunStep_runId` ON `AgentRunStep` (`runId`)",
+                )
+                .forEach(db::execSQL)
+        }
+    }
+
+/** Declared last: top-level properties initialise in file order. */
+/** v7: source-first research (queries, sources, chunks, claims, evidence, contradictions, citations). */
+val MIGRATION_6_7 =
+    object : androidx.room.migration.Migration(6, 7) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            listOf(
+                    "ALTER TABLE Research ADD COLUMN `config` TEXT NOT NULL DEFAULT '{}'",
+                    "ALTER TABLE Research ADD COLUMN `checkpoint` TEXT NOT NULL DEFAULT '{}'",
+                    "ALTER TABLE Research ADD COLUMN `summary` TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Research ADD COLUMN `stopReason` TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE Research ADD COLUMN `usage` TEXT NOT NULL DEFAULT '{}'",
+                    "ALTER TABLE Research ADD COLUMN `parentId` TEXT",
+                    "ALTER TABLE Research ADD COLUMN `conversationId` TEXT",
+                    "ALTER TABLE Research ADD COLUMN `updated` INTEGER NOT NULL DEFAULT 0",
+                    "CREATE TABLE IF NOT EXISTS `ResearchQuery` (`id` TEXT NOT NULL, `researchId` TEXT NOT NULL, `wave` INTEGER NOT NULL, `subQuestion` TEXT NOT NULL, `query` TEXT NOT NULL, `purpose` TEXT NOT NULL, `provider` TEXT NOT NULL, `status` TEXT NOT NULL, `resultCount` INTEGER NOT NULL, `error` TEXT NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`researchId`) REFERENCES `Research`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchQuery_researchId` ON `ResearchQuery` (`researchId`)",
+                    "CREATE TABLE IF NOT EXISTS `ResearchSource` (`id` TEXT NOT NULL, `researchId` TEXT NOT NULL, `url` TEXT NOT NULL, `canonicalUrl` TEXT NOT NULL, `title` TEXT NOT NULL, `domain` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `origin` TEXT NOT NULL, `status` TEXT NOT NULL, `snippet` TEXT NOT NULL, `publishedAt` INTEGER, `dateConfidence` TEXT NOT NULL, `retrievedAt` INTEGER NOT NULL, `contentHash` TEXT NOT NULL, `lineageId` TEXT, `citedBy` TEXT, `discoveredBy` TEXT, `priority` INTEGER NOT NULL, `quality` TEXT NOT NULL, `error` TEXT NOT NULL, `pages` INTEGER NOT NULL, `number` INTEGER NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`researchId`) REFERENCES `Research`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_ResearchSource_researchId_canonicalUrl` ON `ResearchSource` (`researchId`, `canonicalUrl`)",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchSource_researchId_status` ON `ResearchSource` (`researchId`, `status`)",
+                    "CREATE TABLE IF NOT EXISTS `ResearchChunk` (`id` TEXT NOT NULL, `researchId` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `page` INTEGER, `text` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`sourceId`) REFERENCES `ResearchSource`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchChunk_sourceId` ON `ResearchChunk` (`sourceId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchChunk_researchId` ON `ResearchChunk` (`researchId`)",
+                    "CREATE TABLE IF NOT EXISTS `ResearchClaim` (`id` TEXT NOT NULL, `researchId` TEXT NOT NULL, `subQuestion` TEXT NOT NULL, `statement` TEXT NOT NULL, `importance` INTEGER NOT NULL, `status` TEXT NOT NULL, `numeric` TEXT NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`researchId`) REFERENCES `Research`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchClaim_researchId` ON `ResearchClaim` (`researchId`)",
+                    "CREATE TABLE IF NOT EXISTS `ResearchEvidence` (`id` TEXT NOT NULL, `researchId` TEXT NOT NULL, `claimId` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `chunkId` TEXT, `passage` TEXT NOT NULL, `stance` TEXT NOT NULL, `page` INTEGER, `date` TEXT NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`researchId`) REFERENCES `Research`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchEvidence_researchId` ON `ResearchEvidence` (`researchId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchEvidence_claimId` ON `ResearchEvidence` (`claimId`)",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchEvidence_sourceId` ON `ResearchEvidence` (`sourceId`)",
+                    "CREATE TABLE IF NOT EXISTS `ResearchContradiction` (`id` TEXT NOT NULL, `researchId` TEXT NOT NULL, `claimId` TEXT NOT NULL, `sourceA` TEXT NOT NULL, `sourceB` TEXT NOT NULL, `nature` TEXT NOT NULL, `resolution` TEXT NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`researchId`) REFERENCES `Research`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchContradiction_researchId` ON `ResearchContradiction` (`researchId`)",
+                    "CREATE TABLE IF NOT EXISTS `ResearchCitation` (`id` TEXT NOT NULL, `researchId` TEXT NOT NULL, `number` INTEGER NOT NULL, `sourceId` TEXT, `sentence` TEXT NOT NULL, `valid` INTEGER NOT NULL, `reason` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`researchId`) REFERENCES `Research`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    "CREATE INDEX IF NOT EXISTS `index_ResearchCitation_researchId` ON `ResearchCitation` (`researchId`)",
+                )
+                .forEach(db::execSQL)
+        }
+    }
+
+/** v8: conversation-scoped visual context (active visual task, character scene) and generation snapshots. */
+val MIGRATION_7_8 =
+    object : androidx.room.migration.Migration(7, 8) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            listOf<String>(
+                "CREATE TABLE IF NOT EXISTS `VisualState` (`conversationId` TEXT NOT NULL, `characterId` TEXT, `context` TEXT NOT NULL DEFAULT '{}', `scene` TEXT NOT NULL DEFAULT '{}', `activeImage` TEXT NOT NULL DEFAULT '', `activeImageId` TEXT NOT NULL DEFAULT '', `activeSnapshotId` TEXT NOT NULL DEFAULT '', `lastIntent` TEXT NOT NULL DEFAULT '', `updated` INTEGER NOT NULL, PRIMARY KEY(`conversationId`), FOREIGN KEY(`conversationId`) REFERENCES `Conversation`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "CREATE TABLE IF NOT EXISTS `VisualSnapshot` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `messageId` TEXT NOT NULL, `requestMessageId` TEXT NOT NULL DEFAULT '', `intent` TEXT NOT NULL, `characterId` TEXT, `subject` TEXT NOT NULL DEFAULT '', `context` TEXT NOT NULL DEFAULT '{}', `prompt` TEXT NOT NULL DEFAULT '', `references` TEXT NOT NULL DEFAULT '[]', `images` TEXT NOT NULL DEFAULT '[]', `provider` TEXT NOT NULL DEFAULT '', `model` TEXT NOT NULL DEFAULT '', `promptVersion` INTEGER NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`conversationId`) REFERENCES `Conversation`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "CREATE INDEX IF NOT EXISTS `index_VisualSnapshot_conversationId` ON `VisualSnapshot` (`conversationId`)",
+                "CREATE INDEX IF NOT EXISTS `index_VisualSnapshot_messageId` ON `VisualSnapshot` (`messageId`)",
+                )
+                .forEach(db::execSQL)
+        }
+    }
+
+/** Persistent generation jobs (background execution) and character reference files. */
+val MIGRATION_8_9 =
+    object : androidx.room.migration.Migration(8, 9) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            listOf(
+                "CREATE TABLE IF NOT EXISTS `GenerationJob` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `messageId` TEXT NOT NULL DEFAULT '', `requestMessageId` TEXT NOT NULL DEFAULT '', `kind` TEXT NOT NULL DEFAULT 'CHAT', `providerId` TEXT NOT NULL DEFAULT '', `provider` TEXT NOT NULL DEFAULT '', `model` TEXT NOT NULL DEFAULT '', `prompt` TEXT NOT NULL DEFAULT '', `attachments` TEXT NOT NULL DEFAULT '[]', `arguments` TEXT NOT NULL DEFAULT '', `characterId` TEXT NOT NULL DEFAULT '', `state` TEXT NOT NULL DEFAULT 'QUEUED', `status` TEXT NOT NULL DEFAULT '', `remoteJobId` TEXT NOT NULL DEFAULT '', `attempt` INTEGER NOT NULL DEFAULT 1, `error` TEXT NOT NULL DEFAULT '', `notified` INTEGER NOT NULL DEFAULT 0, `created` INTEGER NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`conversationId`) REFERENCES `Conversation`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "CREATE INDEX IF NOT EXISTS `index_GenerationJob_conversationId` ON `GenerationJob` (`conversationId`)",
+                "CREATE INDEX IF NOT EXISTS `index_GenerationJob_messageId` ON `GenerationJob` (`messageId`)",
+                "CREATE INDEX IF NOT EXISTS `index_GenerationJob_state` ON `GenerationJob` (`state`)",
+                "ALTER TABLE `CharacterReference` ADD COLUMN `name` TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE `CharacterReference` ADD COLUMN `size` INTEGER NOT NULL DEFAULT 0",
+            ).forEach(db::execSQL)
+        }
+    }
+
+/**
+ * v10: pinned order, temporary (incognito) chats and per-chat settings; character references
+ * become managed (several tags, enabled, order, notes, default set). Old single roles become tags.
+ */
+val MIGRATION_9_10 =
+    object : androidx.room.migration.Migration(9, 10) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            listOf(
+                "ALTER TABLE `Conversation` ADD COLUMN `pinnedAt` INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE `Conversation` ADD COLUMN `incognito` INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE `Conversation` ADD COLUMN `chatConfig` TEXT NOT NULL DEFAULT '{}'",
+                // Already pinned chats keep their current relative order.
+                "UPDATE `Conversation` SET `pinnedAt` = `updated` WHERE `pinned` = 1",
+                "ALTER TABLE `CharacterReference` ADD COLUMN `tags` TEXT NOT NULL DEFAULT '[]'",
+                "ALTER TABLE `CharacterReference` ADD COLUMN `enabled` INTEGER NOT NULL DEFAULT 1",
+                "ALTER TABLE `CharacterReference` ADD COLUMN `sortOrder` INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE `CharacterReference` ADD COLUMN `notes` TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE `CharacterReference` ADD COLUMN `inDefaultSet` INTEGER NOT NULL DEFAULT 1",
+                """UPDATE `CharacterReference` SET `tags` = CASE `role`
+                     WHEN 'PRIMARY' THEN '["FACE","HAIR"]'
+                     WHEN 'FACE' THEN '["FACE"]'
+                     WHEN 'BODY' THEN '["BODY"]'
+                     WHEN 'HAIR' THEN '["HAIR"]'
+                     WHEN 'OUTFIT' THEN '["OUTFIT"]'
+                     WHEN 'STYLE' THEN '["STYLE"]'
+                     WHEN 'DOCUMENT' THEN '[]'
+                     ELSE '["OTHER"]' END""",
+                // Order = the old priority (primary first), then the order they were added in.
+                """UPDATE `CharacterReference` SET `sortOrder` = (
+                     SELECT COUNT(*) FROM `CharacterReference` r2
+                     WHERE r2.`characterId` = `CharacterReference`.`characterId`
+                       AND ((CASE WHEN r2.`role` = 'PRIMARY' THEN 0 ELSE 1 END) < (CASE WHEN `CharacterReference`.`role` = 'PRIMARY' THEN 0 ELSE 1 END)
+                         OR ((CASE WHEN r2.`role` = 'PRIMARY' THEN 0 ELSE 1 END) = (CASE WHEN `CharacterReference`.`role` = 'PRIMARY' THEN 0 ELSE 1 END)
+                             AND (r2.`created` < `CharacterReference`.`created` OR (r2.`created` = `CharacterReference`.`created` AND r2.`id` < `CharacterReference`.`id`)))))""",
+            ).forEach(db::execSQL)
+        }
+    }
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)

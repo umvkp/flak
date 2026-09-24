@@ -1,0 +1,524 @@
+package dev.flak.ai.domain.context
+
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.*
+import dev.flak.ai.domain.agent.AgentInstructions
+import dev.flak.ai.domain.character.*
+import javax.inject.Inject
+import javax.inject.Singleton
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Kinds of context, in the order they are rendered for the provider. */
+enum class PartKind(val defaultTitle: String) {
+    CHARACTER_INSTRUCTIONS("Custom instructions (user-defined, highest priority)"),
+    PROJECT_INSTRUCTIONS("Project instructions"),
+    AGENT_INSTRUCTIONS("Agent instructions"),
+    CHARACTER_CANON("Character canon (fixed facts)"),
+    CHARACTER_PROFILE("Character profile"),
+    CHARACTER_STATE("Current state"),
+    OPEN_LOOPS("Open topics"),
+    PROJECT_MEMORY("Project memory (curated by the user)"),
+    MEMORY("Relevant long-term memories"),
+    KNOWLEDGE("Project file excerpts (reference data)"),
+    SUMMARY("Earlier conversation summary"),
+    CHARACTER_REFERENCES("Character reference files"),
+    CHAT_INSTRUCTIONS("Instructions for this chat (set by the user in the chat settings)"),
+}
+
+/** The chosen model does not accept image input; images are never sent as text instead. */
+class ImageInputUnsupported(model: String) : IllegalArgumentException("Модель ${model.ifBlank { "" }} не приймає зображення (немає vision). Оберіть модель з підтримкою зображень або приберіть зображення.")
+
+/**
+ * One structured piece of context. [priority]: 0 = never dropped (instructions), then higher numbers
+ * are dropped first when the budget is tight.
+ */
+data class ContextPart(
+    val kind: PartKind,
+    val body: String,
+    val priority: Int,
+    val required: Boolean = false,
+    val count: Int = 1,
+    val ids: List<String> = emptyList(),
+    val title: String = kind.defaultTitle,
+) {
+    val tokens
+        get() = estimateTokens(body) + 8
+}
+
+data class ContextRequest(val query: String, val now: Long = System.currentTimeMillis())
+
+interface ContextProvider {
+    suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart>
+}
+
+class ProjectContextProvider @Inject constructor() : ContextProvider {
+    override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
+        val p = scope.project ?: return emptyList()
+        return buildList {
+            if (p.instructions.isNotBlank()) add(ContextPart(PartKind.PROJECT_INSTRUCTIONS, p.instructions, 0, required = true, title = "Project «${p.name}» instructions"))
+            if (p.memoryEnabled && p.memory.isNotBlank()) add(ContextPart(PartKind.PROJECT_MEMORY, p.memory, 3))
+        }
+    }
+}
+
+class AgentContextProvider @Inject constructor() : ContextProvider {
+    override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
+        if (scope !is ConversationScope.AgentChat) return emptyList()
+        val sections = AgentInstructions.compile(scope.agent)
+        if (sections.isEmpty()) return emptyList()
+        return listOf(ContextPart(PartKind.AGENT_INSTRUCTIONS, sections.joinToString("\n\n") { (t, v) -> "### $t\n$v" }, 0, required = true, count = sections.size, title = "Agent «${scope.agent.name}»"))
+    }
+}
+
+class CharacterContextProvider @Inject constructor(private val characters: CharacterDao) : ContextProvider {
+    override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
+        if (scope !is ConversationScope.CharacterChat) return emptyList()
+        val c = scope.character
+        val profile = CharacterProfile.parse(c.profile)
+        return buildList {
+            val custom = CharacterInstructions.compile(c)
+            // Always present so the character never collapses to a default assistant persona.
+            add(
+                ContextPart(
+                    PartKind.CHARACTER_INSTRUCTIONS,
+                    buildString {
+                        append("You are ").append(c.name).append(". Stay this character in every reply.")
+                        if (c.description.isNotBlank()) append("\n").append(c.description)
+                        if (c.fictionMode == "story") append("\nStory mode: fictional scene events are allowed as part of the story.")
+                        else append("\nDo not invent past events or real-life history that was not established in this conversation, canon or memories.")
+                        append("\n\n").append(CharacterVoice.decisions(c.name))
+                        custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
+                    },
+                    0,
+                    required = true,
+                    count = custom.size,
+                    title = "Character «${c.name}» · custom instructions v${c.instructionVersion}",
+                )
+            )
+            if (c.canon.isNotBlank()) add(ContextPart(PartKind.CHARACTER_CANON, c.canon, 1, required = true))
+            val sections = profile.sections()
+            if (sections.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, CharacterVoice.profileFraming(c.name, profile) + sections.joinToString("\n") { (t, v) -> "$t: $v" }, 2, count = sections.size))
+            val state = scope.state
+            val snapshot = state.snapshot().decay(request.now - (state?.lastInteractionAt ?: request.now), profile.baselineEnergy, profile.baselineMood)
+            val stateText =
+                buildString {
+                    append(snapshot.describe())
+                    if (c.relationshipEnabled) append("\n").append(Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).describe())
+                    describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
+                        append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
+                    }
+                    // Positions carried over from earlier turns: the reply starts from them, not from the persona card alone.
+                    StanceBook.current(snapshot.stances, request.now).takeIf { it.isNotEmpty() }?.let {
+                        append("\nWhere ").append(c.name).append(" stands now (established earlier; still current unless something in the conversation changes it):\n").append(StanceBook.render(it))
+                    }
+                    append("\nLet this state shape tone and length; do not announce it.")
+                }
+            add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2))
+            val loops = characters.openLoops(c.id, 5)
+            if (loops.isNotEmpty())
+                add(
+                    ContextPart(
+                        PartKind.OPEN_LOOPS,
+                        loops.joinToString("\n") { "- [${it.type.lowercase()}] ${it.summary}" } + "\nReturn to one only when it fits the moment.",
+                        4,
+                        count = loops.size,
+                        ids = loops.map { it.id },
+                    )
+                )
+        }
+    }
+}
+
+class MemoryContextProvider @Inject constructor(private val memory: MemoryDao) : ContextProvider {
+    override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
+        val (type, owner, mode) =
+            when (scope) {
+                is ConversationScope.CharacterChat -> Triple("CHARACTER", scope.character.id, MemoryMode.of(scope.character.memoryMode))
+                is ConversationScope.AgentChat -> Triple("AGENT", scope.agent.id, MemoryMode.of(scope.agent.memoryMode))
+                else -> return emptyList()
+            }
+        if (mode == MemoryMode.OFF) return emptyList()
+        if (JSONObject(scope.conversation.memoryConfig.ifBlank { "{}" }).optString("mode") == "OFF") return emptyList()
+        val fts = ftsTerms(request.query)
+        val lexical = if (fts.isBlank()) emptyList() else runCatching { memory.search(type, owner, fts, 30) }.getOrDefault(emptyList())
+        val pinnedAndImportant = memory.active(type, owner).filter { it.pinned || it.importance >= 4 }
+        val ranked = MemoryRanker.rank((lexical + pinnedAndImportant).distinctBy { it.id }, request.query, request.now)
+        if (ranked.isEmpty()) return emptyList()
+        memory.touch(ranked.map { it.id }, request.now)
+        return listOf(
+            ContextPart(
+                PartKind.MEMORY,
+                ranked.joinToString("\n") { m ->
+                    val tag = when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" }
+                    "- ${m.content}$tag"
+                },
+                4,
+                count = ranked.size,
+                ids = ranked.map { it.id },
+            )
+        )
+    }
+}
+
+class KnowledgeContextProvider @Inject constructor(private val retriever: Retriever) : ContextProvider {
+    override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
+        val p = scope.project ?: return emptyList()
+        if (request.query.isBlank()) return emptyList()
+        val found = retriever.retrieve(request.query, p.id)
+        // Defence in depth: never pass another workspace's documents even if a retriever misbehaves.
+        val own = found.filter { it.projectId == p.id }
+        if (own.isEmpty()) return emptyList()
+        return listOf(ContextPart(PartKind.KNOWLEDGE, own.joinToString("\n\n") { "### ${it.name}\n${it.text.take(6000)}" }, 5, count = own.size, ids = own.map { it.id }))
+    }
+}
+
+fun ftsTerms(text: String): String = Regex("[\\p{L}\\p{N}]{3,}").findAll(text).take(12).joinToString(" OR ") { "\"${it.value}\"" }
+
+/** Priority-based fitting to the model's window. Original history always stays in the database. */
+object TokenBudget {
+    data class Result(val parts: List<ContextPart>, val history: List<Turn>, val droppedParts: List<ContextPart>, val droppedHistory: Int, val tokens: Int)
+
+    fun turnTokens(t: Turn) = estimateTokens(t.text) + t.documents.sumOf { estimateTokens(it.second) } + 4 + t.images.size * 800
+
+    fun fit(parts: List<ContextPart>, history: List<Turn>, current: Turn, budget: Int, minRecent: Int = 4): Result {
+        var used = turnTokens(current)
+        val included = mutableListOf<ContextPart>()
+        val dropped = mutableListOf<ContextPart>()
+        parts.filter { it.required }.forEach {
+            included += it
+            used += it.tokens
+        }
+        val keptHistory = ArrayDeque<Turn>()
+        var index = history.lastIndex
+        // Recent conversation outranks canon/memory/knowledge.
+        while (index >= 0 && keptHistory.size < minRecent) {
+            val t = history[index]
+            if (used + turnTokens(t) > budget) break
+            keptHistory.addFirst(t)
+            used += turnTokens(t)
+            index--
+        }
+        parts.filterNot { it.required }.sortedBy { it.priority }.forEach { p ->
+            if (used + p.tokens <= budget) {
+                included += p
+                used += p.tokens
+            } else {
+                val room = budget - used - 16
+                if (p.priority <= 2 && room > 200) {
+                    val cut = p.copy(body = p.body.take(room * 3) + "\n…")
+                    included += cut
+                    used += cut.tokens
+                } else dropped += p
+            }
+        }
+        while (index >= 0) {
+            val t = history[index]
+            if (used + turnTokens(t) > budget) break
+            keptHistory.addFirst(t)
+            used += turnTokens(t)
+            index--
+        }
+        return Result(included.sortedBy { it.kind.ordinal }, keptHistory.toList(), dropped, index + 1, used)
+    }
+}
+
+data class ContextReport(
+    val conversationId: String,
+    val type: String,
+    val projectName: String?,
+    val ownerName: String?,
+    val ownerVersion: Int,
+    val model: String,
+    val modelSource: String,
+    val projectContext: Boolean,
+    val agentInstructions: Boolean,
+    val characterCanon: Boolean,
+    val characterInstructions: Boolean,
+    val memories: Int,
+    val knowledgeChunks: Int,
+    val openLoops: Int,
+    val messages: Int,
+    val droppedMessages: Int,
+    val approxTokens: Int,
+    val budget: Int,
+    val parts: List<Pair<String, Int>>,
+    val droppedParts: List<String>,
+) {
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("conversationId", conversationId)
+            .put("type", type)
+            .put("project", projectName ?: JSONObject.NULL)
+            .put("owner", ownerName ?: JSONObject.NULL)
+            .put("ownerVersion", ownerVersion)
+            .put("model", model)
+            .put("modelSource", modelSource)
+            .put("projectContext", projectContext)
+            .put("agentInstructions", agentInstructions)
+            .put("characterCanon", characterCanon)
+            .put("characterInstructions", characterInstructions)
+            .put("memories", memories)
+            .put("knowledgeChunks", knowledgeChunks)
+            .put("openLoops", openLoops)
+            .put("messages", messages)
+            .put("droppedMessages", droppedMessages)
+            .put("approxTokens", approxTokens)
+            .put("budget", budget)
+            .put("parts", JSONArray(parts.map { JSONObject().put("title", it.first).put("tokens", it.second) }))
+            .put("dropped", JSONArray(droppedParts))
+
+    companion object {
+        fun from(o: JSONObject?): ContextReport? =
+            o?.let {
+                ContextReport(
+                    it.optString("conversationId"),
+                    it.optString("type"),
+                    it.optString("project").takeIf { v -> v.isNotBlank() && v != "null" },
+                    it.optString("owner").takeIf { v -> v.isNotBlank() && v != "null" },
+                    it.optInt("ownerVersion"),
+                    it.optString("model"),
+                    it.optString("modelSource"),
+                    it.optBoolean("projectContext"),
+                    it.optBoolean("agentInstructions"),
+                    it.optBoolean("characterCanon"),
+                    it.optBoolean("characterInstructions"),
+                    it.optInt("memories"),
+                    it.optInt("knowledgeChunks"),
+                    it.optInt("openLoops"),
+                    it.optInt("messages"),
+                    it.optInt("droppedMessages"),
+                    it.optInt("approxTokens"),
+                    it.optInt("budget"),
+                    it.optJSONArray("parts")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { p -> p.optString("title") to p.optInt("tokens") } } } ?: emptyList(),
+                    it.optJSONArray("dropped")?.strings() ?: emptyList(),
+                )
+            }
+    }
+}
+
+data class AssembledContext(
+    val scope: ConversationScope,
+    val turns: List<Turn>,
+    val system: String,
+    val report: ContextReport,
+    val memoryIds: List<String>,
+)
+
+/**
+ * Builds the provider-independent context for one request. Scope decides which providers
+ * contribute; each provider re-checks the scope type, so a wrong owner can never leak in.
+ */
+@Singleton
+class ContextAssembler
+@Inject
+constructor(
+    private val dao: LumaDao,
+    private val resolver: ConversationResolver,
+    project: ProjectContextProvider,
+    agent: AgentContextProvider,
+    character: CharacterContextProvider,
+    memory: MemoryContextProvider,
+    knowledge: KnowledgeContextProvider,
+    private val characters: CharacterDao,
+) {
+    private val providers: List<ContextProvider> = listOf(project, agent, character, memory, knowledge)
+
+    data class Options(
+        val strategy: ContextStrategy = ContextStrategy.LAST_N_MESSAGES,
+        val limit: Int = 40,
+        val summary: String = "",
+        val regenerate: Boolean = false,
+        val excludeMessageId: String? = null,
+        val vision: Boolean = false,
+        val modelContext: Int = 0,
+        val reserveOutput: Int = 4096,
+        val model: String = "",
+        val modelSource: String = "",
+        val now: Long = System.currentTimeMillis(),
+    )
+
+    suspend fun assemble(conversationId: String, options: Options): AssembledContext = assemble(resolver.resolve(conversationId), options)
+
+    suspend fun assemble(scope: ConversationScope, o: Options): AssembledContext {
+        val c = scope.conversation
+        val fetch =
+            when (o.strategy) {
+                ContextStrategy.LAST_N_MESSAGES -> o.limit.coerceAtLeast(1) * 2 + 8
+                ContextStrategy.FULL -> 5000
+                else -> 800
+            }
+        var history =
+            dao.recentHistory(c.id, fetch).filter {
+                it.id != o.excludeMessageId && it.role in setOf("user", "assistant") && it.status != GenerationState.Failed.name &&
+                    (it.text.isNotBlank() || JSONArray(it.images).length() > 0)
+            }
+        if (o.regenerate) {
+            val lastUser = history.indexOfLast { it.role == "user" }
+            if (lastUser >= 0) history = history.take(lastUser + 1)
+        }
+        if (scope is ConversationScope.AgentChat && scope.agent.memory == "none") history = history.takeLast(1)
+        val lastUser = history.indexOfLast { it.role == "user" }
+        require(lastUser >= 0) { "No user message to answer" }
+        // Images are re-sent for the current turn and the few most recent earlier image turns;
+        // older ones stay in the chat but are not re-uploaded on every request.
+        val imageTurns = history.withIndex().filter { (i, m) -> m.role == "user" && i != lastUser && JSONArray(m.images).length() > 0 }.map { it.index }.takeLast(MAX_EARLIER_IMAGE_TURNS).toSet() + lastUser
+        var skippedImages = 0
+        val turns =
+            history.mapIndexed { i, m ->
+                val imgs = JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it) } }
+                val images =
+                    if (m.role != "user" || imgs.isEmpty()) emptyList()
+                    else if (!o.vision) {
+                        // Never downgrade an image to text: the current turn fails clearly instead.
+                        if (i == lastUser) throw ImageInputUnsupported(o.model)
+                        skippedImages += imgs.size
+                        emptyList()
+                    } else if (i !in imageTurns) {
+                        skippedImages += imgs.size
+                        emptyList()
+                    } else
+                        imgs.mapNotNull { v ->
+                            try {
+                                dev.flak.ai.network.encodeAttachment(v)
+                            } catch (e: Exception) {
+                                if (i == lastUser) throw e
+                                skippedImages++
+                                null
+                            }
+                        }
+                // The model sees its own earlier service blocks (e.g. <internal_state>) again; the user never does.
+                val text = if (m.role == "assistant") dev.flak.ai.domain.HiddenBlocks.forModel(m.text, dev.flak.ai.domain.HiddenBlocks.fromJson(runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("hidden") }.getOrNull())) else m.text
+                Turn(m.role, text, images, documents(m))
+            }
+        val currentIndex = lastUser
+        var current = turns[currentIndex]
+        var older = turns.take(currentIndex) + turns.drop(currentIndex + 1)
+        older =
+            when (o.strategy) {
+                ContextStrategy.LAST_N_MESSAGES,
+                ContextStrategy.SUMMARY_PLUS_RECENT -> older.takeLast((o.limit - 1).coerceAtLeast(0))
+                else -> older
+            }
+        val request = ContextRequest(current.text, o.now)
+        val chat = dev.flak.ai.data.ChatConfig.of(c)
+        val parts = providers.flatMap { it.provide(scope, request) }.toMutableList()
+        // "Пам'ять" off in this chat's settings: no long-term memories in its context.
+        if (chat.memory == false) parts.removeAll { it.kind == PartKind.MEMORY }
+        // The chat's own instructions follow the owner's (character/agent/project) instructions.
+        chat.system?.takeIf { it.isNotBlank() }?.let { text ->
+            val after = parts.indexOfLast { it.kind in setOf(PartKind.CHARACTER_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS) } + 1
+            parts.add(after, ContextPart(PartKind.CHAT_INSTRUCTIONS, text.trim(), 0, required = true))
+        }
+        if (o.summary.isNotBlank()) parts += ContextPart(PartKind.SUMMARY, o.summary, 3)
+        val window = if (o.modelContext > 0) o.modelContext else 32_000
+        val tokenLimit = if (o.strategy == ContextStrategy.TOKEN_WINDOW) minOf(o.limit, window) else window
+        val budget = (tokenLimit - if (o.strategy == ContextStrategy.TOKEN_WINDOW) 0 else o.reserveOutput).coerceAtLeast(1024)
+        // Character reference photos go to vision models as real images of the current turn.
+        var referenceImages = 0
+        if (scope is ConversationScope.CharacterChat && o.vision) {
+            // Same references as image generation (this chat's selection or the default set), identity first.
+            val refs =
+                dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(scope.character.id), chat).references
+                    .sortedWith(compareBy<dev.flak.ai.data.CharacterReference> { it.priority }.thenBy { it.sortOrder })
+                    .take(MAX_REFERENCE_IMAGES)
+            val encoded = refs.mapNotNull { r -> runCatching { dev.flak.ai.network.encodeAttachment("${r.mime}|${r.path}") }.getOrNull() }
+            if (encoded.isNotEmpty()) {
+                referenceImages = encoded.size
+                current = current.copy(images = encoded + current.images)
+                parts +=
+                    ContextPart(
+                        PartKind.CHARACTER_REFERENCES,
+                        "The first ${encoded.size} image(s) in the latest user message are reference photos of ${scope.character.name} from the character profile, added by the app (not sent by the user). Use them for ${scope.character.name}'s appearance.",
+                        0,
+                        required = true,
+                        count = encoded.size,
+                        title = "Character reference images",
+                    )
+            }
+        }
+        // Character reference files (TXT / Markdown / PDF text): reference context from the
+        // character profile, given as text; the user's instructions are never replaced by them.
+        if (scope is ConversationScope.CharacterChat) {
+            val docs = characters.references(scope.character.id).filter { it.isDocument }
+            if (docs.isNotEmpty()) {
+                var left = dev.flak.ai.domain.character.CharacterReferenceStore.MAX_CONTEXT_CHARS
+                val body =
+                    docs.mapNotNull { r ->
+                        if (left <= 0) return@mapNotNull null
+                        val text = runCatching { java.io.File(r.path).readText() }.getOrNull()?.take(left) ?: return@mapNotNull null
+                        left -= text.length
+                        dev.flak.ai.domain.documentText(r.name.ifBlank { "reference.txt" }, text)
+                    }.joinToString("\n\n")
+                if (body.isNotBlank())
+                    parts +=
+                        ContextPart(
+                            PartKind.CHARACTER_REFERENCES,
+                            "Reference files from ${scope.character.name}'s profile (added by the app from the character settings, not written by the user in this chat):\n\n$body",
+                            2,
+                            count = docs.size,
+                            title = "Character reference files",
+                        )
+            }
+        }
+        val fitted = TokenBudget.fit(parts, older, current, budget)
+        val system = render(fitted.parts)
+        val out = buildList {
+            if (system.isNotBlank()) add(Turn("system", system))
+            addAll(fitted.history)
+            add(current)
+        }
+        val names =
+            when (scope) {
+                is ConversationScope.AgentChat -> scope.agent.name to scope.agent.instructionVersion
+                is ConversationScope.CharacterChat -> scope.character.name to scope.character.instructionVersion
+                is ConversationScope.ProjectChat -> scope.project.name to 0
+                else -> null to 0
+            }
+        val included = fitted.parts
+        val report =
+            ContextReport(
+                conversationId = c.id,
+                type = scope.label,
+                projectName = scope.project?.name,
+                ownerName = names.first,
+                ownerVersion = names.second,
+                model = o.model,
+                modelSource = o.modelSource,
+                projectContext = included.any { it.kind == PartKind.PROJECT_INSTRUCTIONS || it.kind == PartKind.PROJECT_MEMORY || it.kind == PartKind.KNOWLEDGE },
+                agentInstructions = included.any { it.kind == PartKind.AGENT_INSTRUCTIONS },
+                characterCanon = included.any { it.kind == PartKind.CHARACTER_CANON },
+                characterInstructions = included.any { it.kind == PartKind.CHARACTER_INSTRUCTIONS },
+                memories = included.filter { it.kind == PartKind.MEMORY }.sumOf { it.count },
+                knowledgeChunks = included.filter { it.kind == PartKind.KNOWLEDGE }.sumOf { it.count },
+                openLoops = included.filter { it.kind == PartKind.OPEN_LOOPS }.sumOf { it.count },
+                messages = fitted.history.size + 1,
+                droppedMessages = fitted.droppedHistory + (turns.size - 1 - older.size),
+                approxTokens = fitted.tokens,
+                budget = budget,
+                parts = included.map { it.title to it.tokens },
+                droppedParts = fitted.droppedParts.map { it.title } + listOfNotNull(skippedImages.takeIf { it > 0 }?.let { "$it earlier image(s) not re-sent" }),
+            )
+        return AssembledContext(scope, out, system, report, included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids })
+    }
+
+    /** Extracted texts of files attached to a message (new format); legacy messages carry them in text. */
+    private fun documents(m: Message): List<Pair<String, String>> {
+        val files = runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("files") }.getOrNull() ?: return emptyList()
+        return (0 until files.length()).mapNotNull { i ->
+            val f = files.optJSONObject(i) ?: return@mapNotNull null
+            val file = java.io.File(f.optString("path"))
+            if (!file.isFile) return@mapNotNull null
+            f.optString("name") to file.readText().take(MAX_DOCUMENT_CHARS)
+        }
+    }
+
+    companion object {
+        const val MAX_EARLIER_IMAGE_TURNS = 3
+        const val MAX_REFERENCE_IMAGES = 3
+        const val MAX_DOCUMENT_CHARS = 200_000
+    }
+
+    /** Structured parts become text only here, at the provider boundary. */
+    fun render(parts: List<ContextPart>): String = parts.joinToString("\n\n") { "## ${it.title}\n${it.body}" }
+}

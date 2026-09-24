@@ -1,0 +1,124 @@
+package dev.flak.ai.data
+
+import dev.flak.ai.domain.ModelApi
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.network.ConnectionResult
+import dev.flak.ai.network.ConnectionStatus
+import dev.flak.ai.network.ProviderClient
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.*
+import org.json.JSONObject
+
+/** Which global selection a model picker edits. */
+enum class ModelSlot(val key: String, val label: String) {
+    TEXT("textModel", "Текст"),
+    IMAGE("imageModel", "Зображення"),
+    RESEARCH("researchModel", "Дослідження"),
+    EMBEDDING("embeddingModel", "Embeddings");
+
+    fun accepts(info: ModelInfo): Boolean =
+        when (this) {
+            TEXT,
+            RESEARCH -> info.api == ModelApi.CHAT && info.capabilities.text
+            IMAGE -> info.capabilities.images
+            EMBEDDING -> info.api == ModelApi.EMBEDDINGS || info.capabilities.embeddings
+        }
+
+    companion object {
+        fun of(kind: String) =
+            when (kind) {
+                "image" -> IMAGE
+                "research" -> RESEARCH
+                "embedding" -> EMBEDDING
+                else -> TEXT
+            }
+    }
+}
+
+/** A catalog row with its parsed metadata (parsed once per raw payload). */
+data class CatalogEntry(val entity: ModelEntity, val info: ModelInfo, val providerName: String) {
+    val ref
+        get() = "${entity.providerId}|${entity.id}"
+}
+
+@Singleton
+class ModelRepository
+@Inject
+constructor(
+    private val dao: LumaDao,
+    private val preferences: Preferences,
+    private val client: ProviderClient,
+) {
+    private val cache = HashMap<String, Pair<Int, ModelInfo>>()
+
+    @Synchronized
+    fun info(entity: ModelEntity): ModelInfo {
+        val key = entity.providerId + "|" + entity.id
+        val hash = entity.raw.hashCode()
+        cache[key]?.takeIf { it.first == hash }?.let {
+            return it.second
+        }
+        return ModelInfo.parse(entity.raw, entity.image).also { cache[key] = hash to it }
+    }
+
+    val catalog: Flow<List<CatalogEntry>> =
+        combine(dao.models(), dao.providers()) { models, providers ->
+            val names = providers.associate { it.id to it.name }
+            models.filter { it.providerId in names }.map { CatalogEntry(it, info(it), names.getValue(it.providerId)) }
+        }
+
+    fun selectionRef(slot: ModelSlot): Flow<String> = preferences.values.map { it[slot.key].orEmpty() }
+
+    suspend fun resolve(ref: String?): Pair<ProviderEntity, ModelEntity>? {
+        if (ref.isNullOrBlank() || !ref.contains('|')) return null
+        val providerId = ref.substringBefore('|')
+        val provider = dao.provider(providerId) ?: return null
+        val model = dao.catalog(providerId).find { it.id == ref.substringAfter('|') } ?: return null
+        return provider to model
+    }
+
+    suspend fun selected(slot: ModelSlot): Pair<ProviderEntity, ModelEntity>? =
+        resolve(preferences.values.first()[slot.key])
+
+    suspend fun select(slot: ModelSlot, model: ModelEntity) {
+        preferences.set(slot.key, "${model.providerId}|${model.id}")
+        dao.touchModel(model.providerId, model.id, System.currentTimeMillis())
+    }
+
+    suspend fun clear(slot: ModelSlot) = preferences.set(slot.key, "")
+
+    suspend fun favorite(model: ModelEntity, value: Boolean) = dao.favorite(model.providerId, model.id, value)
+
+    /** Refreshes one provider's catalog, keeping favorites, recents and user-declared models. */
+    suspend fun refresh(p: ProviderEntity): Int {
+        val previous = dao.catalog(p.id).associateBy { it.id }
+        val catalog = client.models(p)
+        dao.replaceCatalog(
+            p.id,
+            catalog.map {
+                previous[it.id]?.takeIf { old -> JSONObject(old.raw).optBoolean("_userConfigured") }
+                    ?: ModelEntity(
+                        p.id,
+                        it.id,
+                        it.name,
+                        it.raw,
+                        it.capabilities.images,
+                        previous[it.id]?.favorite ?: false,
+                        previous[it.id]?.lastUsed ?: 0,
+                    )
+            } +
+                previous.values.filter { old ->
+                    JSONObject(old.raw).optBoolean("_userConfigured") && catalog.none { it.id == old.id }
+                },
+        )
+        preferences.set("catalogRefreshed.${p.id}", System.currentTimeMillis().toString())
+        return catalog.size
+    }
+
+    suspend fun test(p: ProviderEntity): ConnectionResult {
+        val result = client.testConnection(p)
+        if (result.status == ConnectionStatus.Connected) refresh(p)
+        return result
+    }
+}

@@ -1,0 +1,590 @@
+package dev.flak.ai.domain.android
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.Uri
+import android.os.Build
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import android.provider.Settings
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.data.Preferences
+import dev.flak.ai.data.uid
+import dev.flak.ai.domain.ToolSpec
+import dev.flak.ai.domain.readBounded
+import dev.flak.ai.domain.context.ConversationScope
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class ActionRisk { PASSIVE, LOW, EXTERNAL, SENSITIVE }
+
+/** Outcome of a real device action. SUCCESS only when the effect actually happened. */
+enum class ActionStatus { SUCCESS, OPENED_UI, CANCELLED, PERMISSION_DENIED, UNAVAILABLE, INVALID_ARGUMENTS, FAILED }
+
+enum class Availability { AVAILABLE, NEEDS_PERMISSION, NEEDS_SYSTEM_CONSENT, UNSUPPORTED, DISABLED_BY_USER }
+
+/** User-facing capability groups; each agent/character has its own allowlist of groups. */
+enum class ActionGroup(val label: String) {
+    ALARMS("Будильники"),
+    TIMERS("Таймери"),
+    PHONE("Телефон"),
+    CONTACTS("Контакти"),
+    MESSAGING("SMS і пошта"),
+    CALENDAR("Календар"),
+    CAMERA("Камера"),
+    SCREEN("Знімок екрана"),
+    FILES("Файли й фото"),
+    MAPS("Карти й навігація"),
+    APPS("Відкриття застосунків"),
+    WEB("Посилання й поширення"),
+    SETTINGS("Системні налаштування й ліхтарик"),
+    CLIPBOARD("Буфер обміну"),
+    NOTIFICATIONS("Сповіщення й нагадування");
+
+    companion object {
+        fun parse(values: Collection<String>) = values.mapNotNull { v -> entries.find { it.name == v.trim() } }.toSet()
+
+        /** Main chat defaults: everything whose effect the user sees; no screen capture/contacts/clipboard reads. */
+        val MAIN_DEFAULT = setOf(ALARMS, TIMERS, PHONE, MESSAGING, CALENDAR, CAMERA, FILES, MAPS, APPS, WEB, SETTINGS, NOTIFICATIONS)
+    }
+}
+
+data class ActionResult(val status: ActionStatus, val message: String, val data: JSONObject = JSONObject(), val attachments: List<String> = emptyList()) {
+    fun toJson(): JSONObject = JSONObject().put("status", status.name).put("message", message).put("data", data).apply { if (attachments.isNotEmpty()) put("attachments", attachments.size) }
+
+    val success
+        get() = status == ActionStatus.SUCCESS || status == ActionStatus.OPENED_UI
+}
+
+class ActionArgs(val o: JSONObject) {
+    fun str(k: String) = o.optString(k).trim()
+    fun int(k: String, default: Int? = null): Int? = if (o.has(k) && !o.isNull(k)) o.optInt(k) else default
+    fun bool(k: String, default: Boolean = false) = if (o.has(k)) o.optBoolean(k, default) else default
+}
+
+/** Declared action: schema is validated before execution; nothing is parsed from free text. */
+class AndroidAction(
+    val name: String,
+    val group: ActionGroup,
+    val risk: ActionRisk,
+    val description: String,
+    val schema: JSONObject,
+    val permission: String? = null,
+    /** Short confirmation text shown before the action runs (title, detail, button). */
+    val confirmation: (ActionArgs) -> Triple<String, String, String>,
+    /** Actions that only open another app's screen, where the user completes the effect. */
+    val opensUi: Boolean = false,
+) {
+    fun spec() = ToolSpec(name, description, schema)
+}
+
+private fun schema(required: List<String>, vararg props: Pair<String, String>): JSONObject {
+    val properties = JSONObject()
+    props.forEach { (k, spec) -> properties.put(k, JSONObject(spec)) }
+    return JSONObject().put("type", "object").put("properties", properties).put("required", JSONArray(required))
+}
+
+private const val STR = """{"type":"string"}"""
+private const val INT = """{"type":"integer"}"""
+private const val BOOL = """{"type":"boolean"}"""
+private const val NUM = """{"type":"number"}"""
+
+/** Validates arguments against the declared JSON schema subset (required, types, enums, ranges). */
+object ArgumentValidator {
+    fun validate(schema: JSONObject, args: JSONObject): String? {
+        val required = schema.optJSONArray("required") ?: JSONArray()
+        for (i in 0 until required.length()) {
+            val k = required.getString(i)
+            if (!args.has(k) || args.isNull(k) || (args.opt(k) is String && args.optString(k).isBlank())) return "missing required argument '$k'"
+        }
+        val props = schema.optJSONObject("properties") ?: return null
+        for (k in args.keys()) {
+            val p = props.optJSONObject(k) ?: return "unknown argument '$k'"
+            val v = args.get(k)
+            if (v == JSONObject.NULL) continue
+            val ok =
+                when (p.optString("type")) {
+                    "string" -> v is String
+                    "integer" -> v is Int || v is Long || (v is Number && v.toDouble() % 1.0 == 0.0)
+                    "number" -> v is Number
+                    "boolean" -> v is Boolean
+                    "array" -> v is JSONArray
+                    else -> true
+                }
+            if (!ok) return "argument '$k' must be ${p.optString("type")}"
+            p.optJSONArray("enum")?.let { e -> if ((0 until e.length()).none { e.get(it).toString() == v.toString() }) return "argument '$k' must be one of $e" }
+            if (v is Number) {
+                if (p.has("minimum") && v.toDouble() < p.getDouble("minimum")) return "argument '$k' below minimum ${p.get("minimum")}"
+                if (p.has("maximum") && v.toDouble() > p.getDouble("maximum")) return "argument '$k' above maximum ${p.get("maximum")}"
+            }
+        }
+        return null
+    }
+}
+
+object ActionCatalog {
+    val all: List<AndroidAction> =
+        listOf(
+            AndroidAction(
+                "set_alarm", ActionGroup.ALARMS, ActionRisk.LOW,
+                "Set an alarm in the device's clock app. Use only when the user asks for an alarm.",
+                schema(listOf("hour", "minute"), "hour" to """{"type":"integer","minimum":0,"maximum":23}""", "minute" to """{"type":"integer","minimum":0,"maximum":59}""", "label" to STR,
+                    "days" to """{"type":"array","items":{"type":"integer","minimum":1,"maximum":7},"description":"1=Sunday … 7=Saturday for repeating alarms"}""", "vibrate" to BOOL),
+                confirmation = { a -> Triple("Будильник", "%02d:%02d".format(a.int("hour") ?: 0, a.int("minute") ?: 0) + a.str("label").let { if (it.isBlank()) "" else " · «$it»" }, "Встановити") },
+            ),
+            AndroidAction("show_alarms", ActionGroup.ALARMS, ActionRisk.PASSIVE, "Open the list of alarms in the clock app.", schema(emptyList()), confirmation = { Triple("Будильники", "Відкрити список будильників", "Відкрити") }, opensUi = true),
+            AndroidAction(
+                "set_timer", ActionGroup.TIMERS, ActionRisk.LOW, "Start a countdown timer in the clock app.",
+                schema(listOf("duration_seconds"), "duration_seconds" to """{"type":"integer","minimum":1,"maximum":86400}""", "label" to STR),
+                confirmation = { a -> Triple("Таймер", formatDuration(a.int("duration_seconds") ?: 0) + a.str("label").let { if (it.isBlank()) "" else " · «$it»" }, "Запустити") },
+            ),
+            AndroidAction(
+                "open_dialer", ActionGroup.PHONE, ActionRisk.EXTERNAL, "Open the phone dialer with a number filled in. The user places the call.",
+                schema(listOf("phone_number"), "phone_number" to STR, "contact_name" to STR),
+                confirmation = { a -> Triple("Відкрити набір номера", listOf(a.str("contact_name"), a.str("phone_number")).filter { it.isNotBlank() }.joinToString("\n"), "Відкрити") }, opensUi = true,
+            ),
+            AndroidAction(
+                "place_call", ActionGroup.PHONE, ActionRisk.SENSITIVE, "Call a phone number directly. Never invent numbers; use a number the user gave or pick_contact.",
+                schema(listOf("phone_number"), "phone_number" to STR, "contact_name" to STR), permission = Manifest.permission.CALL_PHONE,
+                confirmation = { a -> Triple("Подзвонити", listOf(a.str("contact_name"), a.str("phone_number")).filter { it.isNotBlank() }.joinToString("\n"), "Подзвонити") },
+            ),
+            AndroidAction("pick_contact", ActionGroup.CONTACTS, ActionRisk.PASSIVE, "Let the user pick one contact; returns only its name and phone number.", schema(emptyList(), "purpose" to STR), confirmation = { Triple("Вибір контакту", "", "Вибрати") }),
+            AndroidAction(
+                "compose_sms", ActionGroup.MESSAGING, ActionRisk.EXTERNAL, "Open the messaging app with a draft SMS. The user sends it.",
+                schema(listOf("recipient"), "recipient" to STR, "message" to STR),
+                confirmation = { a -> Triple("SMS", a.str("recipient") + "\n" + a.str("message").take(160), "Відкрити") }, opensUi = true,
+            ),
+            AndroidAction(
+                "compose_email", ActionGroup.MESSAGING, ActionRisk.EXTERNAL, "Open an email app with a draft. The user sends it.",
+                schema(emptyList(), "to" to STR, "subject" to STR, "body" to STR),
+                confirmation = { a -> Triple("Лист", listOf(a.str("to"), a.str("subject")).filter { it.isNotBlank() }.joinToString("\n"), "Відкрити") }, opensUi = true,
+            ),
+            AndroidAction(
+                "create_calendar_event", ActionGroup.CALENDAR, ActionRisk.LOW, "Open the calendar app's new-event screen prefilled. Times are ISO-8601 local date-times (2026-09-24T10:00) or dates for all-day events.",
+                schema(listOf("title", "start"), "title" to STR, "start" to STR, "end" to STR, "location" to STR, "description" to STR, "all_day" to BOOL),
+                confirmation = { a -> Triple("Подія в календарі", a.str("title") + "\n" + a.str("start"), "Відкрити") }, opensUi = true,
+            ),
+            AndroidAction("take_photo", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera so the user can take a photo; the photo is attached to the chat.", schema(emptyList(), "purpose" to STR), confirmation = { Triple("Камера", "Зробити фото", "Відкрити камеру") }),
+            AndroidAction("record_video", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera to record a video; the file is saved in the app.", schema(emptyList(), "purpose" to STR), confirmation = { Triple("Камера", "Записати відео", "Відкрити камеру") }),
+            AndroidAction(
+                "capture_screen", ActionGroup.SCREEN, ActionRisk.SENSITIVE, "Capture the device screen after Android's screen-capture consent. Optional delay lets the user switch to another app.",
+                schema(emptyList(), "delay_seconds" to """{"type":"integer","minimum":0,"maximum":15}""", "purpose" to STR),
+                confirmation = { a -> Triple("Знімок екрана", "Android попросить дозвіл на запис екрана." + (a.int("delay_seconds")?.takeIf { it > 0 }?.let { " Знімок через $it с." } ?: ""), "Продовжити") },
+            ),
+            AndroidAction("capture_app_screen", ActionGroup.SCREEN, ActionRisk.PASSIVE, "Take a screenshot of this app's own window and attach it.", schema(emptyList()), confirmation = { Triple("Знімок застосунку", "", "Зробити") }),
+            AndroidAction("pick_file", ActionGroup.FILES, ActionRisk.PASSIVE, "Let the user pick a document; text content is returned, images are attached.", schema(emptyList(), "mime_types" to """{"type":"array","items":{"type":"string"}}"""), confirmation = { Triple("Вибір файлу", "", "Вибрати") }),
+            AndroidAction("pick_photo", ActionGroup.FILES, ActionRisk.PASSIVE, "Let the user pick a photo with the system photo picker; it is attached.", schema(emptyList()), confirmation = { Triple("Вибір фото", "", "Вибрати") }),
+            AndroidAction(
+                "open_map", ActionGroup.MAPS, ActionRisk.PASSIVE, "Show a place in the user's map app.",
+                schema(emptyList(), "query" to STR, "latitude" to NUM, "longitude" to NUM),
+                confirmation = { a -> Triple("Карта", a.str("query"), "Відкрити") }, opensUi = true,
+            ),
+            AndroidAction(
+                "navigate_to", ActionGroup.MAPS, ActionRisk.PASSIVE, "Start navigation to a destination in the user's map app.",
+                schema(emptyList(), "destination" to STR, "latitude" to NUM, "longitude" to NUM, "travel_mode" to """{"type":"string","enum":["driving","walking","bicycling","transit"]}"""),
+                confirmation = { a -> Triple("Навігація", a.str("destination"), "Почати") }, opensUi = true,
+            ),
+            AndroidAction("open_app", ActionGroup.APPS, ActionRisk.LOW, "Open an installed app by its visible name.", schema(listOf("app_name"), "app_name" to STR), confirmation = { a -> Triple("Відкрити застосунок", a.str("app_name"), "Відкрити") }, opensUi = true),
+            AndroidAction("open_url", ActionGroup.WEB, ActionRisk.LOW, "Open an http(s) link in the browser or the app that handles it.", schema(listOf("url"), "url" to STR), confirmation = { a -> Triple("Відкрити посилання", a.str("url"), "Відкрити") }, opensUi = true),
+            AndroidAction(
+                "share_content", ActionGroup.WEB, ActionRisk.SENSITIVE, "Share text or a link through the Android share sheet.",
+                schema(emptyList(), "text" to STR, "url" to STR, "subject" to STR),
+                confirmation = { a -> Triple("Поділитися", (a.str("text") + " " + a.str("url")).trim().take(200), "Поділитися") }, opensUi = true,
+            ),
+            AndroidAction(
+                "open_settings", ActionGroup.SETTINGS, ActionRisk.PASSIVE, "Open a system settings screen. Opening a screen does not change any setting.",
+                schema(listOf("screen"), "screen" to """{"type":"string","enum":["main","wifi","bluetooth","display","location","notifications","app","sound","battery","date"]}"""),
+                confirmation = { a -> Triple("Налаштування", a.str("screen"), "Відкрити") }, opensUi = true,
+            ),
+            AndroidAction("set_flashlight", ActionGroup.SETTINGS, ActionRisk.LOW, "Turn the flashlight on or off.", schema(listOf("on"), "on" to BOOL), confirmation = { a -> Triple("Ліхтарик", if (a.bool("on")) "Увімкнути" else "Вимкнути", "Так") }),
+            AndroidAction("copy_to_clipboard", ActionGroup.CLIPBOARD, ActionRisk.LOW, "Copy text to the clipboard.", schema(listOf("text"), "text" to STR), confirmation = { a -> Triple("Копіювати", a.str("text").take(200), "Копіювати") }),
+            AndroidAction("read_clipboard", ActionGroup.CLIPBOARD, ActionRisk.SENSITIVE, "Read the current clipboard text (only while the app is open).", schema(emptyList()), confirmation = { Triple("Прочитати буфер обміну", "Модель отримає поточний текст із буфера", "Дозволити") }),
+            AndroidAction(
+                "show_notification", ActionGroup.NOTIFICATIONS, ActionRisk.LOW, "Show a local notification now.",
+                schema(listOf("title"), "title" to STR, "text" to STR), permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null,
+                confirmation = { a -> Triple("Сповіщення", a.str("title"), "Показати") },
+            ),
+            AndroidAction(
+                "set_reminder", ActionGroup.NOTIFICATIONS, ActionRisk.LOW, "Schedule a local reminder notification after a delay.",
+                schema(listOf("title", "delay_minutes"), "title" to STR, "text" to STR, "delay_minutes" to """{"type":"integer","minimum":1,"maximum":525600}"""),
+                permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null,
+                confirmation = { a -> Triple("Нагадування", a.str("title") + " · через " + formatDuration((a.int("delay_minutes") ?: 0) * 60), "Запланувати") },
+            ),
+        )
+
+    val names = all.map { it.name }.toSet()
+
+    fun find(name: String) = all.find { it.name == name }
+
+    fun formatDuration(seconds: Int): String {
+        val h = seconds / 3600
+        val m = seconds % 3600 / 60
+        val s = seconds % 60
+        return listOfNotNull(h.takeIf { it > 0 }?.let { "$it год" }, m.takeIf { it > 0 }?.let { "$it хв" }, s.takeIf { it > 0 }?.let { "$it с" }).joinToString(" ").ifBlank { "0 с" }
+    }
+}
+
+/**
+ * Which device actions a conversation may use, and whether this device can run them. A tool is
+ * only advertised to the model when its group is allowed for the owner and the device supports it.
+ */
+@Singleton
+class AndroidToolRegistry @Inject constructor(@ApplicationContext private val context: Context, private val prefs: Preferences, private val bridge: ActivityBridge) {
+    suspend fun allowedGroups(scope: ConversationScope?): Set<ActionGroup> {
+        val settings = prefs.values.first()
+        if (settings["androidActions"] == "false") return emptySet()
+        return when (scope) {
+            is ConversationScope.AgentChat -> JSONObject(scope.agent.config.ifBlank { "{}" }).optJSONArray("androidTools").groups()
+            is ConversationScope.CharacterChat -> JSONObject(scope.character.autonomyConfig.ifBlank { "{}" }).optJSONArray("androidTools").groups()
+            is ConversationScope.Orphaned -> emptySet()
+            else -> settings["androidTools"]?.let { ActionGroup.parse(it.split(',')) } ?: ActionGroup.MAIN_DEFAULT
+        }
+    }
+
+    private fun JSONArray?.groups(): Set<ActionGroup> = if (this == null) emptySet() else ActionGroup.parse((0 until length()).map { optString(it) })
+
+    fun availability(action: AndroidAction, allowed: Set<ActionGroup>): Availability {
+        if (action.group !in allowed) return Availability.DISABLED_BY_USER
+        if (!supported(action)) return Availability.UNSUPPORTED
+        if (action.name == "capture_screen") return Availability.NEEDS_SYSTEM_CONSENT
+        if (action.permission != null && !bridge.granted(action.permission)) return Availability.NEEDS_PERMISSION
+        return Availability.AVAILABLE
+    }
+
+    fun supported(action: AndroidAction): Boolean {
+        val pm = context.packageManager
+        fun resolves(intent: Intent) = intent.resolveActivity(pm) != null
+        return when (action.name) {
+            "set_alarm" -> resolves(Intent(AlarmClock.ACTION_SET_ALARM))
+            "show_alarms" -> resolves(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+            "set_timer" -> resolves(Intent(AlarmClock.ACTION_SET_TIMER))
+            "open_dialer" -> resolves(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1")))
+            "place_call" -> pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) && resolves(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1")))
+            "pick_contact" -> resolves(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+            "compose_sms" -> resolves(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:1")))
+            "compose_email" -> resolves(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))
+            "create_calendar_event" -> resolves(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI))
+            "take_photo" -> pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) && resolves(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE))
+            "record_video" -> pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) && resolves(Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE))
+            "capture_screen" -> context.getSystemService(android.media.projection.MediaProjectionManager::class.java) != null
+            "open_map", "navigate_to" -> resolves(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=Kyiv")))
+            "open_url" -> resolves(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")))
+            "set_flashlight" -> pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
+            else -> true
+        }
+    }
+
+    /** Tool schemas for this conversation: allowed groups ∩ supported on this device. */
+    suspend fun specs(scope: ConversationScope?): List<ToolSpec> {
+        val allowed = allowedGroups(scope)
+        if (allowed.isEmpty()) return emptyList()
+        return ActionCatalog.all.filter { availability(it, allowed) !in setOf(Availability.UNSUPPORTED, Availability.DISABLED_BY_USER) }.map { it.spec() }
+    }
+}
+
+/** Runs one validated, confirmed device action and reports what really happened. */
+@Singleton
+class AndroidActionExecutor
+@Inject
+constructor(
+    @ApplicationContext private val context: Context,
+    private val registry: AndroidToolRegistry,
+    private val bridge: ActivityBridge,
+    private val gate: ConfirmationGate,
+    private val prefs: Preferences,
+    private val capture: ScreenCapture,
+) {
+    suspend fun execute(name: String, arguments: String, scope: ConversationScope?, requester: String): ActionResult {
+        val action = ActionCatalog.find(name) ?: return ActionResult(ActionStatus.UNAVAILABLE, "Unknown device action $name")
+        val allowed = registry.allowedGroups(scope)
+        when (registry.availability(action, allowed)) {
+            Availability.DISABLED_BY_USER -> return ActionResult(ActionStatus.UNAVAILABLE, "This action is not enabled for this chat")
+            Availability.UNSUPPORTED -> return ActionResult(ActionStatus.UNAVAILABLE, "This device cannot perform $name")
+            else -> Unit
+        }
+        val json = runCatching { JSONObject(arguments.ifBlank { "{}" }) }.getOrNull() ?: return ActionResult(ActionStatus.INVALID_ARGUMENTS, "Arguments are not a JSON object")
+        ArgumentValidator.validate(action.schema, json)?.let { return ActionResult(ActionStatus.INVALID_ARGUMENTS, it) }
+        val args = ActionArgs(json)
+        if (needsConfirmation(action)) {
+            val (title, detail, button) = action.confirmation(args)
+            if (!gate.confirm(title, detail, button, action.risk, requester)) return ActionResult(ActionStatus.CANCELLED, "The user did not confirm the action")
+        }
+        return try {
+            run(action, args)
+        } catch (e: SecurityException) {
+            ActionResult(ActionStatus.PERMISSION_DENIED, e.message ?: "Permission denied")
+        } catch (e: android.content.ActivityNotFoundException) {
+            ActionResult(ActionStatus.UNAVAILABLE, "No app can handle this action")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ActionResult(ActionStatus.FAILED, e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private suspend fun needsConfirmation(action: AndroidAction): Boolean {
+        if (action.risk == ActionRisk.PASSIVE) return false
+        return when (prefs.values.first()["androidConfirm"]) {
+            "sensitive" -> action.risk == ActionRisk.SENSITIVE
+            else -> true // "always" (default)
+        }
+    }
+
+    private fun opened(what: String, data: JSONObject = JSONObject()) = ActionResult(ActionStatus.OPENED_UI, "$what opened; the user completes the action there. Do not claim it is done.", data)
+
+    private suspend fun run(action: AndroidAction, a: ActionArgs): ActionResult {
+        return when (action.name) {
+            "set_alarm" -> {
+                val intent =
+                    Intent(AlarmClock.ACTION_SET_ALARM)
+                        .putExtra(AlarmClock.EXTRA_HOUR, a.int("hour")!!)
+                        .putExtra(AlarmClock.EXTRA_MINUTES, a.int("minute")!!)
+                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                a.str("label").takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
+                a.o.optJSONArray("days")?.let { d -> intent.putExtra(AlarmClock.EXTRA_DAYS, ArrayList((0 until d.length()).map { d.getInt(it) })) }
+                if (a.o.has("vibrate")) intent.putExtra(AlarmClock.EXTRA_VIBRATE, a.bool("vibrate"))
+                bridge.start(intent)
+                ActionResult(ActionStatus.SUCCESS, "Alarm request accepted by the clock app for %02d:%02d".format(a.int("hour"), a.int("minute")), JSONObject().put("hour", a.int("hour")).put("minute", a.int("minute")).put("label", a.str("label")))
+            }
+            "show_alarms" -> { bridge.start(Intent(AlarmClock.ACTION_SHOW_ALARMS)); opened("Alarm list") }
+            "set_timer" -> {
+                val intent = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, a.int("duration_seconds")!!).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                a.str("label").takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
+                bridge.start(intent)
+                ActionResult(ActionStatus.SUCCESS, "Timer started in the clock app: ${ActionCatalog.formatDuration(a.int("duration_seconds")!!)}", JSONObject().put("seconds", a.int("duration_seconds")))
+            }
+            "open_dialer" -> { bridge.start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone(a.str("phone_number")), null))); opened("Dialer") }
+            "place_call" -> {
+                val number = phone(a.str("phone_number"))
+                if (bridge.ensurePermission(Manifest.permission.CALL_PHONE)) {
+                    bridge.start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+                    ActionResult(ActionStatus.SUCCESS, "Call started to $number", JSONObject().put("number", number))
+                } else {
+                    // Fallback to the closest system UI, reported honestly.
+                    bridge.start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+                    ActionResult(ActionStatus.OPENED_UI, "Call permission not granted; opened the dialer instead (OPENED_DIALER). The call was not placed.", JSONObject().put("fallback", "OPENED_DIALER"))
+                }
+            }
+            "pick_contact" -> {
+                val uri = bridge.launch(PickPhoneContract, Unit) ?: return ActionResult(ActionStatus.CANCELLED, "No contact picked")
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) ActionResult(ActionStatus.SUCCESS, "Contact picked", JSONObject().put("name", c.getString(0)).put("phone_number", c.getString(1)))
+                        else null
+                    } ?: ActionResult(ActionStatus.FAILED, "Picked contact could not be read")
+                }
+            }
+            "compose_sms" -> {
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(a.str("recipient"))))
+                a.str("message").takeIf { it.isNotBlank() }?.let { intent.putExtra("sms_body", it) }
+                bridge.start(intent)
+                opened("Messaging app with a draft")
+            }
+            "compose_email" -> {
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+                a.str("to").takeIf { it.isNotBlank() }?.let { intent.putExtra(Intent.EXTRA_EMAIL, it.split(',', ';').map(String::trim).toTypedArray()) }
+                a.str("subject").takeIf { it.isNotBlank() }?.let { intent.putExtra(Intent.EXTRA_SUBJECT, it) }
+                a.str("body").takeIf { it.isNotBlank() }?.let { intent.putExtra(Intent.EXTRA_TEXT, it) }
+                bridge.start(intent)
+                opened("Email draft")
+            }
+            "create_calendar_event" -> {
+                val allDay = a.bool("all_day")
+                val start = parseTime(a.str("start")) ?: return ActionResult(ActionStatus.INVALID_ARGUMENTS, "start must be ISO-8601, e.g. 2026-09-24T10:00")
+                val end = a.str("end").takeIf { it.isNotBlank() }?.let { parseTime(it) ?: return ActionResult(ActionStatus.INVALID_ARGUMENTS, "end must be ISO-8601") }
+                if (end != null && end < start) return ActionResult(ActionStatus.INVALID_ARGUMENTS, "end is before start")
+                val intent =
+                    Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.Events.TITLE, a.str("title"))
+                        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                        .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay)
+                end?.let { intent.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+                a.str("location").takeIf { it.isNotBlank() }?.let { intent.putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
+                a.str("description").takeIf { it.isNotBlank() }?.let { intent.putExtra(CalendarContract.Events.DESCRIPTION, it) }
+                bridge.start(intent)
+                opened("Calendar new-event screen")
+            }
+            "take_photo" -> {
+                val file = File(context.filesDir, "media/${uid()}.jpg").apply { parentFile!!.mkdirs() }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val ok = bridge.launch(ActivityResultContracts.TakePicture(), uri)
+                if (ok == true && file.length() > 0) ActionResult(ActionStatus.SUCCESS, "Photo taken and attached to the chat", JSONObject().put("file", file.name), listOf("image/jpeg|${file.absolutePath}"))
+                else { file.delete(); ActionResult(ActionStatus.CANCELLED, "No photo was taken") }
+            }
+            "record_video" -> {
+                val file = File(context.filesDir, "media/${uid()}.mp4").apply { parentFile!!.mkdirs() }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val ok = bridge.launch(ActivityResultContracts.CaptureVideo(), uri)
+                if (ok == true && file.length() > 0) ActionResult(ActionStatus.SUCCESS, "Video recorded and saved in the app (${file.length() / 1024} KB)", JSONObject().put("file", file.name))
+                else { file.delete(); ActionResult(ActionStatus.CANCELLED, "No video was recorded") }
+            }
+            "capture_screen" -> capture.captureDevice(a.int("delay_seconds", 0) ?: 0)
+            "capture_app_screen" -> capture.captureApp()
+            "pick_file" -> {
+                val types = a.o.optJSONArray("mime_types")?.let { t -> (0 until t.length()).map { t.getString(it) } }?.takeIf { it.isNotEmpty() } ?: listOf("*/*")
+                val uri = bridge.launch(ActivityResultContracts.OpenDocument(), types.toTypedArray()) ?: return ActionResult(ActionStatus.CANCELLED, "No file picked")
+                readPicked(uri)
+            }
+            "pick_photo" -> {
+                val uri = bridge.launch(ActivityResultContracts.PickVisualMedia(), PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) ?: return ActionResult(ActionStatus.CANCELLED, "No photo picked")
+                readPicked(uri)
+            }
+            "open_map" -> {
+                val q = a.str("query")
+                val uri =
+                    if (a.o.has("latitude") && a.o.has("longitude")) Uri.parse("geo:${a.o.getDouble("latitude")},${a.o.getDouble("longitude")}" + if (q.isNotBlank()) "?q=" + Uri.encode(q) else "")
+                    else if (q.isNotBlank()) Uri.parse("geo:0,0?q=" + Uri.encode(q))
+                    else return ActionResult(ActionStatus.INVALID_ARGUMENTS, "query or latitude/longitude is required")
+                bridge.start(Intent(Intent.ACTION_VIEW, uri))
+                opened("Map app")
+            }
+            "navigate_to" -> {
+                val target =
+                    if (a.o.has("latitude") && a.o.has("longitude")) "${a.o.getDouble("latitude")},${a.o.getDouble("longitude")}"
+                    else a.str("destination").ifBlank { return ActionResult(ActionStatus.INVALID_ARGUMENTS, "destination or latitude/longitude is required") }
+                val mode = mapOf("driving" to "d", "walking" to "w", "bicycling" to "b", "transit" to "r")[a.str("travel_mode")] ?: "d"
+                // Navigation URI is handled by several map apps; otherwise the generic geo: intent.
+                val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(target) + "&mode=" + mode))
+                bridge.start(if (bridge.resolves(nav)) nav else Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(target))))
+                opened("Navigation")
+            }
+            "open_app" -> openApp(a.str("app_name"))
+            "open_url" -> {
+                val uri = Uri.parse(a.str("url"))
+                if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return ActionResult(ActionStatus.INVALID_ARGUMENTS, "Only http(s) URLs with a host are allowed")
+                bridge.start(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                opened("Link")
+            }
+            "share_content" -> {
+                val text = listOf(a.str("text"), a.str("url")).filter { it.isNotBlank() }.joinToString("\n")
+                if (text.isBlank()) return ActionResult(ActionStatus.INVALID_ARGUMENTS, "text or url is required")
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                a.str("subject").takeIf { it.isNotBlank() }?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
+                bridge.start(Intent.createChooser(send, null))
+                opened("Share sheet")
+            }
+            "open_settings" -> {
+                val intent =
+                    when (a.str("screen")) {
+                        "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+                        "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                        "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                        "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        "app" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                        "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+                        "battery" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+                        "date" -> Intent(Settings.ACTION_DATE_SETTINGS)
+                        else -> Intent(Settings.ACTION_SETTINGS)
+                    }
+                bridge.start(if (bridge.resolves(intent)) intent else Intent(Settings.ACTION_SETTINGS))
+                opened("Settings screen '${a.str("screen")}' (no setting was changed)")
+            }
+            "set_flashlight" -> {
+                val manager = context.getSystemService(CameraManager::class.java)
+                val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: return ActionResult(ActionStatus.UNAVAILABLE, "No camera with a flash")
+                manager.setTorchMode(id, a.bool("on"))
+                ActionResult(ActionStatus.SUCCESS, "Flashlight turned " + if (a.bool("on")) "on" else "off")
+            }
+            "copy_to_clipboard" -> {
+                withContext(Dispatchers.Main) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("FlaK", a.str("text"))) }
+                ActionResult(ActionStatus.SUCCESS, "Copied ${a.str("text").length} characters")
+            }
+            "read_clipboard" -> {
+                val text = withContext(Dispatchers.Main) { context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() }
+                if (text == null) ActionResult(ActionStatus.FAILED, "Clipboard is empty or not readable right now")
+                else ActionResult(ActionStatus.SUCCESS, "Clipboard read", JSONObject().put("text", text.take(8000)))
+            }
+            "show_notification" -> {
+                if (!notificationsAllowed()) return ActionResult(ActionStatus.PERMISSION_DENIED, "Notifications are not allowed for this app")
+                Reminders.show(context, a.str("title"), a.str("text"))
+                ActionResult(ActionStatus.SUCCESS, "Notification shown")
+            }
+            "set_reminder" -> {
+                if (!notificationsAllowed()) return ActionResult(ActionStatus.PERMISSION_DENIED, "Notifications are not allowed for this app")
+                Reminders.schedule(context, a.str("title"), a.str("text"), a.int("delay_minutes")!!.toLong(), TimeUnit.MINUTES)
+                ActionResult(ActionStatus.SUCCESS, "Reminder scheduled in ${ActionCatalog.formatDuration(a.int("delay_minutes")!! * 60)}")
+            }
+            else -> ActionResult(ActionStatus.UNAVAILABLE, "Not implemented on this device")
+        }
+    }
+
+    private suspend fun notificationsAllowed() = Build.VERSION.SDK_INT < 33 || bridge.ensurePermission(Manifest.permission.POST_NOTIFICATIONS)
+
+    private fun phone(raw: String): String {
+        val cleaned = raw.filter { it.isDigit() || it in "+*#" }
+        require(cleaned.count(Char::isDigit) >= 3) { "Invalid phone number" }
+        return cleaned
+    }
+
+    private fun parseTime(value: String): Long? {
+        val zone = ZoneId.systemDefault()
+        return runCatching { OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { LocalDateTime.parse(value).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { LocalDate.parse(value).atStartOfDay(zone).toInstant().toEpochMilli() }.getOrNull()
+    }
+
+    /** Resolves a visible app label to one launchable package; ambiguity is returned, not guessed. */
+    private fun openApp(name: String): ActionResult {
+        val pm = context.packageManager
+        val launchable = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        val labelled = launchable.map { it to it.loadLabel(pm).toString() }
+        val exact = labelled.filter { it.second.equals(name, ignoreCase = true) }
+        val matches = exact.ifEmpty { labelled.filter { it.second.contains(name, ignoreCase = true) } }.distinctBy { it.first.activityInfo.packageName }
+        return when (matches.size) {
+            0 -> ActionResult(ActionStatus.UNAVAILABLE, "No installed app named '$name'")
+            1 -> {
+                val info = matches.single().first.activityInfo
+                bridge.start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(info.packageName, info.name))
+                ActionResult(ActionStatus.OPENED_UI, "Opened ${matches.single().second}", JSONObject().put("app", matches.single().second))
+            }
+            else -> ActionResult(ActionStatus.INVALID_ARGUMENTS, "Several apps match '$name'; ask the user which one", JSONObject().put("candidates", JSONArray(matches.take(8).map { it.second })))
+        }
+    }
+
+    /** Copies a user-picked document into app storage; text goes back to the model, images are attached. */
+    private suspend fun readPicked(uri: Uri): ActionResult =
+        withContext(Dispatchers.IO) {
+            val resolver = context.contentResolver
+            val mime = resolver.getType(uri) ?: "application/octet-stream"
+            val name = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
+            if (mime.startsWith("image/")) {
+                val file = File(context.filesDir, "media/${uid()}.${mime.substringAfter('/').take(5)}").apply { parentFile!!.mkdirs() }
+                resolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+                ActionResult(ActionStatus.SUCCESS, "Image '$name' attached to the chat", JSONObject().put("name", name).put("mime", mime), listOf("$mime|${file.absolutePath}"))
+            } else {
+                val bytes = resolver.openInputStream(uri)!!.use { it.readBounded(20 * 1024 * 1024) }
+                val text = runCatching { dev.flak.ai.domain.OfficeDocumentParser(context).parse(name, bytes) }.getOrElse { e -> return@withContext ActionResult(ActionStatus.SUCCESS, "File '$name' picked but its text could not be extracted: ${e.message}", JSONObject().put("name", name).put("mime", mime)) }
+                if (text.isNullOrBlank()) ActionResult(ActionStatus.SUCCESS, "File '$name' picked but it has no readable text", JSONObject().put("name", name).put("mime", mime))
+                else ActionResult(ActionStatus.SUCCESS, "File '$name' read", JSONObject().put("name", name).put("mime", mime).put("text", text.take(20_000)).put("truncated", text.length > 20_000))
+            }
+        }
+}
+
+/** ACTION_PICK on phone numbers: grants read access to the one picked row, no READ_CONTACTS needed. */
+object PickPhoneContract : androidx.activity.result.contract.ActivityResultContract<Unit, Uri?>() {
+    override fun createIntent(context: Context, input: Unit) = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}

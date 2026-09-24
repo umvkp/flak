@@ -1,0 +1,360 @@
+package dev.flak.ai.data
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Single source of truth for what a conversation is. `ownerId` points at the owning entity
+ * (project/agent/character); `projectId` is only the workspace container used for grouping and
+ * knowledge scope.
+ */
+enum class ConversationType {
+    MAIN,
+    PROJECT,
+    AGENT,
+    CHARACTER;
+
+    companion object {
+        fun of(value: String?) = entries.find { it.name == value } ?: MAIN
+    }
+}
+
+enum class MemoryMode {
+    OFF,
+    AUTOMATIC,
+    MANUAL;
+
+    companion object {
+        fun of(value: String?) = entries.find { it.name == value } ?: MANUAL
+    }
+}
+
+enum class Autonomy {
+    LOW,
+    NORMAL,
+    HIGH,
+    CUSTOM;
+
+    companion object {
+        fun of(value: String?) = entries.find { it.name == value } ?: NORMAL
+    }
+}
+
+enum class PhotoAutonomy {
+    OFF,
+    RARE,
+    NATURAL,
+    FREQUENT,
+    CUSTOM;
+
+    companion object {
+        fun of(value: String?) = entries.find { it.name == value } ?: OFF
+    }
+}
+
+/** A persistent persona. Separate from task Agents on purpose (different lifecycle and context). */
+@Entity(indices = [Index("projectId"), Index("updated")])
+data class Character(
+    @PrimaryKey val id: String = uid(),
+    val name: String,
+    val avatar: String = "",
+    val description: String = "",
+    val projectId: String? = null,
+    /** Simple-mode custom instructions (verbatim, highest user priority). */
+    val instructions: String = "",
+    /** Advanced-mode sections as JSON object {SECTION_KEY: text}; order is fixed by the app. */
+    val instructionSections: String = "{}",
+    val instructionMode: String = "simple",
+    val instructionVersion: Int = 1,
+    val instructionsUpdated: Long = System.currentTimeMillis(),
+    /** User-controlled stable facts; never rewritten by the model. */
+    val canon: String = "",
+    /** CharacterProfile JSON: identity, personality, style, values, likes, dislikes, rules… */
+    val profile: String = "{}",
+    val textModel: String = "",
+    val imageModel: String = "",
+    val memoryMode: String = MemoryMode.AUTOMATIC.name,
+    val relationshipEnabled: Boolean = true,
+    val autonomy: String = Autonomy.NORMAL.name,
+    val autonomyConfig: String = "{}",
+    val photoAutonomy: String = PhotoAutonomy.OFF.name,
+    val photoConfig: String = "{}",
+    val photoQuality: String = "BALANCED",
+    /** VisualIdentity JSON: face, body, hair, eyes, skin, features, default appearance, style. */
+    val visualIdentity: String = "{}",
+    /** Quality checks configuration JSON. */
+    val quality: String = "{}",
+    /** story | realistic: whether invented scene events are allowed as fiction. */
+    val fictionMode: String = "realistic",
+    val created: Long = System.currentTimeMillis(),
+    val updated: Long = System.currentTimeMillis(),
+)
+
+/** Dynamic, per-character state. Kept apart from canon and profile. */
+@Entity(foreignKeys = [ForeignKey(entity = Character::class, parentColumns = ["id"], childColumns = ["characterId"], onDelete = ForeignKey.CASCADE)])
+data class CharacterState(
+    @PrimaryKey val characterId: String,
+    /** Semantic state JSON: mood, energy, stress, focus, openness, irritation, enthusiasm… */
+    val state: String = "{}",
+    /** Relationship JSON: label, familiarity, trust, tension, closeness (internal, 0..1). */
+    val relationship: String = "{}",
+    /** VisualSceneState JSON: location, clothing, hair, accessories, lighting, action. */
+    val visualScene: String = "{}",
+    val lastUserMessageAt: Long = 0,
+    val lastCharacterMessageAt: Long = 0,
+    val lastInteractionAt: Long = 0,
+    val updated: Long = System.currentTimeMillis(),
+)
+
+/** Long-term memory for characters, agents and projects (owner-scoped). */
+@Entity(indices = [Index(value = ["ownerType", "ownerId", "status"]), Index("sourceConversationId")])
+data class MemoryRecord(
+    @PrimaryKey val id: String = uid(),
+    val ownerType: String,
+    val ownerId: String,
+    /** LONG_TERM | PREFERENCE | RELATIONSHIP | EVENT | USER_DEFINED | OTHER */
+    val type: String = "LONG_TERM",
+    /** CONFIRMED | USER_DEFINED | INFERENCE | FICTIONAL | TEMPORARY */
+    val certainty: String = "CONFIRMED",
+    val content: String,
+    val importance: Int = 3,
+    val pinned: Boolean = false,
+    /** ACTIVE | DISABLED | CONSOLIDATED */
+    val status: String = "ACTIVE",
+    val sourceConversationId: String? = null,
+    val sourceMessageId: String? = null,
+    val created: Long = System.currentTimeMillis(),
+    val updated: Long = System.currentTimeMillis(),
+    val lastUsed: Long = 0,
+)
+
+@Fts4(contentEntity = MemoryRecord::class)
+@Entity(tableName = "memory_fts")
+data class MemoryFts(val content: String)
+
+@Entity(indices = [Index(value = ["characterId", "status"]), Index("conversationId")])
+data class OpenLoop(
+    @PrimaryKey val id: String = uid(),
+    val characterId: String,
+    val conversationId: String? = null,
+    /** QUESTION | PROMISE | CONFLICT | PLAN | TOPIC | AGREEMENT | TASK | DECISION */
+    val type: String = "TOPIC",
+    val summary: String,
+    val priority: Int = 2,
+    /** OPEN | RESOLVED | ABANDONED */
+    val status: String = "OPEN",
+    val created: Long = System.currentTimeMillis(),
+    val lastMentioned: Long = System.currentTimeMillis(),
+)
+
+@Entity(indices = [Index("characterId")], foreignKeys = [ForeignKey(entity = Character::class, parentColumns = ["id"], childColumns = ["characterId"], onDelete = ForeignKey.CASCADE)])
+data class CharacterReference(
+    @PrimaryKey val id: String = uid(),
+    val characterId: String,
+    val path: String,
+    val mime: String = "image/png",
+    /** PRIMARY | FACE | BODY | HAIR | OUTFIT | STYLE | OTHER (images); DOCUMENT for text/PDF files. */
+    val role: String = "OTHER",
+    val created: Long = System.currentTimeMillis(),
+    /** Original file name shown in the editor. */
+    @ColumnInfo(defaultValue = "''") val name: String = "",
+    @ColumnInfo(defaultValue = "0") val size: Long = 0,
+    /** JSON array of [ReferenceTag] names; one photo can carry several (e.g. FACE + HAIR). */
+    @ColumnInfo(defaultValue = "'[]'") val tags: String = "[]",
+    /** Disabled references are kept but never sent. */
+    @ColumnInfo(defaultValue = "1") val enabled: Boolean = true,
+    /** Manual order inside the same priority (lower first). */
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "''") val notes: String = "",
+    /** Part of the character's default reference set (used when a chat has no own selection). */
+    @ColumnInfo(defaultValue = "1") val inDefaultSet: Boolean = true,
+) {
+    val isDocument get() = !mime.startsWith("image/")
+
+    /** Tags; a reference saved without tags (older data) uses the tags of its legacy role. */
+    val tagList: List<ReferenceTag> get() = ReferenceTag.parse(tags).ifEmpty { if (isDocument) emptyList() else ReferenceTag.fromRole(role) }
+
+    /** Identity tags first (face, hair, body…), then scene/style; unknown last. */
+    val priority: Int get() = tagList.minOfOrNull { it.priority } ?: ReferenceTag.OTHER.priority
+}
+
+/**
+ * What a character reference photo shows. Face (and body proportions) are the character's identity
+ * and outrank everything else; hair, outfit, pose, style and scene may change between photos.
+ */
+enum class ReferenceTag(val label: String, val priority: Int, val identity: Boolean) {
+    FACE("Обличчя", 0, true),
+    BODY("Фігура", 1, true),
+    ANATOMY("Анатомія", 2, true),
+    HAIR("Волосся", 3, false),
+    OUTFIT("Одяг", 4, false),
+    POSE("Поза", 5, false),
+    STYLE("Стиль", 6, false),
+    SCENE("Сцена", 7, false),
+    OTHER("Інше", 8, false);
+
+    companion object {
+        fun parse(json: String): List<ReferenceTag> =
+            runCatching { org.json.JSONArray(json).let { a -> (0 until a.length()).mapNotNull { i -> entries.find { it.name == a.optString(i) } } } }.getOrDefault(emptyList()).distinct()
+
+        /** Stored sorted by priority; a photo always has at least one tag ("Інше"). */
+        fun json(tags: Collection<ReferenceTag>): String = org.json.JSONArray(tags.distinct().ifEmpty { listOf(OTHER) }.sortedBy { it.priority }.map { it.name }).toString()
+
+        /** Tags a legacy single role maps to. */
+        fun fromRole(role: String): List<ReferenceTag> =
+            when (role) {
+                "PRIMARY" -> listOf(FACE, HAIR)
+                "FACE" -> listOf(FACE)
+                "BODY" -> listOf(BODY)
+                "HAIR" -> listOf(HAIR)
+                "OUTFIT" -> listOf(OUTFIT)
+                "STYLE" -> listOf(STYLE)
+                "DOCUMENT" -> emptyList()
+                else -> listOf(OTHER)
+            }
+    }
+}
+
+/** Metadata of character photos, for continuity and anti-repetition (not pixels). */
+@Entity(indices = [Index(value = ["characterId", "created"]), Index("conversationId")])
+data class CharacterPhoto(
+    @PrimaryKey val imageId: String,
+    val characterId: String,
+    val conversationId: String? = null,
+    val photoType: String,
+    val scene: String = "",
+    val outfit: String = "",
+    val location: String = "",
+    val pose: String = "",
+    val camera: String = "",
+    val gaze: String = "",
+    val purpose: String = "",
+    val initiatedBy: String = "user",
+    val promptVersion: Int = 1,
+    val referenceIds: String = "[]",
+    val instructionVersion: Int = 0,
+    val created: Long = System.currentTimeMillis(),
+)
+
+@Entity(indices = [Index("agentId"), Index("conversationId")])
+data class AgentRun(
+    @PrimaryKey val id: String = uid(),
+    val agentId: String?,
+    val conversationId: String,
+    val messageId: String,
+    /** RUNNING | COMPLETED | FAILED | CANCELLED | STEP_LIMIT */
+    val status: String = "RUNNING",
+    val model: String = "",
+    val usage: String = "{}",
+    val cost: Double? = null,
+    val started: Long = System.currentTimeMillis(),
+    val finished: Long = 0,
+)
+
+@Entity(indices = [Index("runId")], foreignKeys = [ForeignKey(entity = AgentRun::class, parentColumns = ["id"], childColumns = ["runId"], onDelete = ForeignKey.CASCADE)])
+data class AgentRunStep(
+    @PrimaryKey val id: String = uid(),
+    val runId: String,
+    /** MODEL | TOOL | SEARCH | FILE_READ | RETRIEVAL | IMAGE_GENERATION | HTTP | OTHER */
+    val type: String,
+    val name: String = "",
+    /** RUNNING | DONE | FAILED */
+    val status: String = "RUNNING",
+    val input: String = "",
+    val output: String = "",
+    val started: Long = System.currentTimeMillis(),
+    val finished: Long = 0,
+)
+
+@Dao
+interface CharacterDao {
+    @Query("DELETE FROM CharacterPhoto WHERE conversationId=:id") suspend fun deletePhotosFor(id: String)
+
+    @Query("SELECT path FROM CharacterReference") suspend fun allReferencePaths(): List<String>
+
+    @Query("DELETE FROM OpenLoop WHERE conversationId=:id") suspend fun deleteLoopsFor(id: String)
+
+    @Query("SELECT * FROM Character ORDER BY updated DESC") fun characters(): Flow<List<Character>>
+
+    @Query("SELECT * FROM Character WHERE id=:id") suspend fun character(id: String): Character?
+
+    @Query("SELECT * FROM Character WHERE id=:id") fun characterFlow(id: String): Flow<Character?>
+
+    @Query("SELECT * FROM Character WHERE projectId=:projectId ORDER BY name") fun projectCharacters(projectId: String): Flow<List<Character>>
+
+    @Upsert suspend fun save(value: Character)
+
+    @Delete suspend fun delete(value: Character)
+
+    @Query("SELECT * FROM CharacterState WHERE characterId=:id") suspend fun state(id: String): CharacterState?
+
+    @Query("SELECT * FROM CharacterState WHERE characterId=:id") fun stateFlow(id: String): Flow<CharacterState?>
+
+    @Upsert suspend fun save(value: CharacterState)
+
+    @Query("DELETE FROM CharacterState WHERE characterId=:id") suspend fun resetState(id: String)
+
+    @Query("SELECT * FROM CharacterReference WHERE characterId=:id ORDER BY sortOrder, created") suspend fun references(id: String): List<CharacterReference>
+
+    @Query("SELECT * FROM CharacterReference WHERE characterId=:id ORDER BY sortOrder, created") fun referencesFlow(id: String): Flow<List<CharacterReference>>
+
+    @Upsert suspend fun save(value: CharacterReference)
+
+    @Delete suspend fun delete(value: CharacterReference)
+
+    @Insert suspend fun save(value: CharacterPhoto)
+
+    @Query("SELECT * FROM CharacterPhoto WHERE characterId=:id ORDER BY created DESC LIMIT :limit")
+    suspend fun recentPhotos(id: String, limit: Int): List<CharacterPhoto>
+
+    @Query("SELECT COUNT(*) FROM CharacterPhoto WHERE characterId=:id AND conversationId=:conversationId")
+    suspend fun photoCount(id: String, conversationId: String): Int
+
+    @Query("SELECT * FROM OpenLoop WHERE characterId=:id AND status='OPEN' ORDER BY priority DESC, lastMentioned DESC LIMIT :limit")
+    suspend fun openLoops(id: String, limit: Int): List<OpenLoop>
+
+    @Query("SELECT * FROM OpenLoop WHERE characterId=:id ORDER BY status, lastMentioned DESC") fun loopsFlow(id: String): Flow<List<OpenLoop>>
+
+    @Upsert suspend fun save(value: OpenLoop)
+
+    @Query("DELETE FROM OpenLoop WHERE characterId=:id") suspend fun deleteLoops(id: String)
+}
+
+@Dao
+interface MemoryDao {
+    @Query("SELECT * FROM MemoryRecord WHERE ownerType=:type AND ownerId=:owner ORDER BY pinned DESC, updated DESC")
+    fun memories(type: String, owner: String): Flow<List<MemoryRecord>>
+
+    @Query("SELECT * FROM MemoryRecord WHERE ownerType=:type AND ownerId=:owner AND status='ACTIVE'")
+    suspend fun active(type: String, owner: String): List<MemoryRecord>
+
+    @Query(
+        "SELECT MemoryRecord.* FROM MemoryRecord JOIN memory_fts ON MemoryRecord.rowid = memory_fts.rowid WHERE memory_fts MATCH :query AND ownerType=:type AND ownerId=:owner AND status='ACTIVE' LIMIT :limit"
+    )
+    suspend fun search(type: String, owner: String, query: String, limit: Int): List<MemoryRecord>
+
+    @Upsert suspend fun save(value: MemoryRecord)
+
+    @Delete suspend fun delete(value: MemoryRecord)
+
+    @Query("UPDATE MemoryRecord SET lastUsed=:time WHERE id IN (:ids)") suspend fun touch(ids: List<String>, time: Long)
+
+    @Query("DELETE FROM MemoryRecord WHERE ownerType=:type AND ownerId=:owner") suspend fun deleteOwner(type: String, owner: String)
+
+    @Query("SELECT COUNT(*) FROM MemoryRecord WHERE ownerType=:type AND ownerId=:owner AND status='ACTIVE'") suspend fun count(type: String, owner: String): Int
+}
+
+@Dao
+interface RunDao {
+    @Upsert suspend fun save(value: AgentRun)
+
+    @Upsert suspend fun save(value: AgentRunStep)
+
+    @Query("SELECT * FROM AgentRun WHERE conversationId=:id ORDER BY started DESC") fun runs(id: String): Flow<List<AgentRun>>
+
+    @Query("SELECT * FROM AgentRunStep WHERE runId=:id ORDER BY started") suspend fun steps(id: String): List<AgentRunStep>
+
+    @Query("UPDATE AgentRun SET status='CANCELLED', finished=:time WHERE status='RUNNING'") suspend fun recover(time: Long)
+
+    @Query("DELETE FROM AgentRun WHERE conversationId=:id") suspend fun deleteFor(id: String)
+}

@@ -1,0 +1,78 @@
+# FlaK — архітектура
+
+Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (схема v9), DataStore, WorkManager, OkHttp.
+
+## Шари
+
+| Пакет | Відповідальність |
+|---|---|
+| `data/` | Room-сутності й DAO (`LumaDao`, `CharacterDao`, `MemoryDao`, `RunDao`, `VisualDao`, `ResearchDao`), міграції 1→9, DataStore `Preferences`, Keystore `Credentials`, резервні копії (`Backup`, `BackupRestore`). |
+| `network/` | `ProviderClient`: нормалізація OpenAI-сумісних, Anthropic і OpenRouter API, SSE, генерація/редагування зображень, маскування секретів у діагностиці. |
+| `domain/context/` | `ConversationResolver` → `ConversationScope` (Main / Project / Agent / Character / Orphaned) за типом і власником чату; `ContextAssembler` будує запит лише з даних цього scope; `ModelResolver`: чат → власник → проєкт → глобально. |
+| `domain/ChatEngine` | Одна відповідь: scope → мультимодальна маршрутизація → контекст → стрім провайдера → цикл інструментів → збереження → фонова безперервність. `RequestTrace` — таймінги етапів і переходи станів однієї відповіді. |
+| `domain/visual/` | `MultimodalIntentRouter` (текст vs зображення, з урахуванням контексту чату й прикріплених фото), `VisualEngine` (бриф із розмови, `VisualContext`, референти, знімки `VisualSnapshot`), `ImagePromptCompiler`; `Fidelity.kt` — `ExplicitAttributes`, `ReferenceModes`, `ReferenceBrief`, `AttributeLock` (джерела USER > REFERENCE > STORED, «не показувати»), `FidelityMode`; `Adaptation.kt` — `PromptAdapter` (Off/Safe/Strong, одна чіткіша спроба після відмови) і `Signals`; `Generate.kt` — `generateAdapted` і debug-журнал `FlaK/Image`. |
+| `domain/character/` | Персонажі: стан, пам’ять, безперервність, `CharacterPhotos` (identity lock за канонічними референсами, сцена на рівні чату), перевірка якості. |
+| `domain/research/` | Deep Research: `ResearchEngine` (PLAN→QUERIES→SEARCH→READ→ANALYZE→GAPS→SYNTH→VALIDATE з чекпойнтом), web fetcher із SSRF-захистом, перевірка цитат, `ResearchTools` для агентів. |
+| `domain/android/` | Дії на пристрої з валідацією аргументів і підтвердженням; чесні статуси (виконано / відкрито UI / відмовлено). |
+| `ui/` | Compose-екрани; `adaptive/` — класи розмірів вікна, двопанельні макети, ширини читабельних колонок. |
+
+## Ізоляція контексту
+
+Контекст запиту визначається лише `ConversationScope`. Проєкт не бачить чужих файлів; агент і персонаж — лише свою пам’ять, канон і проєкт; візуальний контекст і сцена персонажа прив’язані до конкретного чату (`VisualState`, каскадне видалення з чатом). Інструменти Deep Research для агента бачать лише дослідження свого чату або свого проєкту.
+
+## Мультимодальний потік
+
+```
+повідомлення → ConversationScope → MultimodalIntentRouter
+  ├─ TEXT → текстова модель (+ інструмент generate_image / generate_character_image)
+  └─ впевнений запит на зображення → VisualEngine
+       ├─ звичайне: бриф із розмови → VisualContext (PRESERVE + CHANGE) → модель зображень
+       └─ персонаж: сцена чату → CharacterPhotos (identity: лише власні референси; попередній кадр — тільки сцена)
+  → повідомлення з зображенням + VisualSnapshot + оновлений VisualState
+```
+
+Точність за референсом і адаптація запиту:
+
+```
+останній запит ─ ExplicitAttributes (одяг/колір, сцена, світло, кадр, предмети, «замість…» → avoid)
+прикріплене фото ─ ReferenceModes (identity/outfit/scene/pose/style) ─ ReferenceBrief (vision-модель, без опису обличчя)
+збережена сцена чату ─ StoredScene
+  → AttributeLock.build: USER > REFERENCE > STORED; настрій → лише вираз обличчя; застарілі деталі → «Do not show»
+  → промпт (CharacterPhotos / VisualEngine) + фото користувача як референс з легендою
+  → generateAdapted: PromptAdapter.adapt(mode) → провайдер
+       └─ відмова за правилами провайдера → PromptAdapter.afterBlock (≤ 1 раз, лише неоднозначне слово стилю,
+          «чуттєве» — лише для явно дорослого, ніколи для можливого неповнолітнього чи explicit) → провайдер → інакше одна картка
+```
+
+## Стан відповіді
+
+```
+Preparing → Connecting (callStart … connectionAcquired; «Надсилаю вкладення…» для великих тіл)
+          → Thinking (запит надіслано, чекаємо перший токен; reasoning-події теж тут)
+          → Streaming (перший текстовий токен; запис у Room: перший шматок одразу, далі ≤ 1/50 мс з обов’язковим хвостовим записом)
+          → Completed | ToolRunning → … | Failed | Cancelled
+```
+
+Етапи транспорту приходять із OkHttp `EventListener` (`NetworkStages`) як `StreamEvent.Network`; перший байт тіла — із SSE-читача. `RequestTrace` зберігає таймінги в `meta.timings` і переходи в `meta.states`.
+
+## Фонове виконання
+
+```
+дія користувача (FlaK видимий)
+  → ChatEngine.generate: GenerationJob (Room) + RunningJob → GenerationRuntime.begin → startForegroundService(GenerationService, dataSync)
+  → запит живе в application-scope корутині рушія (не ViewModel/Activity/Composable); UI лише спостерігає Message + GenerationJob
+  → стани: QUEUED → CONNECTING → (WAITING_NETWORK ↺ 2/5/10 с) → GENERATING → COMPLETED | FAILED | CANCELLED
+  → finishJob: FlaK видимий → лише стан у чаті; у фоні → одне сповіщення (Notifications.RESULTS) → MainActivity(OPEN_CHAT) → Session.openAt(chat, message)
+  → немає активних завдань → сервіс знімає foreground і зупиняється
+новий процес → reconcileInterrupted(): незавершені завдання старого процесу → INTERRUPTED («Генерацію перервано» + Повторити), без повторного надсилання
+```
+
+Чому сервіс, а не WorkManager для генерації: запит до провайдера — один довгий HTTP-запит без ID віддаленого завдання; WorkManager після смерті процесу перезапустив би `doWork`, тобто вдруге згенерував би (і оплатив) зображення. Deep Research, навпаки, має чекпойнти й відновлюється з WorkManager.
+
+## Політика вмісту
+
+Застосунок не додає модерації, класифікаторів чи прихованих системних промптів, що змінюють намір. Повідомлення в чаті надсилаються дослівно; відмови й помилки провайдера показуються як є. Для запитів на зображення діє налаштовувана «Адаптація запиту» (типово «Безпечно»): лише уточнення неоднозначних слів стилю зі збереженням усіх явних атрибутів, а після відмови провайдера — не більше однієї чіткішої, нерозвідвертої спроби з тим самим змістом. Вона нічого не блокує і не призначена для обходу правил провайдера: explicit-вміст і все, що може стосуватися неповнолітніх, не переформульовується й не повторюється. Службові запити (бриф для зображення, опис референсу, сцена персонажа, пам’ять, дослідження) і початковий/адаптований промпт видно в інспекторах відповіді.
+
+## Сумісність з Android
+
+Регулярні вирази на пристрої виконує ICU, а в Robolectric-тестах — JVM. Прапорець `(?U)` працює на JVM, але падає на Android; тест `RegexDumpTest.onlyAndroidCompatibleInlineFlags` і `tools/apk_regex_check.py` (перевіряє готовий APK через ICU4C) не дають цьому повторитися.

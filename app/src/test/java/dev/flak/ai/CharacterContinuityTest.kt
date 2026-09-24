@@ -1,0 +1,319 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.ContextStrategy
+import dev.flak.ai.domain.agent.Templates
+import dev.flak.ai.domain.character.*
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Character state / voice continuity, domain-neutral scenarios:
+ * A likes X · B dislikes X · C a mild preference changes with new information · D a firm boundary
+ * is not dropped because it was asked again · E an opinion stays coherent · F an opinion change
+ * carries its cause · G disagreement stays in the character's voice.
+ *
+ * What a live model then says cannot be unit-tested; these tests pin the plumbing that makes it
+ * possible: the character's established positions reach the next request, changes keep their
+ * cause, a boundary is not quietly downgraded, no rule pushes the character to agree or to resist,
+ * existing rules stay verbatim, and assistant-shaped drift is reported.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class CharacterContinuityTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+    private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val hour = 3_600_000L
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs)
+            model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        }
+    }
+
+    private fun sse(text: String) = TestServer.sse(Fixtures.chunk(text), Fixtures.finish(), "[DONE]")
+
+    private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+
+    private fun isExtraction(body: String) = body.contains("You maintain long-term memory")
+
+    private fun isSummary(body: String) = body.contains("Summarize this earlier conversation")
+
+    /** Sends [text] as the user and returns the streamed chat request body of that turn. */
+    private fun chat(c: Conversation, text: String, settings: ChatSettings = ChatSettings()): JSONObject = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        val before = bodies.size
+        withTimeout(15_000) {
+            engine.generate(dao.conversation(c.id)!!, provider, model, settings)!!.join()
+            engine.background.first { it == 0 }
+        }
+        JSONObject(bodies.drop(before).first { !isExtraction(it) && !isSummary(it) && runCatching { JSONObject(it).optBoolean("stream") }.getOrDefault(false) })
+    }
+
+    private fun system(body: JSONObject): String = body.getJSONArray("messages").getJSONObject(0).also { assertEquals("system", it.getString("role")) }.getString("content")
+
+    private fun character(c: Character): Conversation = runBlocking {
+        characters.save(c)
+        Conversation.character(characters.character(c.id)!!).also { dao.save(it) }
+    }
+
+    private fun stance(kind: StanceKind, topic: String, position: String, cause: String = "", updated: Long = System.currentTimeMillis()) = Stance(kind, topic, position, cause, updated = updated)
+
+    // A, B, D, E: what the character established is in the next request, as its current state.
+    @Test
+    fun establishedPositionsReachTheNextTurnAsCurrentState() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
+        val c = character(Character(id = "nia", name = "Nia", memoryMode = "OFF"))
+        val now = System.currentTimeMillis()
+        val snapshot =
+            StateSnapshot(
+                mood = "calm",
+                stances =
+                    listOf(
+                        stance(StanceKind.PREFERENCE, "live jazz", "loves live jazz"),
+                        stance(StanceKind.PREFERENCE, "crowded places", "dislikes crowded places"),
+                        stance(StanceKind.OPINION, "the new library building", "thinks it looks cold and ugly"),
+                        stance(StanceKind.BOUNDARY, "lending money", "does not lend money to friends"),
+                    ),
+            )
+        runBlocking { characters.save(CharacterState(characterId = "nia", state = snapshot.toJson().toString(), lastInteractionAt = now)) }
+
+        val text = system(chat(c, "So, the library tonight?"))
+        assertTrue(text, text.contains("Where Nia stands now (established earlier; still current unless something in the conversation changes it):"))
+        assertTrue(text.contains("- [preference] live jazz: loves live jazz"))
+        assertTrue(text.contains("- [preference] crowded places: dislikes crowded places"))
+        assertTrue(text.contains("- [opinion] the new library building: thinks it looks cold and ugly"))
+        assertTrue(text.contains("- [boundary] lending money: does not lend money to friends"))
+        // Kinds are told apart for the model: a preference is not held like a boundary.
+        assertTrue(text.contains("preference = ${StanceKind.PREFERENCE.meaning}"))
+        assertTrue(text.contains("boundary = ${StanceKind.BOUNDARY.meaning}"))
+        assertTrue(text.contains("opinion = ${StanceKind.OPINION.meaning}"))
+        // The continuity rule itself is always present (required context, never dropped by the budget).
+        assertTrue(text.contains(CharacterVoice.decisions("Nia")))
+        // State stays state: it is not injected into the user's words.
+        val messages = chat(c, "Or not.").getJSONArray("messages")
+        assertEquals("Or not.", messages.getJSONObject(messages.length() - 1).getString("content"))
+    }
+
+    // C, F: the character's own words become state; a change keeps what it replaced and why.
+    @Test
+    fun extractionTurnsTheCharactersWordsIntoStateAndAChangeKeepsItsCause() {
+        val extractions = java.util.concurrent.atomic.AtomicInteger()
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += body
+            when {
+                isExtraction(body) ->
+                    if (extractions.incrementAndGet() == 1)
+                        plain("""{"memories":[],"stances":[{"topic":"coffee","kind":"PREFERENCE","position":"prefers tea to coffee","cause":""}]}""")
+                    else plain("""{"memories":[],"stances":[{"topic":"coffee","kind":"PREFERENCE","position":"willing to try the new coffee place","cause":"heard it roasts its own beans"}]}""")
+                else -> sse("<internal_state>\nprefers: tea, not coffee\n</internal_state>\n\nTea for me, honestly.")
+            }
+        }
+        val c = character(Character(id = "ola", name = "Ola", memoryMode = "AUTOMATIC"))
+        chat(c, "Remember: I roast coffee at home. Want some?")
+        val extraction = bodies.first(::isExtraction)
+        // The extractor records the character's own positions, whichever way they went, by kind.
+        assertTrue(extraction.contains("whichever way that went, not what the user wanted from them"))
+        assertTrue(extraction.contains("Never turn a preference into a boundary or a boundary into a preference"))
+        assertTrue(extraction.contains("PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY"))
+        // The character's own hidden state block (never shown to the user) is part of what is read.
+        assertTrue(extraction.contains("prefers: tea, not coffee"))
+        val first = runBlocking { characters.state("ola")!!.snapshot().stances }.single()
+        assertEquals(StanceKind.PREFERENCE, first.kind)
+        assertEquals("prefers tea to coffee", first.position)
+
+        chat(c, "Remember: the new place on the corner roasts its own beans.")
+        // The extractor sees what is already established, so a change updates it instead of starting over.
+        assertTrue(bodies.filter(::isExtraction)[1].contains("- [PREFERENCE] coffee: prefers tea to coffee"))
+        val changed = runBlocking { characters.state("ola")!!.snapshot().stances }.single()
+        assertEquals("willing to try the new coffee place", changed.position)
+        assertEquals("prefers tea to coffee", changed.previous)
+        assertEquals("heard it roasts its own beans", changed.cause)
+
+        val text = system(chat(c, "So?"))
+        assertTrue(text, text.contains("- [preference] coffee: willing to try the new coffee place (changed from: prefers tea to coffee; because: heard it roasts its own beans)"))
+    }
+
+    // C, D: ordinary preferences move with a reason; a boundary is not downgraded or dropped just because.
+    @Test
+    fun boundaryIsNotDowngradedByBookkeepingButPreferencesAreNotPrinciples() {
+        val now = System.currentTimeMillis()
+        val book = listOf(stance(StanceKind.BOUNDARY, "lending money", "does not lend money to friends", updated = now - hour), stance(StanceKind.PREFERENCE, "horror films", "finds horror films boring", updated = now - hour))
+
+        // Asked again / pressed: no cause the character accepted → the boundary stays a boundary.
+        val pressed = StanceBook.merge(book, listOf(stance(StanceKind.PREFERENCE, "lending money", "would rather not lend money")), now)
+        assertEquals(StanceKind.BOUNDARY, pressed.first { it.topic == "lending money" }.kind)
+        assertEquals("does not lend money to friends", pressed.first { it.topic == "lending money" }.position)
+        val dropped = StanceBook.merge(book, listOf(Stance(StanceKind.PREFERENCE, "lending money", "", resolved = true)), now)
+        assertTrue(dropped.any { it.kind == StanceKind.BOUNDARY && it.topic == "lending money" })
+
+        // The character may still revise its own boundary for a reason of its own; the change is kept as a transition.
+        val revised = StanceBook.merge(book, listOf(stance(StanceKind.STRONG_PREFERENCE, "lending money", "would lend to a sibling in an emergency", cause = "her sister was stranded abroad")), now).first { it.topic == "lending money" }
+        assertEquals(StanceKind.STRONG_PREFERENCE, revised.kind)
+        assertEquals("does not lend money to friends", revised.previous)
+        assertEquals("her sister was stranded abroad", revised.cause)
+
+        // An ordinary preference is not an immutable principle: new information moves it.
+        val moved = StanceBook.merge(book, listOf(stance(StanceKind.PREFERENCE, "horror films", "curious about this one horror film", cause = "a director she admires made it")), now).first { it.topic == "horror films" }
+        assertEquals("curious about this one horror film", moved.position)
+        assertEquals("finds horror films boring", moved.previous)
+
+        // A confirmation is not a change: nothing is recorded as "changed from".
+        val same = StanceBook.merge(book, listOf(stance(StanceKind.PREFERENCE, "Horror films", "finds horror films boring")), now).first { it.topic.equals("horror films", true) }
+        assertEquals("", same.previous)
+
+        // A new boundary can be set by the character, and existing ones are never pushed out by the cap.
+        val many = ('a'..'t').map { stance(StanceKind.OPINION, "topic $it$it$it", "thinks $it") }
+        val capped = StanceBook.merge(book, many, now)
+        assertEquals(StanceBook.MAX, capped.size)
+        assertTrue(capped.any { it.kind == StanceKind.BOUNDARY })
+    }
+
+    @Test
+    fun momentaryWishesFadeWhilePreferencesOpinionsAndBoundariesHold() {
+        val now = System.currentTimeMillis()
+        val old = now - 30 * hour
+        val stances =
+            listOf(
+                stance(StanceKind.DESIRE, "going out tonight", "doesn't want to go out tonight", updated = old),
+                stance(StanceKind.UNCERTAINTY, "the trip", "can't decide about the trip", updated = old),
+                stance(StanceKind.DISCOMFORT, "loud music", "uneasy with how loud it is", updated = old),
+                stance(StanceKind.INTENTION, "the exam", "plans to study all weekend", updated = old),
+                stance(StanceKind.PREFERENCE, "tea", "likes green tea", updated = old),
+                stance(StanceKind.OPINION, "the film", "thinks the ending was rushed", updated = old),
+                stance(StanceKind.BOUNDARY, "phone", "does not share her phone passcode", updated = old),
+            )
+        assertEquals(setOf("the exam", "tea", "the film", "phone"), StanceBook.current(stances, now).map { it.topic }.toSet())
+        // State JSON round-trips; kinds parse by name or label, unknown kinds are dropped, never guessed.
+        assertEquals(stances, StateSnapshot.parse(StateSnapshot(stances = stances).toJson().toString()).stances)
+        assertEquals(StanceKind.STRONG_PREFERENCE, StanceKind.of("strong preference"))
+        assertNull(Stance.parse(JSONObject().put("kind", "OBEY").put("topic", "x").put("position", "y")))
+        assertFalse("no stances, no change to the stored state shape", StateSnapshot().toJson().has("stances"))
+    }
+
+    // Autonomy is not disagreement, and the fix is not an agreement rule either.
+    @Test
+    fun noRuleMakesTheCharacterAgreeOrResistByDesign() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
+        val realistic = Templates.characters.first { it.key == "realistic" }.profile.behaviorRules
+        assertFalse(realistic.contains("may disagree"))
+        assertTrue(realistic.contains("agrees, disagrees, hesitates or changes their mind as they actually see it"))
+        val mechanical =
+            listOf(
+                Regex("(?i)\\b(always|must|should always|never)\\s+(agree|comply|obey|refuse|disagree|say no|say yes|push back|give in)"),
+                Regex("(?i)\\bmay disagree\\b"),
+                Regex("(?i)\\b(sometimes|occasionally|regularly|often)\\s+(disagree|refuse|push back|contradict)"),
+                Regex("(?i)do (whatever|what) the user (wants|asks)"),
+                Regex("(?i)(show|prove) (your |their )?independence"),
+                Regex("(?i)(create|add|introduce) (some )?(conflict|tension|friction)"),
+            )
+        Templates.characters.forEach { t ->
+            val c = character(Templates.character(t, "Ivy ${t.key}", null).copy(memoryMode = "OFF"))
+            val text = system(chat(c, "Hi"))
+            mechanical.forEach { r -> assertNull("${t.key}: ${r.pattern}", r.find(text)?.value) }
+            // Both directions are named and neither is prescribed.
+            assertTrue(text.contains("The user's words can convince Ivy ${t.key}, partly move them, raise doubt, reinforce what they thought, lead to a compromise or change nothing"))
+            assertTrue(text.contains("not from a rule to agree or a rule to push back"))
+        }
+    }
+
+    // Existing rules and the user's own text are unchanged; the app framing never replaces them.
+    @Test
+    fun existingRulesAndUserTextStayVerbatim() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
+        val rule = "Never swears. Answers in Ukrainian."
+        val boundaries = "Won't talk about her ex."
+        val real = system(chat(character(Character(id = "r1", name = "Rita", instructions = rule, memoryMode = "OFF", profile = CharacterProfile(boundaries = boundaries, likes = "rain").toJson().toString())), "Hi"))
+        assertTrue(real.contains("Do not invent past events or real-life history that was not established in this conversation, canon or memories."))
+        assertTrue(real.contains("### Custom instructions\n$rule"))
+        assertTrue(real.contains("Boundaries: $boundaries"))
+        assertTrue(real.contains("Likes: rain"))
+        assertTrue(real.contains("Likes and dislikes are ordinary preferences, not principles; values matter more; boundaries are Rita's firm limits."))
+        // The user's instructions follow the app framing, so they keep the last word.
+        assertTrue(real.indexOf(CharacterVoice.decisions("Rita")) < real.indexOf(rule))
+        val story = system(chat(character(Character(id = "s1", name = "Sol", fictionMode = "story", memoryMode = "OFF")), "Hi"))
+        assertTrue(story.contains("Story mode: fictional scene events are allowed as part of the story."))
+        listOf("helpful assistant", "Ask a follow-up", "end with a question").forEach { assertFalse(it, real.contains(it, true) || story.contains(it, true)) }
+    }
+
+    // The summary a character later reads about itself names the character and keeps where it stands.
+    @Test
+    fun characterSummaryNamesTheCharacterInsteadOfAnAssistant() {
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += body
+            if (isSummary(body)) sse("Earlier: they talked about the move.") else sse("Mm.")
+        }
+        val settings = ChatSettings(strategy = ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2)
+        val seed = { id: String -> runBlocking { repeat(6) { i -> dao.save(Message(conversationId = id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } } }
+        val c = character(Character(id = "m1", name = "Mira", memoryMode = "OFF"))
+        seed(c.id)
+        chat(c, "And now?", settings)
+        val summary = bodies.first(::isSummary)
+        assertTrue(summary.contains("Mira: line 1"))
+        assertTrue(summary.contains("User: line 0"))
+        assertFalse(summary.contains("assistant: line"))
+        assertTrue(summary.contains("where Mira stands"))
+
+        // Other chats keep their summary prompt exactly as before.
+        bodies.clear()
+        val plainChat = Conversation.main().also { runBlocking { dao.save(it) } }
+        seed(plainChat.id)
+        chat(plainChat, "And now?", settings)
+        assertTrue(bodies.first(::isSummary).contains("Summarize this earlier conversation for continuity. Preserve user requirements, factual details, decisions, open questions and code identifiers."))
+        assertTrue(bodies.first(::isSummary).contains("assistant: line 1"))
+    }
+
+    // G: drift into an assistant-shaped reply is reported (by shape, never by wording); nothing is rewritten.
+    @Test
+    fun voiceDriftIsReportedByShapeNotWording() {
+        val c = Character(name = "Nia")
+        val plainReplies = listOf("No. Not tonight.", "I said I'm tired, that's all.", "Fine, maybe tomorrow.")
+        val lecture = "I hear you.\n\n- Feelings matter on both sides\n- Communication is key\n- We should respect each other"
+        assertTrue("voice_drift:format" in QualityChecker.check(c, lecture, plainReplies))
+        assertFalse("voice_drift:format" in QualityChecker.check(c, lecture, plainReplies.map { "- $it\n- and so on" }))
+        val long = "Honestly? " + "I keep going round and round about it. ".repeat(20)
+        assertTrue("voice_drift:length" in QualityChecker.check(c, long, plainReplies))
+        assertTrue(QualityChecker.check(c, "No. Still not going.", plainReplies).none { it.startsWith("voice_drift") })
+        assertTrue("too little history to judge", QualityChecker.check(c, lecture, listOf("No.")).none { it.startsWith("voice_drift") })
+        assertTrue(QualityChecker.check(c.copy(quality = "{\"enabled\":false}"), lecture, plainReplies).isEmpty())
+    }
+}

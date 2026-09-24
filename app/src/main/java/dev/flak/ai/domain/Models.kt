@@ -1,0 +1,405 @@
+package dev.flak.ai.domain
+
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Protocol {
+    OPENAI,
+    ANTHROPIC,
+    GEMINI,
+}
+
+enum class GenerationState {
+    Idle,
+    Preparing,
+    Connecting,
+    Thinking,
+    Streaming,
+    ToolCall,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+enum class ResearchState {
+    Draft,
+    Planning,
+    PlanReady,
+    Running,
+    Synthesizing,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+enum class ContextStrategy {
+    FULL,
+    LAST_N_MESSAGES,
+    TOKEN_WINDOW,
+    SUMMARY_PLUS_RECENT,
+}
+
+/**
+ * Normalized capability model. The first five fields keep their historical positions; the rest are
+ * derived from provider metadata (or user-declared for providers without a catalog).
+ */
+data class Capabilities(
+    val vision: Boolean = false,
+    val images: Boolean = false,
+    val tools: Boolean = false,
+    val reasoning: Boolean = false,
+    val parameters: Set<String> = emptySet(),
+    val text: Boolean = true,
+    val streaming: Boolean = true,
+    val imageEditing: Boolean = false,
+    val structuredOutput: Boolean = false,
+    val embeddings: Boolean = false,
+    val webSearch: Boolean = false,
+    val files: Boolean = false,
+    val audio: Boolean = false,
+) {
+    val supportsText get() = text
+    val supportsStreaming get() = streaming
+    val supportsVision get() = vision
+    val supportsImageGeneration get() = images
+    val supportsImageEditing get() = imageEditing
+    val supportsTools get() = tools
+    val supportsReasoning get() = reasoning
+    val supportsStructuredOutput get() = structuredOutput
+    val supportsEmbeddings get() = embeddings
+    val supportsFiles get() = files
+    /** Audio input only; audio output, realtime voice and video are separate (see [capabilityMatrix]). */
+    val supportsAudio get() = audio
+    val supportsAudioInput get() = audio
+    val supportsWebSearch get() = webSearch
+}
+
+data class CatalogModel(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val context: Int = 0,
+    val capabilities: Capabilities = Capabilities(),
+    val raw: String = "{}",
+)
+
+/**
+ * One provider-independent turn. Content parts are kept apart until the provider adapter:
+ * [images] are image inputs (data URLs, never text), [documents] are extracted file texts
+ * (name → text), [text] is the user's own words, sent verbatim.
+ */
+data class Turn(val role: String, val text: String, val images: List<String> = emptyList(), val documents: List<Pair<String, String>> = emptyList())
+
+data class ToolSpec(val name: String, val description: String, val schema: JSONObject)
+
+data class ToolCall(val id: String, val name: String, val arguments: String)
+
+data class Citation(
+    val url: String,
+    val title: String = "",
+    val snippet: String = "",
+    val date: String = "",
+    val retrieved: Long = System.currentTimeMillis(),
+) {
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("url", url)
+            .put("title", title)
+            .put("snippet", snippet)
+            .put("date", date)
+            .put("retrieved", retrieved)
+
+    val domain: String
+        get() = url.substringAfter("://").substringBefore('/').removePrefix("www.")
+
+    companion object {
+        fun from(o: JSONObject) =
+            Citation(
+                o.optString("url"),
+                o.optString("title"),
+                o.optString("snippet", o.optString("content")),
+                o.optString("date"),
+                o.optLong("retrieved", System.currentTimeMillis()),
+            )
+    }
+}
+
+sealed interface StreamEvent {
+    data class Text(val value: String) : StreamEvent
+
+    /**
+     * The model is producing private reasoning. Only the size is exposed; the content is never
+     * displayed or stored (see the product rule on chain-of-thought).
+     */
+    data class Reasoning(val characters: Int) : StreamEvent
+
+    data class Usage(val raw: String) : StreamEvent
+
+    data class Tool(val call: ToolCall) : StreamEvent
+
+    data class Cite(val citation: Citation) : StreamEvent
+
+    /** Image returned inline by a chat model (data URL or HTTPS URL). */
+    data class Image(val url: String) : StreamEvent
+
+    data class Finish(val reason: String) : StreamEvent
+
+    /** Opaque provider blocks that must be echoed back in a tool loop (e.g. signed thinking). */
+    data class Opaque(val block: JSONObject) : StreamEvent
+
+    data object Done : StreamEvent
+
+    /**
+     * Transport progress of the request (not model output): lets the UI say "connecting" only while
+     * a connection is being set up and "thinking" once the request is with the provider.
+     */
+    data class Network(val stage: NetStage, val at: Long = System.currentTimeMillis()) : StreamEvent
+}
+
+enum class ErrorKind(val title: String) {
+    NetworkError("Немає з'єднання з провайдером"),
+    Timeout("Час очікування вичерпано"),
+    Unauthorized("Недійсний або відхилений API-ключ"),
+    RateLimited("Перевищено ліміт запитів"),
+    ProviderError("Провайдер повернув помилку"),
+    InvalidRequest("Провайдер відхилив запит"),
+    ContextLengthExceeded("Контекст завеликий для моделі"),
+    UnsupportedFeature("Функція або endpoint не підтримується"),
+    ServerError("Помилка сервера провайдера"),
+    Cancelled("Скасовано"),
+    /** The app process ended before the provider answered; nothing was received. */
+    Interrupted("Генерацію перервано"),
+    Unknown("Невідома помилка");
+
+    companion object {
+        fun of(name: String?): ErrorKind = entries.find { it.name == name } ?: Unknown
+    }
+}
+
+class ApiFailure(
+    val kind: String,
+    val raw: String,
+    val status: Int? = null,
+    val endpoint: String = "",
+    val requestId: String = "",
+    val provider: String = "",
+) : Exception(kind) {
+    val errorKind
+        get() = ErrorKind.of(kind)
+
+    val details
+        get() =
+            "$kind\nProvider: ${provider.ifBlank { "—" }}\nHTTP: ${status ?: "—"}\n$endpoint\nRequest ID: ${requestId.ifBlank { "—" }}\n$raw"
+}
+
+/** Stored with a failed message so the UI can show a short text plus expandable diagnostics. */
+data class NormalizedError(
+    val kind: ErrorKind,
+    val message: String,
+    val provider: String = "",
+    val endpoint: String = "",
+    val status: Int? = null,
+    val requestId: String = "",
+    val raw: String = "",
+) {
+    /** Fills the endpoint from the provider's base URL when the failure itself had none (DNS, connect). */
+    fun orEndpoint(url: String): NormalizedError = if (endpoint.isBlank() && url.isNotBlank()) copy(endpoint = url) else this
+
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("kind", kind.name)
+            .put("message", message)
+            .put("provider", provider)
+            .put("endpoint", endpoint)
+            .put("status", status ?: JSONObject.NULL)
+            .put("requestId", requestId)
+            .put("raw", raw)
+
+    companion object {
+        fun from(o: JSONObject?): NormalizedError? =
+            o?.let {
+                NormalizedError(
+                    ErrorKind.of(it.optString("kind")),
+                    it.optString("message"),
+                    it.optString("provider"),
+                    it.optString("endpoint"),
+                    if (it.isNull("status")) null else it.optInt("status"),
+                    it.optString("requestId"),
+                    it.optString("raw"),
+                )
+            }
+    }
+}
+
+/** Maps any failure to the normalized model without inventing details. */
+fun Throwable.normalized(provider: String = ""): NormalizedError =
+    when (this) {
+        is ApiFailure ->
+            NormalizedError(
+                errorKind,
+                providerMessage(raw).ifBlank { errorKind.title },
+                this.provider.ifBlank { provider },
+                endpoint,
+                status,
+                requestId,
+                raw,
+            )
+        is kotlinx.coroutines.CancellationException ->
+            NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title, provider)
+        is SocketTimeoutException ->
+            NormalizedError(ErrorKind.Timeout, message ?: ErrorKind.Timeout.title, provider)
+        is InterruptedIOException ->
+            NormalizedError(ErrorKind.Timeout, message ?: ErrorKind.Timeout.title, provider)
+        is UnknownHostException,
+        is SSLException,
+        is IOException ->
+            NormalizedError(
+                ErrorKind.NetworkError,
+                message ?: ErrorKind.NetworkError.title,
+                provider,
+                raw = "${javaClass.simpleName}: ${message.orEmpty()}",
+            )
+        else ->
+            NormalizedError(
+                ErrorKind.Unknown,
+                message ?: javaClass.simpleName,
+                provider,
+                raw = "${javaClass.simpleName}: ${message.orEmpty()}",
+            )
+    }
+
+/** Extracts the human message a provider put in a JSON error body, if any. */
+fun providerMessage(raw: String): String =
+    runCatching {
+            val o = JSONObject(raw)
+            val error = o.opt("error")
+            when (error) {
+                is JSONObject ->
+                    error.optString("message").ifBlank {
+                        error.optJSONObject("metadata")?.optString("raw").orEmpty()
+                    }
+                is String -> error
+                else -> o.optString("message")
+            }
+        }
+        .getOrDefault("")
+        .take(600)
+
+fun errorKind(code: Int, body: String): String =
+    when {
+        code == 401 || code == 403 -> "Unauthorized"
+        code == 429 -> "RateLimited"
+        body.contains("context_length", true) ||
+            body.contains("maximum context", true) ||
+            body.contains("too many tokens", true) -> "ContextLengthExceeded"
+        code == 408 || code == 504 -> "Timeout"
+        code == 404 || code == 405 || code == 501 -> "UnsupportedFeature"
+        code >= 500 -> "ServerError"
+        code in 400..499 -> "InvalidRequest"
+        else -> "ProviderError"
+    }
+
+/** SSE frames can span multiple data lines; comments and other fields are ignored. */
+/** Stages of one HTTP request as reported by OkHttp (see `NetworkStages`). */
+enum class NetStage {
+    STARTED,
+    DNS_STARTED,
+    DNS_FINISHED,
+    CONNECTED,
+    SENT,
+    HEADERS,
+    FIRST_BYTE,
+}
+
+/**
+ * Reads server-sent events line by line and hands each event to [consume] as soon as its blank
+ * line arrives (nothing is accumulated across events). [onLine] sees every raw line, including
+ * keep-alive comments such as ": OPENROUTER PROCESSING".
+ */
+fun readSse(reader: BufferedReader, onLine: (String) -> Unit = {}, consume: (String) -> Unit) {
+    val data = mutableListOf<String>()
+    while (true) {
+        val line = reader.readLine() ?: break
+        onLine(line)
+        if (line.isEmpty()) {
+            if (data.isNotEmpty()) {
+                consume(data.joinToString("\n"))
+                data.clear()
+            }
+        } else if (line.startsWith("data:")) data += line.substring(5).removePrefix(" ")
+    }
+    if (data.isNotEmpty()) consume(data.joinToString("\n"))
+}
+
+/** Rough token estimate (≈3 chars per token for mixed Cyrillic/Latin text); never billed. */
+fun estimateTokens(text: String): Int = (text.length + 2) / 3
+
+fun contextTurns(
+    turns: List<Turn>,
+    strategy: ContextStrategy,
+    limit: Int,
+    summary: String = "",
+): List<Turn> {
+    val system = turns.filter { it.role == "system" }
+    val messages = turns.filter { it.role != "system" }
+    return when (strategy) {
+        ContextStrategy.FULL -> turns
+        ContextStrategy.LAST_N_MESSAGES -> system + messages.takeLast(limit.coerceAtLeast(1))
+        ContextStrategy.SUMMARY_PLUS_RECENT ->
+            system +
+                (if (summary.isBlank()) emptyList()
+                else listOf(Turn("system", "Earlier conversation summary:\n$summary"))) +
+                messages.takeLast(limit.coerceAtLeast(1))
+        ContextStrategy.TOKEN_WINDOW -> {
+            var used = system.sumOf { estimateTokens(it.text) + 1 }
+            system +
+                messages
+                    .asReversed()
+                    .takeWhile {
+                        used += estimateTokens(it.text) + 1 + it.images.size * 800
+                        used <= limit
+                    }
+                    .asReversed()
+        }
+    }
+}
+
+val reservedParameters =
+    setOf(
+        "model",
+        "messages",
+        "contents",
+        "stream",
+        "system",
+        "tools",
+        "prompt",
+        "input_references",
+    )
+
+fun mergeParameters(base: JSONObject, raw: String, allowed: Set<String>? = null): JSONObject {
+    val extra = JSONObject(raw.ifBlank { "{}" })
+    extra.keys().forEach { key ->
+        require(key !in reservedParameters) { "$key is controlled by the application" }
+        require(allowed == null || key in allowed || key == "provider") {
+            "Unsupported parameter: $key"
+        }
+        val value = extra.get(key)
+        val existing = base.opt(key)
+        // Objects merge one level deep so raw JSON can extend (not erase) typed settings.
+        if (value is JSONObject && existing is JSONObject)
+            value.keys().forEach { existing.put(it, value.get(it)) }
+        else base.put(key, value)
+    }
+    return base
+}
+
+fun redact(text: String, secrets: List<String>): String =
+    secrets.filter { it.length >= 4 }.fold(text) { value, key -> value.replace(key, "••••••••") }
+
+fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }

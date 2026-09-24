@@ -1,0 +1,195 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.FailureCategory
+import dev.flak.ai.domain.FailureOperation
+import dev.flak.ai.domain.FailurePresenter
+import dev.flak.ai.domain.NormalizedError
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Acceptance: a DNS failure during image generation is ONE failure of category "no connection"
+ * (operation = image), and Retry repeats the same request in place once the network is back.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class NetworkFailureTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+
+    private val b64 by lazy {
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        java.util.Base64.getEncoder().encodeToString(java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
+    }
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        // Automatic reconnect attempts are covered in BackgroundExecutionTest; here one failure is final.
+        engine.networkRetryDelays = emptyList()
+    }
+
+    private fun imageOk() = MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+
+    private fun send(c: Conversation, provider: ProviderEntity, model: ModelEntity, text: String, force: Boolean): Message = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        withTimeout(20_000) {
+            engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(forceImage = force))!!.join()
+            engine.background.first { it == 0 }
+        }
+        dao.history(c.id).last { it.role == "assistant" }
+    }
+
+    private fun present(m: Message) =
+        JSONObject(m.meta).let { meta ->
+            val primary = NormalizedError.from(meta.optJSONObject("error")) ?: NormalizedError.from(meta.optJSONObject("imageFailure"))!!
+            FailurePresenter.present(primary, if (meta.has("imageFailure")) FailureOperation.IMAGE else FailureOperation.ANSWER)
+        }
+
+    @Test
+    fun dnsFailureDuringImageGenerationIsOneNoConnectionFailureAndRetrySucceedsInPlace() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r -> if (r.path!!.contains("/images")) imageOk() else TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]") }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+
+        TestServer.networkDown = true
+        val failed = send(c, provider, model, "намалюй кота на даху", force = true)
+        val meta = JSONObject(failed.meta)
+        assertTrue("image failure recorded", meta.has("imageFailure"))
+        assertFalse("no second, independent error for the same cause", meta.has("error"))
+        assertEquals("[]", failed.images)
+        val view = present(failed)
+        assertEquals(FailureCategory.DNS, view.category)
+        assertTrue(view.category.network)
+        assertEquals(FailureOperation.IMAGE, view.operation)
+        assertEquals("Немає з’єднання з OpenRouter", view.title)
+        assertEquals("openrouter.test", view.host)
+        assertEquals("Не вдалося підключитися до openrouter.test. Перевірте інтернет або спробуйте ще раз.", view.explanation)
+        assertFalse("raw exception is not the primary text", view.title.contains("Unable to resolve host") || view.explanation.contains("Unable to resolve host"))
+        assertTrue("raw exception stays in details", view.technical.contains("Unable to resolve host \"openrouter.test\""))
+        assertEquals("DNS resolution failure", view.typeLabel)
+        assertTrue("nothing reached the server", TestServer.requests.isEmpty())
+
+        // Network is back → Retry repeats the same request in the same message.
+        TestServer.networkDown = false
+        runBlocking { withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id) {}!!.join() } }
+        val history = runBlocking { dao.history(c.id) }
+        assertEquals("no duplicate user message", 1, history.count { it.role == "user" })
+        assertEquals("no second answer / error card", 1, history.count { it.role == "assistant" })
+        val done = history.single { it.role == "assistant" }
+        assertEquals(failed.id, done.id)
+        assertEquals("Completed", done.status)
+        assertEquals(1, JSONArray(done.images).length())
+        assertFalse("old error replaced by the new attempt", JSONObject(done.meta).has("imageFailure"))
+        val prompt = JSONObject(TestServer.requests.single { it.path!!.contains("/images") }.body.readUtf8()).getString("prompt")
+        assertTrue("same prompt", prompt.contains("кота на даху"))
+        assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
+    }
+
+    @Test
+    fun imageToolUnreachableEndsTheTurnWithOneFailureAndNoSecondModelCall() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        // Images come from a second provider whose host cannot be resolved.
+        runBlocking {
+            dao.save(ProviderEntity(id = "img", name = "Image Cloud", baseUrl = TestServer.namedBaseUrl(TestServer.IMAGES_HOST), imagePath = "images"))
+            dao.saveModels(dao.catalog("or").filter { it.image }.map { it.copy(providerId = "img") })
+            prefs.set("imageModel", "img|openai/gpt-image-2.5-flare")
+        }
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) imageOk()
+            else
+                TestServer.sse(
+                    JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                        JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_image").put("arguments", JSONObject().put("prompt", "a red lighthouse at dawn").toString()))))))).toString(),
+                    Fixtures.finish("tool_calls"),
+                    "[DONE]",
+                )
+        }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        TestServer.downHosts += TestServer.IMAGES_HOST
+        val failed = send(c, provider, model, "Розкажи коротко про маяки", force = false)
+        val chatCalls = TestServer.requests.count { it.path!!.endsWith("/chat/completions") }
+        assertEquals("the model is not asked again after the image host is unreachable", 1, chatCalls)
+        val meta = JSONObject(failed.meta)
+        assertTrue(meta.has("imageFailure"))
+        assertFalse(meta.has("error"))
+        val view = present(failed)
+        assertEquals("Немає з’єднання з Image Cloud", view.title)
+        assertEquals("images.test", view.host)
+
+        TestServer.downHosts.clear()
+        runBlocking { withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id) {}!!.join() } }
+        val done = runBlocking { dao.message(failed.id)!! }
+        assertEquals(1, JSONArray(done.images).length())
+        assertFalse(JSONObject(done.meta).has("imageFailure"))
+        assertEquals("retry does not call the text model again", 1, TestServer.requests.count { it.path!!.endsWith("/chat/completions") })
+        val body = JSONObject(TestServer.requests.single { it.path!!.contains("/images") }.body.readUtf8())
+        assertTrue("same tool arguments", body.getString("prompt").contains("red lighthouse at dawn"))
+        assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
+    }
+
+    @Test
+    fun stopDuringImageRetryEndsInACancelledStateThatCanBeRetriedAgain() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        TestServer.networkDown = true
+        val failed = send(c, provider, model, "намалюй кота на даху", force = true)
+        TestServer.networkDown = false
+        // The image server hangs; Stop must cancel the job and the HTTP call.
+        TestServer.handler = { r -> if (r.path!!.contains("/images")) imageOk().setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS) else MockResponse().setResponseCode(404) }
+        val job = engine.retryImageAsync(failed.id, c.id) {}!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(20) }
+            assertNull("second tap while running is ignored", engine.retryImageAsync(failed.id, c.id) {})
+            val started = System.currentTimeMillis()
+            engine.cancelAndJoin(c.id)
+            assertTrue("cancel does not wait for the server", System.currentTimeMillis() - started < 5_000)
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        val cancelled = runBlocking { dao.message(failed.id)!! }
+        assertEquals("Cancelled", cancelled.status)
+        assertEquals(FailureCategory.CANCELLED, present(cancelled).category)
+        assertEquals("Створення зображення зупинено", present(cancelled).title)
+        // …and it can be retried again with the same request.
+        TestServer.handler = { r -> if (r.path!!.contains("/images")) imageOk() else MockResponse().setResponseCode(404) }
+        runBlocking { withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id) {}!!.join() } }
+        val done = runBlocking { dao.message(failed.id)!! }
+        assertEquals(1, JSONArray(done.images).length())
+        assertEquals("Completed", done.status)
+        assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
+    }
+}

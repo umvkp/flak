@@ -1,0 +1,108 @@
+package dev.flak.ai.domain
+
+import dev.flak.ai.data.PhotoAutonomy
+import dev.flak.ai.domain.context.ConversationScope
+import org.json.JSONObject
+
+/**
+ * Decides which tool definitions a request may carry. Scope-driven: agents get exactly the tools
+ * the user enabled, characters get their own image action, plain chats only get web tools when
+ * the user switched web search on. Models without tool calling never receive a schema.
+ */
+object ToolRegistry {
+    data class Selection(val tools: List<ToolSpec>, val agentConfig: JSONObject)
+
+    /** Step type recorded for an agent run, per tool. */
+    fun stepType(tool: String) =
+        when (tool) {
+            "web_search" -> "SEARCH"
+            "url_reader" -> "TOOL"
+            "file_reader" -> "FILE_READ"
+            "project_search" -> "RETRIEVAL"
+            "generate_image",
+            CHARACTER_IMAGE_TOOL -> "IMAGE_GENERATION"
+            "http_request" -> "HTTP"
+            "start_research",
+            "check_research_status",
+            "read_research_report" -> "RESEARCH"
+            "calculator",
+            "current_datetime" -> "TOOL"
+            in dev.flak.ai.domain.android.ActionCatalog.names -> "DEVICE_ACTION"
+            else -> "OTHER"
+        }
+
+    const val CHARACTER_IMAGE_TOOL = "generate_character_image"
+
+    fun select(
+        scope: ConversationScope,
+        info: ModelInfo,
+        local: LocalTools,
+        webLocal: Boolean,
+        imageAvailable: Boolean,
+    ): Selection {
+        if (!info.capabilities.tools) return Selection(emptyList(), JSONObject())
+        return when (scope) {
+            is ConversationScope.AgentChat -> {
+                val config = JSONObject(scope.agent.config.ifBlank { "{}" }).put("id", scope.agent.id)
+                val names = scope.agent.tools.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+                if (webLocal) names += setOf("web_search", "url_reader")
+                Selection(local.specs(scope.project?.id, config).filter { it.name in names }, config)
+            }
+            is ConversationScope.CharacterChat -> {
+                val tools = mutableListOf<ToolSpec>()
+                // Offered whenever an image model exists; PhotoDecisionEngine enforces autonomy
+                // (with OFF only an explicit user request can produce a photo).
+                if (imageAvailable) tools += characterImageSpec
+                // Images that are not of the character ("a logo for my shop") use the generic tool.
+                if (imageAvailable) tools += local.specs(null).filter { it.name == "generate_image" }
+                if (webLocal) tools += local.specs(null).filter { it.name in setOf("web_search", "url_reader") }
+                Selection(tools, JSONObject())
+            }
+            else -> {
+                val names = buildSet {
+                    if (webLocal) addAll(listOf("web_search", "url_reader"))
+                    // Image generation is automatic in every chat once an image model exists.
+                    if (imageAvailable) add("generate_image")
+                }
+                Selection(local.specs(scope.project?.id).filter { it.name in names }, JSONObject())
+            }
+        }
+    }
+
+    /**
+     * Authoritative, fail-closed gate: for an agent conversation, image generation may run only
+     * when "generate_image" is explicitly present in the agent's own enabled-tools list. Missing,
+     * blank or malformed data is never treated as enabled — only an exact, trimmed match counts.
+     * Every path that can end in a call to the image provider — the router's own "obvious image
+     * request" fast path, an explicit "create image" UI action, the model calling the tool itself,
+     * and Retry on a previously failed image — must pass this. It exists precisely because relying
+     * only on the tool being left out of the model's own tool list (select(), above) is a
+     * best-effort measure, not a guarantee: this is the backstop that holds even if a router
+     * heuristic, a parser, or some future call site forgets to ask first.
+     */
+    fun imageAllowed(scope: ConversationScope): Boolean =
+        when (scope) {
+            is ConversationScope.AgentChat -> scope.agent.tools.split(',').map { it.trim() }.any { it == "generate_image" }
+            else -> true
+        }
+
+    val characterImageSpec =
+        ToolSpec(
+            CHARACTER_IMAGE_TOOL,
+            "Send a real photo of THIS character (selfie, portrait, place, outfit…). Use when the user asks for a photo of the character, or when showing is more natural than describing and the character's photo settings allow it. Describe only the scene THIS request asks for (what the character is doing, where, what they wear); do not carry over an earlier scene unless the user asks to continue it. The app keeps the character's identity from their reference photos. If the image provider refuses a request, do not call this tool again with a rephrased prompt. Never pretend to send a photo in text.",
+            JSONObject(
+                """{"type":"object","properties":{
+                  "photo_type":{"type":"string","enum":["SELFIE","PORTRAIT","FULL_BODY","MIRROR","CANDID","ENVIRONMENT","OUTFIT","ACTIVITY","CUSTOM"]},
+                  "purpose":{"type":"string","description":"why this photo now, e.g. show current outfit"},
+                  "scene_intent":{"type":"string","description":"what the character is doing and where"},
+                  "outfit":{"type":"string"},"location":{"type":"string"},
+                  "user_requested":{"type":"boolean"}},
+                  "required":["photo_type","scene_intent","purpose"]}"""
+            ),
+        )
+}
+
+/** Thrown by [ToolRegistry.imageAllowed]'s callers when an image request reaches the pipeline for
+ *  an agent whose own capability is off — never surfaced as a stack trace, just a plain failure
+ *  card (the same path as [dev.flak.ai.domain.character.NoImageModel]). */
+class ImageGenerationDisabled : IllegalStateException("Генерація зображень вимкнена для цього агента.")

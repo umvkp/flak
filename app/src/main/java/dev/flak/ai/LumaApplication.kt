@@ -1,0 +1,66 @@
+package dev.flak.ai
+
+import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.HiltAndroidApp
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.CatalogRefreshWorker
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+@HiltAndroidApp
+class LumaApplication : Application() {
+    @Inject lateinit var preferences: Preferences
+
+    override fun onCreate() {
+        super.onCreate()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val enabled = preferences.values.first()["catalogAutoRefresh"] != "false"
+            CatalogRefreshWorker.schedule(this@LumaApplication, enabled)
+        }
+    }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object StorageModule {
+    @Provides
+    @Singleton
+    fun http(): okhttp3.OkHttpClient =
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(15, java.util.concurrent.TimeUnit.MINUTES)
+            .followRedirects(false)
+            .build()
+
+    @Provides
+    @Singleton
+    fun database(@ApplicationContext context: Context): LumaDatabase =
+        Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db").addMigrations(*ALL_MIGRATIONS).build()
+
+    @Provides fun dao(db: LumaDatabase): LumaDao = db.dao()
+
+    @Provides fun characters(db: LumaDatabase): CharacterDao = db.characters()
+
+    @Provides fun memory(db: LumaDatabase): MemoryDao = db.memory()
+
+    @Provides fun runs(db: LumaDatabase): RunDao = db.runs()
+
+    @Provides fun research(db: LumaDatabase): dev.flak.ai.domain.research.ResearchDao = db.research()
+
+    @Provides fun visual(db: LumaDatabase): dev.flak.ai.data.VisualDao = db.visual()
+
+    @Provides fun jobs(db: LumaDatabase): dev.flak.ai.data.GenerationJobDao = db.jobs()
+}
