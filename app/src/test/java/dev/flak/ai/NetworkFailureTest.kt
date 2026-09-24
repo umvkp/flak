@@ -160,6 +160,32 @@ class NetworkFailureTest {
         assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
     }
 
+    /** TASKS #4: Stop's state is the engine's job registry — visible at once, unaffected by a model switch, gone only when the job ends. */
+    @Test
+    fun activeStateFollowsTheJobRegistryAndSurvivesAModelSwitch() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val other = runBlocking { dao.catalog(provider.id).first { !it.image && it.id != model.id } }
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]").setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS) else MockResponse().setResponseCode(404) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "привіт")) }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        assertTrue("Stop is shown as soon as the request is registered", c.id in engine.active.value)
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.none { it.path!!.endsWith("/chat/completions") }) kotlinx.coroutines.delay(20) }
+            dao.save(dao.conversation(c.id)!!.copy(modelOverride = "${other.providerId}|${other.id}"))
+            dao.save(dao.conversation(c.id)!!.copy(chatConfig = ChatConfig(imageModel = "${provider.id}|openai/gpt-image-2.5-flare").toJson()))
+            kotlinx.coroutines.delay(300)
+        }
+        assertTrue("a model / settings switch does not end the operation", job.isActive)
+        assertTrue("…and does not hide Stop", c.id in engine.active.value)
+        assertNull("a second request in the same chat is still refused", engine.generate(c, provider, other, ChatSettings()))
+        runBlocking { withTimeout(5_000) { engine.cancelAndJoin(c.id) } }
+        assertTrue(job.isCancelled)
+        assertTrue("Stop turns back into Send only when the job is gone", c.id !in engine.active.value)
+        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+    }
+
     @Test
     fun stopDuringImageRetryEndsInACancelledStateThatCanBeRetriedAgain() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }

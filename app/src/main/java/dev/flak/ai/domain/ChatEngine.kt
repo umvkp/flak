@@ -88,7 +88,35 @@ constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Chat engine background failure", e) })
     private val jobs = mutableMapOf<String, Job>()
     private val _active = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * Conversations that have a cancellable operation right now. Derived ONLY from [jobs] (the same
+     * registry [cancel] uses), so Stop is shown exactly while there is something to stop: switching
+     * the model, the image model or any chat setting mid-generation cannot hide it, and one
+     * operation ending can never clear another one's state.
+     */
     val active = _active.asStateFlow()
+
+    /** Registers [job] as [conversationId]'s one operation, before it starts (Stop is visible at once). */
+    @Synchronized
+    private fun register(conversationId: String, job: Job) {
+        jobs[conversationId] = job
+        publishActive("start", conversationId)
+        // Runs when the job is fully complete (after its finally blocks), before join() resumes.
+        job.invokeOnCompletion {
+            synchronized(this) {
+                if (jobs[conversationId] === job) {
+                    jobs.remove(conversationId)
+                    publishActive("end", conversationId)
+                }
+            }
+        }
+    }
+
+    private fun publishActive(reason: String, conversationId: String) {
+        _active.value = jobs.keys.toSet()
+        dev.flak.ai.domain.background.JobLog.event("ACTIVE_CHANGED", detail = "$reason conversation=$conversationId active=${_active.value.size}")
+    }
 
     /** Completes when background continuity work (memory extraction) finishes; used by tests. */
     val background = MutableStateFlow(0)
@@ -223,8 +251,7 @@ constructor(
         dev.flak.ai.domain.background.JobLog.event("JOB_CREATED", jobId, "conversation=${conversation.id} provider=${provider.name} model=${model.id}")
         runtime.begin(dev.flak.ai.domain.background.RunningJob(jobId, conversation.id, if (settings.forceImage) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, provider.name, model.id))
         val job = scope.launch(start = CoroutineStart.LAZY) { run(conversation.id, provider, model, settings, regenerate, jobId) }
-        jobs[conversation.id] = job
-        job.invokeOnCompletion { synchronized(this) { if (jobs[conversation.id] === job) jobs.remove(conversation.id) } }
+        register(conversation.id, job)
         job.start()
         return job
     }
@@ -262,7 +289,6 @@ constructor(
         meta.remove("imageFailure")
         meta.put("mode", "image").put("imageProvider", job.provider).put("imageModel", job.model)
         dao.save(message.copy(status = GenerationState.ToolCall.name, meta = meta.toString(), diagnostics = ""))
-        _active.update { it + message.conversationId }
         var cancelled = false
         return try {
             val text = models.text(scope)?.let { it.provider to it.model }
@@ -301,7 +327,6 @@ constructor(
         } finally {
             withContext(NonCancellable) {
                 finishJob(job.id, dao.message(messageId), cancelled)
-                _active.update { it - message.conversationId }
             }
         }
     }
@@ -311,8 +336,7 @@ constructor(
     fun retryImageAsync(messageId: String, conversationId: String, onError: (String) -> Unit): Job? {
         if (jobs[conversationId]?.isActive == true) return null
         val job = scope.launch(start = CoroutineStart.LAZY) { retryImage(messageId)?.let(onError) }
-        jobs[conversationId] = job
-        job.invokeOnCompletion { synchronized(this) { if (jobs[conversationId] === job) jobs.remove(conversationId) } }
+        register(conversationId, job)
         job.start()
         return job
     }
@@ -363,7 +387,6 @@ constructor(
         generate(conversation, provider, model, ChatSettings(strategy, limit, params), regenerate)
 
     private suspend fun run(conversationId: String, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings, regenerate: Boolean, jobId: String = uid()) {
-        _active.update { it + conversationId }
         val info = ModelInfo.parse(model.raw, model.image)
         // State machine of one answer (one source of truth, persisted on every change):
         // Preparing (context, routing — no network yet) → Connecting (only while a connection is set
@@ -817,7 +840,6 @@ constructor(
                 }
                 run?.let { runs.save(it.copy(finished = System.currentTimeMillis())) }
                 finishJob(jobId, answer, cancelled)
-                _active.update { it - conversationId }
             }
         }
         if (answer.status == GenerationState.Completed.name) scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }

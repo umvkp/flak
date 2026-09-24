@@ -1,6 +1,6 @@
 # FlaK — Master Task Ledger
 
-Стан на 2026-09-24, 0.9.0-dev.9.
+Стан на 2026-09-24, 0.9.0-dev.9 + незібрані зміни dev.10.
 
 Джерела: усі вкладення з чату (40 файлів) і поточний стан репозиторію.
 
@@ -25,7 +25,7 @@
 | 3b | Непідтримувані параметри «2K» (fec368f0) | DONE | PENDING | — |
 | 3c | Старий контекст у новому image-запиті, атрибуція модерації (60c16403) | DONE | PENDING | Звичайний (не персонажний) шлях генерації досі бачить до 14 повідомлень, це задумана фіча |
 | 3d | «оце твоє фото» → FACE-референс | DONE | PENDING | — |
-| 4 | STOP зникає після зміни моделі під час генерації (834cd9b0, be1f5cc6) | TODO | FAIL | Наступна задача |
+| 4 | STOP зникає після зміни моделі під час генерації (834cd9b0, be1f5cc6) | PARTIAL | FAIL (до фіксу) | Виправлено: стан STOP тепер береться лише з реєстру завдань рушія (той самий, що скасовує), реєструється до старту, не залежить від перезапису рядка чату. Тести: `NetworkFailureTest.activeStateFollowsTheJobRegistryAndSurvivesAModelSwitch` (на старому коді падає), `AppUiTest.switchingModelDuringGenerationKeepsStopAndStopStillCancels`. Сам сценарій з телефона в Robolectric не відтворився (UI-тест проходить і на старому коді), тому потрібна перевірка на пристрої; у debug-логах `adb logcat -s FlaK/Job` тепер є `ACTIVE_CHANGED start/end` |
 | 5 | Відновлення після process death / force stop (9caf0a23, c34bf920) | PARTIAL | PASS (скрін «Генерацію перервано») | Перевірити всі 10 інваріантів Retry з c34bf920 |
 | 6 | Швидкість першого токена: телеметрія T0–T7, bottlenecks, reuse OkHttp, timeouts, UI-стадії (9acfd8d3) | TODO | — | Уся задача |
 | 7 | Швидкість генерації фото | PARTIAL | PENDING | Кеш і паралелізм зроблено. Бенчмарку before/after немає |

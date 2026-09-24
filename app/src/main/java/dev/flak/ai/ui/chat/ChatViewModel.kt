@@ -190,10 +190,12 @@ constructor(
         combine(
                 conversation,
                 messages,
-                engine.active,
+                // Stop follows the engine's job registry for the OPEN chat id, not the conversation
+                // row: re-saving the row (model / settings change) can never flip it back to Send.
+                combine(session.current, engine.active) { id, active -> id != null && id in active }.distinctUntilChanged(),
                 selections,
                 combine(combine(attachments, mode, attaching, ::Triple), searchConfigured, dao.providers(), session.pending) { (a, m, at), search, providers, pending -> ComposerExtras(a, m, at, search, providers, pending) },
-            ) { c, msgs, active, (selected, settings), extras ->
+            ) { c, msgs, running, (selected, settings), extras ->
                 val (text, image, research) = selected
                 val info = text?.info
                 val config = c?.config ?: extras.pending.config
@@ -205,7 +207,7 @@ constructor(
                 ChatUiState(
                     conversation = c,
                     messages = msgs,
-                    running = c != null && c.id in active,
+                    running = running,
                     model = text,
                     imageModel = image,
                     researchModel = research,

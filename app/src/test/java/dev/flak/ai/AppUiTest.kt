@@ -607,6 +607,47 @@ class AppUiTest {
         shot("34_stopped")
     }
 
+    /** TASKS #4: switching the text / image model or a chat setting mid-generation keeps Stop, and Stop still stops. */
+    @Test
+    fun switchingModelDuringGenerationKeepsStopAndStopStillCancels() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        val release = java.util.concurrent.CountDownLatch(1)
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) {
+                release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                TestServer.sse(Fixtures.chunk("ВІДПОВІДЬ "), *Array(400) { Fixtures.chunk("слово ") }, Fixtures.finish(), "[DONE]").throttleBody(256, 200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } else MockResponse().setResponseCode(404)
+        }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        seen("Міркую…")
+        compose.onNodeWithContentDescription("Зупинити генерацію").assertIsDisplayed()
+        val other = runBlocking { dao.catalog("or").first { !it.image && it.id != "anthropic/claude-opus-5.5" } }
+        // The same writes as ChatViewModel.chooseModel / chooseImageModel / updateConfig.
+        runBlocking {
+            val c = dao.conversations().first().single()
+            dao.touchModel(other.providerId, other.id, System.currentTimeMillis())
+            dao.save(c.copy(modelOverride = "${other.providerId}|${other.id}"))
+            val fresh = dao.conversation(c.id)!!
+            dao.save(fresh.copy(chatConfig = fresh.config.copy(imageModel = "or|openai/gpt-image-2.5-flare", web = true).toJson()))
+        }
+        repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Зупинити генерацію").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Надіслати").assertDoesNotExist()
+        release.countDown()
+        waitFor { lastAssistant()?.status == "Streaming" }
+        compose.onNodeWithContentDescription("Зупинити генерацію").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
+        waitFor { lastAssistant()?.status == "Cancelled" }
+        waitFor { compose.onAllNodesWithContentDescription("Зупинити генерацію").fetchSemanticsNodes().isEmpty() }
+        assertTrue(runBlocking { dao.conversations().first().single() }.id !in engine.active.value)
+        // The answer that was running keeps the model it started with; the new model is for the next turn.
+        assertEquals("anthropic/claude-opus-5.5", lastAssistant()!!.model)
+        shot("35_stop_after_model_switch")
+    }
+
     private fun pngOf(w: Int, h: Int): String {
         val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.rgb(45, 212, 191))
