@@ -2,6 +2,20 @@
 
 Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed / Known Issues.
 
+## [0.9.0-dev.14] - 2026-09-24
+
+Follow-up to a dev.13 real-device report: "Stop threw me out of the app — in an agent chat, and in a character chat while it was generating a photo and text together." **The reported crash is not confirmed fixed in this build.** See `docs/TASKS.md` ("STOP crash follow-up") for the full account of what was tried (targeted domain-layer and full Compose UI reproductions of both exact scenarios, all passing without crashing) and why: without a real stack trace from the device, this is still an open investigation, not a resolved one.
+
+### Fixed
+- Adjacent defect found while investigating (real, but not confirmed as the reported crash): the `http_request` agent tool built a fresh `OkHttpClient` per call and used its raw blocking `execute()`, which ignores coroutine cancellation entirely — Stop would not actually interrupt this call until its own 45 s timeout, and every call spun up a new connection pool/dispatcher instead of sharing the app's one client. Now shares the injected client and uses the same cancellation-aware `awaitResponse()` already used elsewhere. A narrower, pre-existing gap remains: a slow response *body* (after headers already arrived) is still an uncancellable blocking read — not fixed here, since it is not confirmed related to the reported crash and touches a shared read path used elsewhere.
+
+### Tests
+- `NetworkFailureTest.stopDuringAnAgentsHttpRequestToolCancelsPromptlyNotAfterTheCallTimeout` (failed before the fix, confirmed via `git stash`).
+- `NetworkFailureTest.stopDuringAnAgentsToolExecutionNeverThrows`, `stopWhileACharacterIsGeneratingTextAndAPhotoTogetherNeverThrows`, `AppUiTest.stoppingAnAgentDuringItsOwnToolCallNeverCrashesTheUi`, `stoppingACharacterWhileItWritesTextAndAPhotoTogetherNeverCrashesTheUi` — all pass, kept as regression coverage even though they did not reproduce the reported crash.
+
+### Known Issues
+- The reported STOP crash in agent chats and in character chats generating a photo and text together is **not confirmed fixed**. Needs `adb logcat -s AndroidRuntime:E FlaK:* -v time` captured across the crash to actually pin down.
+
 ## [0.9.0-dev.13] - 2026-09-24
 
 Real device bug batch (8 reports from dev.12). Every fix has a regression test confirmed to fail before the fix and pass after (verified with `git stash`, not just "green once"). None of these is closed DONE on real-device evidence — all DEVICE PENDING until confirmed on a phone.

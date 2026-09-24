@@ -649,6 +649,104 @@ class AppUiTest {
         shot("35_stop_after_model_switch")
     }
 
+    /**
+     * Device report (follow-up after dev.13): "Стоп викинув з додатку в чаті з агентом" (Stop threw
+     * me out of the app in an agent chat) — through the real UI this time (Composer's Stop button,
+     * full Compose recomposition), not just the domain layer, in case the crash is in rendering a
+     * cancelled tool-call turn rather than in cancellation itself.
+     */
+    @Test
+    fun stoppingAnAgentDuringItsOwnToolCallNeverCrashesTheUi() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        val agent = Agent(id = "researcher", name = "Дослідник", instruction = "Ти дослідник.", tools = "generate_image")
+        val c = Conversation.agent(agent)
+        runBlocking { dao.save(agent); dao.save(c); session.open(c.id) }
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+            else
+                TestServer.sse(
+                    JSONObject().put(
+                        "choices",
+                        JSONArray().put(
+                            JSONObject().put("index", 0).put(
+                                "delta",
+                                JSONObject().put(
+                                    "tool_calls",
+                                    JSONArray().put(JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_image").put("arguments", """{"prompt":"a red fox"}"""))),
+                                ),
+                            ),
+                        ),
+                    ).toString(),
+                    Fixtures.finish("tool_calls"),
+                    "[DONE]",
+                )
+        }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("намалюй лисицю")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { TestServer.requests.any { it.path!!.contains("/images") } }
+        repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
+        waitFor { lastAssistant()?.status == "Cancelled" }
+        compose.waitForIdle()
+        waitFor { compose.onAllNodesWithContentDescription("Надіслати", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(c.id !in engine.active.value)
+    }
+
+    /**
+     * Device report (follow-up after dev.13): "Стоп викинув з додатку... в чаті з персонажем при
+     * генерації фото і тексту" — same UI-level reproduction for a character turn that writes text
+     * AND calls `generate_character_image` together, stopped while the (real, separate) image
+     * request is still in flight.
+     */
+    @Test
+    fun stoppingACharacterWhileItWritesTextAndAPhotoTogetherNeverCrashesTheUi() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        val character = dev.flak.ai.data.Character(id = "yulia", name = "Юля", memoryMode = "OFF")
+        val c = Conversation.character(character)
+        runBlocking { characters.save(character); dao.save(c); session.open(c.id) }
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                r.path!!.contains("/images") -> MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+                body.contains("\"role\":\"tool\"") -> TestServer.sse(Fixtures.chunk("Ось!"), Fixtures.finish(), "[DONE]")
+                else ->
+                    TestServer.sse(
+                        Fixtures.chunk("Зараз покажу "),
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(
+                                JSONObject().put("index", 0).put(
+                                    "delta",
+                                    JSONObject().put(
+                                        "tool_calls",
+                                        JSONArray().put(
+                                            JSONObject().put("index", 0).put("id", "call_1")
+                                                .put("function", JSONObject().put("name", "generate_character_image").put("arguments", """{"photo_type":"SELFIE","scene_intent":"at home","purpose":"user asked"}"""))
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ).toString(),
+                        Fixtures.finish("tool_calls"),
+                        "[DONE]",
+                    )
+            }
+        }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("скинь фото на свій розсуд і напиши щось")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { TestServer.requests.any { it.path!!.contains("/images") } }
+        repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
+        waitFor { lastAssistant()?.status == "Cancelled" }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Надіслати").assertExists()
+        assertTrue(c.id !in engine.active.value)
+    }
+
     /** TASKS #5: a text answer cut by process death shows "Генерацію перервано"; Retry replaces it in place, once, with no duplicate turn. */
     @Test
     fun interruptedTextAnswerRetriesInPlaceWithoutDuplicates() {

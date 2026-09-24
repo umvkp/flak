@@ -2,6 +2,7 @@ package dev.flak.ai.domain
 
 import dev.flak.ai.data.*
 import dev.flak.ai.network.PageReader
+import dev.flak.ai.network.awaitResponse
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,6 +48,7 @@ constructor(
     private val credentials: Credentials,
     private val retriever: Retriever,
     private val images: ImageService,
+    private val httpClient: OkHttpClient,
 ) {
     /**
      * Whether *some* web search backend is usable. DuckDuckGo's built-in HTML search needs no key,
@@ -187,8 +189,14 @@ constructor(
                 val body = a.optString("body").takeIf { it.isNotEmpty() }?.toRequestBody("application/json".toMediaType())
                 builder.method(method, if (method == "GET" || method == "DELETE") null else body ?: "".toRequestBody(null))
                 withContext(Dispatchers.IO) {
-                    OkHttpClient.Builder().callTimeout(45, TimeUnit.SECONDS).followRedirects(false).build()
-                        .newCall(builder.build()).execute().use { res ->
+                    // awaitResponse(), not the raw blocking execute(): a plain execute() ignores
+                    // coroutine cancellation entirely, so Stop would not actually cancel this call
+                    // until its own 45 s timeout — every other network call in the app already goes
+                    // through a cancellation-aware path. newBuilder() shares the app's one connection
+                    // pool/dispatcher instead of spinning up a fresh client (with its own thread pool)
+                    // on every single tool call.
+                    httpClient.newBuilder().callTimeout(45, TimeUnit.SECONDS).followRedirects(false).build()
+                        .newCall(builder.build()).awaitResponse().use { res ->
                             val text = res.body?.byteStream()?.readBounded(512 * 1024)?.toString(Charsets.UTF_8).orEmpty()
                             JSONObject().put("status", res.code).put("body", redact(text, JSONObject(secretHeaders.ifBlank { "{}" }).let { h -> h.keys().asSequence().map { h.getString(it) }.toList() }).take(20000)).toString()
                         }

@@ -46,6 +46,7 @@ class NetworkFailureTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var jobs: GenerationJobDao
+    @Inject lateinit var characters: CharacterDao
 
     private val b64 by lazy {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
@@ -359,5 +360,163 @@ class NetworkFailureTest {
         assertEquals(FailureCategory.EMPTY_RESPONSE, present(answer).category)
         assertTrue("a specific reason is shown, not a generic error", present(answer).title.isNotBlank())
         assertTrue(c.id !in engine.active.value)
+    }
+
+    /**
+     * Device report (follow-up after dev.13): "Стоп викинув з додатку в чаті з агентом" (Stop threw
+     * me out of the app in an agent chat). The chat()-cancellation race was fixed in dev.13, but
+     * that only covers the plain streaming path; an agent's own tool call (here `generate_image`)
+     * runs a SEPARATE network request (the image provider), from inside the tool-execution loop,
+     * after the model's own response finished streaming. Stop while that request is in flight must
+     * cancel cleanly too, never crash.
+     */
+    @Test
+    fun stopDuringAnAgentsToolExecutionNeverThrows() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val agent = Agent(id = "researcher", name = "Дослідник", instruction = "Ти дослідник.", tools = "generate_image")
+        runBlocking { dao.save(agent) }
+        val c = Conversation.agent(agent).also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "намалюй лисицю")) }
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+            else
+                TestServer.sse(
+                    JSONObject().put(
+                        "choices",
+                        JSONArray().put(
+                            JSONObject().put("index", 0).put(
+                                "delta",
+                                JSONObject().put(
+                                    "tool_calls",
+                                    JSONArray().put(JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_image").put("arguments", """{"prompt":"a red fox"}"""))),
+                                ),
+                            ),
+                        ),
+                    ).toString(),
+                    Fixtures.finish("tool_calls"),
+                    "[DONE]",
+                )
+        }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+    }
+
+    /**
+     * Device report (follow-up after dev.13): "Стоп викинув з додатку... в чаті з персонажем при
+     * генерації фото і тексту" (Stop threw me out during simultaneous photo+text generation in a
+     * character chat) — the model writes visible text AND calls `generate_character_image` in the
+     * same step; the image request (a real, separate network call from inside the tool-execution
+     * loop) is still in flight when Stop is pressed.
+     */
+    @Test
+    fun stopWhileACharacterIsGeneratingTextAndAPhotoTogetherNeverThrows() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val character = Character(id = "yulia", name = "Юля", memoryMode = "OFF")
+        runBlocking { characters.save(character) }
+        val c = Conversation.character(character).also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "скинь фото на свій розсуд і напиши щось")) }
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                r.path!!.contains("/images") -> MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+                body.contains("\"role\":\"tool\"") -> TestServer.sse(Fixtures.chunk("Ось!"), Fixtures.finish(), "[DONE]")
+                else ->
+                    TestServer.sse(
+                        Fixtures.chunk("Зараз покажу "),
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(
+                                JSONObject().put("index", 0).put(
+                                    "delta",
+                                    JSONObject().put(
+                                        "tool_calls",
+                                        JSONArray().put(
+                                            JSONObject().put("index", 0).put("id", "call_1")
+                                                .put("function", JSONObject().put("name", "generate_character_image").put("arguments", """{"photo_type":"SELFIE","scene_intent":"at home","purpose":"user asked"}"""))
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ).toString(),
+                        Fixtures.finish("tool_calls"),
+                        "[DONE]",
+                    )
+            }
+        }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+    }
+
+    /**
+     * Adjacent defect found while investigating the STOP crash reports above: `LocalTools.run()`'s
+     * `http_request` tool called OkHttp's raw blocking `execute()` directly, which ignores coroutine
+     * cancellation entirely — Stop would not actually cancel this call until its own 45 s
+     * `callTimeout`, unlike every other network call in the app. Fixed to use the same
+     * cancellation-aware `awaitResponse()` already used by `PageReader`/`DuckDuckGoBackend`.
+     */
+    @Test
+    fun stopDuringAnAgentsHttpRequestToolCancelsPromptlyNotAfterTheCallTimeout() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val connectorBase = TestServer.namedBaseUrl()
+        val agent =
+            Agent(
+                id = "connector-agent",
+                name = "Конектор",
+                instruction = "i",
+                tools = "http_request",
+                config = JSONObject().put("http", JSONObject().put("baseUrl", connectorBase).put("methods", JSONArray().put("GET"))).toString(),
+            )
+        runBlocking { dao.save(agent) }
+        val c = Conversation.agent(agent).also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "перевір статус сервісу")) }
+        TestServer.handler = { r ->
+            // Headers delayed (connecting/waiting for a response) — the phase this fix actually
+            // covers. A slow BODY after headers already arrived is a separate, narrower, pre-existing
+            // gap (a plain blocking stream read once awaitResponse() has already resumed), documented
+            // in TASKS.md rather than fixed here.
+            if (r.path!!.endsWith("/status")) MockResponse().setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+            else
+                TestServer.sse(
+                    JSONObject().put(
+                        "choices",
+                        JSONArray().put(
+                            JSONObject().put("index", 0).put(
+                                "delta",
+                                JSONObject().put(
+                                    "tool_calls",
+                                    JSONArray().put(JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "http_request").put("arguments", """{"method":"GET","path":"/status"}"""))),
+                                ),
+                            ),
+                        ),
+                    ).toString(),
+                    Fixtures.finish("tool_calls"),
+                    "[DONE]",
+                )
+        }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.none { it.path!!.endsWith("/status") }) kotlinx.coroutines.delay(20) }
+            val started = System.currentTimeMillis()
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+            assertTrue("Stop cancels promptly, not after the tool's own 45 s call timeout", System.currentTimeMillis() - started < 5_000)
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
     }
 }

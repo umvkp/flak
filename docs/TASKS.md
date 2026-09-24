@@ -65,6 +65,26 @@ Real-device репродукції від користувача (не косм�
 - **FAIL** — на телефоні баг відтворився;
 - **PASS** — на телефоні підтверджено.
 
+## FlaK dev.13 → dev.14 — STOP crash follow-up (2026-09-24, DEVICE PENDING — root cause NOT confirmed)
+
+Real-device report after installing dev.13: "Стоп викинув з додатку в чаті з агентом. І в чаті з персонажем при генерації фото і тексту" (Stop threw me out of the app: in an agent chat, and in a character chat while it was generating a photo and text together).
+
+**Honest status: I could NOT reproduce a crash.** Per the standing rule, this is reported as-is rather than papered over.
+
+What was tried, all specifically targeting the two exact scenarios described:
+1. Domain-layer (`NetworkFailureTest`): an agent calling `generate_image` with the image request delayed, Stop mid-execution → no exception, ends `Cancelled`.
+2. Domain-layer: a character turn whose model response writes text AND calls `generate_character_image` in the same step (the "photo and text together" case), image request delayed, Stop mid-execution → no exception, ends `Cancelled`.
+3. Full Compose UI (`AppUiTest`, real `MainActivity`, real Stop button, real recomposition — not just the domain layer) for both of the above → no crash, no exception during composition/recomposition, UI settles cleanly on Cancelled with Send available again.
+4. Confirmed the dev.13 `chat()`-cancellation fix is not what makes 1–3 pass: reverting it and re-running 1–2 still passed, meaning these particular constructions don't depend on that fix and are not proof the real device bug is fixed.
+
+**One genuine adjacent defect found and fixed while looking (not confirmed as THE crash, but real and worth fixing):** `LocalTools.run()`'s `http_request` agent tool built a brand-new `OkHttpClient` per call and used its raw blocking `execute()`, which ignores coroutine cancellation entirely and creates a fresh connection pool/dispatcher on every single call. Fixed to share the app's one injected `OkHttpClient` (`newBuilder()`, matching the same pattern already used in `Providers.kt`'s `chat()`) and to use the cancellation-aware `awaitResponse()` (already used by `PageReader`/`DuckDuckGoBackend`). Test: `NetworkFailureTest.stopDuringAnAgentsHttpRequestToolCancelsPromptlyNotAfterTheCallTimeout` (failed before the fix — confirmed via `git stash` — passes after). **Known remaining narrower gap, not fixed**: once `awaitResponse()` has already returned (response headers received), reading a slow response BODY is still a plain blocking `InputStream` read, not itself cancellable — Stop will not interrupt a call stuck between headers and a slow body before the tool's own 45 s `callTimeout`. This is the same pre-existing shape as `PageReader`'s own body reads; not fixed here to avoid an unjustified rewrite of the shared read path without a confirmed link to the reported crash.
+
+**What is needed to actually root-cause this**: a real Android crash carries its own stack trace in `adb logcat` even without a debugger attached. Next time this reproduces:
+```
+adb logcat -s AndroidRuntime:E FlaK:* -v time
+```
+captured from just before pressing Stop until the app disappears, then paste the `FATAL EXCEPTION` block (thread name, exception class, full `at ...` stack). That single artifact would very likely settle this in one pass instead of continued blind guessing across the tool-execution/image/UI code that has already been checked without success.
+
 ## FlaK dev.12 → dev.13 — REAL DEVICE BUG BATCH #1 (2026-09-24)
 
 8 репродукцій з реального пристрою (dev.12). Мережу в цій сесії вже відновлено — увесь `./gradlew testDebugUnitTest` реально прогнано (не CI PENDING). Жоден real-device пункт не закритий як DONE лише через Robolectric/JUnit — усе позначено **DEVICE PENDING** до ручної перевірки на телефоні, за явною вимогою.
