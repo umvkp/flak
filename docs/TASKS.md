@@ -42,31 +42,31 @@
 | 13 | Групування сповіщень (b3a2f22e) | DONE | MessagingStyle не використано. На пристрої не перевірено |
 | 14 | Послідовність стану персонажа, anti-assistant drift (eae6d5f7) | DONE | Поведінку живої моделі не перевірено |
 | 15 | «Романтична взаємність за замовчуванням» (04fb30fe) | DECLINED | Замінено задачею #14 за твоїм уточненням |
-| 16 | Повний аудит і ledger (672ecfa5) | PARTIAL | Детальна звірка старих задач #17–#33 |
+| 16 | Повний аудит і ledger (672ecfa5) | DONE | Старі задачі #17–#33 звірено з `docs/LEGACY_REQUIREMENTS.md` (таблиця нижче). Автотести й пристрій — окремими колонками. False-DONE, знайдені в README, виправлено |
 
-## Старі задачі (2026-09-23), UNAUDITED
+## Старі задачі #17–#33 — аудит 2026-09-24
 
-Реалізовані в попередніх збірках. Поки не звірено з вимогами по кожному пункту:
+Звірено з `docs/LEGACY_REQUIREMENTS.md` (відновлені вимоги), кодом і тестами. Повний прогін: 320/320 зелені (Robolectric/JUnit). «Пристрій»: PENDING = ти не перевіряв, NEEDS_DEVICE = без телефона не довести.
 
-| # | Задача |
-|---|---|
-| 17 | Початкова специфікація застосунку (f655b3f3) |
-| 18 | Projects / Agents (56d64040) |
-| 19 | Character Realism Engine (8009c94a) |
-| 20 | Deep Research Engine (8aff1e78) |
-| 21 | UI/UX Gemini-рівня, продуктивність, Android actions (4ce8f703) |
-| 22 | Адаптивний UI для всіх екранів (b8d54965) |
-| 23 | Фінальний UI/UX аудит, версіонування, документація (040319cf) |
-| 24 | Critical UX/UI/Image/Research remediation (8345e600) |
-| 25 | Контекстний мультимодальний чат, image intent (aceaf108) |
-| 26 | Dropdown вибору моделей (6d227bc9) |
-| 27 | Глибоке доведення якості (5fe77a24) |
-| 28 | Додаткові баги зі скріншотів (c49cc9ea) |
-| 29 | Background execution + notifications (08f0a603) |
-| 30 | Анімація генерації зображення (bb165222) |
-| 31 | Connection/streaming state (f99c115d) |
-| 32 | Image reference fidelity, prompt adaptation (893f9967, fd082325, a3f45ebd). Увага: авто-перефразування після модерації тепер навмисно прибрано (див. #3c) |
-| 33 | Наступні UX/product features (f3380555) |
+| # | Задача | Статус | Автотести (докази) | Пристрій | Прогалини / UNRESOLVED_REQUIREMENT |
+|---|---|---|---|---|---|
+| 17 | Початкова специфікація (f655b3f3) | DONE для відомих напрямів | Усі 13 відомих напрямів (чат, провайдери, стрімінг, Markdown, мультимодальність, зображення, персонажі, агенти, проєкти, Deep Research, локальні дані, налаштування моделей, native UX) реалізовані й покриті тестами з рядків нижче | PENDING | UNRESOLVED_REQUIREMENT: повний текст f655b3f3 не відновлено, інші критерії невідомі |
+| 18 | Projects / Agents (56d64040) | DONE | `ContextIsolationTest` (9: ізоляція всіх типів, агенти не бачать одне одного, персонажі не ділять пам'ять, модель: розмова → власник → глобальна, звіт контексту), `OwnersTest` (8), `ResearchToolsTest`, `AndroidActionsTest` (інструменти лише дозволені), `MigrationTest` (5), `ChatLifecycleTest.eachChatSendsItsOwnSettings…` (налаштування доходять до запиту), `ProtocolTest.tokenWindowDoesNotOverflow` | PENDING | — |
+| 19 | Character Realism Engine (8009c94a) | PARTIAL | `CharacterContinuityTest` (9: позиції, межі не знижуються, без автозгоди, anti-drift за формою), `CharacterEngineTest` (16), `CharacterSuiteTest` (пам'ять і канон переживають 100 повідомлень і рестарт), `ModelSwitchContextTest` (3, контекст після зміни моделі), фото: `ImageRoutingTest`, `VisualEngineTest`, `CharacterIdentityReferenceTest` | FAIL (generic-відповідь після зміни моделі, див. #8) | За вимогою generic-відповідь після зміни моделі означає «не закрито». Запит зібрано правильно, потрібен приклад з пристрою. «Не вигадувати біографію» перевірено лише непрямо (канон і інструкції дослівно) |
+| 20 | Deep Research Engine (8aff1e78) | DONE | `ResearchEngineTest` (source-first pipeline з перевіреним звітом, план чекає підтвердження, виключені домени, пауза), `ResearchRecoveryTest` (3), `ResearchToolsTest` (скоуп), `DuckDuckGo*Test` (24, search ≠ fetch: `fetchOutcomeDeterminesProvenanceReadVsFailed`), `SsrfTest` (7, включно з редиректами). У коді: `FIND_PRIMARY_SOURCE`, пошук суперечностей, `verify(quote)` | PENDING | — |
+| 21 | UI/UX Gemini-рівня, продуктивність, Android actions (4ce8f703) | PARTIAL | `AndroidActionsTest` (8), стабільні ключі/типи списку, кеш Markdown (`Markdown.kt` LruCache), `StreamingStateTest`, `AppUiTest.acceptanceLongChat…` | NEEDS_DEVICE | Плавність і продуктивність на реальному телефоні не виміряні. UNRESOLVED_REQUIREMENT: повний текст 4ce8f703 не відновлено |
+| 22 | Адаптивний UI для всіх екранів (b8d54965) | PARTIAL | `ModelNameUiTest` (7, 320 dp і шрифт ×2), `ModelPickerStabilityTest`, `AppUiTest` (клавіатура, композер, код-блок, чіп моделі) | NEEDS_DEVICE | Автотестами покрито лише чат, заголовок, пікер і композер. Інші екрани (налаштування, профіль персонажа, проєкти, sheets з полями) на малих екранах, з великим шрифтом і відкритою клавіатурою не перевірено |
+| 23 | Фінальний аудит, версіонування, документація (040319cf) | DONE | Єдине джерело `version.properties` → `BuildConfig`, About і Diagnostics (`AppUiTest.aboutShowsTheBuildVersion…`), `ProductFeaturesTest.everyReleaseHasNotesAndAChangelogEntry…`, ім'я APK `FlaK-<версія>-<тип>.apk` (перевірено збіркою dev.10), діагностика без секретів (`ChatLifecycleTest.diagnostics…`) | — | Виправлено під час аудиту: README показував 0.9.0-dev.7 і неправильний шаблон імені APK, а також містив дві застарілі заяви (повторна спроба після відмови модерації; модель у головному чаті змінює типову) |
+| 24 | Critical UX/UI/Image/Research remediation (8345e600) | DONE для відомих критеріїв | Одна причина = одна картка: `NetworkFailureTest`, `AppUiTest.imageNetworkFailureShowsOneCompactCard…`, `ReferenceFidelityTest.aRefusalIsOneFailureWithOneRequest`. Сирий виняток не буває основним текстом (`dnsFailure…`). Атрибуція провайдера (`t5_moderationIsTerminalAndAttributedToXai`), Retry на місці | PENDING | UNRESOLVED_REQUIREMENT: повний текст 8345e600 не відновлено |
+| 25 | Контекстний мультимодальний чат / Image intent (aceaf108) | DONE | `VisualRouterTest` (12: без режиму, «ще одне», ракурс, фон, ordinal), `VisualEngineTest` (9), `ImageRoutingTest.t9_identityStatement…DoesNotGenerate` («оце твоє фото» не генерує), `MultimodalPayloadTest` (7: фото йде як зображення), стан сцени в Room | PENDING | — |
+| 26 | Dropdown / Model Picker (6d227bc9) | DONE | `AppUiTest.modelPickerDoesNotJumpAtTheBottom…`, `ModelPickerStabilityTest.bottomRowStaysPut`, `ModelNameUiTest` (повні ID, 320 dp, шрифт ×2), `ModelAvailabilityTest.imageGenerationIsNotVision`, фільтри `PickerFilter`, `AppUiTest.modelDetailsListCapabilities…` | PENDING | — |
+| 27 | Глибоке доведення якості (5fe77a24) | PARTIAL (процесна задача) | Цей аудит: знайдено й виправлено false-DONE у README, застарілий тест міток, реальний bug у телеметрії TTFT (під час розробки), бере STOP із запізненням (#4) | — | UNRESOLVED_REQUIREMENT: повний текст 5fe77a24 не відновлено. Робота безперервна |
+| 28 | Баги зі скріншотів (c49cc9ea) | PARTIAL | Композер і action bar: `composerNeverCoversTheLastMessage`, `completedMessageWithLargeCodeBlock…`. Стрибок пікера: вище. Клавіатура: `withTheKeyboardOpen…`. Назва моделі: `ModelNameUiTest`. Чіпи файлів структуровані (`FileRef`). Одна картка помилки: вище. Референс: `ImageRoutingTest`. Статус стріму: `StreamingStateTest`. STOP: #4. `/clear`: #9 | FAIL: STOP (#4) і generic-відповідь (#8) відтворені до фіксу | Відкриті: generic-відповідь після зміни моделі (#8); STOP (#4) чекає перевірки на пристрої. Без старих скріншотів список неповний |
+| 29 | Background execution + notifications (08f0a603) | DONE | `BackgroundExecutionTest` (14: persistent job, сервіс із Cancel, одне сповіщення, дотик відкриває чат, foreground без сповіщень, групування, відмова в дозволі, process death → interrupted, retry з backoff), `AppUiTest.interruptedTextAnswer…` | PARTIAL PASS («Генерацію перервано» на скріні). Решта: Home, вимкнений екран, блокування, Wi-Fi↔LTE, дотик по сповіщенню — PENDING | — |
+| 30 | Анімація генерації зображення (bb165222) | DONE | `GenerationCanvas`: один Canvas, годинник читається лише у фазі малювання (без рекомпозиції), reduced-motion, лише реальні стадії без відсотків. `AppUiTest.imageGenerationCanvas…`, `stoppingImageGenerationFolds…` | NEEDS_DEVICE (плавність) | — |
+| 31 | Connection / streaming state (f99c115d) | DONE | `StreamingStateTest` (6: «Міркую…» замість «Підключення…», keep-alive не вмикає Streaming, хвостовий chunk не чекає), `AppUiTest.waitingForTheFirstTokenShowsThinking…`, `RequestTraceTest` (етапи до першого токена) | PENDING | Реальний Gemini не перевірено (у README) |
+| 32 | Image reference fidelity / adaptation (893f9967, fd082325, a3f45ebd) | DONE (з пізнішою зміною) | `PromptFidelityTest` (10), `ReferenceFidelityTest` (9: відмова остаточна, без переформулювання), `ImageRoutingTest.t5b` (без повторного виклику), `AppUiTest.promptInspector…` | PENDING | Правило «одна повторна спроба після відмови» скасоване за новішою вимогою, у коді його немає |
+| 33 | Наступні UX/product features (f3380555) | DONE для відомих інваріантів | `ChatLifecycleTest` (8: тимчасовий чат не потрапляє в пам'ять, галерею, пошук і бекап; очищення при старті; налаштування чату доходять до запиту; перевірка оновлень), `ProductFeaturesTest` (11: можливості з Unknown ≠ Unsupported, prompt inspector, теги й пріоритет референсів), `AppUiTest` (pinned, тимчасовий чат, Reference Manager, About, «Що нового») | PENDING | UNRESOLVED_REQUIREMENT: повний текст f3380555 не відновлено |
 
 ## Відомі падіння тестів
 
@@ -80,8 +80,10 @@
 | Статус | Кількість |
 |---|---|
 | Усього позицій (з підпунктами 3a–3d) | 36 |
-| DONE | 9 |
-| PARTIAL | 5 |
-| TODO | 4 |
+| DONE (за автотестами; перевірка на пристрої окремо) | 26 |
+| PARTIAL | 9 |
+| TODO | 0 |
 | DECLINED | 1 |
-| UNAUDITED | 17 (#17–#33) |
+| UNAUDITED | 0 |
+
+Жодна позиція не має PASS на пристрої, крім екрана «Генерацію перервано» (#5/#29). Решта — PENDING / NEEDS_DEVICE.

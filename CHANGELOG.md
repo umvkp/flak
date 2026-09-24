@@ -4,6 +4,12 @@ Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed 
 
 ## [0.9.0-dev.11] - Unreleased
 
+### Changed
+- Legacy tasks #16–#33 audited against `docs/LEGACY_REQUIREMENTS.md` (added to the repo); results with test evidence and device status per task are in `docs/TASKS.md`.
+
+### Fixed
+- README: version (said 0.9.0-dev.7), APK name pattern (`FlaK-<version>-<type>.apk`), and two outdated claims — an automatic retry after a provider content-policy refusal (removed in dev.9) and "the model picked in the main chat changes the default" (per chat since dev.8). README now lists `/clear`, the time-to-first-token details and the compatible-model action.
+
 ### Tests
 - `NetworkFailureTest.stopWhilePreparingContextSendsNothingAndLeavesNoRunningState`: Stop while waiting for the chat's first summary cancels at once; the answer request is never sent; message Cancelled, job CANCELLED, Stop gone.
 - `ModelSwitchContextTest`: the real outbound request of a character chat after a model switch, for OpenRouter, OpenAI-compatible (Gemini preset) and Anthropic — one system prompt first (Anthropic `system`), complete ordered history from the previous model, the latest message last and once, the new model asked. Passes without code changes: request construction is not the cause of the reported generic/repeated replies.
