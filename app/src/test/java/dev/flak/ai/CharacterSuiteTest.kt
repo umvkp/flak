@@ -229,4 +229,30 @@ class CharacterSuiteTest {
             assertEquals(6, memory.memories("CHARACTER", "x").first().size)
         }
     }
+
+    // P0-12: "Скинути стан" in StateTab promises only mood/relationship/scene reset — canon,
+    // instructions, reference photos, chat history and memory must survive it untouched.
+    @Test
+    fun resetStateClearsOnlyDynamicStateAndNothingElse() =
+        runBlocking {
+            val c = Character(id = "reset-me", name = "ResetMe", canon = "Born in Lviv.", instructions = "Never mentions politics.")
+            characters.save(c)
+            characters.save(CharacterState(characterId = c.id, state = """{"mood":"happy"}""", lastInteractionAt = System.currentTimeMillis()))
+            characters.save(CharacterReference(characterId = c.id, path = "/tmp/does-not-need-to-exist.png", role = "PRIMARY"))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, content = "User's name is Max", importance = 4))
+            val conv = Conversation.character(characters.character(c.id)!!)
+            dao.save(conv)
+            dao.save(Message(conversationId = conv.id, role = "user", text = "hi"))
+            dao.save(Message(conversationId = conv.id, role = "assistant", text = "Hello!"))
+
+            characters.resetState(c.id)
+
+            assertNull("state itself is cleared", characters.state(c.id))
+            val untouched = characters.character(c.id)!!
+            assertEquals("canon survives reset state", "Born in Lviv.", untouched.canon)
+            assertEquals("instructions survive reset state", "Never mentions politics.", untouched.instructions)
+            assertEquals("reference photos survive reset state", 1, characters.references(c.id).size)
+            assertEquals("memory survives reset state", 1, memory.memories("CHARACTER", c.id).first().size)
+            assertEquals("chat history survives reset state", 2, dao.recentHistory(conv.id, 10).size)
+        }
 }
