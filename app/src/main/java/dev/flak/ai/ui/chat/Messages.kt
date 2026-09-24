@@ -57,6 +57,11 @@ sealed interface ChatItem {
         override val key = message.id
     }
 
+    /** Divider left by `/clear`: the model does not see anything above it. */
+    data class ContextReset(val message: Message) : ChatItem {
+        override val key = message.id
+    }
+
     data class Tool(val message: Message) : ChatItem {
         override val key = message.id
     }
@@ -69,6 +74,10 @@ fun chatItems(messages: List<Message>): List<ChatItem> {
         when (m.role) {
             "user" -> {
                 out += ChatItem.User(m)
+                lastAssistant = -1
+            }
+            Message.CONTEXT_RESET -> {
+                out += ChatItem.ContextReset(m)
                 lastAssistant = -1
             }
             "tool" -> {
@@ -86,6 +95,16 @@ fun chatItems(messages: List<Message>): List<ChatItem> {
     val lastIndex = out.indexOfLast { it is ChatItem.Assistant }
     if (lastIndex >= 0) out[lastIndex] = (out[lastIndex] as ChatItem.Assistant).copy(last = true)
     return out
+}
+
+/** The `/clear` divider: a quiet line across the thread. */
+@Composable
+fun ContextResetDivider(modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().testTag("context-reset").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+        Text("Контекст очищено", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 /** "Remember this" action; provided only in chats whose owner has long-term memory. */

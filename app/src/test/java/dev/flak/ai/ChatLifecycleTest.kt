@@ -240,7 +240,8 @@ class ChatLifecycleTest {
         // A second photo: the previous shot is at most a scene hint, after the identity references.
         send(c, "ще одне фото")
         val labels = JSONArray(dao.images().first().first().references).let { a -> (0 until a.length()).map { a.getString(it) } }
-        assertEquals("CHARACTER_REFERENCE:FACE+HAIR", labels.first())
+        // The chat's face reference leads as the primary identity (dev.9 label scheme: PRIMARY FACE → FACE → BODY).
+        assertEquals("IDENTITY_PRIMARY_FACE", labels.first())
         assertFalse(labels.any { it.startsWith("PREVIOUS_SHOT") && labels.indexOf(it) == 0 })
         assertEquals(4, characters.references("mira").size)
     }

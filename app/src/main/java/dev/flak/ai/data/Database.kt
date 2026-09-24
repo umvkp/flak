@@ -100,7 +100,12 @@ data class Message(
     @ColumnInfo(defaultValue = "''") val provider: String = "",
     /** JSON: usage, ttftMs, latencyMs, finishReason, citations, errorKind, reasoning (bool only). */
     @ColumnInfo(defaultValue = "'{}'") val meta: String = "{}",
-)
+) {
+    companion object {
+        /** Role of the boundary `/clear` leaves: nothing before it is sent to a model again. */
+        const val CONTEXT_RESET = "context_reset"
+    }
+}
 
 /** External-content FTS index kept in sync by Room triggers; originals stay in Message. */
 @Fts4(contentEntity = Message::class)
@@ -376,7 +381,16 @@ interface LumaDao {
     @Query("SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq")
     fun recentMessages(id: String, limit: Int): Flow<List<Message>>
 
-    @Query("SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq")
+    /**
+     * Newest [limit] messages the model may see, in chronological order: only what follows the
+     * chat's last `/clear` ([Message.CONTEXT_RESET] row). Every context reader (answer context,
+     * summary, character runtime, image pipeline) goes through here; the screen keeps the full thread.
+     */
+    @Query(
+        "SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id AND created >= " +
+            "COALESCE((SELECT MAX(created) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) " +
+            "ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq"
+    )
     suspend fun recentHistory(id: String, limit: Int): List<Message>
 
     @Query("SELECT COUNT(*) FROM Message WHERE conversationId=:id") suspend fun count(id: String): Int

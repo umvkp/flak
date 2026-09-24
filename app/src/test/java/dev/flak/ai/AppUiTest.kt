@@ -681,6 +681,35 @@ class AppUiTest {
         shot("36_interrupted_retry")
     }
 
+    /** TASKS #9: `/clear` never reaches the model; the next request sees nothing from before the divider. */
+    @Test
+    fun clearCommandResetsTheChatContextWithoutSendingIt() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Відповідь."), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        val c = Conversation(title = "Старий чат")
+        runBlocking {
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "СТАРИЙ-СЕКРЕТ-ZQ1", created = System.currentTimeMillis() - 10_000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "СТАРА-ВІДПОВІДЬ-ZQ2", created = System.currentTimeMillis() - 9_000))
+            session.open(c.id)
+        }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("/clear")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { compose.onAllNodesWithTag("context-reset").fetchSemanticsNodes().isNotEmpty() }
+        seen("Контекст очищено")
+        assertTrue("the command was not sent to a model", TestServer.requests.isEmpty())
+        assertTrue("the thread stays on screen", runBlocking { dao.history(c.id) }.any { it.text == "СТАРИЙ-СЕКРЕТ-ZQ1" })
+        assertTrue("the command is not stored as a user message", runBlocking { dao.history(c.id) }.none { it.role == "user" && it.text.startsWith("/clear") })
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("Нове питання")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text == "Відповідь." }
+        val body = TestServer.requests.single { it.path!!.endsWith("/chat/completions") }.body.readUtf8()
+        assertTrue(body.contains("Нове питання"))
+        assertFalse("nothing from before /clear reaches the model", body.contains("ZQ1") || body.contains("ZQ2"))
+        shot("37_context_cleared")
+    }
+
     private fun pngOf(w: Int, h: Int): String {
         val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.rgb(45, 212, 191))

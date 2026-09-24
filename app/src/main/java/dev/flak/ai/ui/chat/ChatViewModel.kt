@@ -216,7 +216,7 @@ constructor(
                     reasoning = (config.reasoning ?: settings["reasoning"])?.takeIf { it.isNotBlank() && info?.reasoning?.supported == true },
                     web = web && canWeb,
                     canWeb = canWeb,
-                    contextTokens = msgs.filter { it.role != "tool" }.sumOf { estimateTokens(it.text) },
+                    contextTokens = msgs.drop(msgs.indexOfLast { it.role == Message.CONTEXT_RESET } + 1).filter { it.role == "user" || it.role == "assistant" }.sumOf { estimateTokens(it.text) },
                     projectName = null,
                     agentName = null,
                     hasProviders = extras.providers.isNotEmpty(),
@@ -615,6 +615,7 @@ constructor(
     }
 
     private suspend fun sendChat(text: String, files: List<Attachment>) {
+        if (files.isEmpty() && isClearCommand(text)) return clearContext()
         val (provider, model) = textModel()
         val c = ensureConversation()
         if (c.id in engine.active.value) return
@@ -639,6 +640,32 @@ constructor(
         )
         consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() })
         engine.generate(dao.conversation(c.id) ?: c, provider, model, chatSettings())
+    }
+
+    /**
+     * `/clear`: the model starts from a clean context in this chat. The thread stays on screen (with
+     * a "Контекст очищено" divider) but nothing before the divider is sent again — not as history,
+     * not in the summary, not to the image pipeline. Long-term memory of an agent/character is not
+     * chat context and stays as it is. The command itself never reaches the model.
+     */
+    private suspend fun clearContext() {
+        val c = session.current.value?.let { dao.conversation(it) }
+        if (c == null) {
+            draft.value = ""
+            notices.post("Контекст і так порожній")
+            return
+        }
+        if (c.id in engine.active.value) {
+            notices.post("Спершу зупиніть генерацію, потім очистіть контекст")
+            return
+        }
+        dao.save(Message(conversationId = c.id, role = Message.CONTEXT_RESET, text = "Контекст очищено"))
+        prefs.set("summary.${c.id}", "")
+        prefs.set("summaryHash.${c.id}", "")
+        draftJob?.cancel()
+        draft.value = ""
+        dao.draft(c.id, "")
+        notices.post("Контекст очищено: модель не бачитиме попередніх повідомлень цього чату")
     }
 
     /**
@@ -734,6 +761,9 @@ constructor(
 
     companion object {
         const val PAGE = 150
+
+        /** `/clear` (also `/очистити`), alone in the message, any case. */
+        fun isClearCommand(text: String) = text.trim().lowercase() in setOf("/clear", "/очистити")
         val activeStates = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking")
 
         const val MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -784,6 +814,10 @@ object ConversationExport {
             buildString {
                 append("# ").append(c.title).append("\n\n")
                 all.filter { it.role != "tool" }.forEach { m ->
+                    if (m.role == Message.CONTEXT_RESET) {
+                        append("---\n\n_Контекст очищено_\n\n")
+                        return@forEach
+                    }
                     append(if (m.role == "user") "## Ви\n\n" else "## FlaK${if (m.model.isNotBlank()) " · ${m.model}" else ""}\n\n")
                     append(if (m.role == "assistant") HiddenBlocks.visible(m.text) else m.text).append("\n\n")
                     val citations = JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("citations")

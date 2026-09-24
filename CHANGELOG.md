@@ -9,6 +9,8 @@ Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed 
 
 - "Використати <модель>" on the "Ця модель не підтримує референс-фото персонажа" card: a catalog image model that takes reference images (published support first, then the same provider, then recently used). One tap makes it this chat's image model and retries the same request in the same card. Never applied silently.
 
+- `/clear` (also `/очистити`) clears the chat's context: it is not sent to the model; a "Контекст очищено" divider is added, the thread stays visible, and nothing before the divider reaches a model again (answer context, summary, character runtime, image pipeline — one filter in `recentHistory`, no schema change). Agent/character long-term memory is not touched. Exports show the divider.
+
 ### Changed
 - With the "summary + recent" context strategy only a chat's first summary is awaited; afterwards the stored summary is used for the turn and refreshed in the background (one refresh per chat at a time). Before, the moving window made almost every turn of a long chat wait for a full extra model call before the answer.
 
@@ -18,6 +20,8 @@ Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed 
 
 ### Tests
 - `AppUiTest.interruptedTextAnswerRetriesInPlaceWithoutDuplicates`: a text answer cut by process death shows "Генерацію перервано", keeps its partial text, sends nothing by itself; "Повторити" replaces it in place with exactly one request and no duplicate turn.
+- `AppUiTest.clearCommandResetsTheChatContextWithoutSendingIt`.
+- `ChatLifecycleTest.photosUseTheChatsSelection…` expected the pre-dev.9 reference label; updated to the intentional `IDENTITY_PRIMARY_FACE`.
 - `ImageRoutingTest.t2b_incompatibleModelOffersACompatibleOneThatTheSameRequestThenUses`.
 - `ImageSpeedBenchmarkTest`: controlled before/after benchmark of FlaK's share of image time (report in `app/build/reports/benchmark-image.txt`): preparation 979 ms vs ≥ 1707 ms sequential with two 800 ms preparation calls; 3000×3000 reference encode 348 ms cold vs 0 ms cached (Robolectric, fixed provider delay; not a device measurement).
 - `RequestTraceTest` (T0…T7 stages, bottleneck, reasoning-first), `CharacterContinuityTest.staleSummaryDoesNotDelayTheAnswer`.

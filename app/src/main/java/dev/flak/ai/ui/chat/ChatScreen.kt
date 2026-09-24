@@ -550,6 +550,7 @@ private fun MessageList(
                 is ChatItem.User -> UserBubble(item.message, onEdit, onBranch, onOpenImage)
                 is ChatItem.Assistant -> AssistantMessage(item, state.running, onRetry, onContinue, onBranch, onOpenImage)
                 is ChatItem.Tool -> Box { ToolCard(item.message) }
+                is ChatItem.ContextReset -> ContextResetDivider()
             }
         }
     }
