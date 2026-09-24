@@ -453,10 +453,15 @@ constructor(
         session.current.value?.let(engine::cancel)
     }
 
+    /** When the user last tapped Send (T0 of the time-to-first-token trace). */
+    private var tappedAt = 0L
+
     /** Global defaults with this chat's own settings on top (the chat wins). */
     private suspend fun chatSettings(): ChatSettings {
         val chat = session.current.value?.let { dao.conversation(it) }?.config ?: session.pending.value.config
-        return ChatSettings.resolve(prefs.values.first(), chat, state.value.canWeb)
+        val requestedAt = tappedAt.takeIf { it > 0 && System.currentTimeMillis() - it < 60_000 } ?: System.currentTimeMillis()
+        tappedAt = 0
+        return ChatSettings.resolve(prefs.values.first(), chat, state.value.canWeb).copy(requestedAt = requestedAt)
     }
 
     private suspend fun textModel(): Pair<ProviderEntity, ModelEntity> = model(ModelSlot.TEXT) ?: error("Додайте провайдера й оберіть текстову модель")
@@ -571,6 +576,7 @@ constructor(
     }
 
     fun send() = launch {
+        tappedAt = System.currentTimeMillis()
         val text = draft.value
         val files = attachments.value
         if (text.isBlank() && files.isEmpty()) return@launch

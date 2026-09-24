@@ -137,6 +137,8 @@ class MessageMeta(raw: String) {
     val usage: JSONObject? = o.optJSONObject("usage")
     val latency = o.optLong("latencyMs")
     val ttft = o.optLong("ttftMs")
+    /** T0…T7 breakdown of the time to first token (from the tap on Send), with its slowest stage. */
+    val ttftBreakdown: JSONObject? = o.optJSONObject("ttft")
     val reasoning = o.optBoolean("reasoning")
     val mode = o.optString("mode")
     val researchId = o.optString("researchId")
@@ -843,7 +845,8 @@ fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
                     "Усього" to num("total_tokens"),
                     "Reasoning токени" to reasoningTokens,
                     "Вартість" to num("cost")?.let { "$$it" },
-                    "Час до першого токена" to meta.ttft.takeIf { it > 0 }?.let { "$it мс" },
+                    "Час до першого токена" to (meta.ttftBreakdown?.optLong("totalMs")?.takeIf { it > 0 }?.let { "$it мс від натискання" } ?: meta.ttft.takeIf { it > 0 }?.let { "$it мс" }),
+                    "Найповільніший етап" to meta.ttftBreakdown?.takeIf { it.optString("bottleneck").isNotBlank() }?.let { "${it.optString("bottleneck")} · ${it.optLong("bottleneckMs")} мс" },
                     "Загальна тривалість" to meta.latency.takeIf { it > 0 }?.let { "$it мс" },
                     "Причина завершення" to meta.finishReason.ifBlank { null },
                     "Етапи запиту" to dev.flak.ai.domain.RequestTrace.describe(meta.timings).ifBlank { null },

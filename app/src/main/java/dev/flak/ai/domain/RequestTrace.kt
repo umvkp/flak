@@ -41,7 +41,32 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
     fun line(): String =
         LABELS.mapNotNull { (key, label) -> marks[key]?.let { "$label +$it ms" } }.joinToString(", ")
 
+    /**
+     * Time to first token split into T0…T7 stages (TASKS #6):
+     * T0 [USER_ACTION] tap on Send → T1 [CREATED] engine job → T2 [CONTEXT_READY] context, summary,
+     * routing done → T3 [STARTED] HTTP call → T4 [CONNECTED] → T5 [SENT] → T6 [HEADERS] /
+     * [FIRST_CHUNK] → T7 [FIRST_TEXT] (or [FIRST_REASONING] when the model thinks first).
+     * Returns each stage's own duration and the slowest one (the bottleneck).
+     */
+    @Synchronized
+    fun ttft(): JSONObject? {
+        val end = listOfNotNull(marks[FIRST_TEXT], marks[FIRST_REASONING]).minOrNull() ?: return null
+        val points = TTFT_STAGES.mapNotNull { (key, label) -> marks[key]?.takeIf { it <= end }?.let { label to it } }.sortedBy { it.second }
+        val stages = JSONObject()
+        var previous = 0L
+        var slowest: Pair<String, Long>? = null
+        for ((label, at) in points) {
+            val took = (at - previous).coerceAtLeast(0)
+            stages.put(label, took)
+            if (slowest == null || took > slowest.second) slowest = label to took
+            previous = at
+        }
+        return JSONObject().put("totalMs", end).put("stages", stages).put("bottleneck", slowest?.first.orEmpty()).put("bottleneckMs", slowest?.second ?: 0)
+    }
+
     companion object {
+        const val USER_ACTION = "user_action"
+        const val CONTEXT_READY = "context_ready"
         const val CREATED = "request_created"
         const val STARTED = "request_started"
         const val DNS_STARTED = "dns_started"
@@ -54,9 +79,25 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
         const val FIRST_TEXT = "first_text_token"
         const val FINISHED = "stream_finished"
 
+        /** Stage name = what the time up to this mark was spent on. */
+        val TTFT_STAGES =
+            listOf(
+                CREATED to "T1 ui_to_engine",
+                CONTEXT_READY to "T2 context",
+                STARTED to "T3 dispatch",
+                CONNECTED to "T4 connect",
+                SENT to "T5 upload",
+                HEADERS to "T6 provider_wait",
+                FIRST_CHUNK to "T6 first_bytes",
+                FIRST_REASONING to "T7 first_reasoning",
+                FIRST_TEXT to "T7 first_text",
+            )
+
         val LABELS =
             listOf(
+                USER_ACTION to "tap",
                 CREATED to "request created",
+                CONTEXT_READY to "context ready",
                 STARTED to "request start",
                 DNS_FINISHED to "dns",
                 CONNECTED to "connected",
@@ -84,6 +125,8 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
             timings ?: return ""
             val names =
                 listOf(
+                    CREATED to "Старт",
+                    CONTEXT_READY to "Контекст",
                     STARTED to "Запит",
                     CONNECTED to "Підключено",
                     SENT to "Надіслано",

@@ -302,6 +302,42 @@ class CharacterContinuityTest {
         assertTrue(bodies.first(::isSummary).contains("assistant: line 1"))
     }
 
+    // TASKS #6: only a chat's first summary is awaited; a stale one is used for this turn and refreshed off the critical path.
+    @Test
+    fun staleSummaryDoesNotDelayTheAnswer() {
+        val hold = java.util.concurrent.CountDownLatch(1)
+        val slowSummary = java.util.concurrent.atomic.AtomicBoolean(false)
+        val summaries = java.util.concurrent.atomic.AtomicInteger(0)
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += body
+            if (isSummary(body)) {
+                val n = summaries.incrementAndGet()
+                if (slowSummary.get()) hold.await(15, java.util.concurrent.TimeUnit.SECONDS)
+                sse("SUMMARY-$n")
+            } else sse("Ok.")
+        }
+        val settings = ChatSettings(strategy = ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2)
+        val c = Conversation.main().also { runBlocking { dao.save(it) } }
+        runBlocking { repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } }
+        // First summary of the chat: awaited, and the answer already uses it.
+        assertTrue(chat(c, "first?", settings).toString().contains("SUMMARY-1"))
+        // The window moved: the stored summary is stale. The summary provider now hangs, the answer must not.
+        slowSummary.set(true)
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "second?")) }
+        val job = engine.generate(runBlocking { dao.conversation(c.id)!! }, provider, model, settings)!!
+        runBlocking { withTimeout(8_000) { job.join() } }
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Completed", answer.status)
+        val main = bodies.last { !isSummary(it) }
+        assertTrue("the stored summary is used for this turn", main.contains("SUMMARY-1"))
+        assertTrue("the refresh is in flight in the background", bodies.count(::isSummary) == 2)
+        hold.countDown()
+        runBlocking { withTimeout(15_000) { engine.background.first { it == 0 } } }
+        assertEquals("SUMMARY-2", runBlocking { prefs.values.first()["summary.${c.id}"] })
+        assertTrue("T0…T7 breakdown recorded", JSONObject(answer.meta).optJSONObject("ttft")?.optString("bottleneck").orEmpty().isNotBlank())
+    }
+
     // G: drift into an assistant-shaped reply is reported (by shape, never by wording); nothing is rewritten.
     @Test
     fun voiceDriftIsReportedByShapeNotWording() {

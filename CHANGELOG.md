@@ -4,12 +4,19 @@ Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed 
 
 ## [0.9.0-dev.10] - Unreleased
 
+### Added
+- Time-to-first-token telemetry T0…T7: tap on Send → engine job → context ready → HTTP call → connected → sent → headers / first bytes → first text (or first reasoning). Each stage's duration and the slowest stage are stored with the answer (`meta.ttft`), shown in the message details ("Час до першого токена … від натискання", "Найповільніший етап") and logged as `TTFT` in `FlaK/Job`.
+
+### Changed
+- With the "summary + recent" context strategy only a chat's first summary is awaited; afterwards the stored summary is used for the turn and refreshed in the background (one refresh per chat at a time). Before, the moving window made almost every turn of a long chat wait for a full extra model call before the answer.
+
 ### Fixed
 - STOP state has one source of truth: `ChatEngine.active` is derived only from the engine's job registry (the same one Stop cancels), published when the job is registered — before it starts — and cleared only when the job has fully completed. Previously a separate set was updated from inside the running coroutine, so Stop appeared late (Send stayed enabled for a moment) and one operation's end could clear another's state. The chat derives `running` from the open chat id instead of the re-emitted conversation row, so a model / image model / chat setting switch cannot flip Stop back to Send.
 - Debug diagnostics: `ACTIVE_CHANGED start|end` in `FlaK/Job` logcat.
 
 ### Tests
 - `AppUiTest.interruptedTextAnswerRetriesInPlaceWithoutDuplicates`: a text answer cut by process death shows "Генерацію перервано", keeps its partial text, sends nothing by itself; "Повторити" replaces it in place with exactly one request and no duplicate turn.
+- `RequestTraceTest` (T0…T7 stages, bottleneck, reasoning-first), `CharacterContinuityTest.staleSummaryDoesNotDelayTheAnswer`.
 - `NetworkFailureTest.activeStateFollowsTheJobRegistryAndSurvivesAModelSwitch`, `AppUiTest.switchingModelDuringGenerationKeepsStopAndStopStillCancels`.
 
 ### Known Issues
