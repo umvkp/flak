@@ -2,6 +2,28 @@
 
 Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed / Known Issues.
 
+## [0.9.0-dev.12] - 2026-09-24
+
+### Fixed
+- Character turns that produced a photo instead of text never updated `CharacterState` (mood, relationship, scene, last-interaction time), memory or open topics: `ChatEngine.run()`'s direct-image branch returned before the end-of-turn continuity call. `retryImage()` had the same gap on every path (success and failure). Both now run continuity whenever the turn ends `Completed`, never on `Cancelled`.
+- Crash: Character → State → «Переглянути ефективний контекст» for a character with no chat yet, or a chat with only the character's own greeting. `ContextAssembler.assemble` requires a user turn and threw; the exception escaped a bare `viewModelScope.launch` uncaught. Now guarded with a friendly message; any other assembly failure is caught instead of crashing.
+- Character instructions could be silently truncated or dropped in a long chat: the Profile tab's fields (identity, personality, values, behavior rules, boundaries, relationship/memory rules, initiative, goals) were priority-2 and not protected from the token budget, unlike canon and custom instructions. Now protected the same way.
+- A character chat's vision context (reference photos sent to a vision-capable text model) could omit the canonical face reference when the chat's own reference picker selection excluded it, despite a code comment claiming "identity first". Fixed to always lead with the canonical face/body, matching the image-generation pipeline.
+- `CharacterPhoto` metadata (and its file references) survived deleting a single chat, deleting all chats, or deleting a character via project deletion — it has no cascading foreign key and the existing cleanup helper was only wired into incognito-chat teardown. Fixed in all three places.
+- Character editor: unsaved edits could disappear silently on back navigation (system/gesture back and the top-bar arrow both left instantly). Now both ask before discarding. Known remaining gap: the draft still does not survive a real process death or screen rotation.
+- Character → Профіль model picker: the "Провайдери" button in the empty state did nothing. Now opens Settings → Провайдери.
+
+### Added
+- Diagnostic log `CHARACTER_STATE_UPDATED` (`adb logcat -s FlaK/Job`) recording characterId/conversationId/old and new last-interaction time on every continuity update, for verifying the "Ще не спілкувалися" repro on a real device.
+
+### Tests
+- `CharacterContinuityTest.stateAndTimeUpdateAfterARealConversationAndFeedTheNextTurn`, `CharacterEffectiveContextPreviewTest` (crash guards + a deterministic lower-level invariant test), `CharacterEngineTest.characterProfileSurvivesTokenPressureLikeInstructionsAndCanon`, `CharacterSuiteTest.resetStateClearsOnlyDynamicStateAndNothingElse`, `ContextIsolationTest.newChatOfTheSameCharacterSharesCanonAndMemoryButNotHistory`, `CleanupTest` (extended), `OwnersTest.deletingProjectWithMembersAlsoClearsCharacterPhotos`.
+
+### Known Issues
+- "Ще не спілкувалися" after a real conversation (State screen) is not fully explained: the plain-text code path traced correct end-to-end in this pass; if it reproduces again, capture `adb logcat -s FlaK/Job` for the `CHARACTER_STATE_UPDATED` line.
+- Character editor drafts do not survive process death or rotation.
+- `ImageSpeedBenchmarkTest` (a wall-clock parallelism benchmark, unrelated to this release's changes) is timing-sensitive to the build environment and not validated against a real device.
+
 ## [0.9.0-dev.11] - 2026-09-24
 
 ### Changed
