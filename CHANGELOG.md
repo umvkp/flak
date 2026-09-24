@@ -5,6 +5,7 @@ Format: `## [version] - YYYY-MM-DD`, sections Added / Changed / Fixed / Removed 
 ## [0.9.0-dev.11] - Unreleased
 
 ### Tests
+- `NetworkFailureTest.stopWhilePreparingContextSendsNothingAndLeavesNoRunningState`: Stop while waiting for the chat's first summary cancels at once; the answer request is never sent; message Cancelled, job CANCELLED, Stop gone.
 - `ModelSwitchContextTest`: the real outbound request of a character chat after a model switch, for OpenRouter, OpenAI-compatible (Gemini preset) and Anthropic — one system prompt first (Anthropic `system`), complete ordered history from the previous model, the latest message last and once, the new model asked. Passes without code changes: request construction is not the cause of the reported generic/repeated replies.
 
 ## [0.9.0-dev.10] - 2026-09-24

@@ -45,6 +45,7 @@ class NetworkFailureTest {
     @Inject lateinit var dao: LumaDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var jobs: GenerationJobDao
 
     private val b64 by lazy {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
@@ -184,6 +185,34 @@ class NetworkFailureTest {
         assertTrue(job.isCancelled)
         assertTrue("Stop turns back into Send only when the job is gone", c.id !in engine.active.value)
         assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+    }
+
+    /** TASKS #10: Stop while the context is still being prepared (waiting for the chat's first summary) — no answer request is ever sent. */
+    @Test
+    fun stopWhilePreparingContextSendsNothingAndLeavesNoRunningState() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            if (body.contains("Summarize this earlier conversation")) TestServer.sse(Fixtures.chunk("S"), Fixtures.finish(), "[DONE]").setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS)
+            else TestServer.sse(Fixtures.chunk("answer"), Fixtures.finish(), "[DONE]")
+        }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "now?")) }
+        val job = engine.generate(c, provider, model, ChatSettings(strategy = dev.flak.ai.domain.ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2))!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.isEmpty()) kotlinx.coroutines.delay(20) }
+            assertEquals("Preparing", dao.history(c.id).last { it.role == "assistant" }.status)
+            val started = System.currentTimeMillis()
+            engine.cancelAndJoin(c.id)
+            assertTrue("Stop does not wait for the summary call", System.currentTimeMillis() - started < 5_000)
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+        assertEquals("only the summary call was made, never the answer", 1, TestServer.requests.size)
+        assertEquals("CANCELLED", runBlocking { jobs.forConversation(c.id) }.maxByOrNull { it.created }!!.state)
     }
 
     @Test
