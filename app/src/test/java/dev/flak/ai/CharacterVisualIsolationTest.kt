@@ -33,20 +33,45 @@ import org.junit.runner.RunWith
 /**
  * dev.18 HIGH PRIORITY / RC BLOCKER device fail: Character A ("Юля 2.0") established a kitchen +
  * bread/jam scene across several turns and generated a photo of it. A separate Character B ("Юля
- * 3.0") — her own data, her own face reference — established a recording-studio scene in her own
- * FIRST conversation; the user's very next message, a bare "Фото", produced an image of a woman in
- * a KITCHEN spreading jam on bread — B's outbound image request was grounded in A's scene.
+ * 3.0") — created via New Character → Realistic Character (a template, NOT a duplicate of A), her own
+ * data, her own face reference — established a recording-studio scene in her own FIRST conversation;
+ * the user's very next message, a bare "Фото", produced an image of a woman in a KITCHEN spreading
+ * jam on bread — B's outbound image request was grounded in A's scene.
  *
- * Root cause found by audit: `OwnerRepository.duplicateCharacter(id, full = true)` ("Повна копія (з
- * пам'яттю)") copied the source character's [CharacterState] wholesale onto the new character,
- * including `visualScene` — a snapshot of "where they physically are / what they're doing right now"
- * in the SOURCE's own conversations. Mood and relationship are legitimately part of "memory"; the
- * active visual scene is not — it is a momentary fact, not identity or memory, and a fresh,
- * independent character must never start "already in" another character's kitchen. Every other scene
- * lookup this audit traced (`VisualEngine.character()`'s `stored`/`recentScene`, `VisualState` by
- * conversationId, `CharacterPhoto`/`recentPhotos` by characterId, `previousShot`/`activeImage` by
- * conversationId, `CharacterPhotos.scene()`/`saveScene()` by characterId or conversationId) is
- * already correctly scoped and is pinned here as regression coverage, alongside the actual bug fix.
+ * CORRECTION: an earlier pass of this investigation wrongly attributed this exact device repro to
+ * `OwnerRepository.duplicateCharacter(id, full = true)` copying `CharacterState.visualScene` onto the
+ * new character. The user confirmed B was never a duplicate of A — B came from `Templates.character()`
+ * (New Character → Realistic Character), which builds a `Character` from only
+ * name/projectId/profile/fictionMode, copying nothing from any existing character (see
+ * [aNewCharacterFromTheRealisticTemplateNeverInheritsAnotherCharactersSceneOrReference], which uses
+ * that exact creation path). The `duplicateCharacter` scene-copy bug is real and stays fixed (see
+ * [aFullCharacterCopyNeverInheritsTheSourcesVisualScene]), but it is NOT the mechanism behind this
+ * device report.
+ *
+ * A second, follow-up audit re-traced the ENTIRE character-owned data surface end to end — Character
+ * entity/Templates, Conversation creation (`Conversation.character()`, `ShellViewModel.newChatNow()`),
+ * every `CharacterDao` query, `ConversationResolver` (stateless, no cache), `ContextAssembler` and its
+ * providers (canon/profile/state/memory/references — all parameterized by `scope.character.id` or
+ * `scope.conversation.id`), `VisualEngine.character()`'s `stored`/`recentScene`, `CharacterPhotos.scene()`
+ * /`saveScene()`, `CharacterImagePromptCompiler`/`ReferenceSelection` and the background job/notification
+ * system — every single read is scoped by the resolved character's or conversation's own id, with no
+ * shared mutable singleton state found anywhere in the pipeline. No further code-level cross-character
+ * leak was found; all of the above is pinned as regression coverage below.
+ *
+ * One genuine (separate, narrower) defect WAS found and fixed while re-tracing conversation creation:
+ * `ShellViewModel.newChatNow()` created the new conversation and called `session.open(c.id)` inside a
+ * fire-and-forget `viewModelScope.launch`, while the UI navigated to the chat screen synchronously right
+ * after — since the character/conversation lookups inside that coroutine suspend (Room dispatches off
+ * the calling thread), `session.current` could still name whichever conversation was open BEFORE for
+ * however long that lookup took. A message sent in that window would be saved by
+ * `ChatViewModel.ensureConversation()` to the STALE conversation instead of the new one actually being
+ * created — a real, if narrow and timing-dependent, way for a message meant for a brand-new character
+ * to land in a different, previously-open conversation. Fixed by clearing `session.open(null)`
+ * synchronously before the suspending lookup, so the wrong conversation is never targetable while the
+ * new one loads. This is a plausible contributor given the device symptom's timing (switching from an
+ * active chat with A straight into creating and opening a chat with B), but — per the exhaustive trace
+ * above — is reported as a genuine hardening fix, not a proven, reproduced explanation of the exact
+ * device sequence.
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -170,6 +195,74 @@ class CharacterVisualIsolationTest {
         assertFalse("B's request must not contain A's bread/jam scene", bPrompt.contains("bread") || bPrompt.contains("jam"))
         // Identity must also stay isolated: A's face reference bytes must never appear in B's request.
         assertFalse("B's request must not carry A's reference image", bPrompt.contains(java.util.Base64.getEncoder().encodeToString(png(10))))
+    }
+
+    /** Creates a character exactly the way "New Character → [template]" does (`CharactersViewModel.create()` → `Templates.character()`), then adds its own face reference and opens its own fresh conversation. */
+    private fun templateCharacter(template: String, name: String, sceneReply: String, refSeed: Int): Conversation {
+        val t = dev.flak.ai.domain.agent.Templates.characters.first { it.key == template }
+        val c = dev.flak.ai.domain.agent.Templates.character(t, name, projectId = null)
+        val ref = File(media, "${c.id}.png").apply { writeBytes(png(refSeed)) }
+        return runBlocking {
+            characters.save(c)
+            characters.save(CharacterReference(id = "ref-${c.id}", characterId = c.id, path = ref.absolutePath, role = "PRIMARY"))
+            Conversation.character(characters.character(c.id)!!).also { dao.save(it) }
+        }
+    }
+
+    /**
+     * The exact reported device flow: Character A already has an established scene, then a genuinely
+     * NEW character is created through the real "New Character → Realistic Character" path (not a
+     * hand-rolled `Character(...)`, not `duplicateCharacter`), establishes her own scene in her own
+     * first conversation, and is then asked for a bare "Фото" — only her own identity/state/references
+     * /scene may reach the outbound image request.
+     */
+    @Test
+    fun aNewCharacterFromTheRealisticTemplateNeverInheritsAnotherCharactersSceneOrReference() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        var lastImagePrompt = ""
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    lastImagePrompt = body
+                    MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                }
+                body.contains("CHARACTER_SCENE_BRIEF") ->
+                    MockResponse().setBody(
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(
+                                JSONObject().put(
+                                    "message",
+                                    JSONObject().put("role", "assistant").put(
+                                        "content",
+                                        when {
+                                            body.contains("студії") -> JSONObject().put("location", "recording studio").put("activity", "recording vocals").toString()
+                                            body.contains("кухні") -> JSONObject().put("location", "kitchen").put("activity", "spreading jam on bread").toString()
+                                            else -> JSONObject().toString()
+                                        },
+                                    ),
+                                ),
+                            ),
+                        ).toString(),
+                    )
+                else -> sse("Гаразд.")
+            }
+        }
+        val a = character("A3", "Юля 2.0", "kitchen", refSeed = 60)
+        runBlocking { dao.save(Message(conversationId = a.id, role = "assistant", text = "Я на кухні, намазую джем на хліб.")) }
+        send(a, "фото дай")
+        assertTrue("sanity: A's own photo reflects A's own kitchen scene", lastImagePrompt.contains("kitchen"))
+
+        // New Character → Realistic Character: the real creation path, not a duplicate of A.
+        val b = templateCharacter("realistic", "Юля 3.0", "studio", refSeed = 210)
+        runBlocking { dao.save(Message(conversationId = b.id, role = "assistant", text = "Я зараз у студії, записую вокал.")) }
+        send(b, "Фото")
+        val bPrompt = lastImagePrompt
+
+        assertTrue("B's outbound request must reflect B's OWN scene", bPrompt.contains("studio"))
+        assertFalse("B's request must not contain A's kitchen scene", bPrompt.contains("kitchen"))
+        assertFalse("B's request must not contain A's bread/jam scene", bPrompt.contains("bread") || bPrompt.contains("jam"))
+        assertFalse("B's request must not carry A's reference image", bPrompt.contains(java.util.Base64.getEncoder().encodeToString(png(60))))
     }
 
     @Test

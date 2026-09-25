@@ -175,15 +175,23 @@ constructor(
 
     fun newChat(target: Target = Target.Main) = session.leaving { newChatNow(target) }
 
-    private fun newChatNow(target: Target) =
+    private fun newChatNow(target: Target) {
+        if (target == Target.Main) {
+            // A fresh main chat is created lazily on first send; no blank rows pile up.
+            session.open(null)
+            return
+        }
+        // Cleared synchronously, before the suspending lookup below: dao.agent/character() switches
+        // off the calling thread, and the screen navigates to Chat right after this call returns —
+        // without this, session.current still names the PREVIOUSLY open conversation for however long
+        // that lookup takes, and a message sent in that window would be saved to it by
+        // ChatViewModel.ensureConversation() instead of to the new chat now loading (cross-owner
+        // content landing in the wrong conversation, not just a stale screen).
+        session.open(null)
         viewModelScope.launch {
             val c =
                 when (target) {
-                    Target.Main -> {
-                        // A fresh main chat is created lazily on first send; no blank rows pile up.
-                        session.open(null)
-                        return@launch
-                    }
+                    Target.Main -> return@launch
                     is Target.Project -> Conversation.project(target.id)
                     is Target.Agent -> dao.agent(target.id)?.let { Conversation.agent(it) }
                     is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
@@ -191,6 +199,7 @@ constructor(
             dao.save(c)
             session.open(c.id)
         }
+    }
 
     fun open(c: Conversation) = session.open(c.id)
 
