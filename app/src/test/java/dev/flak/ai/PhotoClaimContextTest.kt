@@ -1,0 +1,146 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.context.ContextAssembler
+import dev.flak.ai.testing.FakeCredentials
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Character must never claim a photo was sent unless FlaK actually generated and persisted an
+ * image event this turn. Root cause: the only existing safeguard ("Never pretend to send a photo
+ * in text") lived solely inside the `generate_character_image` tool's own function-calling
+ * description — invisible to the model whenever that tool is not offered (no image model
+ * configured, or a model without tool support), and easy to lose amid roleplay-heavy custom
+ * instructions even when it is. `ContextAssembler` also only ever established a POSITIVE claim
+ * (a past sent photo) and never a corrective one for a failed/cancelled attempt, so a false claim
+ * the model made before a tool result came back could replay into history unchallenged forever.
+ *
+ * Fix: a durable, tool-independent grounding sentence in the character's own CHARACTER_INSTRUCTIONS
+ * (always present, never conditional on tool availability), plus [dev.flak.ai.domain.context.imageEventNote]
+ * giving every historical turn authoritative DB-truth about whether a photo really went out, what it
+ * showed, and whether the user rejected it — never a phrase blacklist/regex over the model's own text.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class PhotoClaimContextTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var assembler: ContextAssembler
+
+    private lateinit var character: Character
+    private lateinit var conversation: Conversation
+
+    @Before
+    fun setUp() = runBlocking {
+        hilt.inject()
+        character = Character(id = "mira-photo", name = "Міра", canon = "Живе в Одесі.")
+        characters.save(character)
+        conversation = Conversation.character(character)
+        dao.save(conversation)
+    }
+
+    private fun assemble() = runBlocking { assembler.assemble(conversation.id, ContextAssembler.Options(model = "test")) }
+
+    /** The tool-independent invariant must reach the model even when no image capability exists at all. */
+    @Test
+    fun theNeverClaimInvariantIsAlwaysPresentRegardlessOfImageToolAvailability() {
+        runBlocking { dao.save(Message(conversationId = conversation.id, role = "user", text = "привіт")) }
+        val assembled = assemble()
+        assertTrue("the durable grounding rule must be in the character's own instructions, not only inside a tool spec", assembled.system.contains("your words alone never send one"))
+    }
+
+    @Test
+    fun aPurelyTextualTurnNeverInventsANewlySentPhoto() {
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "як справи?", created = 1))
+            dao.save(Message(conversationId = conversation.id, role = "assistant", text = "Все добре, дякую!", status = "Completed", created = 2))
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "чудово", created = 3))
+        }
+        val text = assemble().turns.joinToString("\n") { it.text }
+        assertTrue("the model's real reply must survive untouched", text.contains("Все добре, дякую!"))
+        assertFalse("no image event exists this turn, so no sent-photo claim may appear", text.contains("sent a photo"))
+    }
+
+    @Test
+    fun successfulImageGenerationEstablishesImageSentContextWithItsScene() {
+        val meta = JSONObject().put("visual", JSONObject().put("photoType", "SELFIE").put("activity", "drinking coffee").put("location", "the kitchen"))
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
+            dao.save(
+                Message(
+                    conversationId = conversation.id,
+                    role = "assistant",
+                    text = "",
+                    images = JSONArray().put("image/png|/tmp/does-not-need-to-exist.png").toString(),
+                    meta = meta.toString(),
+                    status = "Completed",
+                    created = 2,
+                ),
+            )
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "гарне фото", created = 3))
+        }
+        val text = assemble().turns.joinToString("\n") { it.text }
+        assertTrue("a real sent photo must be established as fact", text.contains("You sent a photo in this turn"))
+        assertTrue("the scene it showed must reach later turns", text.contains("selfie") && text.contains("drinking coffee") && text.contains("the kitchen"))
+    }
+
+    @Test
+    fun cancelledOrFailedGenerationNeverEstablishesASentPhoto() {
+        val meta = JSONObject().put("imageFailure", JSONObject().put("kind", "ProviderError").put("message", "Зображення не створено"))
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
+            dao.save(Message(conversationId = conversation.id, role = "assistant", text = "", images = "[]", meta = meta.toString(), status = "Completed", created = 2))
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "ну і де фото?", created = 3))
+        }
+        val text = assemble().turns.joinToString("\n") { it.text }
+        assertTrue("a failed/cancelled attempt must be recorded as such", text.contains("No photo was actually sent"))
+        assertFalse("a failed attempt must never read as a successful send", text.contains("You sent a photo"))
+    }
+
+    @Test
+    fun aRejectedPhotoIsCarriedIntoLaterContext() {
+        val meta = JSONObject().put("visual", JSONObject().put("photoType", "SELFIE").put("activity", "smiling"))
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
+            dao.save(Message(conversationId = conversation.id, role = "assistant", text = "", images = JSONArray().put("image/png|/tmp/a.png").toString(), meta = meta.toString(), status = "Completed", created = 2))
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "це не ти", created = 3))
+        }
+        val text = assemble().turns.joinToString("\n") { it.text }
+        assertTrue("the user's rejection of the last photo must reach the model as fact", text.contains("asked to redo or rejected this photo"))
+    }
+
+    /** Simulates the process being killed and the screen recreated: nothing here is in-memory-only. */
+    @Test
+    fun theAuthoritativePhotoStateSurvivesRecreationAndIsIdenticalOnEveryReassembly() {
+        val meta = JSONObject().put("visual", JSONObject().put("photoType", "SELFIE").put("activity", "reading"))
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
+            dao.save(Message(conversationId = conversation.id, role = "assistant", text = "", images = JSONArray().put("image/png|/tmp/a.png").toString(), meta = meta.toString(), status = "Completed", created = 2))
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "ще щось розкажи", created = 3))
+        }
+        val first = assemble().turns.joinToString("\n") { it.text }
+        val second = assemble().turns.joinToString("\n") { it.text }
+        assertEquals("re-deriving the same context from the DB must not depend on any in-memory state", first, second)
+        assertTrue(first.contains("You sent a photo in this turn"))
+    }
+}

@@ -122,6 +122,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         if (c.description.isNotBlank()) append("\n").append(c.description)
                         if (c.fictionMode == "story") append("\nStory mode: fictional scene events are allowed as part of the story.")
                         else append("\nDo not invent past events or real-life history that was not established in this conversation, canon or memories.")
+                        append("\nA photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.")
                         append("\n\n").append(CharacterVoice.decisions(c.name))
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
                     },
@@ -212,6 +213,37 @@ class KnowledgeContextProvider @Inject constructor(private val retriever: Retrie
 }
 
 fun ftsTerms(text: String): String = Regex("[\\p{L}\\p{N}]{3,}").findAll(text).take(12).joinToString(" OR ") { "\"${it.value}\"" }
+
+/**
+ * FlaK-owned truth about what an assistant turn actually did with a photo, read from persisted
+ * message/job state — never inferred from the model's own words, and never a phrase blacklist. A
+ * sent photo ([imgs] non-empty) is positive evidence, enriched with what it showed (from the
+ * `visual` metadata the image pipeline itself wrote) and whether the very next user turn rejected
+ * it (reusing the same rejection detector the regeneration router already relies on); a turn whose
+ * photo request is recorded as failed or cancelled (`imageFailure` metadata) is the matching
+ * negative evidence, so a later reply is grounded in the real outcome instead of repeating or
+ * silently reinforcing a claim the model made before the app knew whether it had succeeded.
+ */
+fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next: Message?): String {
+    if (imgs.isNotEmpty()) {
+        val shown =
+            meta.optJSONObject("visual")?.let { v ->
+                listOfNotNull(
+                    v.optString("photoType").takeIf { it.isNotBlank() }?.lowercase(),
+                    v.optString("activity").takeIf { it.isNotBlank() },
+                    v.optString("location").takeIf { it.isNotBlank() }?.let { "at $it" },
+                ).joinToString(", ").takeIf { it.isNotBlank() }
+            }
+        val rejected = next?.takeIf { it.role == "user" }?.let { dev.flak.ai.domain.visual.MultimodalIntentRouter.rejectsLastPhoto(it.text) } == true
+        return buildString {
+            append(forModel.ifBlank { "[You sent a photo in this turn. Do not say you did not send one.]" })
+            if (shown != null) append(" [Photo shown: $shown.]")
+            if (rejected) append(" [The user asked to redo or rejected this photo.]")
+        }
+    }
+    if (meta.has("imageFailure")) return (if (forModel.isNotBlank()) "$forModel " else "") + "[No photo was actually sent in this turn: the image request failed or was cancelled.]"
+    return forModel
+}
 
 /** Priority-based fitting to the model's window. Original history always stays in the database. */
 object TokenBudget {
@@ -389,7 +421,10 @@ constructor(
         var history =
             dao.recentHistory(c.id, fetch).filter {
                 it.id != o.excludeMessageId && it.role in setOf("user", "assistant") && it.status != GenerationState.Failed.name &&
-                    (it.text.isNotBlank() || JSONArray(it.images).length() > 0)
+                    // A failed/cancelled photo request has no text and no image of its own, but must
+                    // still surface as the authoritative "no photo was sent" turn (imageEventNote)
+                    // instead of vanishing as if the request had never happened.
+                    (it.text.isNotBlank() || JSONArray(it.images).length() > 0 || runCatching { JSONObject(it.meta.ifBlank { "{}" }) }.getOrNull()?.has("imageFailure") == true)
             }
         if (o.regenerate) {
             val lastUser = history.indexOfLast { it.role == "user" }
@@ -428,12 +463,13 @@ constructor(
                 // The model sees its own earlier service blocks (e.g. <internal_state>) again; the user never does.
                 val text =
                     if (m.role == "assistant") {
-                        val forModel = dev.flak.ai.domain.HiddenBlocks.forModel(m.text, dev.flak.ai.domain.HiddenBlocks.fromJson(runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("hidden") }.getOrNull()))
-                        // A direct photo request (routed straight to the image pipeline) never asks the
-                        // model for text, so this turn's own text is blank even though it sent a photo.
-                        // Left as-is, the model's own history shows an empty turn where it actually sent
-                        // one, and it can then flatly deny having sent any photo at all (BUG8).
-                        if (forModel.isBlank() && imgs.isNotEmpty()) "[You sent a photo in this turn. Do not say you did not send one.]" else forModel
+                        val turnMeta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                        val forModel = dev.flak.ai.domain.HiddenBlocks.forModel(m.text, dev.flak.ai.domain.HiddenBlocks.fromJson(turnMeta.optJSONArray("hidden")))
+                        // Authoritative photo-event grounding (see imageEventNote): a direct photo
+                        // request never asks the model for text, so a sent photo's own turn can be
+                        // blank (BUG8); a failed/cancelled photo request must not silently look the
+                        // same in later turns as one that actually reached the user.
+                        imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
                     } else m.text
                 Turn(m.role, text, images, documents(m))
             }
