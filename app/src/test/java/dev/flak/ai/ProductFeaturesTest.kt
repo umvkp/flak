@@ -45,6 +45,33 @@ class ProductFeaturesTest {
         assertTrue("the existing no-false-claim rule must survive this change", d.contains("Never pretend to send a photo in text"))
     }
 
+    /**
+     * DEVICE FAIL (dev.17): character established scene (kitchen, favorite shirt, eating toast);
+     * the generated photo was unrelated (street, green sweater, shopping bags). outfit/location were
+     * optional, so a model that left them blank silently fell back to the character's generic
+     * default appearance instead of the just-established scene. Both fields are now required, so the
+     * model must state the actual current scene on every call.
+     */
+    @Test
+    fun theCharacterPhotoToolRequiresTheModelToStateTheCurrentOutfitAndLocation() {
+        val required = dev.flak.ai.domain.ToolRegistry.characterImageSpec.schema.getJSONArray("required")
+        val requiredSet = (0 until required.length()).map { required.getString(it) }.toSet()
+        assertTrue("outfit must be required, not silently optional", "outfit" in requiredSet)
+        assertTrue("location must be required, not silently optional", "location" in requiredSet)
+    }
+
+    /**
+     * DEVICE FAIL (dev.17): the model can write narrative text and call generate_character_image in
+     * the SAME step, before knowing whether the tool will succeed ("Спеціально для тебе щойно
+     * клацнула на телефон..." with no image ever delivered). The tool's own description must warn
+     * against this ordering, on top of the existing tool-result-level correction (CharacterSuiteTest).
+     */
+    @Test
+    fun theCharacterPhotoToolWarnsAgainstNarratingSuccessBeforeCallingIt() {
+        val d = dev.flak.ai.domain.ToolRegistry.characterImageSpec.description
+        assertTrue(d.contains("do not write that you took, snapped, or sent a photo in the same reply where you call this tool"))
+    }
+
     // ---- Per-chat settings ----
 
     @Test

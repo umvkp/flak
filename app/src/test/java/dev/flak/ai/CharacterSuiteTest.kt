@@ -203,6 +203,149 @@ class CharacterSuiteTest {
         assertTrue(runBlocking { characters.recentPhotos("A", 5) }.isEmpty())
     }
 
+    /**
+     * DEVICE FAIL (dev.17): character claims a photo was taken/sent ("Спеціально для тебе щойно
+     * клацнула на телефон...") while no image is ever delivered — survives the f5700ba fix because
+     * text and a tool call can be emitted in the SAME step, before the model knows whether the tool
+     * will actually succeed. Root cause: when the tool then declines the request, nothing told the
+     * model, in its own next step, that a claim it may already have made was false. Reproduces the
+     * SAME way whether the photo was requested (declined by policy here) or character-initiated
+     * (autonomous tool call) — both go through this one tool result.
+     */
+    @Test
+    fun aDeclinedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel() {
+        val toolResults = mutableListOf<String>()
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(500) // must never be reached: declined before any provider call
+                body.contains("\"role\":\"tool\"") -> {
+                    toolResults += body
+                    sse("Ой, вибач, не вийшло.")
+                }
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","purpose":"surprise","outfit":"casual","location":"home"}""")
+            }
+        }
+        val c = runBlocking {
+            // Default photoAutonomy = OFF: a model-initiated call with no explicit user ask is declined.
+            characters.save(Character(id = "declined", name = "Nastya", memoryMode = "OFF"))
+            Conversation.character(characters.character("declined")!!).also { dao.save(it) }
+        }
+        chat(c, "зроби мені подарунок")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("declined before any provider image request", "[]", answer.images)
+        assertEquals(1, toolResults.size)
+        assertTrue("the tool result must tell the model the photo was NOT sent", toolResults.single().contains("not_sent"))
+        assertTrue(
+            "the tool result must explicitly tell the model to correct any claim it already made in this same step",
+            toolResults.single().contains("If your reply already said or implied that one was, that was incorrect"),
+        )
+    }
+
+    /**
+     * Same invariant, this time for an actual provider-side image failure rather than a policy
+     * decline — and for the AUTONOMOUS path (dev.17 Repro B: photo autonomy "Природно"/NATURAL, the
+     * character decides on its own to send a photo with no photo keyword from the user at all, so
+     * the router never routes this direct — it must reach the model's own tool call).
+     */
+    @Test
+    fun aFailedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel() {
+        val toolResults = mutableListOf<String>()
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(503).setBody("""{"error":{"message":"image backend overloaded"}}""")
+                body.contains("\"role\":\"tool\"") -> {
+                    toolResults += body
+                    sse("Ой, не спрацювало.")
+                }
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at the cafe","purpose":"character decided to show","outfit":"casual","location":"cafe","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "failed", name = "Vira", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("failed")!!).also { dao.save(it) }
+        }
+        chat(c, "як пройшов твій день?")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("[]", answer.images)
+        assertEquals(1, toolResults.size)
+        assertTrue(
+            // The captured body is the raw JSON request text, where org.json escapes "/" as "\/".
+            "a provider-side failure must carry the same correction back to the model",
+            toolResults.single().contains("If your reply already said or implied a photo was taken") && toolResults.single().contains("that was incorrect"),
+        )
+    }
+
+    /**
+     * DEVICE FAIL (dev.17): character established the immediate scene in dialogue (kitchen,
+     * favorite shirt, eating toast); the actual generated photo was unrelated (street, green
+     * sweater, shopping bags). Root cause: a bare photo ask like "Фото дай" always routes DIRECT
+     * (MultimodalIntentRouter — the "фото" keyword alone is enough for a character chat), which never
+     * reaches the model's own tool call at all; it goes straight to compileScene(), which by design
+     * never saw the chat transcript for a NEW (non-continuing) photo, so a request with no scene of
+     * its own fell back to the character's generic configured default appearance instead of what was
+     * just established. Fixed by grounding a non-self-contained new-scene request in the character's
+     * own immediately preceding line (VisualEngine.character()'s recentScene) — not older history,
+     * just the present moment — while an explicit, self-contained request still fully overrides it
+     * (see ImageRoutingTest#t6_neutralRequestCarriesIdentityButNoEarlierSceneOrBlockedPrompt).
+     */
+    @Test
+    fun aBarePhotoAskUsesTheCharactersJustEstablishedSceneNotItsGenericDefaultAppearance() {
+        var sceneBriefPrompt = ""
+        var imagePrompt = ""
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imagePrompt = body
+                    MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                }
+                body.contains("CHARACTER_SCENE_BRIEF") -> {
+                    sceneBriefPrompt = body
+                    MockResponse().setBody(
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(
+                                JSONObject().put(
+                                    "message",
+                                    JSONObject().put("role", "assistant").put(
+                                        "content",
+                                        JSONObject().put("photo_type", "ACTIVITY").put("location", "the kitchen").put("activity", "eating toast").put("clothing", "her favorite shirt").toString(),
+                                    ),
+                                ),
+                            ),
+                        ).toString(),
+                    )
+                }
+                else -> sse("Ось!")
+            }
+        }
+        val ref = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/scene.png").apply { parentFile!!.mkdirs(); writeBytes(png()) }
+        val c = runBlocking {
+            characters.save(
+                Character(
+                    id = "scene",
+                    name = "Olya",
+                    memoryMode = "OFF",
+                    // Generic configured default look, unrelated to what the dialogue just established.
+                    visualIdentity = dev.flak.ai.domain.character.VisualIdentity(defaultAppearance = "plain grey t-shirt and jeans").toJson().toString(),
+                )
+            )
+            characters.save(CharacterReference(id = "rs", characterId = "scene", path = ref.absolutePath, role = "PRIMARY"))
+            val conv = Conversation.character(characters.character("scene")!!).also { dao.save(it) }
+            // The character's own last line just established the current scene, moments ago.
+            dao.save(Message(conversationId = conv.id, role = "user", text = "Що ти зараз робиш?"))
+            dao.save(Message(conversationId = conv.id, role = "assistant", text = "Я на кухні, в улюбленій сорочці, їм тост."))
+            conv
+        }
+        chat(c, "фото дай")
+        assertTrue("the scene brief must be grounded in the character's current scene, not blank", sceneBriefPrompt.contains("кухні") && sceneBriefPrompt.contains("сорочці"))
+        assertTrue(
+            "the actual outbound image request must reflect the scene just established, not a generic default",
+            imagePrompt.contains("kitchen") && imagePrompt.contains("favorite shirt") && imagePrompt.contains("toast"),
+        )
+        assertFalse("the character's unrelated generic default must not silently win over the current scene", imagePrompt.contains("grey t-shirt"))
+    }
+
     @Test
     fun consolidationMergesSimilarButNeverPinnedOrUserDefined() {
         val now = System.currentTimeMillis()

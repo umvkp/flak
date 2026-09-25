@@ -467,7 +467,12 @@ object CharacterImagePromptCompiler {
             parts += (if (user == 1) "$n" else "$n–${n + user - 1}") + ": the user's reference photo — match its $userRoles; not the face unless stated"
             n += user
         }
-        if (previous) parts += "$n: the previous photo in this chat — scene continuity only, not an identity source"
+        // DEVICE FAIL (dev.17): a "scene continuity only" previous shot is still a full photo, and a
+        // model tends to also imitate its color grading/skin rendering unless told not to — so a
+        // photo that had already drifted warm kept reinforcing itself every following "ще одне".
+        // Identity references above already say "never take the face from it"; this one needs the
+        // equivalent disclaimer for tone, not just identity, so Natural Photo's own text wins.
+        if (previous) parts += "$n: the previous photo in this chat — scene continuity only (outfit, place, pose), not an identity source and not a colour/skin-tone/processing reference: match this prompt's own lighting and skin instructions, never this photo's tone or polish"
         return "Reference images, in order: " + parts.joinToString("; ") + "."
     }
 
@@ -687,7 +692,20 @@ constructor(
         val request = PhotoRequest.from(call.arguments)
         val recent = characters.recentPhotos(character.id, 6)
         val decision = PhotoDecisionEngine.decide(character, request, latestUserText, recent, characters.photoCount(character.id, scope.conversation.id), userAction = userAction)
-        if (decision is PhotoDecision.NoPhoto) return PhotoOutcome(emptyList(), JSONObject().put("status", "not_sent").put("reason", decision.reason).toString())
+        if (decision is PhotoDecision.NoPhoto)
+            return PhotoOutcome(
+                emptyList(),
+                JSONObject()
+                    .put("status", "not_sent")
+                    .put("reason", decision.reason)
+                    // The model may already have written text claiming or implying a photo was
+                    // taken/sent in THIS SAME reply, before this result came back (text and a tool
+                    // call can be emitted together). This is the model's one chance, in its next
+                    // step, to see the real outcome and correct itself — never leave an
+                    // already-written false claim standing uncorrected.
+                    .put("note", "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it.")
+                    .toString(),
+            )
         val initiatedBy = (decision as PhotoDecision.Generate).initiatedBy
         val target = models.image(scope) ?: throw NoImageModel()
         val info = repository.info(target.model)

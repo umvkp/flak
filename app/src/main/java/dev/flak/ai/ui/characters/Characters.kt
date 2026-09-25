@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -413,7 +415,12 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     val c0 = loaded ?: return
     val context = LocalContext.current
     var edit by remember(c0.id) { mutableStateOf(c0) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Swipeable tabs, same pattern as the project detail screen (ProjectDetailRoute): the pager is
+    // the single source of truth for which tab is active, so tapping a tab and swiping the content
+    // both move it and stay in sync; edited fields live in `edit` above the pager, so a swipe never
+    // loses a draft.
+    val pager = rememberPagerState { tabs.size }
+    val tabScope = rememberCoroutineScope()
     var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -443,12 +450,14 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                         }
                     }
                 })
-                PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 12.dp) { tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
+                PrimaryScrollableTabRow(selectedTabIndex = pager.currentPage, edgePadding = 12.dp) {
+                    tabs.forEachIndexed { i, t -> Tab(pager.currentPage == i, { tabScope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) }) }
+                }
             }
         }
     ) { padding ->
-        Box(Modifier.padding(padding).imePadding()) {
-            when (tab) {
+        HorizontalPager(pager, Modifier.padding(padding).imePadding().fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
+            when (page) {
                 0 -> ProfileTab(edit, vm, openProviders) { edit = it }
                 1 -> InstructionsTab(edit) { edit = it }
                 2 -> CanonTab(edit) { edit = it }

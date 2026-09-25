@@ -1,6 +1,78 @@
 # FlaK — Master Task Ledger
 
-Стан на 2026-09-25: **FlaK dev.17 — COMPLETION AUDIT** (нижче, найновіший розділ) — версія 0.9.0-dev.17 / versionCode 20, commit `08c09df`. Розділи dev.9–dev.14 нижче лишаються як історія (звірено цим аудитом, не переписані заново, окрім прямо позначених виправлень).
+Стан на 2026-09-25: **FlaK dev.18 — DEVICE FAIL FIX PASS** (нижче, найновіший розділ) — версія 0.9.0-dev.18 / versionCode 21, збудовано з HEAD, наступного за комітом `565830f`. Розділи dev.9–dev.17 нижче лишаються як історія (звірено цим проходом, не переписані заново, окрім прямо позначених виправлень).
+
+## FlaK dev.18 — DEVICE FAIL FIX PASS (2026-09-25)
+
+Реальне пристроєве тестування dev.17 (0.9.0-dev.17 / versionCode 20) виявило 4 проблеми в Character photo pipeline, які попередній аудит (розділ нижче, «dev.17 — COMPLETION AUDIT») класифікував як `DEVICE_PENDING` (код+тести готові, не перевірено на пристрої). **Нове пристроєве свідчення має пріоритет над старими мітками DONE/DEVICE_PENDING** — розділ 78 попереднього аудиту («весь Character immersion/photo-claim пакет dev.16-17 — DEVICE_PENDING») цим проходом **перекласифіковано на DEVICE_FAIL** для конкретного дефекту хибної доставки фото (Проблема 1), і закрито конкретними фіксами для проблем 2–3 нижче. Правило проходу: спочатку root cause, потім фікс; не переписувати вже коректну Character-архітектуру; не «script-engine»; жодних phrase-blacklist/косметичних промпт-хаків там, де потрібен структурний фікс.
+
+### Проблема 1 (DEVICE_FAIL → FIXED): персонаж стверджує, що фото надіслано, хоча зображення не приходить
+
+**Повторення А (запит користувача):** користувач просить фото/подарунок; персонаж пише текст на кшталт «Спеціально для тебе щойно клацнула на телефон…», але зображення НЕ приходить. Повторювалось попри фікс `f5700ba` (dev.16).
+**Повторення Б (ініціатива персонажа):** Photo autonomy = «Природно» (`NATURAL`); персонаж САМ вирішує «сфотографуватись», знову без фактичної доставки.
+
+**Root cause:** `ChatEngine.run()`'s tool-calling loop дозволяє моделі видати ТЕКСТ і виклик інструмента `generate_character_image` В ОДНОМУ Й ТОМУ Ж кроці — текст стрімиться і застосовується до `answer.text` (`applyRaw(complete=false)`) ДО того, як інструмент взагалі виконався, тобто передчасне твердження «фото надіслано» потрапляє у видиму відповідь ще до того, як відомий реальний результат інструмента. Коли інструмент після цього відхиляється політикою (`PhotoDecisionEngine.NoPhoto`) або falls через provider-side помилку, нічого раніше не повідомляло моделі на ЇЇ НАСТУПНОМУ кроці, що вже зроблене твердження — хибне. Обидва шляхи (запит користувача й автономна ініціатива персонажа) проходять через ОДИН і той самий виклик `photos.handle()` / tool-catch блок — без окремої логіки на кожен випадок, як і вимагалось.
+
+**Фікс** (жодних phrase-blacklist, лише авторитетний контракт результату інструмента):
+- `Photos.kt: CharacterPhotos.handle()` — гілка `NoPhoto` (policy decline) тепер додає в JSON-результат інструмента поле `"note"` з явною інструкцією: «No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it.»
+- `ChatEngine.kt` — `catch` блок навколо виконання `CHARACTER_IMAGE_TOOL`/`generate_image` (provider-side помилка) додає ту саму за суттю корекцію в ОБИДВІ гілки (терміновий content-policy refusal і нетерміновий transient error): «If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it.»
+- `ToolRegistry.kt: characterImageSpec` — опис інструмента доповнено превентивною інструкцією порядку дій: не писати текстом про надіслане/зроблене фото В ТОМУ САМОМУ ході, де викликається інструмент, оскільки реальний результат ще невідомий.
+
+Це застосовується ОДНАКОВО і до запитів користувача (`aDeclinedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel`), і до автономних ходів персонажа (`aFailedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel`, `photoAutonomy=NATURAL`, без жодного слова «фото» від користувача) — той самий один контракт результату інструмента, без дублювання логіки.
+
+### Проблема 2 (DEVICE_FAIL → FIXED): текст персонажа й згенероване фото — різні сцени
+
+**Повторення:** персонаж словами встановлює сцену «зараз» (кухня, улюблена сорочка, їсть тост); користувач просить «Фото дай»; фактично згенероване зображення — вулиця, зелений светр, пакети з покупками — не пов'язане зі щойно встановленою сценою.
+
+**Root cause (не той, що очікувався спочатку):** коротка фраза-прохання без власного опису сцени («Фото дай», «скинь фото») містить слово «фото» → роутер (`MultimodalIntentRouter.route()`) класифікує це як `CHARACTER_PHOTO` з confidence ≥ `DIRECT` (0.8) і йде НАПРЯМУ в image-пайплайн, ОМИНАЮЧИ виклик інструмента моделлю взагалі (`VisualEngine.character()`'s `toolArgs == null` гілка, `compileScene()`). А `compileScene()` за дизайном НІКОЛИ не бачить транскрипт чату для НОВОЇ (без continuation-слів) фотографії — навмисно, щоб стара непов'язана історія/пам'ять/відхилені запити не «просочувались» у нове фото. Але це навмисне обмеження безпідставно виключало й ЩОЙНО встановлену, актуальну сцену (не «стару історію», а буквально те, що відбувається зараз) — тому коротке «фото дай» без власного опису отримувало ПОРОЖНЮ сцену, яка потім falls back на генеричний налаштований `VisualIdentity.defaultAppearance` персонажа, а не на щойно розказану сцену.
+
+**Фікс** (структурний, не хардкод під конкретний приклад із кухнею):
+- `VisualEngine.character()` (Visual.kt) — для НЕ-continuation фото, коли запит сам по собі НЕ самодостатній (`!routed.selfContained`, тобто не описує сцену сам, як-от «Фото дай» / «скинь фото»), тепер обчислюється `recentScene` — текст ОСТАННЬОЇ репліки персонажа перед цим запитом (не вся історія, не пам'ять, не старіші ходи) — і передається в `compileScene()`.
+- `CharacterImagePromptCompiler.compileScene()` (Photos.kt) — для такого випадку prompt тепер явно каже: «this is a NEW photo and the latest message states no scene of its own — ground it in the character's current scene below (what is actually happening right now), changed only where the latest message says otherwise; do not use any older, unrelated history» і додає секцію `Character's current scene right now (its own immediately preceding message, not older history): …`.
+- **Явно збережений інваріант**: коли запит САМ описує свою сцену (`routed.selfContained == true`, наприклад «Зроби звичайне фото на кухні з чашкою кави») — `recentScene` НЕ обчислюється й НЕ передається; попередня, вже пройдена тестом поведінка ізоляції від старої/непов'язаної історії (`ImageRoutingTest.t6_neutralRequestCarriesIdentityButNoEarlierSceneOrBlockedPrompt`) лишається незмінною й досі зеленою.
+- Додатково (окремий, менш вагомий, але корисний шар захисту для шляху, де МОДЕЛЬ сама викликає інструмент): `ToolRegistry.kt: characterImageSpec` schema — поля `outfit`/`location` тепер `required`, з описом, що явно вимагає АКТУАЛЬНИЙ, щойно встановлений одяг/локацію, а не старий/непов'язаний.
+
+### Проблема 3 (DEVICE_FAIL → FIXED, після розслідування ДО фіксу, як і вимагалось): тон шкіри / контамінація фото-референсом
+
+**Повторення:** «Природні фото» увімкнено, стиль фото — «Природне», але деякі згенеровані фото мали помітно теплий/жовтий/оранжевий, надто «відполірований» відтінок шкіри. Вимкнення (видалення) кількох таких «теплих» фото робило НАСТУПНЕ згенероване фото більш нейтральним — що прямо вказувало на вплив референсу/історії, а не на промпт-текст.
+
+**Розслідування (перед фіксом, як вимагалось):**
+- Канонічна ідентичність (`IdentitySet`/`ReferenceSelection.forChat`) читає ЛИШЕ `CharacterReference` (референси, які явно додав користувач) — таблиця згенерованих фото (`CharacterPhoto`) взагалі не містить пікселів («Metadata … not pixels») і ніколи не потрапляє в `IdentitySet`. Автопросування згенерованого фото в ідентичність (`promoteIdentityReference`) теж НЕМОЖЛИВЕ — обидва виклики прив'язані виключно до `context.userReferences` (фото, яке НАДІСЛАВ користувач) плюс явне «це ти» від користувача; активне згенероване зображення (`state.activeImage`) в цей шлях ніколи не потрапляє.
+- Єдиний шлях, де ПІКСЕЛІ раніше згенерованого фото реально йдуть у наступний provider-запит як референс-зображення — `context.previousShot` (продовження сцени: «ще одне» тощо, `ImageReferentResolver.resolve()` бере `state.activeImage` — останнє згенероване фото). `recent: List<CharacterPhoto>`, який використовується в `decide()`/`camera()`/`gaze()`, — лише текстові метадані (варіативність ракурсу/погляду), пікселів не несе.
+- **Знайдений корінь:** `CharacterImagePromptCompiler.legend()` для КОЖНОГО не-identity референсу явно каже моделі «never take the face from it» (негативне обмеження) — АЛЕ для `previousShot` («the previous photo in this chat — scene continuity only, not an identity source») такого ж негативного обмеження на КОЛІР/ВІДТІНОК ШКІРИ/обробку не було. Повноцінне референс-зображення для image-моделі — набагато сильніший сигнал, ніж текстова інструкція Natural Photo в кінці промпту («no beauty smoothing…»); тому один раз «поплилий» у теплий бік кадр, ставши `previousShot` для НАСТУПНОГО «ще одне», тягнув свій відтінок далі — і так по колу, доки такі кадри не видалялись (що й спостерігав користувач).
+
+**Фікс** (саме механізм референсів, без глобального «no yellow skin» хаку): `CharacterImagePromptCompiler.legend()` (Photos.kt) — текст `previousShot`-запису доповнено симетричним негативним обмеженням: «not a colour/skin-tone/processing reference: match this prompt's own lighting and skin instructions, never this photo's tone or polish». Canonical identity-референси й Natural Photo/явний стиль користувача — не займались, чинна поведінка збережена (`CharacterSuiteTest`/`VisualEngineTest`/`ReferenceFidelityTest` — усе зелене).
+
+### Проблема 4 (FIXED): свайп між вкладками редактора персонажа
+
+Вимога: горизонтальний свайп між вкладками (Профіль/Інструкції/Канон/Пам'ять/Зовнішність/Фото/Стан/Чати), тап по вкладці й далі працює, індикатор активної вкладки синхронний, вертикальний скрол усередині форм лишається природним, чернетки не губляться при свайпі.
+
+**Аудит інших вкладкових екранів FlaK (як і вимагалось, перед тим, як писати одноразовий хак):** `ProjectDetailRoute` (Projects.kt) вже реалізує ЦЕ САМЕ: `rememberPagerState`/`HorizontalPager` + `SecondaryScrollableTabRow(pager.currentPage, …)` з `Tab(pager.currentPage == i, { scope.launch { pager.animateScrollToPage(i) } })`. Це вже перевірений і застосований у продакшн-коді (і власним UI-тестом `NavigationTest.projectTabsCloneAndDeleteThroughUi`) патерн — Character-редактор просто ще не був на нього переведений (лишався на плоскому `var tab by rememberSaveable { mutableIntStateOf(0) }`).
+
+**Фікс:** `CharacterDetailRoute` (Characters.kt) переведено на ТОЙ САМИЙ патерн: `pager = rememberPagerState { tabs.size }`, `PrimaryScrollableTabRow(selectedTabIndex = pager.currentPage, …)` з тапом через `pager.animateScrollToPage(i)`, вміст вкладок обгорнуто в `HorizontalPager(pager, …) { page -> when(page) {…} }`. Стан персонажа, що редагується (`edit`), лишається піднятим ВИЩЕ пейджера — свайп/зміна сторінки ніколи не перестворює й не втрачає чернетку. Вертикальний скрол форм — стандартна поведінка Compose `HorizontalPager` + `LazyColumn` усередині кожної вкладки (той самий механізм, що вже працює в Projects), одноразового хака під Character не додавалось.
+
+**Тест:** `NavigationTest.characterEditorTabsNavigateAndPreserveDraft` (androidTest, `app/src/androidTest`) — створює персонажа, вводить чернетку опису на вкладці «Профіль», тапає на віддалену вкладку «Стан», перевіряє її вміст, повертається на «Профіль» і перевіряє, що чернетка не втрачена. **Не запущено в цій сесії** — `app/src/androidTest` вимагає реального пристрою/емулятора (`adb`/emulator відсутні в цьому sandbox-середовищі); більш того, весь модуль `androidTest` У ЦЬОМУ РЕПОЗИТОРІЇ вже не компілюється НЕЗАЛЕЖНО від цієї сесії (перевірено `git stash` на HEAD `565830f` — ті самі помилки компіляції в `BackupRestoreTest.kt`/`ChatEngineTest.kt`/`ProjectRepositoryTest.kt`/`ProviderIntegrationTest.kt`, не пов'язані з Character-кодом; сам новий тест і `NavigationTest.kt` синтаксично коректні, `CharacterDetailRoute`'s основний код компілюється чисто через `compileDebugKotlin`). **DEVICE_PENDING**: свайп/тап-навігація перевірена лише статичним аудитом коду й повторним використанням уже робочого в продакшні патерна Projects, не автоматичним тестом.
+
+### Фінальний прогін тестів (dev.18)
+
+`./gradlew :app:testDebugUnitTest`, той самий HEAD, що й фінальний коміт цього проходу: **433 тести, 2–3 FAIL** (нестабільно між прогонами — див. нижче), 0 з них — регресія цієї сесії.
+
+| Тест | Класифікація | Підтвердження |
+|---|---|---|
+| `ImageSpeedBenchmarkTest.preparationCallsRunTogetherBeforeTheImageRequest` | **Environment-timing flake, не production-баг** (успадковано з dev.17 аудиту, P0-15: nproc=4 sandbox) | Падає ІДЕНТИЧНО на немодифікованому HEAD `565830f` (перевірено `git stash` + повторний прогін) |
+| `AppUiTest.switchingModelDuringGenerationKeepsStopAndStopStillCancels` | **Timing flake** (Compose/Robolectric під навантаженням sandbox) | Падає (з РІЗНИМ symptom — `ComposeTimeoutException` або `IllegalArgumentException: List has more than one element` залежно від прогону) і на немодифікованому HEAD `565830f` під повним прогоном; в ізольованому прогоні на HEAD — проходить |
+| `AppUiTest.promptInspectorIsAThinCollapsedDisclosure` | **Timing flake** | З'явився лише в одному з кількох повторних прогонів (нестабільно), той самий клас Compose-timing проблем, що вже задокументований у dev.17 аудиті для 3 інших `AppUiTest` тестів |
+
+Жоден з цих фейлів не зачіпає файли, змінені цим проходом (`Photos.kt`, `Visual.kt`, `ChatEngine.kt`, `ToolRegistry.kt`, `Characters.kt`) чи їхні тести (`CharacterSuiteTest`, `VisualEngineTest`, `ProductFeaturesTest`, `ImageRoutingTest`, `ReferenceFidelityTest`, `ChatLifecycleTest`, `CharacterIdentityReferenceTest`) — усі вони стабільно зелені в кожному прогоні цього проходу.
+
+**Додані/змінені тести:** `CharacterSuiteTest.aDeclinedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel`, `.aFailedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel`, `.aBarePhotoAskUsesTheCharactersJustEstablishedSceneNotItsGenericDefaultAppearance`; `ProductFeaturesTest.theCharacterPhotoToolRequiresTheModelToStateTheCurrentOutfitAndLocation`, `.theCharacterPhotoToolWarnsAgainstNarratingSuccessBeforeCallingIt`; `VisualEngineTest.aNewSelfieGetsOnlyTheRequestAndAContinuationKeepsTheStoredScene` (оновлено очікування під новий, коректний `recentScene`-фікс), `.continuedShotsMustNotInheritSkinToneOrColourFromThePreviousPhoto`; `NavigationTest.characterEditorTabsNavigateAndPreserveDraft` (androidTest, не запущено — див. Проблема 4).
+
+**Версія:** 0.9.0-dev.18 / versionCode 21 (`version.properties`, з попереднього dev.17 / versionCode 20).
+
+**Залишається DEVICE_PENDING** (нове або успадковане, чесно відкрито, DEVICE PASS з автоматичних тестів НЕ заявляється):
+- Проблеми 1–3 цього проходу — фікс і regression-тести готові й зелені, але **не перевірено на реальному пристрої** цим проходом (для цього й збирається новий APK).
+- Проблема 4 (свайп) — UI-тест написано, але не запущено (немає emulator/adb у цьому середовищі) — DEVICE_PENDING.
+- Усе успадковане з dev.17 аудиту (розділ нижче, п. 76–78, 87–90) лишається як було — жодних нових спроб відтворити на цьому проході.
 
 ## FlaK dev.17 — COMPLETION AUDIT + GAP CLOSURE (2026-09-25)
 
@@ -75,7 +147,7 @@
 Єдині реально відкриті пункти зі старого ledger після цього аудиту — усі успадковані, жодного нового TODO не додано:
 - **#8** (generic-відповідь після зміни моделі на живій моделі) — **DEVICE_PENDING**, потрібен приклад «Деталі відповіді» з реального пристрою.
 - **STOP zombie «Міркую…»** — **DEVICE_PENDING**, не відтворено в 3 репродукціях.
-- **3f36b1d (застрягле сповіщення)** і **весь Character immersion/photo-claim пакет dev.16-17** — код+тести готові, жодного разу не перевірено на реальному телефоні — **DEVICE_PENDING**.
+- **3f36b1d (застрягле сповіщення)** і **весь Character immersion/photo-claim пакет dev.16-17** — код+тести готові, жодного разу не перевірено на реальному телефоні — **DEVICE_PENDING**. **ОНОВЛЕНО dev.18**: реальне пристроєве тестування підтвердило конкретний дефект (хибне «фото надіслано» без фактичної доставки) — перекласифіковано на **DEVICE_FAIL**, root cause знайдено й виправлено, деталі й нові regression-тести — розділ «FlaK dev.18 — DEVICE FAIL FIX PASS» вище.
 - POST-RC, свідомо не займались: video generation, розширення remote updater — не входили в жодну сесію, лишаються поза скоупом.
 
 ### Тест-аудит (dev.17 full suite: 427 тестів, 6 FAIL)

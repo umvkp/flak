@@ -146,10 +146,12 @@ class VisualEngineTest {
         val v = meta(selfie).getJSONObject("visual")
         assertEquals("CHARACTER_PHOTO", v.getString("intent"))
         assertFalse("a new scene", v.getBoolean("sceneContinuation"))
-        // NEW SCENE: the scene brief sees the latest request only — no chat transcript, no stored
-        // scene (earlier roleplay never leaks into a new photo).
+        // NEW SCENE, bare request ("скинь селфі" states no scene of its own — dev.17 DEVICE FAIL: this
+        // used to fall back to the character's generic default appearance instead of what was just
+        // established): the scene brief is grounded in the character's own immediately preceding line
+        // (the current moment), never the full transcript or an old continuation's stored scene.
         val firstBrief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
-        assertFalse(firstBrief.contains("капучино"))
+        assertTrue("a bare request must be grounded in the just-established current scene", firstBrief.contains("капучино"))
         assertFalse(firstBrief.contains("Stored scene"))
         val prompt = imageBodies().last()
         assertTrue(prompt.contains("cafe by the window") && prompt.contains("black sweater") && prompt.contains("cappuccino cup"))
@@ -186,6 +188,29 @@ class VisualEngineTest {
         val refs = JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } }
         assertEquals("canonical reference first, previous shot only as scene continuity", listOf("ra", "previous_shot"), refs)
         assertTrue(snapshot.prompt.contains("Same moment and place as the previous photo"))
+    }
+
+    /**
+     * DEVICE FAIL (dev.17): with Natural Photo / neutral skin tone requested, a sequence of "ще одне"
+     * continuations drifted warm/over-polished — disabling the drifted photos made the next one
+     * neutral again, pointing at the previous-shot reference image itself carrying the drift forward
+     * (a full photo, not just its stated scene). Root cause: the previous-shot's legend disclaimed
+     * being an identity source but never a colour/skin-tone source, unlike every other non-identity
+     * reference (which already says "never take the face from it"). Fixed by giving it the same kind
+     * of negative constraint for tone, so the prompt's own Natural Photo instructions are what the
+     * model is told to follow for skin/light — not the previous photo's own rendering.
+     */
+    @Test
+    fun continuedShotsMustNotInheritSkinToneOrColourFromThePreviousPhoto() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "park").put("activity", "walking")
+        send(a, "покажи себе")
+        val next = send(a, "ще одне")
+        val snapshot = runBlocking { visual.snapshotFor(next.id)!! }
+        assertTrue(
+            "the previous-shot reference must explicitly disclaim tone/colour, not only identity",
+            snapshot.prompt.contains("not a colour/skin-tone/processing reference") || snapshot.prompt.contains("never this photo's tone or polish"),
+        )
     }
 
     @Test

@@ -89,15 +89,16 @@ object ToolRegistry {
     val characterImageSpec =
         ToolSpec(
             CHARACTER_IMAGE_TOOL,
-            "Send a real photo of THIS character (selfie, portrait, place, outfit…). Use when the user asks for a photo of the character, or when showing is more natural than describing and the character's photo settings allow it. Describe the scene THIS request actually continues: if you yourself just proposed showing something specific and the user's reply accepts or asks for it (even a bare \"show me\"/\"покажи\"), describe that same thing you just proposed, not a generic default — do not drop it just because it was your own previous line. If the user asks for something else instead, follow their words. Either way, do not drag in an unrelated OLDER scene from earlier in the conversation unless the user asks to continue that one. The app keeps the character's identity from their reference photos. If the image provider refuses a request, do not call this tool again with a rephrased prompt. Never pretend to send a photo in text.",
+            "Send a real photo of THIS character (selfie, portrait, place, outfit…). Use when the user asks for a photo of the character, or when showing is more natural than describing and the character's photo settings allow it. Describe the scene THIS request actually continues: if you yourself just proposed showing something specific and the user's reply accepts or asks for it (even a bare \"show me\"/\"покажи\"), describe that same thing you just proposed, not a generic default — do not drop it just because it was your own previous line. If the user asks for something else instead, follow their words. Either way, do not drag in an unrelated OLDER scene from earlier in the conversation unless the user asks to continue that one. The app keeps the character's identity from their reference photos. If the image provider refuses a request, do not call this tool again with a rephrased prompt. Never pretend to send a photo in text: do not write that you took, snapped, or sent a photo in the same reply where you call this tool, because you do not yet know whether it will actually succeed — call the tool and let the result decide what you say; if it fails or is declined, this tool's own result tells you so and you must say that plainly, not repeat or imply that a photo went through.",
             JSONObject(
                 """{"type":"object","properties":{
                   "photo_type":{"type":"string","enum":["SELFIE","PORTRAIT","FULL_BODY","MIRROR","CANDID","ENVIRONMENT","OUTFIT","ACTIVITY","CUSTOM"]},
                   "purpose":{"type":"string","description":"why this photo now, e.g. show current outfit"},
-                  "scene_intent":{"type":"string","description":"what the character is doing and where"},
-                  "outfit":{"type":"string"},"location":{"type":"string"},
+                  "scene_intent":{"type":"string","description":"what the character is doing and where, right now in this conversation — not a generic or unrelated scene"},
+                  "outfit":{"type":"string","description":"the character's actual current outfit right now, as established in this conversation (or their ordinary everyday clothing if nothing specific was established) — never an outfit from an older, unrelated part of the conversation"},
+                  "location":{"type":"string","description":"the character's actual current location right now, as established in this conversation (or an ordinary everyday place if nothing specific was established) — never a location from an older, unrelated part of the conversation"},
                   "user_requested":{"type":"boolean"}},
-                  "required":["photo_type","scene_intent","purpose"]}"""
+                  "required":["photo_type","scene_intent","purpose","outfit","location"]}"""
             ),
         )
 }

@@ -800,10 +800,15 @@ constructor(
                                 // A content-policy refusal (or an impossible reference/parameter request)
                                 // is terminal: the model is not given the chance to re-call the tool
                                 // with a rephrased prompt in this turn.
+                                // Either failure branch is this model's one chance, in its next step, to
+                                // see the real outcome and correct itself — the same text/tool-call step
+                                // may already have claimed or implied a photo was taken/sent before this
+                                // result came back; that claim must not stand uncorrected.
+                                val correction = "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it."
                                 if (imageTerminal(n)) {
                                     imageRefused = true
-                                    "Tool failed: ${FailurePresenter.present(n, FailureOperation.IMAGE).title}. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words."
-                                } else "Tool failed: ${e.message}"
+                                    "Tool failed: ${FailurePresenter.present(n, FailureOperation.IMAGE).title}. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
+                                } else "Tool failed: ${e.message}. No image was created. $correction"
                             } else "Tool failed: ${e.message}"
                         }
                     if (call.name == "web_search")

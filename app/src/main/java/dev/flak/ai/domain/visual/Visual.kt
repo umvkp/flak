@@ -468,6 +468,17 @@ constructor(
         val continueScene = replay?.optBoolean("sceneContinuation") ?: SceneMode.continues(userText, routed.intent)
         trace.sceneContinuation = continueScene
         val stored = if (continueScene) photos.scene(character, scope.conversation.id) else VisualScene()
+        // A bare request with no scene of its own ("фото дай") must ground the photo in what is
+        // ACTUALLY happening right now (the character's own last narration) rather than silently
+        // falling back to the character's generic configured appearance. A self-contained request
+        // (the user states the whole scene themselves, e.g. "фото на кухні з кавою") stays exactly
+        // as before — the immediately preceding turn is NOT used, however recent it is, so an
+        // unrelated old/adult/refused scene never leaks into a request that already says what it
+        // wants (see t6_neutralRequestCarriesIdentityButNoEarlierSceneOrBlockedPrompt).
+        val recentScene =
+            if (!continueScene && !routed.selfContained)
+                dao.recentHistory(scope.conversation.id, 8).filter { it.role == "assistant" && (user == null || it.created <= user.created) }.lastOrNull()?.text.orEmpty()
+            else ""
         var source = "tool"
         var change = ""
         var type = toolArgs?.optString("photo_type")?.uppercase()?.takeIf { it.isNotBlank() }
@@ -490,7 +501,7 @@ constructor(
             val (brief, compiled) =
                 coroutineScope {
                     val b = async { if (attached.isNotEmpty()) describeReference(attached, text) else null }
-                    val c = async { if (toolArgs == null) text?.let { compileScene(character, user, stored, it, continueScene) } else null }
+                    val c = async { if (toolArgs == null) text?.let { compileScene(character, user, stored, it, continueScene, recentScene) } else null }
                     b.await() to c.await()
                 }
             referenceBrief = brief
@@ -509,10 +520,12 @@ constructor(
             }
         }
         trace.sceneSource = source + if (continueScene) ":continue" else ":new"
-        // The scene LLM (if any) saw only the stored scene (continuation) and the latest message.
-        trace.historyItemsUsed = 0
+        // The scene LLM (if any) saw the stored scene (continuation), the character's own immediately
+        // preceding line for a bare new request (recentScene), and the latest message — never older
+        // history or memory.
+        trace.historyItemsUsed = if (recentScene.isNotBlank()) 1 else 0
         trace.memoryItemsUsed = 0
-        trace.conversationContext = "none (image prompt is built from the latest request only)"
+        trace.conversationContext = if (recentScene.isNotBlank()) "the character's immediately preceding line only (bare request, no scene of its own)" else "none (image prompt is built from the latest request only)"
         trace.snapshot =
             JSONObject()
                 .put("imageRequestId", trace.requestId)
@@ -710,17 +723,23 @@ constructor(
     /**
      * The scene of THIS photo, from the latest request only. The chat transcript is NOT given to
      * this model (earlier roleplay, memory and refused requests never leak into a new photo); for a
-     * continuation it also gets the stored scene to keep.
+     * continuation it also gets the stored scene to keep. [recentScene], when non-blank, is the
+     * character's own immediately preceding line — not "history", the CURRENT moment — passed only
+     * for a bare new request that states no scene of its own (see the call site: a self-contained
+     * request that already describes its own scene never receives this, so an explicit new scene
+     * still fully overrides whatever just happened).
      */
-    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean): SceneBrief? {
+    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, recentScene: String = ""): SceneBrief? {
         val prompt =
             buildString {
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
                 if (continueScene) append("Rules: the user continues the previous photo — start from the stored scene and change a field only if the latest message changes it; ")
+                else if (recentScene.isNotBlank()) append("Rules: this is a NEW photo and the latest message states no scene of its own — ground it in the character's current scene below (what is actually happening right now), changed only where the latest message says otherwise; do not use any older, unrelated history; ")
                 else append("Rules: this is a NEW photo — use only what the latest message asks for; anything it does not state stays empty or plain and everyday (no details from elsewhere); ")
                 append("never describe the face or body (identity comes from references); write values in English.\n")
                 append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 if (continueScene) append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
+                else if (recentScene.isNotBlank()) append("Character's current scene right now (its own immediately preceding message, not older history): ").append(recentScene.take(600)).append('\n')
                 append("Latest user message: ").append(user?.text.orEmpty())
             }
         val o = json(complete(target, prompt)) ?: return null
