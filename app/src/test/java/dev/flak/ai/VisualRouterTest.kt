@@ -118,6 +118,29 @@ class VisualRouterTest {
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("тепер ти вже вдома на дивані", characterAfterPhoto))
     }
 
+    /**
+     * Device FAIL (dev.14): after a beach character photo, "в купальнику" and "відкритий живіт" fell
+     * through to the text model (DeepSeek) instead of continuing the photo, while "Юля фото" (which
+     * repeats the noun "фото") already worked. These are outfit/appearance fragments with no verb,
+     * noun-of-picture, or continuation word of their own — they only make sense as a change to the
+     * active photo, so they must route as CHARACTER_IMAGE_EDIT precisely when (and only when) a
+     * character photo is actually active; the same fragment in a plain chat stays plain text.
+     */
+    @Test
+    fun outfitFragmentsAfterAnActivePhotoContinueItInsteadOfFallingToText() {
+        listOf("в купальнику", "відкритий живіт", "ззаду", "topless", "у бікіні").forEach {
+            assertEquals(it, ImageIntent.CHARACTER_IMAGE_EDIT, intent(it, characterAfterPhoto))
+            assertTrue(it, direct(it, characterAfterPhoto))
+        }
+        // No active character photo: the same fragment is just a text reply, never image generation.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("в купальнику", character))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("в купальнику", main))
+        // Regressions this must not break: ordinary replies and scene statements stay text.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("привіт, як справи?", characterAfterPhoto))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("тепер ти вже вдома на дивані", characterAfterPhoto))
+        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("Юля фото", characterAfterPhoto))
+    }
+
     @Test
     fun rawIsAStyleNotASubject() {
         val r = MultimodalIntentRouter.route("зроби RAW фото", character)

@@ -62,12 +62,47 @@ class ProjectContextProvider @Inject constructor() : ContextProvider {
     }
 }
 
-class AgentContextProvider @Inject constructor() : ContextProvider {
+class AgentContextProvider @Inject constructor(private val agentReferences: AgentReferenceDao) : ContextProvider {
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         if (scope !is ConversationScope.AgentChat) return emptyList()
+        val parts = mutableListOf<ContextPart>()
         val sections = AgentInstructions.compile(scope.agent)
-        if (sections.isEmpty()) return emptyList()
-        return listOf(ContextPart(PartKind.AGENT_INSTRUCTIONS, sections.joinToString("\n\n") { (t, v) -> "### $t\n$v" }, 0, required = true, count = sections.size, title = "Agent «${scope.agent.name}»"))
+        if (sections.isNotEmpty()) parts += ContextPart(PartKind.AGENT_INSTRUCTIONS, sections.joinToString("\n\n") { (t, v) -> "### $t\n$v" }, 0, required = true, count = sections.size, title = "Agent «${scope.agent.name}»")
+        // Attached context files (core instructions / canon-memory / knowledge), same structured
+        // roles and priority-aware budget as a Character's document references.
+        val docs = agentReferences.references(scope.agent.id).filter { it.enabled }
+        if (docs.isNotEmpty()) {
+            val files = docs.map { r -> Triple(r.name, runCatching { java.io.File(r.path).readText() }.getOrDefault(""), r.docRole) }.filter { it.second.isNotBlank() }
+            parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Attached context files of agent «${scope.agent.name}» (added from the agent's own settings, not written by the user in this chat)", files, dev.flak.ai.domain.agent.AgentReferenceStore.MAX_CONTEXT_CHARS)
+        }
+        return parts
+    }
+}
+
+/**
+ * Groups attached context files by [ContextFileRole] into one ContextPart per role present, filling
+ * a shared char budget in role-priority order (Instructions first, then Canon/Memory, then
+ * Knowledge) so a role with more/larger files never starves a higher-priority one. Instructions and
+ * Canon/Memory are required (never silently dropped, same guarantee as canonical identity/custom
+ * instructions); Knowledge stays droppable under the overall token budget, same as before this role
+ * split existed. Shared by [CharacterContextProvider] and [AgentContextProvider] — one compiler, not
+ * two parallel ones.
+ */
+private fun roleGroupedContextParts(kind: PartKind, titlePrefix: String, files: List<Triple<String, String, String>>, maxChars: Int): List<ContextPart> {
+    var left = maxChars
+    return ContextFileRole.entries.mapNotNull { role ->
+        if (left <= 0) return@mapNotNull null
+        val inRole = files.filter { ContextFileRole.of(it.third) == role }
+        if (inRole.isEmpty()) return@mapNotNull null
+        val body =
+            inRole.mapNotNull { (name, text, _) ->
+                if (left <= 0) return@mapNotNull null
+                val t = text.take(left)
+                left -= t.length
+                documentText(name.ifBlank { "reference.txt" }, t)
+            }.joinToString("\n\n")
+        if (body.isBlank()) return@mapNotNull null
+        ContextPart(kind, "$titlePrefix — ${role.label}:\n\n$body", role.priority, required = role.priority <= 1, count = inRole.size, title = "$titlePrefix — ${role.label}")
     }
 }
 
@@ -455,26 +490,12 @@ constructor(
         }
         // Character reference files (TXT / Markdown / PDF text): reference context from the
         // character profile, given as text; the user's instructions are never replaced by them.
+        // A disabled reference file is never sent, same as a disabled reference photo.
         if (scope is ConversationScope.CharacterChat) {
-            val docs = characters.references(scope.character.id).filter { it.isDocument }
+            val docs = characters.references(scope.character.id).filter { it.isDocument && it.enabled }
             if (docs.isNotEmpty()) {
-                var left = dev.flak.ai.domain.character.CharacterReferenceStore.MAX_CONTEXT_CHARS
-                val body =
-                    docs.mapNotNull { r ->
-                        if (left <= 0) return@mapNotNull null
-                        val text = runCatching { java.io.File(r.path).readText() }.getOrNull()?.take(left) ?: return@mapNotNull null
-                        left -= text.length
-                        dev.flak.ai.domain.documentText(r.name.ifBlank { "reference.txt" }, text)
-                    }.joinToString("\n\n")
-                if (body.isNotBlank())
-                    parts +=
-                        ContextPart(
-                            PartKind.CHARACTER_REFERENCES,
-                            "Reference files from ${scope.character.name}'s profile (added by the app from the character settings, not written by the user in this chat):\n\n$body",
-                            2,
-                            count = docs.size,
-                            title = "Character reference files",
-                        )
+                val files = docs.map { r -> Triple(r.name, runCatching { java.io.File(r.path).readText() }.getOrDefault(""), r.docRole) }.filter { it.second.isNotBlank() }
+                parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Reference files from ${scope.character.name}'s profile (added by the app from the character settings, not written by the user in this chat)", files, dev.flak.ai.domain.character.CharacterReferenceStore.MAX_CONTEXT_CHARS)
             }
         }
         val fitted = TokenBudget.fit(parts, older, current, budget)

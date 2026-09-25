@@ -52,10 +52,16 @@ constructor(
         }
     }
 
-    /** At start: temporary chats of an ended session (process death, force stop) are removed. */
+    /**
+     * At start: temporary chats of an ended session (process death, force stop) are removed.
+     * Excludes both [Session.incognito] (set when a temporary chat is created via [Session.opened])
+     * and [Session.current] (also set by the plain [Session.open], e.g. a notification tap reopening
+     * a temporary conversation after the process died and `_incognito` hasn't been restored) — either
+     * one marks a conversation as "currently open", and neither may be purged out from under the user.
+     */
     suspend fun purgeEnded(cancel: suspend (String) -> Unit = {}) {
-        val open = session.incognito.value
-        dao.incognitoConversations().filter { it.id != open }.forEach { purge(it.id, cancel) }
+        val open = setOfNotNull(session.incognito.value, session.current.value)
+        dao.incognitoConversations().filter { it.id !in open }.forEach { purge(it.id, cancel) }
     }
 
     private fun filesOf(m: Message): List<String> {

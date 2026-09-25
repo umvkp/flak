@@ -234,6 +234,8 @@ data class Research(
     val parentId: String? = null,
     val conversationId: String? = null,
     @ColumnInfo(defaultValue = "0") val updated: Long = System.currentTimeMillis(),
+    /** The user-created Agent driving this research as its planner/analyst, if any (null = Standard Deep Research). */
+    val agentId: String? = null,
 )
 
 @Entity(indices = [Index("created")])
@@ -477,7 +479,7 @@ interface LumaDao {
     fun images(): Flow<List<GeneratedImage>>
 }
 
-const val LATEST_VERSION = 10
+const val LATEST_VERSION = 12
 
 @Database(
     entities =
@@ -513,6 +515,7 @@ const val LATEST_VERSION = 10
             VisualState::class,
             VisualSnapshot::class,
             GenerationJob::class,
+            AgentReference::class,
         ],
     version = LATEST_VERSION,
     exportSchema = true,
@@ -531,6 +534,8 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun visual(): VisualDao
 
     abstract fun jobs(): GenerationJobDao
+
+    abstract fun agentReferences(): AgentReferenceDao
 }
 
 val MIGRATION_1_2 =
@@ -778,4 +783,28 @@ val MIGRATION_9_10 =
         }
     }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+/** v11: Deep Research can be driven by a user-created Agent instead of the standard engine alone. */
+val MIGRATION_10_11 =
+    object : androidx.room.migration.Migration(10, 11) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `Research` ADD COLUMN `agentId` TEXT")
+        }
+    }
+
+/**
+ * v12: attached context files gain a structured role (Instructions / Canon-memory / Knowledge)
+ * so the context compiler can prioritise them instead of one flat blob; Agents get their own
+ * document references (Characters already had them via [CharacterReference]).
+ */
+val MIGRATION_11_12 =
+    object : androidx.room.migration.Migration(11, 12) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `CharacterReference` ADD COLUMN `docRole` TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `AgentReference` (`id` TEXT NOT NULL, `agentId` TEXT NOT NULL, `path` TEXT NOT NULL, `mime` TEXT NOT NULL, `name` TEXT NOT NULL, `size` INTEGER NOT NULL, `enabled` INTEGER NOT NULL DEFAULT 1, `sortOrder` INTEGER NOT NULL DEFAULT 0, `notes` TEXT NOT NULL DEFAULT '', `docRole` TEXT NOT NULL DEFAULT '', `created` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`agentId`) REFERENCES `Agent`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_AgentReference_agentId` ON `AgentReference` (`agentId`)")
+        }
+    }
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)

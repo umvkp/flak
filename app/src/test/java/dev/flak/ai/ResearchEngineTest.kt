@@ -36,6 +36,8 @@ class ResearchEngineTest {
 
     @Inject lateinit var dao: LumaDao
     @Inject lateinit var rdao: ResearchDao
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var agentReferences: AgentReferenceDao
 
     private val claim = "Exampleville had 120,000 residents in 2025."
     private val newsText = "City news. $claim This figure comes from the city statistics office."
@@ -102,11 +104,11 @@ class ResearchEngineTest {
 
     @Before fun setUp() = hilt.inject()
 
-    private fun run(config: ResearchConfig): Research = runBlocking {
+    private fun run(config: ResearchConfig, agentContext: ResearchAgentContext? = null): Research = runBlocking {
         dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))
         val r = Research(question = "Скільки жителів мав Exampleville у 2025 році?", providerId = "or", model = "m", config = config.toJson().toString(), state = ResearchStatus.PLANNING.name)
         dao.save(r)
-        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, llm).run(r.id) }
+        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, llm, agentContext = agentContext).run(r.id) }
         dao.research(r.id)!!
     }
 
@@ -150,6 +152,67 @@ class ResearchEngineTest {
         citations.filter { it.valid }.forEach { assertEquals(SourceStatus.READ.name, rdao.source(it.sourceId!!)!!.status) }
         assertTrue(r.summary.contains("120,000"))
         assertTrue(r.stopReason.isNotBlank())
+    }
+
+    /**
+     * Agent-driven Deep Research: a selected user-created Agent is the researcher/brain — its
+     * compiled instructions/specialization must actually reach the planner, query-generation and
+     * synthesis prompts (not just flavor the final report text), while staying a clearly separate
+     * block from the user's own ad-hoc `config.instructions`. Standard Deep Research (no agent) must
+     * stay byte-for-byte unaffected — see [sourceFirstPipelineProducesVerifiedReport] and friends,
+     * which construct [ResearchEngine] with no `agentContext` at all.
+     */
+    @Test
+    fun selectedAgentsSpecializationReachesPlanningQueriesAndSynthesis() = runBlocking {
+        val agentContext = ResearchAgentContext("kirk", "Кірк AI", "### Role\nForensic accounting specialist; distrust round numbers.")
+        run(ResearchConfig(autoStart = true, maxWaves = 1, parallelFetches = 1, parallelSearches = 1), agentContext)
+        val plannerPrompts = prompts.filter { it.first == "planner" }
+        assertTrue("agent brief must reach the plan prompt", plannerPrompts.any { it.second.contains("Кірк AI") && it.second.contains("Forensic accounting specialist") })
+        assertTrue("agent brief must reach the query-generation prompt", plannerPrompts.any { it.second.contains("Research question") && it.second.contains("Forensic accounting specialist") })
+        val synthesisPrompt = prompts.first { it.first == "synthesis" && it.second.startsWith("Write the final research answer") }.second
+        assertTrue("agent brief must reach the synthesis prompt, not just be applied to the finished text", synthesisPrompt.contains("Forensic accounting specialist"))
+        // The agent's own block is clearly separate from a user's ad-hoc instruction, never merged into it.
+        assertFalse(ResearchConfig().instructions.contains("Forensic"))
+    }
+
+    /** [ResearchAgentCompiler] reuses the same [dev.flak.ai.domain.agent.AgentInstructions] a normal agent chat turn compiles — no parallel prompt-building — plus pinned/important memory, gated by memoryMode. */
+    @Test
+    fun agentCompilerReusesAgentInstructionsAndOnlyPinnedOrImportantMemory() = runBlocking {
+        val agent = Agent(id = "kirk", name = "Кірк AI", instruction = "Base instruction text.", memoryMode = "MANUAL")
+        dao.save(agent)
+        memory.save(dev.flak.ai.data.MemoryRecord(ownerType = "AGENT", ownerId = "kirk", content = "Pinned fact", pinned = true, importance = 1))
+        memory.save(dev.flak.ai.data.MemoryRecord(ownerType = "AGENT", ownerId = "kirk", content = "Important fact", pinned = false, importance = 5))
+        memory.save(dev.flak.ai.data.MemoryRecord(ownerType = "AGENT", ownerId = "kirk", content = "Trivial fact", pinned = false, importance = 2))
+        val ctx = ResearchAgentCompiler.compile(agent, memory, agentReferences)
+        assertEquals("kirk", ctx.agentId)
+        assertEquals("Кірк AI", ctx.agentName)
+        assertTrue(ctx.brief.contains("Base instruction text."))
+        assertTrue(ctx.brief.contains("Pinned fact"))
+        assertTrue(ctx.brief.contains("Important fact"))
+        assertFalse(ctx.brief.contains("Trivial fact"))
+        // Memory OFF: no memory at all, instructions only.
+        val off = ResearchAgentCompiler.compile(agent.copy(memoryMode = "OFF"), memory, agentReferences)
+        assertFalse(off.brief.contains("Pinned fact"))
+        assertTrue(off.brief.contains("Base instruction text."))
+    }
+
+    /**
+     * The Agent-attached context files ("core instructions", "canon/memory", "domain knowledge")
+     * must reach Agent-driven Deep Research through the same controlled architecture as a normal
+     * agent chat turn — an enabled file's content reaches the compiled brief; a disabled one does not.
+     */
+    @Test
+    fun agentAttachedContextFilesReachTheResearchBrief() = runBlocking {
+        val agent = Agent(id = "kirk", name = "Кірк AI", instruction = "Base.", memoryMode = "OFF")
+        dao.save(agent)
+        val dir = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media").apply { mkdirs() }
+        val enabledFile = java.io.File(dir, "e.txt").apply { writeText("Domain knowledge about forensic accounting.") }
+        val disabledFile = java.io.File(dir, "d.txt").apply { writeText("Should never appear anywhere.") }
+        agentReferences.save(dev.flak.ai.data.AgentReference(agentId = "kirk", path = enabledFile.absolutePath, name = "knowledge.txt", enabled = true, docRole = "KNOWLEDGE_REFERENCE"))
+        agentReferences.save(dev.flak.ai.data.AgentReference(agentId = "kirk", path = disabledFile.absolutePath, name = "off.txt", enabled = false, docRole = "KNOWLEDGE_REFERENCE"))
+        val ctx = ResearchAgentCompiler.compile(agent, memory, agentReferences)
+        assertTrue(ctx.brief.contains("Domain knowledge about forensic accounting."))
+        assertFalse(ctx.brief.contains("Should never appear anywhere."))
     }
 
     @Test

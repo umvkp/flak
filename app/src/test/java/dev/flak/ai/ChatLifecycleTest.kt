@@ -179,6 +179,24 @@ class ChatLifecycleTest {
         assertNotNull(dao.conversation(normal.id))
     }
 
+    /**
+     * dev.14: a notification tap for a temporary chat (`Session.openAt` -> the generic `Session.open`,
+     * not `Session.opened`) can reach `purgeEnded()` with `session.incognito.value` still null — e.g.
+     * a fresh process after the app was killed, where `_incognito` is never restored by design (an
+     * incognito chat's id is never persisted as "the last open chat"). Before this fix, that made
+     * `purgeEnded()` treat the just-reopened temporary chat as "not open" and delete it out from under
+     * the user. `session.current` must protect it too, whichever of the two ended up set.
+     */
+    @Test
+    fun aTemporaryChatReopenedByNotificationTapSurvivesPurgeEndedEvenWithoutTheIncognitoMarkerSet() = runBlocking {
+        val reopened = Conversation(incognito = true)
+        dao.save(reopened)
+        session.open(reopened.id) // the generic open(), as Session.openAt() calls for a notification tap
+        assertNull(session.incognito.value)
+        incognito.purgeEnded()
+        assertNotNull("still open per session.current even though session.incognito was never set", dao.conversation(reopened.id))
+    }
+
     // ---- Per-chat settings ----
 
     @Test

@@ -747,6 +747,142 @@ class AppUiTest {
         assertTrue(c.id !in engine.active.value)
     }
 
+    /**
+     * Device report (dev.14 follow-up): "STOP -> Send стає доступним -> новий turn -> новий turn
+     * завершується -> старий cancelled turn досі показує Міркую…" in a TEMPORARY plain-text chat.
+     * Checked through the real UI (not just DB status): the old bubble must not still render the
+     * "Міркую…" shimmer, anywhere in the list, once a later turn in the SAME conversation finished.
+     */
+    @Test
+    fun stoppedTurnInATemporaryChatNeverStaysAZombieAfterALaterTurnCompletes() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        val release = java.util.concurrent.CountDownLatch(1)
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) {
+                release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                TestServer.sse(Fixtures.chunk("перше"), Fixtures.finish(), "[DONE]")
+            } else MockResponse().setResponseCode(404)
+        }
+        val c = Conversation(title = "Тимчасовий", incognito = true)
+        runBlocking { dao.save(c); session.opened(c) }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("перше питання")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        seen("Міркую…")
+        compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
+        waitFor { lastAssistant()?.status == "Cancelled" }
+        waitFor { compose.onAllNodesWithContentDescription("Зупинити генерацію").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        val firstAnswerId = lastAssistant()!!.id
+        release.countDown() // let the first (now-cancelled) request's body finally arrive; must change nothing
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("друге"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("друге питання")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        compose.waitForIdle()
+        repeat(4) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        waitFor { runBlocking { dao.history(c.id) }.lastOrNull { it.role == "assistant" }?.status == "Completed" }
+        compose.waitForIdle()
+        repeat(4) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        assertEquals("the stopped turn's own row stays Cancelled, not silently overwritten later", "Cancelled", runBlocking { dao.message(firstAnswerId) }!!.status)
+        assertTrue("no stray 'Міркую…' shimmer anywhere once a later turn finished", compose.onAllNodesWithText("Міркую…").fetchSemanticsNodes().isEmpty())
+        shot("40_temp_chat_no_zombie_thinking")
+    }
+
+    /** Same zombie-Thinking check, in an agent chat (the other device-reported scenario). */
+    @Test
+    fun stoppedTurnInAnAgentChatNeverStaysAZombieAfterALaterTurnCompletes() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        val agent = Agent(id = "kirk", name = "Кірк AI", instruction = "i")
+        val c = Conversation.agent(agent)
+        runBlocking { dao.save(agent); dao.save(c); session.open(c.id) }
+        val release = java.util.concurrent.CountDownLatch(1)
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) {
+                release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                TestServer.sse(Fixtures.chunk("перше"), Fixtures.finish(), "[DONE]")
+            } else MockResponse().setResponseCode(404)
+        }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("перше питання")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        seen("Міркую…")
+        compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
+        waitFor { lastAssistant()?.status == "Cancelled" }
+        waitFor { compose.onAllNodesWithContentDescription("Зупинити генерацію").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        val firstAnswerId = lastAssistant()!!.id
+        release.countDown()
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("друге"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("друге питання")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { runBlocking { dao.history(c.id) }.lastOrNull { it.role == "assistant" }?.status == "Completed" }
+        compose.waitForIdle()
+        repeat(4) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        assertEquals("Cancelled", runBlocking { dao.message(firstAnswerId) }!!.status)
+        assertTrue(compose.onAllNodesWithText("Міркую…").fetchSemanticsNodes().isEmpty())
+        shot("41_agent_chat_no_zombie_thinking")
+    }
+
+    /**
+     * Same zombie check as above, but stopped mid TOOL CALL (not plain text streaming) — the more
+     * literal shape of the "Кірк AI" device report, which is an agent with tools. STOP while the
+     * agent's own `generate_image` call is in flight, confirm Send returns and the old turn is
+     * Cancelled, then send a second (plain) turn and confirm nothing from the first turn (its
+     * "Працюю з інструментами…"/"Міркую…" shimmer) is still rendered once the second completes.
+     */
+    @Test
+    fun stoppedTurnDuringAnAgentsToolCallNeverStaysAZombieAfterALaterTurnCompletes() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        val agent = Agent(id = "kirk", name = "Кірк AI", instruction = "i", tools = "generate_image")
+        val c = Conversation.agent(agent)
+        runBlocking { dao.save(agent); dao.save(c); session.open(c.id) }
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+            else
+                TestServer.sse(
+                    JSONObject().put(
+                        "choices",
+                        JSONArray().put(
+                            JSONObject().put("index", 0).put(
+                                "delta",
+                                JSONObject().put(
+                                    "tool_calls",
+                                    JSONArray().put(JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_image").put("arguments", """{"prompt":"a red fox"}"""))),
+                                ),
+                            ),
+                        ),
+                    ).toString(),
+                    Fixtures.finish("tool_calls"),
+                    "[DONE]",
+                )
+        }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("намалюй лисицю")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { TestServer.requests.any { it.path!!.contains("/images") } }
+        repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
+        waitFor { lastAssistant()?.status == "Cancelled" }
+        waitFor { compose.onAllNodesWithContentDescription("Зупинити генерацію").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        val firstAnswerId = lastAssistant()!!.id
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("друге"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("друге питання")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { runBlocking { dao.history(c.id) }.lastOrNull { it.role == "assistant" }?.status == "Completed" }
+        compose.waitForIdle()
+        repeat(4) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        assertEquals("Cancelled", runBlocking { dao.message(firstAnswerId) }!!.status)
+        assertTrue(compose.onAllNodesWithText("Міркую…").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Працюю з інструментами…").fetchSemanticsNodes().isEmpty())
+        shot("42_agent_tool_call_no_zombie_thinking")
+    }
+
     /** TASKS #5: a text answer cut by process death shows "Генерацію перервано"; Retry replaces it in place, once, with no duplicate turn. */
     @Test
     fun interruptedTextAnswerRetriesInPlaceWithoutDuplicates() {

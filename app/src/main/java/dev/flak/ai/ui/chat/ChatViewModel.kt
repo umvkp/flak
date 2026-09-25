@@ -708,7 +708,11 @@ constructor(
             )
         dao.save(Message(conversationId = c.id, role = "user", text = question, meta = JSONObject().put("mode", "research").toString()))
         consumeDraft(c, question)
-        val r = research.create(question, provider, model, config, scope.project?.id, conversationId = c.id)
+        // Deep Research started from an Agent's own chat is driven by that Agent (its instructions,
+        // specialization and memory genuinely shape planning/queries/synthesis); any other chat stays
+        // Standard Deep Research.
+        val agentId = (scope as? dev.flak.ai.domain.context.ConversationScope.AgentChat)?.agent?.id
+        val r = research.create(question, provider, model, config, scope.project?.id, conversationId = c.id, agentId = agentId)
         dao.save(Message(conversationId = c.id, role = "assistant", text = "", model = model.id, provider = provider.name, meta = JSONObject().put("mode", "research").put("researchId", r.id).toString()))
         mode.value = ComposerMode.CHAT
     }

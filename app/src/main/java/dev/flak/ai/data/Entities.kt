@@ -168,6 +168,8 @@ data class CharacterReference(
     @ColumnInfo(defaultValue = "''") val notes: String = "",
     /** Part of the character's default reference set (used when a chat has no own selection). */
     @ColumnInfo(defaultValue = "1") val inDefaultSet: Boolean = true,
+    /** Document references only: [ContextFileRole] name; blank (older data) behaves as KNOWLEDGE_REFERENCE. */
+    @ColumnInfo(defaultValue = "''") val docRole: String = "",
 ) {
     val isDocument get() = !mime.startsWith("image/")
 
@@ -176,6 +178,57 @@ data class CharacterReference(
 
     /** Identity tags first (face, hair, body…), then scene/style; unknown last. */
     val priority: Int get() = tagList.minOfOrNull { it.priority } ?: ReferenceTag.OTHER.priority
+}
+
+/**
+ * A structured role for an attached CONTEXT FILE (Character or Agent document reference), so the
+ * context compiler can give each kind its own priority under the token budget instead of one flat
+ * blob: canonical instructions survive trimming first, background knowledge is dropped first.
+ */
+enum class ContextFileRole(val label: String, val priority: Int) {
+    /** Core behavior/instructions from a file — as load-bearing as the character/agent's own instructions. */
+    INSTRUCTIONS("Інструкції", 0),
+    /** Biography/canon/relationships/established memory — as protected as canon. */
+    MEMORY_CANON("Канон і пам'ять", 1),
+    /** Background/domain knowledge, reference material — the first to be trimmed under budget pressure. */
+    KNOWLEDGE_REFERENCE("Довідкові знання", 2);
+
+    companion object {
+        fun of(value: String?) = entries.find { it.name == value } ?: KNOWLEDGE_REFERENCE
+    }
+}
+
+/**
+ * An Agent's own attached context files (core instructions, biography/canon, memory, domain
+ * knowledge…), mirroring [CharacterReference]'s document handling but for Agents, which have no
+ * Character row to key off. Text-only (Agents have no photo/appearance references); the same
+ * [dev.flak.ai.domain.DocumentParser] stack parses every format, no parallel parser.
+ */
+@Entity(indices = [Index("agentId")], foreignKeys = [ForeignKey(entity = Agent::class, parentColumns = ["id"], childColumns = ["agentId"], onDelete = ForeignKey.CASCADE)])
+data class AgentReference(
+    @PrimaryKey val id: String = uid(),
+    val agentId: String,
+    /** Extracted text is stored on disk, like a character document reference; original bytes are not kept. */
+    val path: String,
+    val mime: String = "text/plain",
+    val name: String = "",
+    val size: Long = 0,
+    @ColumnInfo(defaultValue = "1") val enabled: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "''") val notes: String = "",
+    @ColumnInfo(defaultValue = "''") val docRole: String = "",
+    val created: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface AgentReferenceDao {
+    @Query("SELECT * FROM AgentReference WHERE agentId=:id ORDER BY sortOrder, created") suspend fun references(id: String): List<AgentReference>
+
+    @Query("SELECT * FROM AgentReference WHERE agentId=:id ORDER BY sortOrder, created") fun referencesFlow(id: String): Flow<List<AgentReference>>
+
+    @Upsert suspend fun save(value: AgentReference)
+
+    @Delete suspend fun delete(value: AgentReference)
 }
 
 /**

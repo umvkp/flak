@@ -145,6 +145,19 @@ object MultimodalIntentRouter {
     private val raw = Regex("$F(${B}raw${B}|${B}сир(е|ий|а)${B}|без обробки|звичайн\\w* (фото|знімок|телефон)|фото з телефону|на телефон|телефонн\\w* (фото|камер)|phone photo|ordinary phone|unprocessed|unedited|snapshot)")
     private val cinematic = Regex("$F(кінематограф|кіношн|cinematic|film still)")
     private val editorial = Regex("$F(editorial|журнальн|фешн|fashion shoot|студійн|studio shot)")
+    /**
+     * A short outfit/appearance fragment ("в купальнику", "відкритий живіт", "ззаду") — describes a
+     * change to an existing photo's look, never a request on its own. Only checked where the caller
+     * has already gated it on an active character photo ([RouterContext.activeImageIsCharacter]) plus
+     * a short message, so the same words in an ordinary text reply are never affected.
+     */
+    private val outfitModifier =
+        Regex(
+            "$F(${B}купальник\\p{L}*${B}|${B}бікіні${B}|${B}білизн\\p{L}*${B}|${B}топлес\\p{L}*${B}|" +
+                "відкрит(ий|а|е|і)\\s+\\p{L}+|оголен\\p{L}*|${B}гол(ий|а|і)${B}|" +
+                "${B}ззаду${B}|${B}спереду${B}|${B}збоку${B}|" +
+                "${B}(bikini|swimsuit|topless|shirtless|lingerie|nude)${B})"
+        )
 
     fun style(text: String): String? =
         when {
@@ -229,6 +242,11 @@ object MultimodalIntentRouter {
             if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || noun || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")
             if (!generic && isStrongContinue && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "another photo continuing the character's scene")
             if (!generic && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.85, "change to the character's last photo")
+            // "в купальнику", "відкритий живіт", "ззаду" after an active character photo: an outfit/
+            // pose modifier to that same photo, not a new topic — but the same fragment with no active
+            // photo (activeImageIsCharacter false) falls straight through to the ordinary text path.
+            if (!generic && ctx.activeImageIsCharacter && outfitModifier.containsMatchIn(t) && t.split(Regex("\\s+")).filter { it.isNotBlank() }.size <= 6)
+                return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.9, "outfit/appearance change to the character's active photo")
         }
         if (isEdit) return r(ImageIntent.EDIT_IMAGE, 0.85, "change to the current image")
         if (fromAttachment && likeThis.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.85, "picture from the attached reference")

@@ -14,6 +14,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.domain.OwnerRepository
 import dev.flak.ai.domain.agent.AgentInstructions
 import dev.flak.ai.domain.agent.Templates
+import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.characters.DeleteOwnerDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,8 +30,14 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,6 +97,7 @@ constructor(
 class AgentEditorViewModel
 @Inject
 constructor(
+    @ApplicationContext private val context: Context,
     savedState: SavedStateHandle,
     private val dao: LumaDao,
     private val credentials: Credentials,
@@ -98,11 +106,52 @@ constructor(
     private val memoryDao: MemoryDao,
     private val notices: Notices,
     val deviceTools: dev.flak.ai.domain.android.AndroidToolRegistry,
+    private val agentReferenceDao: AgentReferenceDao,
+    private val referenceStore: dev.flak.ai.domain.agent.AgentReferenceStore,
 ) : ViewModel() {
     private val requested: String = savedState["id"] ?: "new"
     private val projectHint: String? = savedState.get<String>("project")?.takeIf { it.isNotBlank() }
     val agent = MutableStateFlow<Agent?>(null)
     val memories = memoryDao.memories("AGENT", requested).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Attached context files (core instructions / canon-memory / knowledge) — several per Agent, additive on top of the single Instructions field above. */
+    val references = agentReferenceDao.referencesFlow(requested).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun addReference(uri: Uri, replacing: AgentReference? = null) =
+        viewModelScope.launch {
+            try {
+                val (name, bytes, declared) =
+                    withContext(Dispatchers.IO) {
+                        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+                        runCatching {
+                            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0)?.let { n -> name = n } }
+                        }
+                        val bytes =
+                            try {
+                                context.contentResolver.openInputStream(uri)!!.use { it.readBounded(dev.flak.ai.domain.agent.AgentReferenceStore.MAX_BYTES) }
+                            } catch (e: IllegalArgumentException) {
+                                throw dev.flak.ai.domain.agent.AgentReferenceStore.Rejected("Файл «$name» завеликий (максимум ${dev.flak.ai.domain.agent.AgentReferenceStore.MAX_BYTES / 1024 / 1024} МБ)")
+                            }
+                        Triple(name, bytes, context.contentResolver.getType(uri))
+                    }
+                val saved = referenceStore.add(requested, name, bytes, declared, docRole = ContextFileRole.KNOWLEDGE_REFERENCE.name, replacing = replacing)
+                notices.post(if (replacing != null) "Файл замінено: ${saved.name}" else "Файл додано: ${saved.name}")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notices.post(if (e is dev.flak.ai.domain.agent.AgentReferenceStore.Rejected) e.message.orEmpty() else "Не вдалося додати файл: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+
+    suspend fun previewReference(r: AgentReference) = referenceStore.preview(r)
+
+    fun setReferenceEnabled(r: AgentReference, enabled: Boolean) = viewModelScope.launch { referenceStore.update(r.copy(enabled = enabled)) }
+
+    fun setReferenceRole(r: AgentReference, role: ContextFileRole) = viewModelScope.launch { referenceStore.update(r.copy(docRole = role.name)) }
+
+    fun moveReference(r: AgentReference, delta: Int) = viewModelScope.launch { referenceStore.move(r, delta) }
+
+    fun deleteReference(r: AgentReference) = viewModelScope.launch { referenceStore.remove(r) }
 
     fun deleteMemory(m: MemoryRecord) = viewModelScope.launch { memoryDao.delete(m) }
 
@@ -244,6 +293,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
     var deleting by remember { mutableStateOf(false) }
     var addingMemory by remember { mutableStateOf(false) }
     val memories by vm.memories.collectAsStateWithLifecycle()
+    val references by vm.references.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val schemaValid = remember(schema) { schema.isBlank() || runCatching { JSONObject(schema) }.isSuccess }
     val rawValid = remember(raw) { runCatching { JSONObject(raw.ifBlank { "{}" }) }.isSuccess }
@@ -314,6 +364,26 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
             item {
                 val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instruction = it }
                 TextButton(importFile, Modifier.fillMaxWidth().wrapContentWidth(Alignment.End)) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+            }
+            if (!vm.isNew) {
+                item { SectionLabel("Прикріплені файли контексту") }
+                item {
+                    Text(
+                        "Кілька окремих джерел контексту (базові інструкції, біографія/канон, пам'ять, довідкові знання) — на додачу до інструкції вище, не замість неї. Роль файлу задає його пріоритет, коли розмова не вміщується в бюджет; вимкнений файл не надсилається.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(references, key = { it.id }) { r -> AgentReferenceRow(r, references, vm) }
+                item {
+                    var replacing by remember { mutableStateOf<AgentReference?>(null) }
+                    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.addReference(it, replacing) }; replacing = null }
+                    OutlinedButton({ replacing = null; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }) {
+                        Icon(Icons.Outlined.NoteAdd, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Додати файл")
+                    }
+                }
             }
             item { SectionLabel("Модель") }
             item { PickRow("Основна модель", dev.flak.ai.ui.models.modelRefLabel(model, "Поточна глобальна")) { picking = "model" } }
@@ -433,6 +503,48 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
     }
     if (deleting) DeleteOwnerDialog("Видалити агента «${a.name}»?", "Пам’ять агента буде видалено.", dismiss = { deleting = false }) { chats -> vm.delete(a, chats, onBack) }
     if (addingMemory) EditTextDialog("Запис пам’яті", "", singleLine = false, dismiss = { addingMemory = false }) { if (it.isNotBlank()) vm.addMemory(it); addingMemory = false }
+}
+
+@Composable
+private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: AgentEditorViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    var preview by remember(r.path) { mutableStateOf("") }
+    LaunchedEffect(r.path) { preview = vm.previewReference(r) }
+    val index = all.indexOfFirst { it.id == r.id }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.addReference(it, r) } }
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(10.dp).alpha(if (r.enabled) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(r.name.ifBlank { "файл" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(dev.flak.ai.domain.agent.AgentReferenceStore.typeLabel(r), ContextFileRole.of(r.docRole).label, if (!r.enabled) "вимкнено" else null).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з файлом ${r.name}") }
+                DropdownMenu(menu, { menu = false }) {
+                    if (index > 0) DropdownMenuItem({ Text("Вище") }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
+                    if (index in 0 until all.lastIndex) DropdownMenuItem({ Text("Нижче") }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
+                    HorizontalDivider()
+                    Text("Роль файлу", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                    ContextFileRole.entries.forEach { role ->
+                        DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Default.Check, null) })
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem({ Text("Замінити") }, { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                    DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                }
+            }
+        }
+    }
 }
 
 @Composable

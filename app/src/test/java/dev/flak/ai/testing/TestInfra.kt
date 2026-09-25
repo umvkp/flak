@@ -136,6 +136,8 @@ object TestStorageModule {
     @Provides fun visual(db: LumaDatabase): dev.flak.ai.data.VisualDao = db.visual()
 
     @Provides fun jobs(db: LumaDatabase): dev.flak.ai.data.GenerationJobDao = db.jobs()
+
+    @Provides fun agentReferences(db: LumaDatabase): dev.flak.ai.data.AgentReferenceDao = db.agentReferences()
 }
 
 object Fixtures {

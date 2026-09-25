@@ -41,7 +41,17 @@ class ResearchEngine(
     private val fetcher: DocumentFetcher,
     private val llm: ResearchLlm,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Standard Deep Research when null; unaffected by anything below. */
+    private val agentContext: ResearchAgentContext? = null,
 ) {
+    /**
+     * A separate, clearly labelled block — never merged into [ResearchConfig.instructions] (the
+     * user's own ad-hoc/mid-run additions) — so the model always sees which text is the selected
+     * Agent's own specialization versus a one-off user instruction.
+     */
+    private fun agentBlock(): String =
+        agentContext?.brief?.takeIf { it.isNotBlank() }?.let { "Selected research agent «${agentContext.agentName}» — let its specialization and instructions genuinely shape this step, not just the final wording:\n$it\n\n" }.orEmpty()
+
     private lateinit var r: Research
     private lateinit var config: ResearchConfig
     private var cp = JSONObject()
@@ -114,6 +124,7 @@ class ResearchEngine(
             buildString {
                 append("You plan a multi-step web research. Current date: ${java.time.LocalDate.now()}.\n")
                 append("Question (verbatim, do not change its intent):\n").append(r.question).append("\n\n")
+                append(agentBlock())
                 if (config.instructions.isNotBlank()) append("User research instructions (must shape the plan):\n").append(config.instructions).append("\n\n")
                 append("Profile: ${config.profile}. Return JSON only:\n")
                 append("{\"mainQuestion\":\"…\",\"classification\":\"CURRENT_EVENTS|SCIENTIFIC|TECHNICAL|LEGAL|FINANCIAL|HISTORICAL|PRODUCT|COMPANY|OSINT|ACADEMIC|GENERAL|MIXED\",")
@@ -166,6 +177,7 @@ class ResearchEngine(
             buildString {
                 append("Current date: ${java.time.LocalDate.now()}. Research question: ${r.question}\n")
                 append("Plan: ").append(p.toJson().toString()).append('\n')
+                append(agentBlock())
                 if (config.instructions.isNotBlank()) append("User instructions: ${config.instructions}\n")
                 if (wave == 1 || tasks == null || tasks.length() == 0) {
                     append("Wave 1 (discovery). For each sub-question write up to ${config.queriesPerTask} web search queries with different purposes: ")
@@ -541,6 +553,7 @@ class ResearchEngine(
                 append("Write the final research answer. Current date: ${java.time.LocalDate.now()}.\n")
                 append("Question (answer this exact question, in its language): ${r.question}\n")
                 if (p.targetTime.isNotBlank()) append("The question concerns: ${p.targetTime}. Do not substitute the current state for that period.\n")
+                append(agentBlock())
                 if (config.instructions.isNotBlank()) append("User instructions: ${config.instructions}\n")
                 append("Evidence map (the ONLY factual basis; passages are verbatim from sources; [n] is the citation number):\n").append(digest).append('\n')
                 append("Rules: cite every factual sentence with the [n] of a passage that supports it; never cite a number not listed; ")

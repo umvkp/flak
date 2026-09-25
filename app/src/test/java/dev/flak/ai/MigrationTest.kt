@@ -154,4 +154,48 @@ class MigrationTest {
             )
         }
     }
+
+    /** v11: existing research rows stay Standard Deep Research (no agent) after the upgrade. */
+    @Test
+    fun migrateFrom10AddsResearchAgentIdDefaultingToStandard() {
+        helper.createDatabase("m10", 10).apply {
+            execSQL("INSERT INTO Research(id,question,plan,state,progress,report,sources,providerId,model,maxSources,timeoutMinutes) VALUES('r','Q?','[]','Completed','','Report','[]','or','m',10,30)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m10", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT agentId FROM Research WHERE id='r'").use {
+            assertTrue(it.moveToFirst())
+            assertTrue(it.isNull(0))
+        }
+    }
+
+    /** v12: existing character document references default to KNOWLEDGE_REFERENCE priority (unchanged behavior); Agents get their own (empty) reference table. */
+    @Test
+    fun migrateFrom11AddsDocRoleAndAgentReferenceTable() {
+        helper.createDatabase("m11", 11).apply {
+            execSQL(
+                "INSERT INTO Character(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,photoQuality,visualIdentity,quality,fictionMode,created,updated) " +
+                    "VALUES('mira','Міра','','',NULL,'','{}','APPEND',1,0,'','{}','','','MANUAL',0,'OFF','{}','OFF','{}','BALANCED','{}','{}','OFF',0,0)"
+            )
+            execSQL("INSERT INTO CharacterReference(id,characterId,path,mime,role,created,name,size,tags,enabled,sortOrder,notes,inDefaultSet) VALUES('r1','mira','/x/1.txt','text/plain','DOCUMENT',1,'notes.txt',10,'[]',1,0,'',1)")
+            execSQL("INSERT INTO Agent(id,name,instruction,model,projectId,maxSteps,tools,fallbackModel,parameters,avatar,description,memory,config,sections,memoryMode,instructionVersion,updated) VALUES('kirk','Kirk','be Kirk','',NULL,5,'','','{}','','','conversation','{}','{}','MANUAL',1,0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m11", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT docRole FROM CharacterReference WHERE id='r1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("", it.getString(0))
+        }
+        // New table is usable and cascades with its Agent.
+        db.execSQL("INSERT INTO AgentReference(id,agentId,path,mime,name,size,created) VALUES('a1','kirk','/x/a.txt','text/plain','know.txt',5,1)")
+        db.query("SELECT enabled, sortOrder, docRole FROM AgentReference WHERE id='a1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+            assertEquals(0, it.getInt(1))
+            assertEquals("", it.getString(2))
+        }
+        db.execSQL("PRAGMA foreign_keys=ON")
+        db.execSQL("DELETE FROM Agent WHERE id='kirk'")
+        db.query("SELECT COUNT(*) FROM AgentReference").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+    }
 }

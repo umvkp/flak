@@ -373,6 +373,9 @@ constructor(
     /** Disabled references stay in the profile but are never sent. */
     fun setReferenceEnabled(r: CharacterReference, enabled: Boolean) = viewModelScope.launch { referenceStore.update(r.copy(enabled = enabled)) }
 
+    /** A document reference's structured role (Instructions / Canon-memory / Knowledge-reference), which controls its priority under the token budget. */
+    fun setReferenceRole(r: CharacterReference, role: ContextFileRole) = viewModelScope.launch { referenceStore.update(r.copy(docRole = role.name)) }
+
     fun moveReference(r: CharacterReference, delta: Int) = viewModelScope.launch { referenceStore.move(r, delta) }
 
     fun deleteReference(r: CharacterReference) = viewModelScope.launch { referenceStore.remove(r) }
@@ -729,7 +732,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { SectionLabel("Референси й файли", Modifier.padding(0.dp)) }
         item {
-            Text("Фото (JPG, PNG, WEBP) задають зовнішність — вони надсилаються моделям зображень і vision-моделям як зображення. Теги кажуть, що саме показує фото; обличчя, волосся й фігура мають пріоритет над одягом, позою, стилем і сценою. Порядок — вищі першими. Вимкнене фото не надсилається. Текстові файли (TXT, MD, PDF) — довідка про персонажа для чату.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Фото (JPG, PNG, WEBP) задають зовнішність — вони надсилаються моделям зображень і vision-моделям як зображення. Теги кажуть, що саме показує фото; обличчя, волосся й фігура мають пріоритет над одягом, позою, стилем і сценою. Порядок — вищі першими. Вимкнене фото не надсилається. Текстові файли (TXT, MD, PDF) — кілька окремих джерел контексту для чату (інструкції, канон/пам'ять, довідкові знання); роль файлу задає його пріоритет, коли розмова не вміщується в бюджет; вимкнений файл не надсилається.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(refs, key = { it.id }) { r ->
             var menu by remember { mutableStateOf(false) }
@@ -737,7 +740,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
             if (r.isDocument) LaunchedEffect(r.path) { preview = vm.preview(r) }
             val index = photos.indexOfFirst { it.id == r.id }
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("character-reference")) {
-                Row(Modifier.padding(10.dp).alpha(if (r.enabled || r.isDocument) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(10.dp).alpha(if (r.enabled) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
                     if (r.isDocument)
                         Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
                             Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -747,7 +750,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                     Column(Modifier.weight(1f)) {
                         Text(r.name.ifBlank { File(r.path).name }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOfNotNull(dev.flak.ai.domain.character.CharacterReferenceStore.typeLabel(r), r.size.takeIf { it > 0 }?.let { dev.flak.ai.ui.chat.formatSize(it) }, if (r.isDocument) "текст для чату" else null).joinToString(" · "),
+                            listOfNotNull(dev.flak.ai.domain.character.CharacterReferenceStore.typeLabel(r), r.size.takeIf { it > 0 }?.let { dev.flak.ai.ui.chat.formatSize(it) }, if (r.isDocument) ContextFileRole.of(r.docRole).label else null).joinToString(" · "),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -760,10 +763,12 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                                 modifier = Modifier.testTag("reference-tags"),
                             )
                             if (r.notes.isNotBlank()) Text(r.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else if (!r.enabled) {
+                            Text("вимкнено", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (!r.isDocument) Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
+                    Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з файлом ${r.name}") }
                         DropdownMenu(menu, { menu = false }) {
@@ -771,6 +776,12 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                                 DropdownMenuItem({ Text("Теги й нотатки") }, { menu = false; editing = r }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
                                 if (index > 0) DropdownMenuItem({ Text("Вище") }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
                                 if (index in 0 until photos.lastIndex) DropdownMenuItem({ Text("Нижче") }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
+                                HorizontalDivider()
+                            } else {
+                                Text("Роль файлу", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                                ContextFileRole.entries.forEach { role ->
+                                    DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Default.Check, null) })
+                                }
                                 HorizontalDivider()
                             }
                             DropdownMenuItem({ Text("Замінити") }, { menu = false; replacing = r; runCatching { filePicker.launch(types) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })

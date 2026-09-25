@@ -103,6 +103,8 @@ constructor(
     private val prefs: Preferences,
     private val credentials: Credentials,
     private val retriever: Retriever,
+    private val memory: MemoryDao,
+    private val agentReferences: AgentReferenceDao,
 ) {
     // A failure here must never take app startup down; it is logged instead.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Research reconcile failure", e) })
@@ -130,7 +132,7 @@ constructor(
     }
 
     /** Engine with real providers; tests build [ResearchEngine] with fakes instead. */
-    fun engine(r: Research): ResearchEngine {
+    suspend fun engine(r: Research): ResearchEngine {
         val config = ResearchConfig.parse(r.config)
         val providers =
             buildList {
@@ -138,11 +140,13 @@ constructor(
                 // Project files only for this research's own project (isolation).
                 if (config.useProjectFiles && r.projectId != null) add(ProjectFilesProvider(dao, retriever, r.projectId))
             }
-        return ResearchEngine(dao, rdao, providers, HttpDocumentFetcher(context), ProviderResearchLlm(dao, client, r, config))
+        // A deleted agent (or none picked) is Standard Deep Research — never a hard failure.
+        val agentContext = r.agentId?.let { id -> dao.agent(id) }?.let { ResearchAgentCompiler.compile(it, memory, agentReferences) }
+        return ResearchEngine(dao, rdao, providers, HttpDocumentFetcher(context), ProviderResearchLlm(dao, client, r, config), agentContext = agentContext)
     }
 
-    suspend fun create(question: String, provider: ProviderEntity, model: ModelEntity, config: ResearchConfig, projectId: String?, conversationId: String? = null, parentId: String? = null): Research {
-        val r = Research(question = question, providerId = provider.id, model = model.id, projectId = projectId, conversationId = conversationId, parentId = parentId, config = config.toJson().toString(), state = ResearchStatus.PLANNING.name, progress = "Планую дослідження")
+    suspend fun create(question: String, provider: ProviderEntity, model: ModelEntity, config: ResearchConfig, projectId: String?, conversationId: String? = null, parentId: String? = null, agentId: String? = null): Research {
+        val r = Research(question = question, providerId = provider.id, model = model.id, projectId = projectId, conversationId = conversationId, parentId = parentId, config = config.toJson().toString(), state = ResearchStatus.PLANNING.name, progress = "Планую дослідження", agentId = agentId)
         dao.save(r)
         ResearchScheduler.enqueue(context, r.id)
         return r
