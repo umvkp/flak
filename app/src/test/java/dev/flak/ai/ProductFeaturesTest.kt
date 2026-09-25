@@ -23,6 +23,28 @@ import org.junit.Test
 
 /** Pure rules behind per-chat settings, references, updates, capabilities and the prompt inspector. */
 class ProductFeaturesTest {
+    // ---- Character photo tool ----
+
+    /**
+     * Device repro (scene handoff): the character proposes something specific ("я краще покажу, як
+     * граю на гітарі в студії"), the user accepts with a bare "покажи", and the model's own
+     * `generate_character_image` tool call ends up with a generic scene disconnected from what it
+     * just said. Root cause: the tool's own description told the model "do not carry over an
+     * earlier scene unless the user asks to continue it" — a rule meant to keep an old, unrelated
+     * roleplay scene from leaking into a new photo, but which the model could just as easily apply
+     * to its own line from a moment ago, discarding exactly the content a bare acceptance depends on.
+     * The description must still exclude an unrelated OLDER scene while explicitly keeping a
+     * same-moment proposal the user is accepting.
+     */
+    @Test
+    fun theCharacterPhotoToolKeepsASameMomentProposalWhileStillExcludingOlderScenes() {
+        val d = dev.flak.ai.domain.ToolRegistry.characterImageSpec.description
+        assertTrue("must tell the model to reuse its own just-made proposal", d.contains("if you yourself just proposed showing something specific"))
+        assertTrue("a bare acceptance must not be read as having no content to work from", d.contains("покажи"))
+        assertTrue("an unrelated OLDER scene must still be excluded", d.contains("unrelated OLDER scene"))
+        assertTrue("the existing no-false-claim rule must survive this change", d.contains("Never pretend to send a photo in text"))
+    }
+
     // ---- Per-chat settings ----
 
     @Test
