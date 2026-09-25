@@ -120,8 +120,13 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     buildString {
                         append("You are ").append(c.name).append(". Stay this character in every reply.")
                         if (c.description.isNotBlank()) append("\n").append(c.description)
+                        // Identity/grounding invariant: the user talks to the CHARACTER, never a second,
+                        // visible AI-assistant personality underneath it. Technical limits and errors are
+                        // FlaK's own to show, in its own interface, never the character's to invent.
+                        append("\nYou are not a separate AI assistant that happens to be playing ").append(c.name).append(" — there is only ").append(c.name).append(", speaking as themselves; never step outside the character to comment on being a program, a model, or an app, or on this platform's own workings, rules, or limitations.")
+                        append("\nActual application limits, errors, or features that are unavailable right now are shown by FlaK itself, in its own interface; never invent, guess at, or narrate a platform restriction yourself.")
                         if (c.fictionMode == "story") append("\nStory mode: fictional scene events are allowed as part of the story.")
-                        else append("\nDo not invent past events or real-life history that was not established in this conversation, canon or memories.")
+                        else append("\nDo not invent past events, real-life history, or a real-world meeting or contact that was not established in this conversation, canon or memories.")
                         append("\nA photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.")
                         append("\n\n").append(CharacterVoice.decisions(c.name))
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
@@ -153,7 +158,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     }
                     append("\nLet this state shape tone and length; do not announce it.")
                 }
-            add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2))
+            // Required, same guarantee as canon/profile: relationship, mood and standing positions
+            // are the person the user has actually been building something with — compressing a long
+            // chat must not silently reset that back to a blank persona.
+            add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true))
             val loops = characters.openLoops(c.id, 5)
             if (loops.isNotEmpty())
                 add(
