@@ -198,4 +198,25 @@ class MigrationTest {
         db.execSQL("DELETE FROM Agent WHERE id='kirk'")
         db.query("SELECT COUNT(*) FROM AgentReference").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
     }
+
+    /**
+     * v13: Natural Photo Mode. An existing character (created before this setting existed) must come
+     * back with it ON — the migration only changes the compiler's own camera/gaze/style defaults, so
+     * there is nothing unsafe about defaulting existing characters to it, same as new ones.
+     */
+    @Test
+    fun migrateFrom12DefaultsExistingCharactersToNaturalPhotoOn() {
+        helper.createDatabase("m12", 12).apply {
+            execSQL(
+                "INSERT INTO Character(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,photoQuality,visualIdentity,quality,fictionMode,created,updated) " +
+                    "VALUES('mira','Міра','','',NULL,'','{}','APPEND',1,0,'','{}','','','MANUAL',0,'OFF','{}','OFF','{}','BALANCED','{}','{}','OFF',0,0)"
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m12", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT naturalPhoto FROM Character WHERE id='mira'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+        }
+    }
 }

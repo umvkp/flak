@@ -103,6 +103,7 @@ constructor(
                 .put("photoAutonomy", c.photoAutonomy)
                 .put("photoConfig", JSONObject(c.photoConfig.ifBlank { "{}" }))
                 .put("photoQuality", c.photoQuality)
+                .put("naturalPhoto", c.naturalPhoto)
                 .put("visualIdentity", JSONObject(c.visualIdentity.ifBlank { "{}" }))
                 .put("quality", JSONObject(c.quality.ifBlank { "{}" }))
                 .put("fictionMode", c.fictionMode)
@@ -142,6 +143,8 @@ constructor(
                 photoAutonomy = PhotoAutonomy.of(o.optString("photoAutonomy")).name,
                 photoConfig = o.optJSONObject("photoConfig")?.toString() ?: "{}",
                 photoQuality = o.optString("photoQuality", "BALANCED"),
+                // Absent in a file exported before this setting existed: default ON, same as a new character.
+                naturalPhoto = o.optBoolean("naturalPhoto", true),
                 visualIdentity = o.optJSONObject("visualIdentity")?.toString() ?: "{}",
                 quality = o.optJSONObject("quality")?.toString() ?: "{}",
                 fictionMode = o.optString("fictionMode", "realistic"),

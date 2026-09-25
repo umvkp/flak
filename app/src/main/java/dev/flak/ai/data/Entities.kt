@@ -80,6 +80,8 @@ data class Character(
     val photoAutonomy: String = PhotoAutonomy.OFF.name,
     val photoConfig: String = "{}",
     val photoQuality: String = "BALANCED",
+    /** Default photos read as an ordinary phone snapshot of the real moment, not a posed AI photoshoot. */
+    val naturalPhoto: Boolean = true,
     /** VisualIdentity JSON: face, body, hair, eyes, skin, features, default appearance, style. */
     val visualIdentity: String = "{}",
     /** Quality checks configuration JSON. */

@@ -479,7 +479,7 @@ interface LumaDao {
     fun images(): Flow<List<GeneratedImage>>
 }
 
-const val LATEST_VERSION = 12
+const val LATEST_VERSION = 13
 
 @Database(
     entities =
@@ -807,4 +807,18 @@ val MIGRATION_11_12 =
         }
     }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+/**
+ * v13: Natural Photo Mode — default Character photos read as an ordinary phone snapshot instead of
+ * a posed AI photoshoot (see [dev.flak.ai.domain.character.CharacterImagePromptCompiler]). Defaults
+ * to ON for every existing character too: it only changes camera/gaze/style defaults the compiler
+ * picks on its own, never identity, references, canon or the stored scene, so there is nothing
+ * unsafe about turning it on retroactively — a character can turn it back off in its settings.
+ */
+val MIGRATION_12_13 =
+    object : androidx.room.migration.Migration(12, 13) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `Character` ADD COLUMN `naturalPhoto` INTEGER NOT NULL DEFAULT 1")
+        }
+    }
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)

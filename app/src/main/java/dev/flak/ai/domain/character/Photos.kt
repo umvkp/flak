@@ -262,14 +262,30 @@ object CharacterImagePromptCompiler {
             "ACTIVITY" to listOf("rear phone camera, mid-action, hands busy with the task", "candid angle from the side while doing the activity", "close shot of hands and face during the activity"),
         )
 
+    /**
+     * Natural Photo Mode's own camera phrasing for the types that otherwise read as a composed
+     * portrait (SELFIE/PORTRAIT/FULL_BODY/OUTFIT) — the phone is wherever the subject would actually
+     * be holding it for whatever they are already doing, not a deliberately chosen flattering angle
+     * ("chest height, slight low angle", "off-center framing" read as photography decisions, not a
+     * cause). CANDID/ENVIRONMENT/MIRROR/ACTIVITY are already an incidental capture, so they are
+     * shared with the default mode unchanged.
+     */
+    private val naturalCameras =
+        mapOf(
+            "SELFIE" to listOf("phone held up in one hand, whatever framing that gives", "phone raised without carefully composing the shot", "phone held out to the side, ordinary arm's-length framing"),
+            "PORTRAIT" to listOf("phone held up at whatever distance felt natural, unremarkable framing", "quick phone shot, not carefully composed", "ordinary phone framing, nothing centred on purpose"),
+            "FULL_BODY" to listOf("phone held back to fit them in, ordinary framing", "quick full-length phone shot, not carefully composed", "phone at whatever distance fit the room"),
+            "OUTFIT" to listOf("phone held up to show the outfit, ordinary framing", "quick phone shot of the outfit, not carefully composed"),
+        )
+
     /** Least recently used camera variant for this type, so consecutive photos differ. */
-    fun camera(type: String, recent: List<CharacterPhoto>): String {
-        val options = cameras[type] ?: cameras.getValue("PORTRAIT")
+    fun camera(type: String, recent: List<CharacterPhoto>, natural: Boolean = false): String {
+        val options = (if (natural) naturalCameras[type] else null) ?: cameras[type] ?: cameras.getValue("PORTRAIT")
         val used = recent.filter { it.photoType == type }.take(3).map { it.camera }
         return options.firstOrNull { it !in used } ?: options[recent.size % options.size]
     }
 
-    fun gaze(type: String, state: StateSnapshot, recent: List<CharacterPhoto>): String {
+    fun gaze(type: String, state: StateSnapshot, recent: List<CharacterPhoto>, natural: Boolean = false): String {
         val direct = recent.take(3).count { it.gaze.startsWith("looking into") }
         return when {
             type in setOf("CANDID", "ENVIRONMENT", "ACTIVITY") -> "not looking at the camera, attention on what they are doing"
@@ -277,6 +293,10 @@ object CharacterImagePromptCompiler {
             state.mood.contains("thought") || state.mood.contains("задум") -> "looking slightly off-camera, thoughtful"
             direct >= 2 -> "glancing to the side rather than into the lens"
             type == "MIRROR" -> "looking at the phone screen in the reflection"
+            // Natural Photo Mode's own default: no unrequested reason to assume a posed, into-the-lens
+            // look — the previous unconditional "looking into the camera naturally" made every default
+            // photo read as a posed selfie even for an ordinary "show me where you are" request.
+            natural -> "gaze goes with whatever they're doing, not deliberately posed for the camera"
             else -> "looking into the camera naturally"
         }
     }
@@ -289,13 +309,18 @@ object CharacterImagePromptCompiler {
             else -> "natural, unposed body language"
         }
 
-    fun style(preset: String): String =
+    fun style(preset: String, natural: Boolean = false): String =
         when (preset) {
+            // An explicit style request always wins over Natural Photo Mode's own default below.
             "CINEMATIC" -> "cinematic photograph with deliberate lighting and color grading."
             "EDITORIAL" -> "editorial photograph, careful composition, natural skin texture."
             else ->
-                "Ordinary smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
-                    "realistic hair and fabric, correct anatomy and hands, believable weight and contact points, logical shadows. No beauty filter, no skin smoothing, no HDR look, no CGI look, no artificial bokeh, no posed model look."
+                if (natural)
+                    "Ordinary phone snapshot of a real moment, not a photoshoot: the camera just caught what was already there, whatever light the place actually has, no extra polish. " +
+                        "Skin, hair and fabric look like an actual camera recorded them at this distance — no invented fine detail, no beauty smoothing, no studio look, no posed model look, correct anatomy and hands."
+                else
+                    "Ordinary smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
+                        "realistic hair and fabric, correct anatomy and hands, believable weight and contact points, logical shadows. No beauty filter, no skin smoothing, no HDR look, no CGI look, no artificial bokeh, no posed model look."
         }
 
     /**
@@ -318,10 +343,16 @@ object CharacterImagePromptCompiler {
         lock: dev.flak.ai.domain.visual.AttributeLock? = null,
         fidelity: dev.flak.ai.domain.visual.FidelityMode = dev.flak.ai.domain.visual.FidelityMode.BALANCED,
         legend: String = "",
+        /**
+         * Natural Photo Mode (per-character setting, default ON): changes only the camera/gaze/style
+         * DEFAULTS this compiler picks on its own when nothing else specifies them — never identity,
+         * scene, continuity or an explicit user/lock request, all of which already win over it below.
+         */
+        natural: Boolean = false,
     ): Pair<String, Map<String, String>> {
         // A framing the user or the reference asked for replaces the rotating camera variants.
-        val camera = lock?.framing?.takeIf { it.isNotBlank() }?.let { "phone photo, $it" } ?: camera(request.type, recent)
-        val gaze = gaze(request.type, state, recent)
+        val camera = lock?.framing?.takeIf { it.isNotBlank() }?.let { "phone photo, $it" } ?: camera(request.type, recent, natural)
+        val gaze = gaze(request.type, state, recent, natural)
         val action = request.scene.ifBlank { scene.action.ifBlank { "going about their day" } }
         val preset = styleOverride ?: identity.preferredStyle
         // Priority: identity → visual canon → requested scene → continuity → state → action/pose → camera → style.
@@ -364,7 +395,7 @@ object CharacterImagePromptCompiler {
                 if (scene.lighting.isNotBlank()) append("Light: ").append(scene.lighting).append(". ") else append("Light: whatever light the place naturally has. ")
                 if (scene.time.isNotBlank()) append("Time: ").append(scene.time).append(". ")
                 if (customVisual.isNotBlank()) append(customVisual.trim()).append(" ")
-                append(style(preset))
+                append(style(preset, natural))
                 if (lock != null && lock.avoid.isNotEmpty()) append(" Do not show: ").append(lock.avoid.joinToString(", ")).append('.')
                 when (fidelity) {
                     dev.flak.ai.domain.visual.FidelityMode.STRICT -> append(" Follow this description and the reference images literally: keep the stated clothing, place, light, props and framing; add nothing that was not asked for.")
@@ -762,6 +793,7 @@ constructor(
                 lock = lock,
                 fidelity = context.fidelity,
                 legend = legend,
+                natural = character.naturalPhoto,
             )
         // Edit: the previous shot is the image being changed, so it goes first. Otherwise it is a
         // trailing scene hint after the identity references.

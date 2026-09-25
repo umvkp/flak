@@ -890,6 +890,15 @@ private fun PhotoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             }
         }
         item { SectionLabel("Якість", Modifier.padding(0.dp)) }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Природні фото")
+                    Text("Фото виглядають як звичайні реальні знімки, а не постановочна AI-фотосесія.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(c.naturalPhoto, { update(c.copy(naturalPhoto = it)) })
+            }
+        }
         item { Chips(listOf("FAST" to "Швидко", "BALANCED" to "Збалансовано", "HIGH" to "Висока", "MAX" to "Максимум"), c.photoQuality) { update(c.copy(photoQuality = it)) } }
         item { SectionLabel("Історія фото", Modifier.padding(0.dp)) }
         if (photos.isEmpty()) item { Text("Фото ще не було", color = MaterialTheme.colorScheme.onSurfaceVariant) }

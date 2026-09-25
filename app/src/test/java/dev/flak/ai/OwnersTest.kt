@@ -123,6 +123,7 @@ class OwnersTest {
         val imported = owners.importCharacter(json)
         assertEquals("canon a", imported.canon)
         assertEquals("or|google/gemini-3.8-flash", imported.textModel)
+        assertTrue("Natural Photo Mode round-trips through export/import", imported.naturalPhoto)
         assertTrue(memory.active("CHARACTER", imported.id).isEmpty())
 
         val withMemory = owners.importCharacter(owners.exportCharacter("a", includeMemory = true))

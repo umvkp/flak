@@ -166,6 +166,92 @@ class CharacterEngineTest {
     }
 
     @Test
+    fun newCharactersDefaultToNaturalPhotoModeOn() {
+        assertTrue(Character(name = "A").naturalPhoto)
+    }
+
+    /**
+     * DEVICE FAIL: "Покажи мені де ти зараз" (an ordinary, unstyled request) produced a posed-looking
+     * selfie — direct gaze, "chest height, slight low angle" framing, a wall of realism buzzwords —
+     * none of which the user asked for. Root cause: [CharacterImagePromptCompiler.gaze]'s default
+     * branch always returned "looking into the camera naturally" and [CharacterImagePromptCompiler
+     * .camera]'s SELFIE list always included a deliberately composed low-angle option, regardless of
+     * whether anything called for it. Natural Photo Mode (natural = true) changes only these
+     * unrequested defaults — the established scene (clothing/location/action) still drives the photo.
+     */
+    @Test
+    fun naturalPhotoModeAvoidsForcedDirectGazeAndPosedFramingByDefault() {
+        val identity = VisualIdentity(face = "oval face, freckles", hair = "long dark hair")
+        val scene = VisualScene(clothing = "pajamas", location = "bedroom", action = "lying in bed, just woke up")
+        val req = PhotoRequest("SELFIE", "show where they are", "", null, null, true)
+        val (prompt, chosen) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", natural = true)
+        assertNotEquals("looking into the camera naturally", chosen["gaze"])
+        assertFalse("no unrequested composed low-angle framing", prompt.contains("slight low angle"))
+        assertFalse("no wall of realism buzzwords", prompt.contains("no artificial bokeh"))
+        assertTrue("not a photoshoot", prompt.contains("not a photoshoot"))
+        // The scene the chat already established still drives the photo — natural mode changes
+        // camera/gaze/style defaults only, never the content of the shot.
+        assertTrue(prompt.contains("lying in bed"))
+        assertTrue(prompt.contains("bedroom"))
+        assertTrue(prompt.contains("pajamas"))
+    }
+
+    @Test
+    fun naturalPhotoOffKeepsThePreviousDefaultBehaviorUnchanged() {
+        val identity = VisualIdentity()
+        val scene = VisualScene(action = "making coffee")
+        val req = PhotoRequest("SELFIE", "", "", null, null, true)
+        val (prompt, chosen) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", natural = false)
+        assertEquals("looking into the camera naturally", chosen["gaze"])
+        assertTrue(prompt.contains("no artificial bokeh"))
+    }
+
+    @Test
+    fun naturalPhotoModeKeepsContinuationOfThePreviousShotAndTheEstablishedScene() {
+        val identity = VisualIdentity()
+        val scene = VisualScene(location = "kitchen", clothing = "green sweater", action = "making coffee")
+        val req = PhotoRequest("SELFIE", "", "", null, null, true)
+        val (prompt, _) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", continuingShot = true, natural = true)
+        assertTrue(prompt.contains("Same moment and place as the previous photo"))
+        assertTrue(prompt.contains("kitchen"))
+        assertTrue(prompt.contains("green sweater"))
+    }
+
+    @Test
+    fun explicitCameraAndStyleRequestsWinOverNaturalPhotoDefaults() {
+        val identity = VisualIdentity()
+        val scene = VisualScene(location = "kitchen", action = "making coffee")
+        val req = PhotoRequest("SELFIE", "", "", null, null, true)
+        val lock = dev.flak.ai.domain.visual.AttributeLock(framing = "close-up portrait, direct gaze")
+        val (prompt, chosen) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", lock = lock, styleOverride = "CINEMATIC", natural = true)
+        assertTrue(chosen.getValue("camera").contains("close-up portrait, direct gaze"))
+        assertTrue(prompt.contains("cinematic photograph"))
+    }
+
+    @Test
+    fun naturalPhotoModeNeverWeakensIdentityWording() {
+        val identity = VisualIdentity()
+        val scene = VisualScene()
+        val req = PhotoRequest("SELFIE", "", "", null, null, true)
+        val (prompt, _) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", hasReferences = true, natural = true)
+        assertTrue(prompt.contains("exactly the person in the face reference images"))
+        assertTrue(prompt.contains("Do not replace them with a different or generic person"))
+    }
+
+    /** The compiler is a stateless object — a character with the setting OFF right before/after one with it ON must not affect that other character's result. */
+    @Test
+    fun naturalPhotoSettingNeverLeaksBetweenCharacters() {
+        val identity = VisualIdentity()
+        val scene = VisualScene()
+        val req = PhotoRequest("SELFIE", "", "", null, null, true)
+        val (_, naturalChosen) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", natural = true)
+        val (_, defaultChosen) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", natural = false)
+        assertNotEquals(naturalChosen["gaze"], defaultChosen["gaze"])
+        val (_, naturalAgain) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", natural = true)
+        assertEquals(naturalChosen["gaze"], naturalAgain["gaze"])
+    }
+
+    @Test
     fun referencesAreChosenByRoleAndLimited() {
         val refs =
             listOf("PRIMARY", "FACE", "BODY", "HAIR", "OUTFIT", "STYLE").mapIndexed { i, r ->
