@@ -738,6 +738,13 @@ constructor(
                             require(call.name in tools.map { it.name }) { "Tool is not enabled: ${call.name}" }
                             if (imageRefused && (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"))
                                 "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
+                            // Deterministic guarantee, independent of the model's own judgement: an explicit
+                            // "не роби фото" / "без фото" / "no photo" in THIS turn's own latest message must
+                            // result in ZERO provider call, even if the model decided to call the tool anyway
+                            // (e.g. a stale/planned action from earlier in its own reasoning). Checked here, at
+                            // the actual execution boundary, not only at the router (dev.18 device fail).
+                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.negatesPhoto(lastUserText))
+                                "Tool failed: the user's latest message explicitly asked not to take/send a photo. No image was generated. Do not call an image tool again in this turn; acknowledge in your own words instead."
                             else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
                                 // One execution state in place: this message shows "Створюю зображення…".
                                 val imageTarget = runCatching { models.image(scopeNow) }.getOrNull()

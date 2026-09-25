@@ -276,6 +276,112 @@ class CharacterSuiteTest {
     }
 
     /**
+     * DEVICE FAIL (dev.18): "Не роби фото" made FlaK show "Генерую зображення…" and actually invoke
+     * the image provider, which completed and delivered a real image. Root cause: the router's
+     * positive photo-keyword rules had no notion of negation (see VisualRouterTest). This test proves
+     * the actual execution boundary, not just the routed text intent: even when the model itself
+     * still decides to call generate_character_image (simulated here — e.g. a stale plan from its
+     * own reasoning), the negation in the user's latest message must result in ZERO HTTP request to
+     * the image endpoint.
+     */
+    @Test
+    fun anExplicitPhotoNegationResultsInZeroImageProviderCallsEvenIfTheModelCallsTheTool() {
+        var imageCalls = 0
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imageCalls++
+                    MockResponse().setResponseCode(500)
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Добре, не буду.")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","purpose":"character decided to show","outfit":"casual","location":"home","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "negated", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("negated")!!).also { dao.save(it) }
+        }
+        chat(c, "Не роби фото")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals(0, imageCalls)
+        assertEquals("[]", answer.images)
+    }
+
+    /**
+     * DEVICE FAIL (dev.17): during an active Character photo generation, the composer showed the
+     * normal Send arrow instead of the active STOP square, so the user could not cancel it — unlike
+     * text generation, where STOP correctly appears (confirmed device pass).
+     *
+     * Investigation: [ChatEngine.active] (the single source `ChatViewModel.state`'s `running` reads
+     * for the composer's Send/Stop morph) is derived ONLY from the `jobs` registry that
+     * [ChatEngine.register] populates BEFORE `job.start()` and clears only in the job's own
+     * `invokeOnCompletion`. A Character photo request — whether router-direct or a model tool call —
+     * runs inside the SAME `run()`/`jobId` as any other turn from the SAME `engine.generate()` call;
+     * there is no separate, unregistered image job path. This test proves that end to end: while the
+     * mocked `/images` response is deliberately held back (simulating an in-flight provider call),
+     * the conversation must already be "active" — exactly the condition the composer's STOP button
+     * is keyed on.
+     */
+    @Test
+    fun theConversationStaysActiveForTheComposersStopButtonWhileACharacterPhotoIsInFlight() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        serve { r, _ ->
+            if (r.path!!.contains("/images")) {
+                release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", java.util.Base64.getEncoder().encodeToString(png())))).toString())
+            } else sse("Ось!")
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "stopcheck", name = "Yulia", memoryMode = "OFF"))
+            Conversation.character(characters.character("stopcheck")!!).also { dao.save(it) }
+        }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "скинь фото"))
+            val job = engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!
+            withTimeout(5_000) { while (c.id !in engine.active.value) kotlinx.coroutines.delay(10) }
+            assertTrue("the conversation must be active (composer STOP visible) while the image request is in flight", c.id in engine.active.value)
+            release.countDown()
+            withTimeout(15_000) {
+                job.join()
+                engine.background.first { it == 0 }
+            }
+        }
+        assertFalse("must return to Send once the turn finished", c.id in engine.active.value)
+    }
+
+    /** Same invariant, for the OTHER image path: the model deciding on its own to call the tool (autonomy NATURAL), not a router-direct route. */
+    @Test
+    fun theConversationStaysActiveWhileAModelInitiatedPhotoToolCallIsInFlight() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                    MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", java.util.Base64.getEncoder().encodeToString(png())))).toString())
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Ось!")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","purpose":"character decided to show","outfit":"casual","location":"home","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "stopcheck2", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("stopcheck2")!!).also { dao.save(it) }
+        }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "як пройшов твій день?"))
+            val job = engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!
+            withTimeout(5_000) { while (c.id !in engine.active.value) kotlinx.coroutines.delay(10) }
+            assertTrue("active while the model-initiated image tool call is in flight", c.id in engine.active.value)
+            release.countDown()
+            withTimeout(15_000) {
+                job.join()
+                engine.background.first { it == 0 }
+            }
+        }
+        assertFalse(c.id in engine.active.value)
+    }
+
+    /**
      * DEVICE FAIL (dev.17): character established the immediate scene in dialogue (kitchen,
      * favorite shirt, eating toast); the actual generated photo was unrelated (street, green
      * sweater, shopping bags). Root cause: a bare photo ask like "Фото дай" always routes DIRECT

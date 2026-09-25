@@ -197,5 +197,12 @@ class MultimodalPayloadTest {
         val system = body.getJSONArray("messages").getJSONObject(0).getString("content")
         assertTrue(system.contains("reference photos of Юля"))
         assertTrue("instructions stay text, references stay images", system.contains("Зберігай зовнішність персонажа") && !system.contains("base64"))
+        // DEVICE FAIL (dev.18): a model resent these images every turn treated incidental content in
+        // them (a prop held in the photo) as an ongoing fact and kept bringing it up unprompted. The
+        // instruction must draw the identity-only boundary, not just say "use for appearance".
+        assertTrue(
+            "the instruction must forbid treating reference-photo content as a current scene/fact",
+            system.contains("not a scene from this conversation") && system.contains("something happening now"),
+        )
     }
 }

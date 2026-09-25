@@ -211,4 +211,36 @@ class VisualRouterTest {
         assertEquals("image/png|/b.png", ImageReferentResolver.resolve("зроби ще як другий", "image/png|/a.png", batch))
         assertEquals("image/png|/a.png", ImageReferentResolver.resolve("зроби ще", "image/png|/a.png", batch))
     }
+
+    /**
+     * DEVICE FAIL (dev.18): "Не роби фото" was routed exactly like "Фото дай" (visualNoun/
+     * characterPhotoNoun match "фот" with no notion of negation at all) — a real image
+     * GenerationJob/provider call was made, with the photo even coming out semantically shaped by
+     * the negation ("stop" hand gesture). Root cause: the router's positive keyword rules have no
+     * negation awareness. Fixed with a deterministic negation check ([MultimodalIntentRouter.negatesPhoto])
+     * that wins over every positive rule; re-checked again at the actual tool-execution boundary in
+     * ChatEngine so a model that ignores the negation still cannot make a real provider call.
+     */
+    @Test
+    fun explicitNegativePhotoInstructionsNeverRouteToImageGeneration() {
+        listOf("Не роби фото", "не треба фото", "не генеруй фото", "без фото", "ні, фото не треба", "no photo please", "don't take a photo").forEach {
+            assertEquals(it, ImageIntent.TEXT_RESPONSE, intent(it, character))
+            assertFalse(it, direct(it, character))
+        }
+        // Same in a plain (non-character) chat and under forced image mode — the invariant is unconditional.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("не роби фото", main))
+        assertFalse(MultimodalIntentRouter.route("не роби фото", character.copy(forceImage = true)).intent.isImage)
+        // An active image / continuation context must not override an explicit negation either.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("не треба більше фото", characterAfterPhoto))
+    }
+
+    @Test
+    fun positivePhotoRequestsStillRouteNormallyAlongsideNegation() {
+        // The negation check must not become a blanket ban on the word "фото": genuine positive asks
+        // (dev.17/dev.18's own "Фото дай" / "покажи фото" repros) still work exactly as before.
+        listOf("зроби фото", "фото дай", "покажи фото").forEach {
+            assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, character))
+            assertTrue(it, direct(it, character))
+        }
+    }
 }

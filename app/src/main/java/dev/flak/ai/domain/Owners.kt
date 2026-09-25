@@ -42,7 +42,13 @@ constructor(
                 copyMedia(r.path)?.let { characters.save(r.copy(id = uid(), characterId = copy.id, path = it)) }
             }
             if (full) {
-                characters.state(id)?.let { characters.save(it.copy(characterId = copy.id)) }
+                // Mood/relationship carry over ("full copy WITH MEMORY" is the whole point), but the
+                // visual scene (where they physically are, what they're wearing/holding right now) is
+                // a momentary fact about the SOURCE character's own conversations, never the new,
+                // independent character's identity or memory — DEVICE FAIL (dev.18): a duplicated
+                // character started out already "in" the source's kitchen/bread scene and kept
+                // returning to it. Canonical identity != episodic memory != active scene.
+                characters.state(id)?.let { characters.save(it.copy(characterId = copy.id, visualScene = "{}")) }
                 memory.memories("CHARACTER", id).first().forEach { memory.save(it.copy(id = uid(), ownerId = copy.id, sourceConversationId = null, sourceMessageId = null)) }
                 characters.openLoops(id, 1000).forEach { characters.save(it.copy(id = uid(), characterId = copy.id, conversationId = null)) }
             }

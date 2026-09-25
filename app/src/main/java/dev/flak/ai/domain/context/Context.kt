@@ -524,7 +524,13 @@ constructor(
                 parts +=
                     ContextPart(
                         PartKind.CHARACTER_REFERENCES,
-                        "The first ${encoded.size} image(s) in the latest user message are reference photos of ${scope.character.name} from the character profile, added by the app (not sent by the user). Use them for ${scope.character.name}'s appearance.",
+                        // DEVICE FAIL (dev.18): with these images resent on every turn, a model that
+                        // was only told to "use them for appearance" treated incidental content in
+                        // them (a prop held in the photo) as an ongoing fact and kept bringing it up
+                        // unprompted, turns later, in conversation with nothing to do with it.
+                        // Identity reference != episodic memory != current scene: these establish only
+                        // the stable visual identity, never a scene, activity or fact about right now.
+                        "The first ${encoded.size} image(s) in the latest user message are reference photos of ${scope.character.name} from the character profile, added by the app (not sent by the user) — they establish only ${scope.character.name}'s stable visual identity (face, body, general look), not a scene from this conversation. Do not treat any object, food, drink, prop, clothing, pose, activity or background shown in them as something happening now, as a current fact, or as a topic to bring up on your own — mention such details only if the user explicitly asks about that reference photo.",
                         0,
                         required = true,
                         count = encoded.size,

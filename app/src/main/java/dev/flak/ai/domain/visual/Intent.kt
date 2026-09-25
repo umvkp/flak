@@ -99,6 +99,24 @@ object MultimodalIntentRouter {
             "$F(фот|світлин|знімок|знімк|картин|зображен|малюн|логотип|${B}лого${B}|ілюстрац|аватар|аватарк|постер|плакат|банер|іконк|селфі|селфі|портрет|шпалер|обкладинк|скетч|ескіз|рендер|візуалізац|мокап|стікер|" +
                 "${B}image|${B}picture|${B}photo|${B}pic${B}|${B}pics${B}|${B}logo|illustration|avatar|poster|banner|${B}icon|selfie|portrait|wallpaper|sketch|drawing|${B}render|mockup|artwork|sticker)"
         )
+
+    /**
+     * "Не роби фото" / "без фото" / "фото не треба" / "don't take a photo" — an explicit negative
+     * instruction naming the same photo/image words the positive paths above key on, in either word
+     * order (Ukrainian naturally puts the negation before OR after: "не треба фото" / "фото не
+     * треба"). Deterministic safety net (see [negatesPhoto]): a real photo/image keyword is
+     * unambiguous, but the router's other regexes have no notion of negation at all, so "не" +
+     * "фото" was routed exactly like "фото" alone. This must win over every positive rule below, and
+     * is also re-checked at the actual tool-execution boundary (ChatEngine) so a model that ignores
+     * the negation still cannot make a real provider call this turn. `\W+` (not `\s+`) between words
+     * so punctuation right after the negation word ("ні, фото...") does not block the match.
+     */
+    private const val NEG_WORD = "(${B}не${B}|${B}ні${B}|${B}без${B}|${B}not${B}|don.t|${B}no${B})"
+    private const val PHOTO_WORD = "(фот\\w*|селфі\\w*|селфи\\w*|знімо?к\\w*|photo\\w*|pics?${B}|selfie\\w*)"
+    private val negation = Regex("$F($NEG_WORD\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(\\S+\\W+){0,3}?$NEG_WORD)")
+
+    /** An explicit negative instruction about a photo/image ("не роби фото", "без фото", "no photo"). */
+    fun negatesPhoto(text: String) = negation.containsMatchIn(text)
     private val look = Regex("$F(як (це |він |вона |воно |вони |ти |все )?(виглядатиме|виглядатимуть|буде виглядати|виглядає|виглядаєш|виглядала б|виглядав би)|how (it|this|that|you|they) (would|will|might)? ?looks?|what (it|this|you) looks? like)")
     private val question = Regex("$F^\\s*(як|що|чому|навіщо|нащо|де|коли|скільки|чи|який|яка|яке|які|розкажи|поясни|опиши|порадь|підкажи|how|what|why|where|when|which|who|explain|tell me|describe|is|are|can you explain|should)${B}")
     private val howTo = Regex("$F(як (зробити|створити|намалювати|згенерувати|сфотографувати|зробиш|правильно)|how (to|do i|do you|can i|should)|що таке|what is|what's a|tips for|поради)")
@@ -224,6 +242,10 @@ object MultimodalIntentRouter {
 
     fun route(text: String, ctx: RouterContext): RoutedIntent {
         val t = text.trim()
+        // Deterministic safety net, checked before any positive rule: an explicit negative photo/
+        // image instruction must never route direct into image generation, and must never be left to
+        // an ambiguous confidence score the text model could override either way (see negatesPhoto).
+        if (negatesPhoto(t)) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "explicit negative photo/image instruction")
         val style = style(t)
         val n = count(t)
         val character = ctx.type == ConversationType.CHARACTER

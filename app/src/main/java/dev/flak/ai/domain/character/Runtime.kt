@@ -222,14 +222,22 @@ constructor(
                 characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary))
             }
             val character = characters.character(ownerId)
-            // Scene facts ("I'm drinking coffee by the window") become structured scene state,
-            // so a later "send a selfie" matches the conversation without repeating it.
             val start = out.indexOf('{')
             val sceneJson = if (start >= 0) runCatching { JSONObject(out.substring(start, out.lastIndexOf('}') + 1)).optJSONObject("scene") }.getOrNull() else null
-            if (character != null && sceneJson != null) {
-                val update = VisualScene.from(sceneJson)
-                if (!update.isEmpty) photos.saveScene(character, conversation.id, photos.scene(character, conversation.id).apply(update).copy(updated = now))
-            }
+            // Scene facts ("I'm drinking coffee by the window") become structured scene state, so a
+            // later "send a selfie" matches the conversation without repeating it. This REPLACES the
+            // stored scene with what THIS extraction found in the recent exchange — it never merges
+            // onto the old one. The prompt above asks for "empty strings otherwise", i.e. the model
+            // already re-describes the CURRENT scene from the last ~10 messages on every call; merging
+            // (keeping an old field whenever the fresh one is blank) would let one incidental detail
+            // (a prop mentioned once) survive forever, "refreshed" indefinitely merely because
+            // extraction keeps running — a real DEVICE FAIL (dev.18): an incidental prop kept
+            // resurfacing across many unrelated turns long after the conversation had moved on. When
+            // the recent exchange no longer supports a field, this must actually clear it, not quietly
+            // keep the old value — that is the decay this scene state needs, on the same "last ~10
+            // messages" cadence extraction already runs on. Photo-to-photo continuity within one
+            // actual shoot is a separate mechanism (VisualScene.next(), called at generation time).
+            if (character != null && sceneJson != null) photos.saveScene(character, conversation.id, VisualScene.from(sceneJson).copy(updated = now))
             val state = characters.state(ownerId)
             if (state != null && character != null) {
                 val snap = state.snapshot().nudge(StateDelta.parse(parsed.state)).let { it.copy(stances = StanceBook.merge(it.stances, parsed.stances, now)) }
