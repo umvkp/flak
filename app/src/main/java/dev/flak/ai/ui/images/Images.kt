@@ -108,7 +108,7 @@ constructor(
                     withContext(Dispatchers.IO) {
                         val mime = context.contentResolver.getType(uri) ?: "image/png"
                         require(mime.startsWith("image/")) { "Референсом може бути лише зображення" }
-                        val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBounded(20 * 1024 * 1024) }
+                        val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) }
                         val file = File(context.filesDir, "media/${uid()}.${mime.substringAfter('/')}").apply {
                             parentFile!!.mkdirs()
                             writeBytes(bytes)

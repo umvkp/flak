@@ -332,6 +332,12 @@ private fun Shell(shell: ShellViewModel) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // Leaving a screen always hides the keyboard.
     LaunchedEffect(route) { focusManager.clearFocus() }
+    // DEVICE FAIL (dev.15): opening the drawer with the composer focused left Gboard up, covering
+    // the drawer. Keyed on drawer.isOpen (not the button click) so this also covers the swipe-to-open
+    // gesture, not just the hamburger tap — same clearFocus() the tap-outside/route-change paths
+    // above already use to hide the keyboard, so closing the drawer leaves the composer free to
+    // refocus and reopen the keyboard normally, same as before this fix.
+    LaunchedEffect(drawer.isOpen) { if (drawer.isOpen) focusManager.clearFocus() }
     val mainContent: @Composable () -> Unit = {
         // A tap on empty space (not consumed by a control) dismisses the keyboard, as in Gemini.
         Box(Modifier.pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }) {

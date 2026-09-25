@@ -5,6 +5,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.AgentReference
 import dev.flak.ai.data.AgentReferenceDao
 import dev.flak.ai.data.uid
+import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.OfficeDocumentParser
 import java.io.File
 import javax.inject.Inject
@@ -88,7 +89,7 @@ constructor(
     private fun dir() = File(context.filesDir, "media").apply { mkdirs() }
 
     companion object {
-        const val MAX_BYTES = 20 * 1024 * 1024
+        const val MAX_BYTES = MAX_ATTACHMENT_FILE_BYTES
         val TEXT_EXTENSIONS = setOf("txt", "md", "markdown")
         val DOCUMENT_TYPES = setOf("text/plain", "text/markdown", "application/pdf")
         /** Upper bound of reference text given to the model per turn, same shape as the Character equivalent. */

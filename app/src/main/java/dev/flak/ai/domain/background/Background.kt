@@ -208,11 +208,16 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    fun cancelIntent(context: Context, conversationId: String): PendingIntent =
+    /**
+     * "Скасувати" on the shared ongoing notification must stop every job it currently represents
+     * ("Завдань: N"), not just one — a single button for an aggregate summary that only cancelled the
+     * first job left the rest running and looked like Cancel had silently failed.
+     */
+    fun cancelIntent(context: Context, conversationIds: List<String>): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            conversationId.hashCode(),
-            Intent(context, GenerationActionReceiver::class.java).setAction(GenerationActionReceiver.ACTION_CANCEL).putExtra(EXTRA_CONVERSATION, conversationId),
+            conversationIds.joinToString(",").hashCode(),
+            Intent(context, GenerationActionReceiver::class.java).setAction(GenerationActionReceiver.ACTION_CANCEL).putExtra(EXTRA_CONVERSATION, conversationIds.joinToString(",")),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -242,7 +247,7 @@ object Notifications {
             .apply {
                 if (first != null) {
                     setContentIntent(openChat(context, first.conversationId, "", first.conversationId.hashCode()))
-                    addAction(0, "Скасувати", cancelIntent(context, first.conversationId))
+                    addAction(0, "Скасувати", cancelIntent(context, jobs.map { it.conversationId }.distinct()))
                 }
             }
             .build()
@@ -414,9 +419,13 @@ class GenerationService : Service() {
 class GenerationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_CANCEL) return
-        val conversationId = intent.getStringExtra(Notifications.EXTRA_CONVERSATION) ?: return
-        JobLog.event("CANCEL_FROM_NOTIFICATION", detail = "conversation=$conversationId")
-        EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java).engine().cancel(conversationId)
+        val conversationIds = intent.getStringExtra(Notifications.EXTRA_CONVERSATION)?.split(",")?.filter { it.isNotBlank() } ?: return
+        val engine = EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java).engine()
+        // One tap on the shared notification cancels every job it currently represents, not just one.
+        conversationIds.forEach { id ->
+            JobLog.event("CANCEL_FROM_NOTIFICATION", detail = "conversation=$id")
+            engine.cancel(id)
+        }
     }
 
     companion object {

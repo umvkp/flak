@@ -156,6 +156,9 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                                 if (PhotoAutonomy.of(c.photoAutonomy) != PhotoAutonomy.OFF) Badge("📷")
                             }
                         }
+                        // A direct, visible action per character — starting a chat must not require
+                        // opening the overflow menu or going through the character's own editor first.
+                        IconButton({ start(c.id) }) { Icon(Icons.Outlined.ChatBubbleOutline, "Почати чат із ${c.name}") }
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з персонажем") }
                             DropdownMenu(menu, { menu = false }) {

@@ -244,7 +244,10 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
         }
         status.active -> {
             Progress(r, vm)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Scrollable: three buttons at once can overflow a narrow chat bubble on a phone, which
+            // would silently push "Додати вказівку" (or "Скасувати") past the edge instead of just
+            // wrapping — it must stay reachable while research is running, not merely present in the tree.
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ vm.pause(r.id) }) { Text("Пауза") }
                 TextButton({ instruction = true }) { Text("Додати вказівку") }
                 TextButton({ vm.cancel(r.id) }) { Text("Скасувати") }

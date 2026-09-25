@@ -141,6 +141,34 @@ class VisualRouterTest {
         assertEquals(ImageIntent.CHARACTER_PHOTO, intent("Юля фото", characterAfterPhoto))
     }
 
+    /**
+     * DEVICE FAIL (dev.15): "Кохання моє а скинь селфі" → photo generated → "Так кохана це не ти"
+     * (rejection) → "Та давай скидай" fell to the text model, which denied having any way to send a
+     * photo despite having just generated one. The rejection alone stays text (the character may
+     * want to respond first); the short follow-up after it must regenerate; an explicit "перероби"
+     * regenerates immediately; and none of this may fire without an active character photo, or for
+     * the same ambiguous words in an unrelated conversation.
+     */
+    @Test
+    fun rejectedCharacterPhotoRegeneratesOnTheNextShortFollowUp() {
+        // The rejection statement by itself is not a request — the character may reply in text first.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("Так кохана це не ти", characterAfterPhoto))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("не схожа зовсім", characterAfterPhoto))
+        val pending = characterAfterPhoto.copy(pendingImageCorrection = true)
+        listOf("Та давай скидай", "давай", "скидай", "ще раз", "спробуй ще").forEach {
+            assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, pending))
+            assertTrue(it, direct(it, pending))
+        }
+        // An explicit ask to redo regenerates immediately, without needing the pending-correction state.
+        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("перероби", characterAfterPhoto))
+        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("зроби нормально", characterAfterPhoto))
+        // No active character photo: the same words are never hijacked.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("давай", character.copy(pendingImageCorrection = true)))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("перероби", character))
+        // A longer, unrelated sentence starting with "давай" (no pending correction match) stays text.
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("давай підемо в кіно", pending))
+    }
+
     @Test
     fun rawIsAStyleNotASubject() {
         val r = MultimodalIntentRouter.route("зроби RAW фото", character)

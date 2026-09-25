@@ -131,9 +131,13 @@ object FailurePresenter {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
-            e.kind == ErrorKind.EmptyResponse -> FailureCategory.EMPTY_RESPONSE
             dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } -> FailureCategory.REFERENCE_NOT_SUPPORTED
+            // Checked before the EmptyResponse kind below: a turn that ended with no text/image/tool
+            // call (device evidence: Gemini finishReason=content_filter: PROHIBITED_CONTENT) is always
+            // stamped ErrorKind.EmptyResponse regardless of why — but when the reason is actually a
+            // safety/content-policy stop, that is what must be shown, never a generic "empty response".
             isContentBlock(e) -> FailureCategory.CONTENT_BLOCKED
+            e.kind == ErrorKind.EmptyResponse -> FailureCategory.EMPTY_RESPONSE
             unsupportedParameter.containsMatchIn(raw) -> FailureCategory.UNSUPPORTED_PARAMETER
             noProvider.containsMatchIn(raw) -> FailureCategory.NO_COMPATIBLE_PROVIDER
             raw.contains("UnknownHostException") || raw.contains("Unable to resolve host", true) || raw.contains("No address associated", true) -> FailureCategory.DNS

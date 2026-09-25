@@ -731,23 +731,29 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
         AlertDialog(
             onDismissRequest = { details = false },
             title = { Text(view.title) },
+            // DEVICE FAIL (dev.15): AlertDialog's text slot does not scroll on its own — a long
+            // Gemini/OpenRouter technical payload (view.technical) was clipped, unreadable past
+            // whatever fit in the dialog's own height. Scrollable here so the whole thing is always
+            // reachable while Close stays pinned outside this column (AlertDialog's own layout).
             text = {
-                SelectionContainer {
-                    Text(
-                        listOfNotNull(
-                            "Операція: ${view.operation.label}",
-                            // The gateway only carried the request; the provider behind it decided.
-                            view.gateway.takeIf { it.isNotBlank() && view.downstream.isNotBlank() }?.let { "Gateway: $it" },
-                            if (view.downstream.isNotBlank()) "Provider: ${view.downstream}" else view.provider.takeIf { it.isNotBlank() }?.let { "Провайдер: $it" },
-                            view.reason.takeIf { it.isNotBlank() }?.let { "Reason: $it" },
-                            view.host.takeIf { it.isNotBlank() }?.let { "Host: $it" },
-                            "Тип помилки: ${view.typeLabel}",
-                            view.status?.let { "HTTP: $it" },
-                            view.requestId.takeIf { it.isNotBlank() }?.let { "Request ID: $it" },
-                            view.technical.takeIf { it.isNotBlank() }?.let { "Технічне повідомлення:\n${it.take(3000)}" },
-                        ).joinToString("\n"),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SelectionContainer {
+                        Text(
+                            listOfNotNull(
+                                "Операція: ${view.operation.label}",
+                                // The gateway only carried the request; the provider behind it decided.
+                                view.gateway.takeIf { it.isNotBlank() && view.downstream.isNotBlank() }?.let { "Gateway: $it" },
+                                if (view.downstream.isNotBlank()) "Provider: ${view.downstream}" else view.provider.takeIf { it.isNotBlank() }?.let { "Провайдер: $it" },
+                                view.reason.takeIf { it.isNotBlank() }?.let { "Reason: $it" },
+                                view.host.takeIf { it.isNotBlank() }?.let { "Host: $it" },
+                                "Тип помилки: ${view.typeLabel}",
+                                view.status?.let { "HTTP: $it" },
+                                view.requestId.takeIf { it.isNotBlank() }?.let { "Request ID: $it" },
+                                view.technical.takeIf { it.isNotBlank() }?.let { "Технічне повідомлення:\n${it.take(3000)}" },
+                            ).joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             },
             confirmButton = { TextButton({ details = false }) { Text("Закрити") } },

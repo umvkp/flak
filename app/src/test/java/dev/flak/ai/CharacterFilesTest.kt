@@ -92,7 +92,8 @@ class CharacterFilesTest {
         val unsupported = runCatching { store.add("C", "tool.exe", byteArrayOf(0x4D, 0x5A, 0, 1, 2), "application/octet-stream") }.exceptionOrNull()
         assertTrue(unsupported is CharacterReferenceStore.Rejected)
         assertEquals("Формат «exe» не підтримується. Додайте JPG, PNG, WEBP, TXT, MD або PDF.", unsupported!!.message)
-        val huge = runCatching { store.add("C", "big.txt", ByteArray(CharacterReferenceStore.MAX_BYTES + 1) { 'a'.code.toByte() }, "text/plain") }.exceptionOrNull()
+        // Size alone decides rejection; a zero-filled array is enough and stays fast even at 100 MB.
+        val huge = runCatching { store.add("C", "big.txt", ByteArray(CharacterReferenceStore.MAX_BYTES + 1), "text/plain") }.exceptionOrNull()
         assertTrue(huge!!.message!!.startsWith("Файл «big.txt» завеликий"))
         val gif = runCatching { store.add("C", "anim.gif", "GIF89a\u0001\u0000".toByteArray(), "image/gif") }.exceptionOrNull()
         assertEquals("Формат зображення «anim.gif» не підтримується. Додайте JPG, PNG або WEBP.", gif!!.message)

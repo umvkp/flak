@@ -287,12 +287,14 @@ constructor(
         jobDao.save(job)
         dev.flak.ai.domain.background.JobLog.event("JOB_RETRY", job.id, "attempt=${job.attempt}")
         runtime.begin(dev.flak.ai.domain.background.RunningJob(job.id, message.conversationId, GenerationJob.KIND_IMAGE, job.provider, job.model, job.status))
-        // The failed card turns into the loading state of the same message (no new message, no second card).
-        meta.remove("imageFailure")
-        meta.put("mode", "image").put("imageProvider", job.provider).put("imageModel", job.model)
-        dao.save(message.copy(status = GenerationState.ToolCall.name, meta = meta.toString(), diagnostics = ""))
         var cancelled = false
         return try {
+            // Moved inside try (was before it, same leak shape as the main run() path above): a
+            // failure here must still reach finally's finishJob(), or the job leaks from
+            // GenerationRuntime._running forever (stuck foreground notification/active count).
+            meta.remove("imageFailure")
+            meta.put("mode", "image").put("imageProvider", job.provider).put("imageModel", job.model)
+            dao.save(message.copy(status = GenerationState.ToolCall.name, meta = meta.toString(), diagnostics = ""))
             val text = models.text(scope)?.let { it.provider to it.model }
             dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", job.id, "image provider=${job.provider} model=${job.model}")
             val outcome =
@@ -454,14 +456,18 @@ constructor(
                         }
                     }
         }
-        persist()
-        jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id, kind = if (settings.forceImage) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, providerId = provider.id, provider = provider.name, model = model.id, state = JobState.QUEUED.name, status = "Готую запит…"))
         var firstToken = 0L
         var activeProvider = provider
         var activeModel = model
         var run: AgentRun? = null
         var scopeRef: ConversationScope? = null
         try {
+            // Moved inside try (was before it): a failure here (e.g. a Room write error) used to
+            // throw out of run() before this function's own try/finally could ever run finishJob(),
+            // permanently leaking the job from GenerationRuntime._running — the foreground
+            // notification/active-job count would then never go back down for that job.
+            persist()
+            jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id, kind = if (settings.forceImage) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, providerId = provider.id, provider = provider.name, model = model.id, state = JobState.QUEUED.name, status = "Готую запит…"))
             val scopeNow = resolver.resolve(conversationId)
             scopeRef = scopeNow
             // Multimodal routing: an obvious image request goes straight to the image pipeline

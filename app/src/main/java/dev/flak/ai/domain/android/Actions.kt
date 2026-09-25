@@ -20,6 +20,7 @@ import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.Preferences
 import dev.flak.ai.data.uid
+import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.ToolSpec
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.domain.context.ConversationScope
@@ -574,7 +575,7 @@ constructor(
                 resolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
                 ActionResult(ActionStatus.SUCCESS, "Image '$name' attached to the chat", JSONObject().put("name", name).put("mime", mime), listOf("$mime|${file.absolutePath}"))
             } else {
-                val bytes = resolver.openInputStream(uri)!!.use { it.readBounded(20 * 1024 * 1024) }
+                val bytes = resolver.openInputStream(uri)!!.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) }
                 val text = runCatching { dev.flak.ai.domain.OfficeDocumentParser(context).parse(name, bytes) }.getOrElse { e -> return@withContext ActionResult(ActionStatus.SUCCESS, "File '$name' picked but its text could not be extracted: ${e.message}", JSONObject().put("name", name).put("mime", mime)) }
                 if (text.isNullOrBlank()) ActionResult(ActionStatus.SUCCESS, "File '$name' picked but it has no readable text", JSONObject().put("name", name).put("mime", mime))
                 else ActionResult(ActionStatus.SUCCESS, "File '$name' read", JSONObject().put("name", name).put("mime", mime).put("text", text.take(20_000)).put("truncated", text.length > 20_000))

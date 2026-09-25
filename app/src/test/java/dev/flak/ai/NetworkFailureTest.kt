@@ -363,6 +363,28 @@ class NetworkFailureTest {
     }
 
     /**
+     * DEVICE FAIL (dev.15, Task 6): Gemini ended a turn with no content and
+     * finish_reason="content_filter: PROHIBITED_CONTENT" — a genuine safety block, not a silent
+     * empty reply — but FlaK showed the generic "Empty response" classification. The turn still
+     * ends Failed with kind EmptyResponse (unchanged, per BUG7 above: no text/image/tool call is
+     * always a failure), but its FailureCategory must be CONTENT_BLOCKED, never EMPTY_RESPONSE.
+     */
+    @Test
+    fun aSafetyBlockedEmptyTurnIsClassifiedAsContentBlockedNotEmptyResponse() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r -> TestServer.sse(Fixtures.finish("content_filter: PROHIBITED_CONTENT"), "[DONE]") }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "hi")) }
+        runBlocking { withTimeout(10_000) { engine.generate(c, provider, model, ChatSettings())!!.join() } }
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Failed", answer.status)
+        assertEquals("EmptyResponse", JSONObject(answer.meta).getJSONObject("error").getString("kind"))
+        assertEquals(FailureCategory.CONTENT_BLOCKED, present(answer).category)
+        assertNotEquals(FailureCategory.EMPTY_RESPONSE, present(answer).category)
+    }
+
+    /**
      * Device report (follow-up after dev.13): "Стоп викинув з додатку в чаті з агентом" (Stop threw
      * me out of the app in an agent chat). The chat()-cancellation race was fixed in dev.13, but
      * that only covers the plain streaming path; an agent's own tool call (here `generate_image`)

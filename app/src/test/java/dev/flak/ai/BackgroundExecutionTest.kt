@@ -273,6 +273,32 @@ class BackgroundExecutionTest {
         assertEquals("[]", answer(c).images)
     }
 
+    /**
+     * dev.15 DEVICE FAIL: with several jobs running at once, the shared ongoing notification's single
+     * "Скасувати" action targeted only `jobs.firstOrNull()`'s conversation — one tap cancelled one job
+     * while the notification kept reporting "Завдань: N-1", which looked like Cancel had failed. The
+     * action must now cancel every job the notification currently represents.
+     */
+    @Test
+    fun cancelFromTheSharedNotificationStopsEveryJobItRepresentsNotJustTheFirst() {
+        imageDelaySeconds = 30
+        val c1 = chat()
+        val c2 = chat()
+        val job1 = generate(c1, "намалюй кота")
+        val job2 = generate(c2, "намалюй собаку")
+        runBlocking { withTimeout(10_000) { while (TestServer.requests.count { it.path!!.contains("/images") } < 2) kotlinx.coroutines.delay(20) } }
+        val notification = Notifications.ongoing(app, runtime.running.value.values)
+        val intent = shadowOf(notification.actions.single().actionIntent).savedIntent
+        GenerationActionReceiver().onReceive(app, intent)
+        finish(job1)
+        finish(job2)
+        assertEquals("Cancelled", answer(c1).status)
+        assertEquals("Cancelled", answer(c2).status)
+        assertTrue(runtime.running.value.isEmpty())
+        assertTrue(c1.id !in engine.active.value)
+        assertTrue(c2.id !in engine.active.value)
+    }
+
     @Test
     fun afterProcessDeathAnUnfinishedJobBecomesInterruptedNotAnEndlessLoader() {
         val c = chat()

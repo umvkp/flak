@@ -209,6 +209,12 @@ constructor(
         val activeIsCharacter =
             scope is ConversationScope.CharacterChat &&
                 (ImageIntent.of(state?.lastIntent).isCharacter || before.lastOrNull { it.role == "assistant" && imagesOf(it).isNotEmpty() }?.let { m -> meta(m).optJSONObject("visual")?.optString("intent")?.let { ImageIntent.of(it).isCharacter } ?: true } == true)
+        // The user's immediately preceding turn said the active character photo was wrong ("це не
+        // ти", "не схожа") — remembered here (derived from history, no schema change) so this turn's
+        // short "давай"/"скидай" is understood as asking for another photo. Cleared the moment a
+        // newer photo replaces `active`, since activeIsCharacter/active then reflect the new one.
+        val lastUserBefore = before.lastOrNull { it.role == "user" }
+        val pendingCorrection = activeIsCharacter && lastUserBefore != null && MultimodalIntentRouter.rejectsLastPhoto(lastUserBefore.text)
         return RouterContext(
             type = scope.conversation.kind,
             characterName = (scope as? ConversationScope.CharacterChat)?.character?.name,
@@ -218,6 +224,7 @@ constructor(
             visualTopic = MultimodalIntentRouter.visualTopic(before.map { it.text }) || state?.context?.let { !VisualContext.parse(it).isEmpty } == true,
             attachedImages = user?.let { imagesOf(it).size } ?: 0,
             forceImage = force,
+            pendingImageCorrection = pendingCorrection,
         )
     }
 

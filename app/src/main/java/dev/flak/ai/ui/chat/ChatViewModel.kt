@@ -775,7 +775,7 @@ constructor(
         fun isClearCommand(text: String) = text.trim().lowercase() in setOf("/clear", "/очистити")
         val activeStates = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking")
 
-        const val MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+        const val MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_FILE_BYTES
 
         /** Images per user turn (they are sent in order as separate image parts). */
         const val MAX_IMAGES = 10

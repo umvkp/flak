@@ -7,6 +7,7 @@ import dev.flak.ai.data.ChatConfig
 import dev.flak.ai.data.CharacterReference
 import dev.flak.ai.data.ReferenceTag
 import dev.flak.ai.data.uid
+import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.OfficeDocumentParser
 import dev.flak.ai.network.ImageInput
 import java.io.File
@@ -121,7 +122,7 @@ constructor(
     private fun ext(mime: String) = when (mime) { "image/jpeg" -> "jpg"; "image/webp" -> "webp"; else -> "png" }
 
     companion object {
-        const val MAX_BYTES = 20 * 1024 * 1024
+        const val MAX_BYTES = MAX_ATTACHMENT_FILE_BYTES
         val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/webp")
         val TEXT_EXTENSIONS = setOf("txt", "md", "markdown")
         val DOCUMENT_TYPES = setOf("text/plain", "text/markdown", "application/pdf")

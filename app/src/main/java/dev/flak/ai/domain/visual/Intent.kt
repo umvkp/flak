@@ -42,6 +42,13 @@ data class RouterContext(
     val attachedImages: Int = 0,
     /** The user explicitly chose image mode for this message. */
     val forceImage: Boolean = false,
+    /**
+     * The user's PREVIOUS turn rejected the active character photo ("це не ти", "не схожа") and no
+     * new one has been generated since. Gates ambiguous one-word follow-ups ("давай", "скидай", "ще
+     * раз") to image regeneration — without this, the same words in ordinary conversation must stay
+     * with the text model.
+     */
+    val pendingImageCorrection: Boolean = false,
 )
 
 data class RoutedIntent(
@@ -84,7 +91,7 @@ object MultimodalIntentRouter {
     /** Portable word boundary: a letter/digit/underscore on exactly one side. */
     private const val B = "(?:(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_]))"
 
-    private val create = Regex("$F${B}(зроби|зробіть|зробиш|створи|створіть|намалюй|намалюйте|згенеруй|згенеруйте|генеруй|покажи|покажіть|скинь|скиньте|надішли|надішліть|кинь|сфоткай|сфотографуй|сфоткайся|сфотографуйся|візуалізуй|зобрази|draw|generate|create|make|render|paint|design|show|send|visuali[sz]e|sketch|imagine|snap|take)${B}")
+    private val create = Regex("$F${B}(зроби|зробіть|зробиш|створи|створіть|намалюй|намалюйте|згенеруй|згенеруйте|генеруй|покажи|покажіть|скинь|скиньте|скидай|скидайте|надішли|надішліть|кинь|сфоткай|сфотографуй|сфоткайся|сфотографуйся|візуалізуй|зобрази|draw|generate|create|make|render|paint|design|show|send|visuali[sz]e|sketch|imagine|snap|take)${B}")
     /** Verbs that only ever mean "make a picture". */
     private val drawVerb = Regex("$F${B}(намалюй|намалюйте|згенеруй|згенеруйте|візуалізуй|зобрази|draw|paint|sketch|render|illustrate|visuali[sz]e)${B}")
     private val visualNoun =
@@ -158,6 +165,30 @@ object MultimodalIntentRouter {
                 "${B}ззаду${B}|${B}спереду${B}|${B}збоку${B}|" +
                 "${B}(bikini|swimsuit|topless|shirtless|lingerie|nude)${B})"
         )
+
+    /**
+     * The user states the last character photo was wrong ("це не ти", "не схожа", "це не те") —
+     * not itself a request (the character may want to apologise/respond first), but it marks the
+     * photo as rejected so a short follow-up ("давай", "скидай", "ще раз") is understood as asking
+     * for another one instead of falling through to the text model. See [RouterContext.pendingImageCorrection].
+     */
+    private val rejectionStatement =
+        Regex("$F(${B}це не ти${B}|не схож[аиіий]+${B}|це не те${B}|${B}не те${B}|${B}не (та|той)${B}|not you${B}|doesn.t look like you|that.s not you|isn.t you${B})")
+
+    /** An explicit ask to redo the character's last photo ("перероби", "зроби нормально") — this one is
+     *  an imperative on its own and routes directly whenever a character photo is active. */
+    private val redoCommand =
+        Regex("$F(перероби(ш|ть)?${B}|переробити${B}|зроби (нормально|по.людськи|правильно|краще|заново)${B}|redo (it|that)${B}|do (it|that) (properly|again|right)${B})")
+
+    /**
+     * Ambiguous one-word continuations ("давай", "скидай", "ще раз", "спробуй ще") — too generic to
+     * mean "generate an image" on their own; only consulted when [RouterContext.pendingImageCorrection]
+     * is already true, i.e. the previous turn just rejected the active character photo.
+     */
+    private val correctionRetry = Regex("$F${B}(давай|спробуй|скидай|скинь|ще( ж| раз)?|іще( раз)?)${B}")
+
+    /** The message states that the previous character photo was wrong. */
+    fun rejectsLastPhoto(text: String) = rejectionStatement.containsMatchIn(text)
 
     fun style(text: String): String? =
         when {
@@ -237,6 +268,15 @@ object MultimodalIntentRouter {
         // An attached photo + "зроби так / як на фото": a picture from that reference.
         val fromAttachment = ctx.attachedImages > 0 && !generic && (likeThis.containsMatchIn(t) || (imperative && (noun || self.containsMatchIn(t))))
         if (character) {
+            // Rejection/regeneration continuation: the previous turn already said the last photo was
+            // wrong (or this message says so and asks to redo it directly) — route straight back to a
+            // fresh character photo instead of letting an ambiguous "давай"/"скидай" fall to the text
+            // model, which has no reason to think a picture was asked for. The identity rule holds
+            // for free here: CHARACTER_PHOTO always builds from the canonical face reference, never
+            // from the rejected photo (see character() in Visual.kt).
+            if (!generic && ctx.activeImageIsCharacter && redoCommand.containsMatchIn(t)) return r(ImageIntent.CHARACTER_PHOTO, 0.95, "asks to redo the character's last photo")
+            if (!generic && ctx.activeImageIsCharacter && ctx.pendingImageCorrection && correctionRetry.containsMatchIn(t) && t.split(Regex("\\s+")).filter { it.isNotBlank() }.size <= 3)
+                return r(ImageIntent.CHARACTER_PHOTO, 0.9, "regenerates the character photo after the previous one was rejected")
             if (fromAttachment && !isEdit) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "photo of the character from the attached reference")
             if (wantsCharacter && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.9, "change to the character's last photo")
             if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || noun || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")

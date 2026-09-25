@@ -117,7 +117,7 @@ constructor(
                             context.contentResolver.query(uri, null, null, null, null)?.use {
                                 if (it.moveToFirst()) it.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { i -> i >= 0 }?.let { i -> name = it.getString(i) }
                             }
-                            name to context.contentResolver.openInputStream(uri)!!.use { it.readBounded(20 * 1024 * 1024) }
+                            name to context.contentResolver.openInputStream(uri)!!.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) }
                         }
                     val result = withContext(Dispatchers.IO) { ingestor.ingest(id, name, bytes) }
                     notices.post(

@@ -11,6 +11,15 @@ import java.io.InputStream
 import java.util.zip.ZipInputStream
 import org.xmlpull.v1.XmlPullParser
 
+/**
+ * Canonical cap for ONE attached/imported file anywhere FlaK reads a user-picked file off local
+ * storage: chat attachments, Character/Agent reference files, project (Deep Research) file
+ * ingestion, instruction-file import, and the file-picker device action. Provider-specific payload
+ * limits (e.g. [dev.flak.ai.network.ImageInput.MAX_BYTES], which decides re-encoding, not whether a
+ * file can be picked at all) are separate and unaffected by this constant.
+ */
+const val MAX_ATTACHMENT_FILE_BYTES = 100 * 1024 * 1024
+
 fun InputStream.readBounded(limit: Int): ByteArray {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8192)

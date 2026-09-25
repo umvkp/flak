@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.flak.ai.data.uid
+import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.OfficeDocumentParser
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.theme.Brand
@@ -215,7 +216,7 @@ fun rememberInstructionFileImporter(onImported: (text: String) -> Unit): () -> U
                                     val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                                     if (i >= 0 && c.moveToFirst()) c.getString(i) else null
                                 } ?: uri.lastPathSegment.orEmpty().ifBlank { "файл" }
-                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(20 * 1024 * 1024) } ?: error("Не вдалося прочитати файл")
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) } ?: error("Не вдалося прочитати файл")
                             displayName to OfficeDocumentParser(context).parse(displayName, bytes)
                         }
                     if (text.isBlank()) errorMessage = "Файл «$name» порожній"
