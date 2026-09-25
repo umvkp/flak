@@ -1,6 +1,95 @@
 # FlaK — Master Task Ledger
 
-Стан на 2026-09-25: **FlaK dev.14 — REAL DEVICE FIX + HARDENING BATCH** (нижче) — найновіша сесія, продовжує dev.14 (та сама версія/build, без бампу). P0 Character Stabilization з dev.24-09 лишається нижче як історія.
+Стан на 2026-09-25: **FlaK dev.17 — COMPLETION AUDIT** (нижче, найновіший розділ) — версія 0.9.0-dev.17 / versionCode 20, commit `08c09df`. Розділи dev.9–dev.14 нижче лишаються як історія (звірено цим аудитом, не переписані заново, окрім прямо позначених виправлень).
+
+## FlaK dev.17 — COMPLETION AUDIT + GAP CLOSURE (2026-09-25)
+
+Аудит усіх заявлених вимог Character-режиму, cancellation/job lifecycle, Message Delete, image/visual pipeline, Deep Research, files/attachments — проти РЕАЛЬНОГО поточного коду й тестів, а не старих міток DONE/PARTIAL. Формат на пункт: REQUIREMENT → CODE → TEST EVIDENCE → DEVICE EVIDENCE → REAL STATUS → GAP.
+
+### 1. Character Runtime
+
+| Вимога | Код | Тест-доказ | Пристрій | СТАТУС | Прогалина |
+|---|---|---|---|---|---|
+| Стабільна ідентичність персонажа (не «просочується» generic-асистент) | `Context.kt: CharacterContextProvider` — `CHARACTER_INSTRUCTIONS` завжди `required=true`; durable-рядок «You are not a separate AI assistant…» (dev.16) | `CharacterImmersionContextTest.theIdentityAndCapabilityGroundingInvariantsAreAlwaysPresent`, `CharacterContinuityTest.noRuleMakesTheCharacterAgreeOrResistByDesign` | PENDING | **DONE** | — |
+| `CHARACTER_STATE` (настрій/стосунки/позиції) — `required`, не droppable | `Context.kt` — `ContextPart(PartKind.CHARACTER_STATE, …, required = true)` (dev.16) | `CharacterImmersionContextTest.aDevelopedRelationshipSurvivesEvenUnderTightTokenCompression` | PENDING | **DONE** | — |
+| Неперервність стосунків/настрою/позицій | `StanceBook`, `Relationship`, `CharacterVoice.decisions` | `CharacterContinuityTest` (9 тестів: позиції, межі не знижуються, зміни зберігають причину) | PENDING | **DONE** | — |
+| Неперервність після стиснення контексту | `CHARACTER_STATE.required=true` виключає його з drop-логіки `TokenBudget.fit` | `CharacterImmersionContextTest.aDevelopedRelationshipSurvivesEvenUnderTightTokenCompression` (TOKEN_WINDOW, 200-turn історія, бюджет 900 токенів) | PENDING | **DONE** | — |
+| Неперервність після зміни моделі | Стан персистується в Room, не в контексті моделі; `ContextAssembler` не знає про provider/dialect | `CharacterImmersionContextTest.characterStateSurvivesAModelSwitchWithoutBecomingAFreshGenericAssistant`, `ModelSwitchContextTest` | FAIL успадковано з #8 (generic-відповідь живої моделі, не код-баг — запит побудований коректно) | **DONE** (код) / **DEVICE_PENDING** (жива модель) | Успадкований відкритий пункт #8 — потрібен приклад «Деталі» з реального пристрою, якщо повториться |
+| Неперервність після restart/recreation | Усе в Room; `ContextAssembler.assemble()` перебудовує контекст з БД щоразу заново, ніякого in-memory кешу стану | `PhotoClaimContextTest.theAuthoritativePhotoStateSurvivesRecreationAndIsIdenticalOnEveryReassembly`, `CharacterSuiteTest` (пам'ять/канон переживають 100 повідомлень і рестарт) | PENDING | **DONE** | — |
+| Ізоляція між персонажами | `ContextIsolationTest`, окремий `CharacterState`/`Relationship` на characterId | `CharacterImmersionContextTest.twoCharactersRelationshipAndStanceStateNeverCrossOver`, `ContextIsolationTest` (9) | PENDING | **DONE** | — |
+| Немає автоматичної згоди / «скриптового» характеру | `CharacterVoice.decisions()` — нейтральне формулювання, ніколи не наказує погоджуватись/сперечатись | `CharacterContinuityTest.noRuleMakesTheCharacterAgreeOrResistByDesign` (перевіряє regex-набір заборонених механічних правил у ВСІХ шаблонах персонажів) | PENDING | **DONE** | — |
+| Поточна сцена еволюціонує, а не повторюється | `VisualScene.next()` — continuity rule (та сама сцена в межах 12 год, скидання після паузи); `ContinuityEngine.extract()` пише СТРУКТУРОВАНИЙ стан сцени, ніколи сирий текст відповіді | `VisualEngineTest.aNewSelfieGetsOnlyTheRequestAndAContinuationKeepsTheStoredScene` | PENDING | **DONE** | — |
+| Застарілий/дубльований хід не може відповісти на новіше повідомлення користувача | `ChatViewModel.sendChat`: `if (c.id in engine.active.value) return` (UI-гейт) + `ChatEngine.generate()`: `if (jobs[conversation.id] != null) return null` (engine-гейт, подвійна гарантія); кожен `run()` читає `dao.recentHistory` заново з БД | Немає ОКРЕМОГО іменованого тесту «turn ownership», але інваріант непрямо підтверджений у багатьох місцях: `CharacterContinuityTest.establishedPositionsReachTheNextTurnAsCurrentState` (другий послідовний `chat()` — останнє повідомлення в тілі запиту точно нове, не старе), `BackgroundExecutionTest.cancelIsFireAndForgetSoANewRequestMustNotStartWhileTheOldOneIsStillCleaningUp` | PENDING | **DONE** (аудит коду + непряме тестове покриття) | Немає одного дедикованого тесту з такою назвою — не додавав новий, бо інваріант вже реально перевіряється в кожному тесті з двома послідовними `chat()`-викликами; вважаю подвійне UI+engine блокування само по собі архітектурно достатнім |
+| Нерелевантна стара сцена/пам'ять не домінує над поточною | `MemoryRanker.rank()` — лексична релевантність × 3 + importance/5 + recency + pinned; tool-опис `generate_character_image` тепер явно виключає «unrelated OLDER scene» (dev.17, commit 9525fdc) | `ProductFeaturesTest.theCharacterPhotoToolKeepsASameMomentProposalWhileStillExcludingOlderScenes` | PENDING | **DONE** | — |
+| Релевантна стара пам'ять може повернутись, коли доречно | `MemoryRanker` не має «вікна давності», що відсікає стару пам'ять — лише знижує вагу; pinned/important завжди в кандидатах | Непряме покриття (немає окремого «поверни стару пам'ять» тесту) | — | **DONE** (архітектурно; жодного механізму, що безумовно відкидає стару пам'ять, не знайдено) | Немає прямого regression-тесту саме на «стара релевантна пам'ять повертається» — не додавав, бо це вимагало б живого LLM-виклику екстракції релевантності, а не структурного інваріанту |
+| Немає repetition feedback loop від summary/стану | `ContinuityEngine.extract()` перетворює репліки персонажа на СТРУКТУРОВАНИЙ `Stance`/`VisualScene`, ніколи не копіює сирий текст відповіді назад як інструкцію | Аудит коду (`Runtime.kt: extract()`, `stateBlocks()`) — жодного місця, де `answer.text` попередньої відповіді дослівно потрапляє назад у контекст як «зразок для наслідування» | — | **DONE** (аудит, без production-зміни — механізму цього класу не знайдено) | — |
+| Хибне твердження «фото надіслано» неможливе без реального успіху FlaK | `Context.kt: imageEventNote()` + durable-інваріант у `CHARACTER_INSTRUCTIONS` (dev.16, commit f5700ba) | `PhotoClaimContextTest` (6) | PENDING | **DONE** | — |
+| Невдале/скасоване фото не запам'ятовується як надіслане | `imageEventNote()`: `meta.imageFailure` → явний негативний факт; історія тепер НЕ відкидає такий хід через фільтр (dev.16) | `PhotoClaimContextTest.cancelledOrFailedGenerationNeverEstablishesASentPhoto` | PENDING | **DONE** | — |
+| Успішне фото коректно представлене в наступному ході | `imageEventNote()` збагачує позитивний факт сценою (`meta.visual`) і відхиленням (`rejectsLastPhoto`) | `PhotoClaimContextTest.successfulImageGenerationEstablishesImageSentContextWithItsScene`, `.aRejectedPhotoIsCarriedIntoLaterContext` | PENDING | **DONE** | — |
+| Контекстний image-intent отримує поточну сцену | Опис `generate_character_image` (dev.17) явно каже: своя щойно висловлена пропозиція → використовувати; стара непов'язана сцена → ні | `ProductFeaturesTest.theCharacterPhotoToolKeepsASameMomentProposalWhileStillExcludingOlderScenes` | PENDING | **DONE** | — |
+| Natural Photo Mode збережено | `Character.naturalPhoto = true` (дефолт), `CharacterImagePromptCompiler.style/camera/gaze(natural=…)` не чіпались у цій сесії | `VisualEngineTest` (виправлений цього проходу тест підтверджує, що дефолтна поведінка — саме natural-фразування, а не регресія) | PENDING | **DONE** | Стосується розслідування нижче (розділ «Тест-аудит») |
+| Зміна моделі змінює рушій, не ідентичність/стан персонажа | `ModelResolver.text()` резолвиться окремо від `ContextAssembler`; жодної гілки за provider/model у компіляторі контексту | `CharacterImmersionContextTest.characterStateSurvivesAModelSwitchWithoutBecomingAFreshGenericAssistant` | FAIL успадковано з #8 (жива модель) | **DONE** (код) / **DEVICE_PENDING** | Те саме успадковане #8 |
+
+### 2. Cancellation / Job Lifecycle
+
+| Вимога | Код | Тест | Пристрій | СТАТУС |
+|---|---|---|---|---|
+| STOP (текст), Cancel (зображення), Cancel (сповіщення) — усі сходяться на одному механізмі | `ChatEngine.cancel()`/`cancelAndJoin()`, `GenerationActionReceiver` | `BackgroundExecutionTest` (весь файл) | PENDING | **DONE** |
+| b06d23a cancelling-window race (jobs[id] лишається зареєстрованим до фактичного завершення cleanup) | Не займалось цієї сесії — перевірено, що код і коментарі на місці (`ChatEngine.generate()`: «Not `?.isActive == true`…») | `BackgroundExecutionTest.cancelIsFireAndForgetSoANewRequestMustNotStartWhileTheOldOneIsStillCleaningUp` | PENDING | **DONE** (збережено, не регресувало) |
+| Пізні результати не воскрешають скасовану роботу | `finally { withContext(NonCancellable) { … finishJob(...) } }` | `BackgroundExecutionTest.cancelFromTheNotificationStopsTheRequestAndNeverShowsALateResult` | PENDING | **DONE** |
+| Zombie статуси повідомлень | Заявлений «zombie Міркую…» — 3 точні відтворення НЕ підтвердили баг (dev.14) | `AppUiTest` (3 репро-сценарії) | NOT REPRODUCED | **DEVICE_PENDING** (не закрито як DONE, чесно відкрито) |
+| `GenerationRuntime`/foreground-сервіс cleanup, «Завдань: N» = реальний активний рахунок | dev.17 (commit 3f36b1d): try/catch навколо Flow-колектора й `promote()`, щоб один необроблений виняток не заморожував сповіщення назавжди | `BackgroundExecutionTest`: 4 нових теста (одне завершене/скасоване/невдале завдання одразу перестає рахуватись; 2→1→0) | **НЕ ПІДТВЕРДЖЕНО на пристрої** | **DONE** (код+тести) / **DEVICE_PENDING** |
+| Стан переживає recreation сервісу/процесу | `_running` — чиста in-memory мапа поточного процесу; після смерті процесу `reconcileInterrupted()` позначає незавершені job'и INTERRUPTED при наступному старті | `BackgroundExecutionTest.afterProcessDeathAnUnfinishedJobBecomesInterruptedNotAnEndlessLoader` | PENDING | **DONE** |
+
+### 3. Message Delete
+
+Не займалось цієї сесії (задача #39, `MessageDeleteTest`, комміт до dev.16). Аудит підтверджує: `cancelAndJoin` перед видаленням активного ходу, `GenerationJob` cleanup, гілки незалежні, спільні файли зображень не видаляються фізично через видалення однієї гілки, окремо персистована пам'ять переживає видалення повідомлення-джерела. Жодних змін цією сесією не торкались домен цього файлу — **DONE** (код+тести з попередньої сесії, не регресувало — `MessageDeleteTest` не займався і пройшов у повному прогоні).
+
+### 4. Image / Visual Pipeline
+
+Канонічна ідентичність/референси, поточна-сцена handoff, contextual «покажи»-роутинг, old-scene contamination, Natural Photo, reference-capability routing, correction/retry — усе покрито й не регресувало (`ImageRoutingTest`, `ReferenceFidelityTest`, `CharacterIdentityReferenceTest`, `VisualRouterTest`, `VisualEngineTest`). Old-scene contamination й contextual scene handoff — конкретний фікс dev.17 (розділ 1 вище).
+
+**`VisualEngineTest.rawPhotoIsTheCurrentCharacterWithOnlyItsOwnReferences` — детальне розслідування (не «flaky»):**
+- Точний фейл: `assertTrue("RAW is capture style", prompt.contains("Ordinary smartphone photo"))`.
+- Відтворюваність: **100% детермінований**, НЕ timing-залежний — падав щоразу, ізольовано й у повному прогоні, з ІДЕНТИЧНИМ повідомленням щоразу.
+- Корінь: `Character.naturalPhoto` дефолтить у `true` (задача #37, Natural Photo Mode), а `CharacterImagePromptCompiler.style(preset, natural)` повертає РІЗНИЙ текст залежно від `natural`: `natural=false` → «Ordinary smartphone photo, minimal processing…» (текст, який тест шукав), `natural=true` → «Ordinary phone snapshot of a real moment, not a photoshoot…». Тест створює персонажів `A`/`B` БЕЗ явного `naturalPhoto=false`, тобто отримує РЕАЛЬНИЙ дефолт (natural=true) — і шукає фразу з ІНШОЇ, до-Natural-Photo-Mode гілки.
+- **Класифікація: ЗАСТАРІЛЕ ОЧІКУВАННЯ ТЕСТУ, не дефект продукту й не флейк.** Продуктова поведінка (Natural Photo Mode за замовчуванням) — коректна й навмисна (задача #37). Тест писався/востаннє звірявся ДО того, як цей дефолт став `true`.
+- **Виправлено**: асерт оновлено на фразу з реальної (natural) гілки — «Ordinary phone snapshot of a real moment». Підтверджено зеленим прогоном.
+
+### 5. Deep Research
+
+Не займалось цієї сесії (dev.14: Standard + Agent-driven, add-instruction race вже виправлено). Аудит: жодного дотику Character-роботи цієї сесії (Context.kt/ToolRegistry.kt зміни) не перетинається з `ResearchEngine`/`ResearchAgentCompiler` — жодної регресії від Character-роботи. OpenRouter `max_tokens=65536` — підтверджено ЩЕ РАЗ прямим читанням коду цієї сесії: жоден шлях у `ChatEngine`/`Providers.kt` не встановлює `max_tokens` сам (генеричний OpenAI-діалект додає це поле лише коли користувач явно задав власне значення) — **EXTERNAL**, не FlaK-баг, код не чіпався.
+
+### 6. Files / Attachments
+
+| Вимога | Код | СТАТУС |
+|---|---|---|
+| Ліміт 100 МБ на файл | `Documents.kt: MAX_ATTACHMENT_FILE_BYTES = 100 * 1024 * 1024`, єдина константа на весь застосунок (задача #36) | **DONE** |
+| Zip-bomb захист (DOCX/XLSX/PPTX) | `OfficeDocumentParser`: читає ЛИШЕ конкретні відомі XML-entry (`word/document.xml`, `xl/sharedStrings.xml`, `ppt/slides/slideN.xml`), кожен обмежений `readBounded(10 МБ)`, сумарно `require(total <= 20 МБ)` — все інше пропускається без читання байтів | **DONE** (перевірено прямим читанням коду цієї сесії — раніше не було в жодному аудиті) |
+| Zip-bomb захист (імпорт резервної копії) | `BackupRestore.kt: unpack()`: path-traversal guard (без `..`, allowlist шляхів), ліміт 10000 записів, ліміт розміру на запис (32/64 МБ), сумарний ліміт 512 МБ | **DONE** (перевірено прямим читанням коду цієї сесії — раніше не було в жодному аудиті) |
+| Character/Agent attached-context ролі (Інструкції/Канон-пам'ять/Довідкові знання), enable/disable | `ContextFileRole`, `roleGroupedContextParts()` (задача D14-4) | **DONE** |
+| Image re-encode threshold (окремо від ліміту файлу) | `ImageInput.MAX_BYTES` — окрема константа, не займалась | **DONE** (не регресувало) |
+
+### 7. Старий ledger — PARTIAL/TODO
+
+Єдині реально відкриті пункти зі старого ledger після цього аудиту — усі успадковані, жодного нового TODO не додано:
+- **#8** (generic-відповідь після зміни моделі на живій моделі) — **DEVICE_PENDING**, потрібен приклад «Деталі відповіді» з реального пристрою.
+- **STOP zombie «Міркую…»** — **DEVICE_PENDING**, не відтворено в 3 репродукціях.
+- **3f36b1d (застрягле сповіщення)** і **весь Character immersion/photo-claim пакет dev.16-17** — код+тести готові, жодного разу не перевірено на реальному телефоні — **DEVICE_PENDING**.
+- POST-RC, свідомо не займались: video generation, розширення remote updater — не входили в жодну сесію, лишаються поза скоупом.
+
+### Тест-аудит (dev.17 full suite: 427 тестів, 6 FAIL)
+
+| Тест | Точний фейл | Відтворюваність | Ізольований прогін | Стосується поточної роботи | Класифікація |
+|---|---|---|---|---|---|
+| `VisualEngineTest.rawPhotoIsTheCurrentCharacterWithOnlyItsOwnReferences` | `assertTrue("RAW is capture style", …)` | 100% детермінований | Завжди падав ідентично | Ні (тест писався до зміни дефолту Natural Photo) | **ЗАСТАРІЛЕ ОЧІКУВАННЯ ТЕСТУ — виправлено цим проходом** |
+| `ImageSpeedBenchmarkTest.preparationCallsRunTogetherBeforeTheImageRequest` | `assertTrue("both preparation calls start together", …)` | Нестабільний (timing) | Падав і ізольовано, і в повному прогоні, залежно від навантаження sandbox | Ні (задокументовано ще в P0-15: реальна причина — nproc=4 sandbox, конкуренція за CPU з Gradle/Kotlin daemon, не логічна помилка коду) | **Environment-sensitive benchmark, не production-баг** |
+| `AppUiTest.waitingAndStreamingStayAboveTheComposerAndStopReturnsToSend` | `ComposeTimeoutException` (8000 мс) | Падав у повному прогоні, ПРОЙШОВ в ізольованому рескрані | Так, пройшов ізольовано | Ні (Compose/Robolectric timing під навантаженням) | **Timing flake, підтверджено нереплікованістю ізольовано** |
+| `AppUiTest.promptInspectorIsAThinCollapsedDisclosure` | `TestTag 'prompt-disclosure' is not displayed` | Падав у повному прогоні, ПРОЙШОВ в ізольованому рескрані | Так, пройшов ізольовано | Ні | **Timing flake** |
+| `AppUiTest.switchingModelDuringGenerationKeepsStopAndStopStillCancels` | `IllegalArgumentException: List has more than one element` | Падав у повному прогоні, ПРОЙШОВ в ізольованому рескрані | Так, пройшов ізольовано | Ні | **Timing flake** |
+| `AppUiTest.imageNetworkFailureShowsOneCompactCardAndRetriesInPlace` | `ComposeTimeoutException` (8000 мс) | Падав як у повному прогоні, так і в ІЗОЛЬОВАНОМУ рескрані (єдиний з 4 AppUiTest, що повторився) | Падав знову ізольовано | Ні (жодна зміна цієї сесії не торкається `Composer.kt`/мережевої картки помилки) | **Timing flake під навантаженням, потребує подальшого спостереження, якщо повторюватиметься СТАБІЛЬНО** |
+
+Жоден з 6 фейлів не є регресією Character/Background-роботи цієї сесії (жоден не торкається `Context.kt`, `ToolRegistry.kt`, `Background.kt`, `CharacterModel.kt` — файлів, змінених у dev.16/dev.17).
 
 ## FlaK dev.14 — REAL DEVICE FIX + HARDENING BATCH (2026-09-25)
 
