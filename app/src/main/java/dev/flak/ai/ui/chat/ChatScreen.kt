@@ -147,6 +147,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
             onContinue = vm::continueAnswer,
             onEdit = vm::edit,
             onBranch = vm::branch,
+            onDelete = vm::delete,
             onSuggestion = { text, mode ->
                 vm.setMode(mode)
                 if (text.isNotBlank()) vm.updateDraft(text)
@@ -167,6 +168,7 @@ fun ChatScreen(
     onContinue: () -> Unit,
     onEdit: (Message, String) -> Unit,
     onBranch: (Message) -> Unit,
+    onDelete: (Message) -> Unit,
     onSuggestion: (String, ComposerMode) -> Unit,
     focus: String? = null,
     onFocused: (String) -> Unit = {},
@@ -203,6 +205,7 @@ fun ChatScreen(
                         onEdit = { editing = it },
                         onBranch,
                         callbacks.openImage,
+                        onDelete,
                         bottomInset = composerDp,
                         focus = focus,
                         onFocused = onFocused,
@@ -445,6 +448,7 @@ private fun MessageList(
     onEdit: (Message) -> Unit,
     onBranch: (Message) -> Unit,
     onOpenImage: (String) -> Unit,
+    onDelete: (Message) -> Unit,
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     focus: String? = null,
     onFocused: (String) -> Unit = {},
@@ -547,8 +551,8 @@ private fun MessageList(
             // No placement animation: items change height while rendering/streaming, and animating
             // those moves made scrolling look jerky. New messages still fade in.
             when (item) {
-                is ChatItem.User -> UserBubble(item.message, onEdit, onBranch, onOpenImage)
-                is ChatItem.Assistant -> AssistantMessage(item, state.running, onRetry, onContinue, onBranch, onOpenImage)
+                is ChatItem.User -> UserBubble(item.message, onEdit, onBranch, onOpenImage, onDelete)
+                is ChatItem.Assistant -> AssistantMessage(item, state.running, onRetry, onContinue, onBranch, onOpenImage, onDelete)
                 is ChatItem.Tool -> Box { ToolCard(item.message) }
                 is ChatItem.ContextReset -> ContextResetDivider()
             }

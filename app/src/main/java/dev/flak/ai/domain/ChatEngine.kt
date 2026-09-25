@@ -246,7 +246,13 @@ constructor(
 
     @Synchronized
     fun generate(conversation: Conversation, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings, regenerate: Boolean = false): Job? {
-        if (jobs[conversation.id]?.isActive == true) return null
+        // Not `?.isActive == true`: cancel() is fire-and-forget (used by in-chat STOP and the
+        // notification's "Скасувати") — it flips isActive to false the instant it's called, well
+        // before the cancelled job's own finally block (the terminal write + finishJob) actually
+        // runs. A new request landing in that window registered a second job for the same
+        // conversation while the old one was still writing to the same message/job rows. As long as
+        // any entry is registered — active or merely cancelling — this conversation is still owned.
+        if (jobs[conversation.id] != null) return null
         // One request = one stable operation id; registered (and foreground execution started) now,
         // while the user's action is being handled.
         val jobId = uid()
@@ -344,7 +350,8 @@ constructor(
     /** Retry as a cancellable job of this conversation (Stop works; a second tap is ignored). */
     @Synchronized
     fun retryImageAsync(messageId: String, conversationId: String, onError: (String) -> Unit): Job? {
-        if (jobs[conversationId]?.isActive == true) return null
+        // See generate(): a still-cancelling job must keep owning the conversation slot.
+        if (jobs[conversationId] != null) return null
         val job = scope.launch(start = CoroutineStart.LAZY) { retryImage(messageId)?.let(onError) }
         register(conversationId, job)
         job.start()

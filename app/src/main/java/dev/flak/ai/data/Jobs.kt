@@ -96,4 +96,7 @@ interface GenerationJobDao {
 
     @Query("DELETE FROM GenerationJob WHERE state IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') AND updated < :before")
     suspend fun prune(before: Long)
+
+    /** Deleting the message this job belongs to leaves no dangling record for it. */
+    @Query("DELETE FROM GenerationJob WHERE messageId=:messageId") suspend fun deleteForMessage(messageId: String)
 }

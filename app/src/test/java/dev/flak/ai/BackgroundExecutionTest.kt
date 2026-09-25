@@ -299,6 +299,33 @@ class BackgroundExecutionTest {
         assertTrue(c2.id !in engine.active.value)
     }
 
+    /**
+     * dev.15 device follow-up: `cancel()` (used by the in-chat STOP button and the notification's
+     * "Скасувати" — both fire-and-forget, unlike `cancelAndJoin`) marks the job `Cancelling` but does
+     * not wait for its `finally` block (the actual terminal write + `finishJob`) to run. `generate()`/
+     * `retryImageAsync()` only refused a NEW request while the old `Job.isActive` was true — but
+     * `isActive` already flips to false the instant `cancel()` is called, before that cleanup runs.
+     * A second request landing in this window registered a NEW job for the SAME conversation while
+     * the old one was still mid-cleanup, letting two coroutines race to write the same message/job row.
+     */
+    @Test
+    fun cancelIsFireAndForgetSoANewRequestMustNotStartWhileTheOldOneIsStillCleaningUp() {
+        imageDelaySeconds = 30
+        val c = chat()
+        val job1 = generate(c, "намалюй кота")
+        runBlocking { withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(20) } }
+        engine.cancel(c.id) // fire-and-forget: returns immediately, cleanup has not necessarily run yet
+        assertTrue("the cancelled job's registry entry is still present right after cancel() returns", c.id in engine.active.value)
+        val job2 = runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "ще"))
+            engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(forceImage = true))
+        }
+        assertNull("a second job must not start for a conversation whose previous job is still cleaning up", job2)
+        finish(job1)
+        assertEquals("Cancelled", answer(c).status)
+        assertTrue(c.id !in engine.active.value)
+    }
+
     @Test
     fun afterProcessDeathAnUnfinishedJobBecomesInterruptedNotAnEndlessLoader() {
         val c = chat()

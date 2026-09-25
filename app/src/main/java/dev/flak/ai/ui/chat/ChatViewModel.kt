@@ -129,6 +129,7 @@ constructor(
     private val modelResolver: dev.flak.ai.domain.context.ModelResolver,
     private val research: dev.flak.ai.domain.research.ResearchService,
     private val visual: dev.flak.ai.domain.visual.VisualEngine,
+    private val jobDao: GenerationJobDao,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     /** Draft text is its own flow so typing never recomposes the message list. */
@@ -761,6 +762,23 @@ constructor(
         }
         session.open(fresh.id)
         notices.post("Створено гілку розмови")
+    }
+
+    /**
+     * Permanently deletes one message (real DB row, not a Compose-only removal). If it owns the
+     * conversation's active generation, that job is cancelled first — through [ChatEngine.cancelAndJoin],
+     * the same authoritative mechanism STOP and the notification's "Скасувати" use, never a second one
+     * — so there is no orphan coroutine/provider callback still writing to a row that no longer exists.
+     *
+     * Attached/generated image files are deliberately NOT deleted here: [branch] copies a message row
+     * (same `images`/`meta` paths, new id) into an independent conversation, so the same physical file
+     * can legitimately be referenced by more than one message. Deleting it would silently break that
+     * other conversation's copy. The message row itself is never shared, so removing it is always safe.
+     */
+    fun delete(message: Message) = launch {
+        if (message.status in activeStates) engine.cancelAndJoin(message.conversationId)
+        jobDao.deleteForMessage(message.id)
+        dao.delete(message)
     }
 
     fun exportText(json: Boolean, onResult: (String) -> Unit) = launch {

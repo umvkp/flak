@@ -214,11 +214,13 @@ fun UserBubble(
     onEdit: (Message) -> Unit,
     onBranch: (Message) -> Unit,
     onOpenImage: (String) -> Unit,
+    onDelete: (Message) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val meta = remember(message.meta) { MessageMeta(message.meta) }
     // Extracted document text travels with the prompt but is shown as a file chip.
     val visibleText = remember(message.text, meta.files) {
@@ -294,8 +296,13 @@ fun UserBubble(
                             menu = false
                         }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
                     }
+                    DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, {
+                        deleting = true
+                        menu = false
+                    }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                 }
             }
+        if (deleting) ConfirmDialog("Видалити повідомлення?", "Цю дію неможливо скасувати.", dismiss = { deleting = false }) { onDelete(message) }
     }
 }
 
@@ -307,6 +314,7 @@ fun AssistantMessage(
     onContinue: () -> Unit,
     onBranch: (Message) -> Unit,
     onOpenImage: (String) -> Unit,
+    onDelete: (Message) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val message = item.message
@@ -318,6 +326,7 @@ fun AssistantMessage(
     var sources by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     var modelDetails by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val names = dev.flak.ai.ui.models.LocalModelNames.current
     // An image turn names the model that made (or failed to make) the image.
     val identity =
@@ -474,6 +483,7 @@ fun AssistantMessage(
                 Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
                 if (!imageOnly) Action(Icons.AutoMirrored.Filled.CallSplit, "Гілка з цієї відповіді") { onBranch(message) }
                 LocalRememberMessage.current?.let { remember -> Action(Icons.Outlined.BookmarkAdd, "Запам’ятати") { remember(message) } }
+                Action(Icons.Outlined.Delete, "Видалити") { deleting = true }
                 Action(Icons.Outlined.Info, "Деталі відповіді") { info = true }
                 if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }
             }
@@ -484,6 +494,7 @@ fun AssistantMessage(
     if (sources) SourceSheet(meta.citations, null) { sources = false }
     if (info) MessageInfoSheet(message, meta) { info = false }
     if (modelDetails) dev.flak.ai.ui.models.ModelIdentitySheet(identity) { modelDetails = false }
+    if (deleting) ConfirmDialog("Видалити повідомлення?", "Цю дію неможливо скасувати.", dismiss = { deleting = false }) { onDelete(message) }
 }
 
 private sealed interface ImageArea {

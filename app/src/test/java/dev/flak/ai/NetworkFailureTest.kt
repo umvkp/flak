@@ -484,6 +484,35 @@ class NetworkFailureTest {
     }
 
     /**
+     * DEVICE FAIL (dev.15 follow-up, "Юля 2.0" / "Покажи мені де ти зараз"): a request the router
+     * sends straight to the image pipeline WITHOUT any tool call — [ChatEngine.run]'s own
+     * "imageRequested" branch (`RoutedIntent.direct`, or `forceImage` here to reach it deterministically)
+     * — was reported to sometimes leave "Генерую зображення…" running after Cancel. The test above
+     * only covers the TOOL-CALL path (the model itself calling `generate_character_image`); this is
+     * the separate DIRECT route, which never goes near that code.
+     */
+    @Test
+    fun stopDuringADirectCharacterImageRouteConvergesToCancelled() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val character = Character(id = "yulia2", name = "Юля 2.0", memoryMode = "OFF")
+        runBlocking { characters.save(character) }
+        val c = Conversation.character(character).also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "покажи мені де ти зараз")) }
+        TestServer.handler = { r -> if (r.path!!.contains("/images")) MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}") else TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]") }
+        val job = engine.generate(c, provider, model, ChatSettings(forceImage = true))!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+        }
+        assertTrue(job.isCancelled)
+        assertTrue("no zombie active-job entry for this conversation", c.id !in engine.active.value)
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Cancelled", answer.status)
+        assertEquals("[]", answer.images)
+    }
+
+    /**
      * Adjacent defect found while investigating the STOP crash reports above: `LocalTools.run()`'s
      * `http_request` tool called OkHttp's raw blocking `execute()` directly, which ignores coroutine
      * cancellation entirely — Stop would not actually cancel this call until its own 45 s
