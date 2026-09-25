@@ -361,14 +361,22 @@ class GenerationService : Service() {
         // startForeground must follow startForegroundService promptly, even if the work just ended.
         promote(running.values)
         JobLog.event("WORKER_RUNNING", detail = "service jobs=${running.size}")
+        // The one and only thing that keeps the ongoing notification honest ("Завдань: N" == the
+        // real count) is this collector reacting to every future change of [running]. A single
+        // uncaught exception on ANY one update (a notification/PendingIntent build failure, a
+        // startForeground refusal not already caught below) would otherwise complete this coroutine
+        // for good — collect() never resumes, so no later change (a job finishing, dropping to 0)
+        // is ever rendered again: the notification freezes at whatever it last showed, potentially
+        // forever, even though [running] itself keeps advancing correctly (device fail: "Завдань: 2"
+        // staying up after a job's own result notification already posted). Never let this die.
         if (observer == null)
             observer =
                 scope.launch {
                     deps.runtime().running.collect { jobs ->
-                        if (jobs.isEmpty()) {
-                            stop()
-                        } else {
-                            promote(jobs.values)
+                        try {
+                            if (jobs.isEmpty()) stop() else promote(jobs.values)
+                        } catch (e: Exception) {
+                            JobLog.event("SERVICE_OBSERVER_FAILED", detail = e.javaClass.simpleName)
                         }
                     }
                 }
@@ -376,8 +384,8 @@ class GenerationService : Service() {
     }
 
     private fun promote(jobs: Collection<RunningJob>) {
-        val notification = Notifications.ongoing(this, jobs)
         try {
+            val notification = Notifications.ongoing(this, jobs)
             ServiceCompat.startForeground(this, Notifications.ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             foreground = true
         } catch (e: Exception) {

@@ -406,4 +406,93 @@ class BackgroundExecutionTest {
         assertTrue(shadow.isStoppedBySelf)
         assertTrue(shadow.isForegroundStopped)
     }
+
+    /**
+     * DEVICE FAIL: Android could simultaneously show a terminal result notification ("Зображення
+     * готове") AND the stale ongoing "Генерую зображення… / Завдань: 2" — the ongoing notification
+     * could stay up long after the real active-job count had already dropped. `end(id)` inside
+     * [GenerationRuntime.finished] already removes a job from `_running` before any result
+     * notification posts, so `_running` itself was never wrong; the desync lived in
+     * [GenerationService]'s reaction to it: `promote()` built the ongoing notification OUTSIDE its
+     * own try/catch, and the observer coroutine that keeps the notification in sync had no guard at
+     * all — a single uncaught exception on any one update permanently ended that `collect`, freezing
+     * the notification at whatever it last rendered while `_running` kept advancing correctly. These
+     * four tests pin the actual, always-correct lifecycle: a job leaving `_running` for any terminal
+     * reason (success/cancel/failure) is reflected immediately, and multiple concurrent jobs update
+     * the shared notification's count on every step, not just the first and last.
+     */
+    private fun startedService(): android.app.Service {
+        val service = Robolectric.buildService(GenerationService::class.java).create().get()
+        service.onStartCommand(Intent(app, GenerationService::class.java), 0, 1)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        return service
+    }
+
+    @Test
+    fun aSingleCompletedJobImmediatelyStopsCountingAsActiveAndTheServiceStops() {
+        val c = chat()
+        runtime.begin(RunningJob("j1", c.id, GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
+        val shadow = shadowOf(startedService())
+        assertNotNull("ongoing notification is up while the job runs", shadow.lastForegroundNotification)
+
+        runBlocking { runtime.finished(GenerationJob(id = "j1", conversationId = c.id, kind = GenerationJob.KIND_IMAGE, state = "COMPLETED")) }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertTrue("a completed job must not still count as active", runtime.running.value.isEmpty())
+        assertTrue("the ongoing notification must disappear with it", shadow.isForegroundStopped)
+        assertTrue(shadow.isStoppedBySelf)
+    }
+
+    @Test
+    fun aSingleCancelledJobImmediatelyStopsCountingAsActiveAndTheServiceStops() {
+        val c = chat()
+        runtime.begin(RunningJob("j1", c.id, GenerationJob.KIND_CHAT, "OpenRouter", "claude-opus"))
+        val shadow = shadowOf(startedService())
+
+        runBlocking { runtime.finished(GenerationJob(id = "j1", conversationId = c.id, kind = GenerationJob.KIND_CHAT, state = "CANCELLED")) }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertTrue("a cancelled job must not still count as active", runtime.running.value.isEmpty())
+        assertTrue(shadow.isForegroundStopped)
+        assertTrue(shadow.isStoppedBySelf)
+    }
+
+    @Test
+    fun aSingleFailedJobImmediatelyStopsCountingAsActiveAndTheServiceStops() {
+        val c = chat()
+        runtime.begin(RunningJob("j1", c.id, GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
+        val shadow = shadowOf(startedService())
+
+        runBlocking { runtime.finished(GenerationJob(id = "j1", conversationId = c.id, kind = GenerationJob.KIND_IMAGE, state = "FAILED", error = JSONObject().put("kind", "NetworkError").toString())) }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertTrue("a failed job must not still count as active", runtime.running.value.isEmpty())
+        assertTrue(shadow.isForegroundStopped)
+        assertTrue(shadow.isStoppedBySelf)
+    }
+
+    @Test
+    fun twoActiveJobsDropToOneThenZeroAndTheOngoingNotificationCountStaysAccurateAtEveryStep() {
+        val c1 = chat()
+        val c2 = chat()
+        runtime.begin(RunningJob("j1", c1.id, GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
+        runtime.begin(RunningJob("j2", c2.id, GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
+        val shadow = shadowOf(startedService())
+        assertEquals(2, runtime.running.value.size)
+        assertEquals("Завдань: 2", shadow.lastForegroundNotification.extras.getString("android.text"))
+
+        // 2 -> 1: the notification must immediately reflect the real remaining count, not "Завдань: 2".
+        runBlocking { runtime.finished(GenerationJob(id = "j1", conversationId = c1.id, kind = GenerationJob.KIND_IMAGE, state = "COMPLETED")) }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(setOf("j2"), runtime.running.value.keys)
+        assertFalse("must never freeze at the old 2-job text once only one job remains", shadow.lastForegroundNotification.extras.getString("android.text") == "Завдань: 2")
+        assertFalse(shadow.isForegroundStopped)
+
+        // 1 -> 0: the ongoing notification and the foreground service must both end.
+        runBlocking { runtime.finished(GenerationJob(id = "j2", conversationId = c2.id, kind = GenerationJob.KIND_IMAGE, state = "COMPLETED")) }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(runtime.running.value.isEmpty())
+        assertTrue(shadow.isForegroundStopped)
+        assertTrue(shadow.isStoppedBySelf)
+    }
 }
