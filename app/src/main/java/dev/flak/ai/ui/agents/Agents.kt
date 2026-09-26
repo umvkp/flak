@@ -447,7 +447,12 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("MANUAL" to "Лише вручну", "AUTOMATIC" to "Автоматично", "OFF" to "Вимкнено").forEach { (v, l) -> FilterChip(memoryMode == v, { memoryMode = v }, { Text(l) }) }
                 }
-                Text("Пам’ять належить лише цьому агенту й не видна іншим агентам, персонажам чи чатам.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (memoryMode == "OFF") "Пам’ять між чатами вимкнена — кожен чат з цим агентом лишається незалежним. Налаштування й інструкції агента при цьому нікуди не зникають."
+                    else "Спільна для УСІХ чатів саме з цим агентом, і лише з ним — не видна іншим агентам, персонажам чи звичайним чатам.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (!vm.isNew) {
                 items(memories, key = { "m:" + it.id }) { m ->

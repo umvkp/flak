@@ -684,11 +684,15 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Chips(listOf("AUTOMATIC" to "Автоматично", "MANUAL" to "Лише вручну", "OFF" to "Вимкнено"), c.memoryMode) { update(c.copy(memoryMode = it)) }
+            // "Across this Character's chats" (section 26): this memory is scoped to the Character
+            // itself (characterId), so ON already means shared across ALL of this persona's own
+            // chats — never any other persona's — and OFF only stops that sharing; the persona's own
+            // canon/profile/instructions stay available regardless (a separate, non-memory context part).
             Text(
                 when (MemoryMode.of(c.memoryMode)) {
-                    MemoryMode.AUTOMATIC -> "Після розмов персонаж зберігає важливі факти. Кожен запис видно й можна змінити."
-                    MemoryMode.MANUAL -> "Зберігається лише те, що ви додаєте або позначаєте «Запам’ятати»."
-                    MemoryMode.OFF -> "Пам’ять не використовується й не поповнюється."
+                    MemoryMode.AUTOMATIC -> "Після розмов персонаж зберігає важливі факти — спільно для УСІХ чатів саме з цим персонажем, і лише з ним. Кожен запис видно й можна змінити."
+                    MemoryMode.MANUAL -> "Зберігається лише те, що ви додаєте або позначаєте «Запам’ятати» — спільно для усіх чатів саме з цим персонажем, і лише з ним."
+                    MemoryMode.OFF -> "Пам’ять між чатами не використовується й не поповнюється. Кожен чат з цим персонажем лишається незалежним. Профіль, канон та інструкції персонажа при цьому нікуди не зникають."
                 },
                 Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
