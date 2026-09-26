@@ -71,6 +71,18 @@ import org.robolectric.annotation.Config
  * | AM   | Message feedback (👍/👎) real persisted state                 | `AppUiTest.tappingThumbsUpTogglesPersistedFeedbackAndTappingAgainClearsIt`                         |
  * | AN   | Read Aloud start/stop lifecycle                               | `AppUiTest.readAloudStartsAndTappingAgainStopsIt`                                                  |
  * | AO   | Share/copy correctness                                        | `AppUiTest.completedMessageWithLargeCodeBlockLeavesLastLineAndActionBarAboveTheComposer` (copy/share row presence+position); copy/share implementations themselves predate this pass and were not regressed (see [dev.flak.ai.ui.chat.copyToClipboard]/[dev.flak.ai.ui.chat.shareMessage]) |
+ *
+ * dev.22 additions (P0/P1 device-fail completion pass — new items, same anti-duplication rule):
+ *
+ * | Item | What it requires                                          | Test(s)                                                                                          |
+ * |------|------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+ * | AP   | CONNECTING cannot live forever (idle timeout)               | `NetworkFailureTest.aStreamThatNeverProgressesPastHeadersFailsWithinTheIdleTimeoutInsteadOfHangingIndefinitely` |
+ * | AQ   | STOP-during-stuck-request never crashes the process         | `NetworkFailureTest.aResponseWhoseOwnCloseThrowsNeverEscapesUncaughtAndTheTurnEndsFailedInstead`   |
+ * | AR   | Terminal (timed-out) job leaves the live-jobs registry (notification count == real jobs) | `NetworkFailureTest.aStreamThatNeverProgressesPastHeadersFailsWithinTheIdleTimeoutInsteadOfHangingIndefinitely` (its own `runtime.running.value.isEmpty()` assertion) |
+ * | AS   | Image Generator = Не вибрано (fresh-install default, no auto-pick, ordinary "фото" text unaffected, executable request fails cleanly with zero provider calls) | `NetworkFailureTest.noImageGeneratorSelectedNeverBlocksOrdinaryTextAndFailsCleanlyOnlyForAnExecutableImageRequest` |
+ * | AT   | "Перероби"/rework referent resolution does not fabricate a generic scene when nothing real is known | `CharacterEngineTest.continuingAPhotoWithNothingNewNeverFabricatesAGenericActionClaim`             |
+ * | AU   | Adversarial: model DELIBERATELY claims a completed delivery before the tool result (stronger than item O's merely-optimistic case) | `NetworkFailureTest.aDeliberateFalsePreSuccessClaimNeverContaminatesAuthoritativeStateEvenThoughItStaysVisibleInText` |
+ * | AV   | STOP-during-stuck-request also resolves to a clean terminal state at the ProviderClient layer (isActive check on the response callback, not just onFailure) | `NetworkFailureTest.aResponseWhoseOwnCloseThrowsNeverEscapesUncaughtAndTheTurnEndsFailedInstead` (see [dev.flak.ai.network.ProviderClient.chat]'s `onResponse` catch block) |
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
