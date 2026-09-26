@@ -149,6 +149,13 @@ constructor(
             shareText(context, text, if (json) "research.json" else "research.md")
         }
 
+    /** "Копіювати контент": the same faithful markdown export share() sends, on the clipboard instead. */
+    fun copy(r: Research) =
+        act {
+            copyToClipboard(context, service.markdown(r, rdao.sources(r.id)), "Дослідження")
+            notices.post("Скопійовано")
+        }
+
     suspend fun evidenceFor(sourceId: String) = rdao.sourceEvidence(sourceId)
 
     fun setDefaultDepth(depth: ResearchDepth) = act { prefs.set("researchDepth", depth.name) }
@@ -496,6 +503,7 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Копіювати контент") }, { menu = false; vm.copy(r) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
                             DropdownMenuItem({ Text("Експорт Markdown") }, { menu = false; vm.share(r, false) }, leadingIcon = { Icon(Icons.Outlined.Description, null) })
                             DropdownMenuItem({ Text("Експорт JSON-архіву") }, { menu = false; vm.share(r, true) }, leadingIcon = { Icon(Icons.Outlined.DataObject, null) })
                             if (r.projectId != null) DropdownMenuItem({ Text("Додати до знань проєкту") }, { menu = false; vm.addToProject(r.id) }, leadingIcon = { Icon(Icons.Outlined.LibraryAdd, null) })
