@@ -136,6 +136,29 @@ class PhotoClaimContextTest {
         assertFalse("a failed attempt must never read as a successful send", text.contains("You sent a photo"))
     }
 
+    /**
+     * dev.20 DEVICE FAIL (section 28): after a real provider content-block, the UI correctly showed
+     * the rejection, but the character invented a false physical/technical cause ("щось з камерою",
+     * "не збереглося", "глючить телефон") — because the only fact fed back into context was a
+     * generic "failed or cancelled", giving the model nothing to distinguish a policy refusal from
+     * an actual device/connection problem, so it filled the gap itself. `imageEventNote` must instead
+     * tell the model the real category (content moderation, not a technical fault) so it has no
+     * reason to invent one.
+     */
+    @Test
+    fun aContentPolicyBlockNeverLetsTheCharacterInventATechnicalExcuse() {
+        val meta = JSONObject().put("imageFailure", JSONObject().put("kind", "ProviderError").put("imageKind", "CONTENT_POLICY").put("message", "Провайдер відхилив запит"))
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото без одягу", created = 1))
+            dao.save(Message(conversationId = conversation.id, role = "assistant", text = "", images = "[]", meta = meta.toString(), status = "Completed", created = 2))
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "де фото?", created = 3))
+        }
+        val text = assemble().turns.joinToString("\n") { it.text }
+        assertTrue("the real cause (content moderation) must be authoritative FlaK state", text.contains("declined by content moderation"))
+        assertTrue("the model must be told this is not a device/technical fault", text.contains("not a camera, phone, connection, or saving problem"))
+        assertFalse("a policy block must never read as a successful send", text.contains("You sent a photo"))
+    }
+
     @Test
     fun aRejectedPhotoIsCarriedIntoLaterContext() {
         val meta = JSONObject().put("visual", JSONObject().put("photoType", "SELFIE").put("activity", "smiling"))

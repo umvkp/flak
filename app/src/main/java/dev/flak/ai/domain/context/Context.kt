@@ -255,7 +255,19 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
             if (rejected) append(" [The user asked to redo or rejected this photo.]")
         }
     }
-    if (meta.has("imageFailure")) return (if (forModel.isNotBlank()) "$forModel " else "") + "[No photo was actually sent in this turn: the image request failed or was cancelled.]"
+    if (meta.has("imageFailure")) {
+        val prefix = if (forModel.isNotBlank()) "$forModel " else ""
+        // DEVICE FAIL (section 28): after a provider content-block, the character invented a false
+        // physical/technical cause ("щось з камерою", "не збереглося", "глючить телефон") because the
+        // only fact it was given was the generic "failed or cancelled" — it had nothing to distinguish
+        // a policy refusal from an actual device/connection problem, so it filled the gap itself. The
+        // real reason (never raw provider jargon) is authoritative FlaK state, not something for the
+        // model to guess at.
+        return prefix +
+            if (meta.optJSONObject("imageFailure")?.optString("imageKind") == "CONTENT_POLICY")
+                "[No photo was actually sent in this turn: the request was declined by content moderation — this is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. React naturally without exposing technical/provider terms; do not retry or generate another image on your own without the user asking again.]"
+            else "[No photo was actually sent in this turn: the image request failed or was cancelled.]"
+    }
     return forModel
 }
 
