@@ -350,6 +350,14 @@ constructor(
         val lastSnapshot = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
         val lastBatch = lastSnapshot?.let { s -> JSONArray(s.images).let { a -> (0 until a.length()).mapNotNull { i -> dao.image(a.getString(i))?.let { "${it.mime}|${it.path}" } } } }.orEmpty()
         val referent = ImageReferentResolver.resolve(user?.text.orEmpty(), state.activeImage.takeIf { exists(it) }, lastBatch)
+        // Section 49: which resolution path actually produced [referent], for the debug inspector —
+        // never re-derived from the model's own words, always this same lookup the request itself used.
+        val referentResolutionSource =
+            when {
+                referent == null -> "NONE"
+                lastBatch.size > 1 && referent in lastBatch && referent != state.activeImage.takeIf { exists(it) } -> "MULTI_IMAGE_ORDINAL"
+                else -> "ACTIVE_IMAGE"
+            }
         // Sections 20-21: an explicit replay (Retry button) always wins on its own terms; otherwise,
         // if the user's own next turn is consenting to a still-live blocked-image proposal, this
         // model/router-driven call IS that consent — replay the failed request's own snapshot (same
@@ -363,6 +371,8 @@ constructor(
         val effectiveReplay = replay ?: consumedProposal?.optJSONObject("snapshot")
         val trace = ImageTrace(effectiveReplay?.optString("imageRequestId")?.takeIf { it.isNotBlank() } ?: dev.flak.ai.data.uid())
         trace.userRequest = user?.text.orEmpty()
+        trace.referentResolutionSource = referentResolutionSource
+        if (referent != null) trace.referentOwnerConversationId = scope.conversation.id
         // Consenting to a pending proposal IS the user asking again, even without repeating a photo
         // keyword — the character's own spontaneous-photo policy (which this would otherwise be
         // subject to, since the model — not the router — is the one deciding to call the tool here)
@@ -524,6 +534,8 @@ constructor(
                 .put("briefSource", source)
                 .put("visualContext", styled.toJson())
                 .put("referent", if (refs.any { it.second == "previous" }) "previous image" else if (attached.isNotEmpty()) "attached image" else "none")
+                .put("referentResolutionSource", trace.referentResolutionSource)
+                .apply { if (trace.referentOwnerConversationId.isNotBlank()) put("referentOwnerConversationId", trace.referentOwnerConversationId) }
                 .put("references", JSONArray(refs.map { it.second }))
                 .put("imageModel", target.model.id)
                 .put("provider", target.provider.name)
@@ -737,6 +749,8 @@ constructor(
                 .put("conversationId", scope.conversation.id)
                 .put("messageId", answerId)
                 .apply { if (trace.retryOf.isNotBlank()) put("retryOf", trace.retryOf).put("derivedFromMessageId", trace.derivedFromMessageId) }
+                .put("referentResolutionSource", trace.referentResolutionSource)
+                .apply { if (trace.referentOwnerConversationId.isNotBlank()) put("referentOwnerConversationId", trace.referentOwnerConversationId) }
                 .put("resolvedSubject", character.name)
                 .put("visualIdentity", "${character.id}@v${character.instructionVersion}")
                 .put("references", JSONArray(outcome.referenceIds))
@@ -771,6 +785,14 @@ constructor(
                 .put("previousShotId", if (previous != null) state.activeImageId.ifBlank { null } else null)
                 .put("previousShotConversationId", if (previous != null) scope.conversation.id else null)
                 .put("previousShotCharacterId", if (previous != null) character.id else null)
+                // Authoritative status (never the model's own words) of the turn that produced the
+                // photo being continued/modified — the same GenerationState FlaK itself persisted.
+                .apply {
+                    if (previous != null) {
+                        val previousMessageId = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.messageId
+                        put("previousActionStatus", previousMessageId?.let { dao.message(it)?.status } ?: JSONObject.NULL)
+                    }
+                }
                 .apply { outcome.identity?.let { put("identity", it.put("required", trace.identityRequired).put("modelSupportsReference", trace.modelSupportsReference).put("transport", trace.transport).put("primaryReferenceId", trace.primaryReferenceId).put("faceReferenceIds", JSONArray(trace.faceReferenceIds)).put("selectedReferenceIds", JSONArray(trace.referenceIds)).put("provider", outcome.provider).put("model", outcome.model)) } }
                 .apply {
                     referenceBrief?.let { put("referenceBrief", it.toJson()) }

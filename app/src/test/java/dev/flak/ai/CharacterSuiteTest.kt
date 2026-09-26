@@ -622,6 +622,31 @@ class CharacterSuiteTest {
     }
 
     /**
+     * dev.20 section 49: the inspector's "previousShotId" lineage must come with the authoritative
+     * status FlaK itself persisted for that earlier turn -- never re-derived from the model's own
+     * words -- so a continuation's inspector can show whether the photo it continues from is really
+     * there (Completed) rather than assuming it from the mere presence of an id.
+     */
+    @Test
+    fun continuingAPhotoReportsTheAuthoritativeStatusOfTheTurnItContinuesFrom() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        serve { r, _ -> if (r.path!!.contains("/images")) MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) else sse("Ось!") }
+        val c = runBlocking {
+            characters.save(Character(id = "continuityowner", name = "Nastia", memoryMode = "OFF"))
+            Conversation.character(characters.character("continuityowner")!!).also { dao.save(it) }
+        }
+        chat(c, "фото дай")
+        val turnX = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Completed", turnX.status)
+        chat(c, "ще одне фото")
+        val turnY = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertNotEquals(turnX.id, turnY.id)
+        val v = JSONObject(turnY.meta).getJSONObject("visual")
+        assertTrue("Y must record that it continues from an earlier shot", v.has("previousShotId"))
+        assertEquals("the authoritative status FlaK persisted for X, not re-derived from the model", "Completed", v.getString("previousActionStatus"))
+    }
+
+    /**
      * DEVICE FAIL (dev.17): character established the immediate scene in dialogue (kitchen,
      * favorite shirt, eating toast); the actual generated photo was unrelated (street, green
      * sweater, shopping bags). Root cause: a bare photo ask like "Фото дай" always routes DIRECT

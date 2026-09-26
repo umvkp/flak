@@ -154,6 +154,27 @@ class ContextIsolationTest {
         assertTrue("current-thread history must survive regardless of the cross-chat memory setting", body.contains("CURRENT_THREAD_MARKER_777"))
     }
 
+    /**
+     * dev.20 section 49: the expanded debug inspector needs a real turnId (the user message that
+     * started the turn, not a random id) and, when scoped memory was actually used, which namespace
+     * it came from and which exact records — a bare count is not provenance.
+     */
+    @Test
+    fun contextReportExposesTurnIdAndMemoryNamespaceProvenance() {
+        val alice = runBlocking { characters.character("ca")!! }
+        val c = Conversation.character(alice)
+        val triggeringUser = Message(conversationId = c.id, role = "user", text = "Привіт")
+        runBlocking {
+            dao.save(c)
+            dao.save(triggeringUser)
+        }
+        val assembled = runBlocking { assembler.assemble(resolver.resolve(c.id), ContextAssembler.Options(model = "m")) }
+        assertEquals("turnId must be the real triggering user message id, not a synthetic one", triggeringUser.id, assembled.report.turnId)
+        assertEquals("this Character's own memory namespace, not a bare label", "CHARACTER:${alice.id}", assembled.report.memoryNamespace)
+        assertTrue("the specific memory record id(s) actually selected must be reported, not just a count", assembled.report.memoryIds.isNotEmpty())
+        assertEquals(assembled.report.memoryIds.size, assembled.report.memories)
+    }
+
     @Test
     fun mainChatHasNoSystemContextAtAll() {
         val body = JSONObject(send(Conversation.main(), "Hello"))

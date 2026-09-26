@@ -971,6 +971,8 @@ private fun ImageRuntimeInspector(v: JSONObject) {
             "Безперервність сцени" to s("continuity"),
             "Джерело брифу" to s("briefSource"),
             "На що посилається" to s("referent"),
+            "Джерело референта" to s("referentResolutionSource")?.let { r -> mapOf("NONE" to "немає", "ACTIVE_IMAGE" to "поточне зображення чату", "MULTI_IMAGE_ORDINAL" to "вибрано з кількох (перше/друге…)")[r] ?: r },
+            "Статус попереднього фото" to s("previousActionStatus"),
             "Модель зображень" to s("imageModel"),
             "Провайдер" to s("provider"),
             "Версія промпта" to s("promptVersion"),
@@ -1039,10 +1041,12 @@ private fun ContextInspector(r: dev.flak.ai.domain.context.ContextReport, meta: 
             "Канон персонажа" to yes(r.characterCanon).takeIf { r.type == "Character" },
             "Інструкції персонажа" to yes(r.characterInstructions).takeIf { r.type == "Character" },
             "Записів пам’яті" to r.memories.toString(),
+            "Простір пам’яті" to r.memoryNamespace.takeIf { it.isNotBlank() },
             "Фрагментів знань" to r.knowledgeChunks.toString(),
             "Відкритих тем" to r.openLoops.toString().takeIf { r.type == "Character" },
             "Повідомлень історії" to "${r.messages}" + if (r.droppedMessages > 0) " (${r.droppedMessages} старіших не вмістилось)" else "",
             "≈ Токенів / бюджет" to "${r.approxTokens} / ${r.budget}",
+            "ID репліки (turnId)" to r.turnId.takeIf { it.isNotBlank() },
         )
         .filter { !it.second.isNullOrBlank() }
         .forEach { (k, v) -> InfoRow(k, v!!) }
@@ -1050,5 +1054,6 @@ private fun ContextInspector(r: dev.flak.ai.domain.context.ContextReport, meta: 
         Text("Блоки: " + r.parts.joinToString(" · ") { "${it.first} ≈${it.second}" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (r.droppedParts.isNotEmpty()) Text("Не вмістилось: " + r.droppedParts.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    if (r.memoryIds.isNotEmpty()) Text("ID записів пам’яті: " + r.memoryIds.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (meta.quality.isNotEmpty()) Text("Перевірка якості (лише позначка): " + meta.quality.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
 }

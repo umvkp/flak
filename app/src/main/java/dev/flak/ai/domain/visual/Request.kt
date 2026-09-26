@@ -181,6 +181,15 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
      *  the failed action's own imageRequestId and the message it failed on. Empty for an ordinary request. */
     var retryOf = ""
     var derivedFromMessageId = ""
+    /**
+     * Section 49 (structured referent resolution): how "this"/"that photo" (or nothing, a fresh
+     * request) resolved — "ACTIVE_IMAGE" (this conversation's own current image), "MULTI_IMAGE_ORDINAL"
+     * (picked out of several by "the second one"/etc.), or "NONE". [referentOwnerConversationId] is
+     * always this request's own conversation — [VisualState] is never shared across conversations, so
+     * this is provable from the trace alone rather than re-auditing the whole pipeline each time.
+     */
+    var referentResolutionSource = "NONE"
+    var referentOwnerConversationId = ""
 
     fun compiledPromptHash(): String =
         if (finalPrompt.isBlank()) ""
@@ -221,6 +230,8 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("compiledPromptHash", compiledPromptHash())
             .put("policyErrorSource", policyErrorSource)
             .apply { if (retryOf.isNotBlank()) put("retryOf", retryOf).put("derivedFromMessageId", derivedFromMessageId) }
+            .put("referentResolutionSource", referentResolutionSource)
+            .apply { if (referentOwnerConversationId.isNotBlank()) put("referentOwnerConversationId", referentOwnerConversationId) }
             .put("prepMs", prepMs)
             .put("providerMs", providerMs)
             .put("totalMs", System.currentTimeMillis() - started)

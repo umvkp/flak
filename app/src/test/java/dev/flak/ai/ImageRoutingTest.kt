@@ -245,6 +245,7 @@ class ImageRoutingTest {
         assertTrue("the requested change is there: $prompt", prompt.contains("kitchen", true) || prompt.contains("кух", true))
         val v = JSONObject(next.meta).getJSONObject("visual")
         assertEquals("previous image", v.getString("referent"))
+        assertEquals("section 49: structured resolution source alongside the free-text label", "ACTIVE_IMAGE", v.getString("referentResolutionSource"))
         assertTrue(ImageIntent.of(v.getString("intent")).isFollowUp)
     }
 

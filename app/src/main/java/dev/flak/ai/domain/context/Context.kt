@@ -42,6 +42,8 @@ data class ContextPart(
     val count: Int = 1,
     val ids: List<String> = emptyList(),
     val title: String = kind.defaultTitle,
+    /** Memory scope this part was retrieved from (section 49): "CHARACTER:<id>", "AGENT:<id>", or "ORDINARY_CHAT_MEMORY". Empty for non-memory parts. */
+    val namespace: String = "",
 ) {
     val tokens
         get() = estimateTokens(body) + 8
@@ -239,6 +241,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         val ranked = MemoryRanker.rank((lexical + pinnedAndImportant).distinctBy { it.id }, request.query, request.now)
         if (ranked.isEmpty()) return emptyList()
         memory.touch(ranked.map { it.id }, request.now)
+        val namespace = if (type == "ORDINARY") "ORDINARY_CHAT_MEMORY" else "$type:$owner"
         return listOf(
             ContextPart(
                 PartKind.MEMORY,
@@ -249,6 +252,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
                 4,
                 count = ranked.size,
                 ids = ranked.map { it.id },
+                namespace = namespace,
             )
         )
     }
@@ -380,6 +384,12 @@ data class ContextReport(
     val budget: Int,
     val parts: List<Pair<String, Int>>,
     val droppedParts: List<String>,
+    /** The user message id that started this turn (section 49's "turnId") — never a random UUID, so it stays queryable against the message table. */
+    val turnId: String = "",
+    /** Scope the selected memories (if any) were actually retrieved from — "CHARACTER:<id>", "AGENT:<id>", "ORDINARY_CHAT_MEMORY", or empty when none were used. */
+    val memoryNamespace: String = "",
+    /** MemoryRecord ids actually selected into this request's context (provenance for [memories]' count). */
+    val memoryIds: List<String> = emptyList(),
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -403,6 +413,9 @@ data class ContextReport(
             .put("budget", budget)
             .put("parts", JSONArray(parts.map { JSONObject().put("title", it.first).put("tokens", it.second) }))
             .put("dropped", JSONArray(droppedParts))
+            .put("turnId", turnId)
+            .put("memoryNamespace", memoryNamespace)
+            .put("memoryIds", JSONArray(memoryIds))
 
     companion object {
         fun from(o: JSONObject?): ContextReport? =
@@ -428,6 +441,9 @@ data class ContextReport(
                     it.optInt("budget"),
                     it.optJSONArray("parts")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { p -> p.optString("title") to p.optInt("tokens") } } } ?: emptyList(),
                     it.optJSONArray("dropped")?.strings() ?: emptyList(),
+                    it.optString("turnId"),
+                    it.optString("memoryNamespace"),
+                    it.optJSONArray("memoryIds")?.strings() ?: emptyList(),
                 )
             }
     }
@@ -643,6 +659,9 @@ constructor(
                 budget = budget,
                 parts = included.map { it.title to it.tokens },
                 droppedParts = fitted.droppedParts.map { it.title } + listOfNotNull(skippedImages.takeIf { it > 0 }?.let { "$it earlier image(s) not re-sent" }),
+                turnId = history[currentIndex].id,
+                memoryNamespace = included.firstOrNull { it.kind == PartKind.MEMORY }?.namespace.orEmpty(),
+                memoryIds = included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids },
             )
         return AssembledContext(scope, out, system, report, included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids })
     }
