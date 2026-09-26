@@ -195,19 +195,27 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
         if (finalPrompt.isBlank()) ""
         else java.security.MessageDigest.getInstance("SHA-256").digest(finalPrompt.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
-    fun sections(): JSONObject =
-        JSONObject()
+    fun sections(): JSONObject {
+        val sceneSection = (if (sceneContinuation) "[continues previous scene] " else "[new scene] ") + sceneContext.ifBlank { "none" }
+        val referenceSection = if (referenceLabels.isEmpty()) "none" else referenceLabels.mapIndexed { i, l -> "${i + 1}: $l (${referenceIds.getOrNull(i).orEmpty()})" }.joinToString("\n")
+        return JSONObject()
             .put("USER IMAGE REQUEST", userRequest)
             .put("CHARACTER IDENTITY CONTEXT", identityContext.ifBlank { "none" })
-            .put("SCENE CONTEXT", (if (sceneContinuation) "[continues previous scene] " else "[new scene] ") + sceneContext.ifBlank { "none" })
+            .put("SCENE CONTEXT", sceneSection)
             .put("CONVERSATION CONTEXT", conversationContext)
             .put("MEMORY CONTEXT", memoryContext)
             .put("FINAL COMPILED PROMPT", finalPrompt)
             .put("NEGATIVE PROMPT", negativePrompt.ifBlank { "none" })
-            .put("REFERENCE IMAGES", if (referenceLabels.isEmpty()) "none" else referenceLabels.mapIndexed { i, l -> "${i + 1}: $l (${referenceIds.getOrNull(i).orEmpty()})" }.joinToString("\n"))
+            .put("REFERENCE IMAGES", referenceSection)
+            // Section 49: the same two inputs, under the exact channel names the debug inspector
+            // asks for — kept alongside (not instead of) the labels above, which existing tests and
+            // tooling already read.
+            .put("SEMANTIC/SCENE INPUT channel", sceneSection)
+            .put("VISUAL REFERENCE INPUT channel", referenceSection)
             .put("MODEL", model)
             .put("PROVIDER", provider)
             .put("PARAMETERS", parameters.toString() + if (droppedParameters.length() > 0) "\nomitted: $droppedParameters" else "")
+    }
 
     fun toJson(): JSONObject =
         JSONObject()
