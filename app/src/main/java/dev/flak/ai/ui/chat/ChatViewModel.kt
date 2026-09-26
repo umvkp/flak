@@ -779,7 +779,9 @@ constructor(
     fun delete(message: Message) = launch {
         if (message.status in activeStates) engine.cancelAndJoin(message.conversationId)
         jobDao.deleteForMessage(message.id)
+        val imageIds = runCatching { JSONArray(message.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         dao.delete(message)
+        visual.forgetDeletedMessage(message.conversationId, message.id, imageIds)
     }
 
     fun exportText(json: Boolean, onResult: (String) -> Unit) = launch {

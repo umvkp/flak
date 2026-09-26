@@ -255,6 +255,27 @@ constructor(
         visual.save(source.copy(conversationId = toConversationId, pendingProposal = "{}", updated = System.currentTimeMillis()))
     }
 
+    /**
+     * Section 48 (Delete message referential safety): a deleted message must never silently remain
+     * an active referent, as if it were still visible. If the message being deleted is the one that
+     * produced the conversation's "active image" (what "this photo"/"change it" would resolve to
+     * next), that reference is cleared here — later resolution naturally falls back to scanning
+     * remaining (non-deleted) history, per [recentScene]/[compileScene]'s own existing fallback. A
+     * pending retry proposal naming this exact message (as the failed action or as the turn that
+     * triggered it) is cleared for the same reason: consenting to it later would resolve to
+     * conversational content that no longer exists.
+     */
+    suspend fun forgetDeletedMessage(conversationId: String, messageId: String, deletedImageIds: List<String>) {
+        val state = visual.state(conversationId) ?: return
+        val snapshotOwnsIt = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.messageId == messageId
+        val idMatches = state.activeImageId.isNotBlank() && state.activeImageId in deletedImageIds
+        var next = state
+        if (snapshotOwnsIt || idMatches) next = next.copy(activeImage = "", activeImageId = "", activeSnapshotId = "")
+        val proposal = runCatching { JSONObject(next.pendingProposal.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        if (proposal.length() > 0 && (proposal.optString("failedMessageId") == messageId || proposal.optString("afterUserMessageId") == messageId)) next = next.copy(pendingProposal = "{}")
+        if (next != state) visual.save(next.copy(updated = System.currentTimeMillis()))
+    }
+
     private fun imagesOf(m: Message) = runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
 
     private fun exists(value: String) = value.isNotBlank() && File(value.substringAfter('|')).exists()
