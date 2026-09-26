@@ -257,4 +257,21 @@ class VisualRouterTest {
         // An explicit new scene (states its own location) is correctly NOT a continuation cue.
         assertFalse(SceneMode.continues("а тепер на вулиці, у парку", ImageIntent.CHARACTER_PHOTO))
     }
+
+    /**
+     * DEVICE-shaped example: "Юля sends beach + winter coat; user: 'зніми шубу, жара ж'" must be
+     * understood as a delta ON that photo (remove the coat), not a brand-new scene description. Two
+     * bugs compounded before this fix: `continues()` had no cue for a clothing-removal imperative,
+     * AND `selfContained()` — once the imperative/medium words were stripped — read "шубу жара" as a
+     * complete new-picture description on its own, so BOTH the stored scene (beach) and the previous
+     * image reference were dropped, producing an unrelated photo instead of the same one, undressed.
+     */
+    @Test
+    fun aClothingModifyImperativeContinuesTheActivePhotoInsteadOfDescribingANewOne() {
+        val texts = listOf("Юля, зніми шубу, жара ж", "перевдягнись у щось інше", "поміняй одяг")
+        texts.forEach {
+            assertTrue("«$it» must continue the active photo", SceneMode.continues(it, ImageIntent.CHARACTER_PHOTO))
+            assertFalse("«$it» must not be read as a self-contained new-picture description", MultimodalIntentRouter.selfContained(it))
+        }
+    }
 }

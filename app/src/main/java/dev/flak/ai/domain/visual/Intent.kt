@@ -133,6 +133,15 @@ object MultimodalIntentRouter {
     /** The request keeps the previous picture's subject ("цю саму дівчину, але…"). */
     fun sameSubject(text: String) = sameSubjectRx.containsMatchIn(text)
 
+    /**
+     * "Зніми шубу, жара ж" / "перевдягнись у щось інше" — a delta ON the active photo (remove/change
+     * an item that's part of it right now), not a description of a new one. Without this, both
+     * `continues()` (false: no other cue matches) AND `selfContained()` (true: "зніми шубу жара"
+     * reads as its own complete new-picture description once the imperative/medium words are
+     * stripped) misclassified it — the request lost the previous image reference AND the stored
+     * scene both, generating an unrelated photo instead of the same one with the coat removed.
+     */
+    private val modifyVerb = Regex("$F${B}(зніми|скинь з себе|перевдягн\\p{L}*|переодягн\\p{L}*|поміняй (одяг|вбрання))${B}")
     private val continuation =
         Regex(
             "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again|more)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі|одяг|вбрання|образ|стиль)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|таку саму|такий самий|такого самого|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo|outfit)|from (another|a different|the other) (angle|side)|different (angle|outfit|clothes)|${B}тепер${B}|^\\s*а тепер|${B}now (make|show|do|with|without|in|at)${B})"
@@ -235,14 +244,14 @@ object MultimodalIntentRouter {
     fun selfContained(text: String): Boolean {
         val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (words.size < 3) return false
-        if (reference.containsMatchIn(text) || continuation.containsMatchIn(text) || sameSubjectRx.containsMatchIn(text)) return false
+        if (reference.containsMatchIn(text) || continuation.containsMatchIn(text) || sameSubjectRx.containsMatchIn(text) || modifyVerb.containsMatchIn(text)) return false
         // Strip the command and the medium; what remains must still say what to depict.
         val content = words.filterNot { create.matches(it) || visualNoun.containsMatchIn(it) || it.length <= 2 }
         return content.size >= 2
     }
 
     /** "ще одне", "з іншого ракурсу", "та сама"… — the request continues the previous shot. */
-    fun continues(text: String) = strongContinuation.containsMatchIn(text)
+    fun continues(text: String) = strongContinuation.containsMatchIn(text) || modifyVerb.containsMatchIn(text)
 
     fun route(text: String, ctx: RouterContext): RoutedIntent {
         val t = text.trim()

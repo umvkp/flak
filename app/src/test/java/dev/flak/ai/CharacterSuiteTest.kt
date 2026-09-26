@@ -473,6 +473,57 @@ class CharacterSuiteTest {
     }
 
     /**
+     * DEVICE FAIL: a successful photo (turn X), then a LATER failed photo attempt (turn Y, character
+     * correctly says it didn't arrive), then the user retries turn Y ("Повтори ще раз") and it
+     * succeeds this time — turn X's own earlier success must stay exactly as it was (never
+     * overwritten/duplicated by Y's retry), and turn Y itself must now read as a real success, not
+     * carry its OWN old failure forward once retried. Exercises the actual UI entry point
+     * (`ChatViewModel.retryPhoto` → `ChatEngine.retryImageAsync` → `retryImage`, in-place on turn Y's
+     * own message row), not a hand-simulated shortcut.
+     */
+    @Test
+    fun retryingAFailedPhotoNeverBleedsIntoAnEarlierSuccessfulOneOrKeepsItsOwnOldFailure() {
+        var imagesShouldFail = false
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        serve { r, _ ->
+            when {
+                r.path!!.contains("/images") ->
+                    if (imagesShouldFail) MockResponse().setResponseCode(500).setBody(JSONObject().put("error", JSONObject().put("message", "provider down")).toString())
+                    else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                else -> sse("Ось!")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "retryowner", name = "Yulia", memoryMode = "OFF"))
+            Conversation.character(characters.character("retryowner")!!).also { dao.save(it) }
+        }
+        // Turn X: a real, successful photo.
+        chat(c, "фото дай")
+        val turnX = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals(1, JSONArray(turnX.images).length())
+        val turnXImages = turnX.images
+
+        // Turn Y: a later request whose provider call fails.
+        imagesShouldFail = true
+        chat(c, "ще одне фото")
+        val turnY = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertNotEquals("sanity: Y is a distinct turn from X", turnX.id, turnY.id)
+        assertEquals("[]", turnY.images)
+        assertTrue(JSONObject(turnY.meta).has("imageFailure"))
+
+        // User retries Y ("Повтори ще раз" on the failure card) and it succeeds this time.
+        imagesShouldFail = false
+        runBlocking { withTimeout(15_000) { engine.retryImage(turnY.id) } }
+
+        val reloadedX = runBlocking { dao.message(turnX.id) }!!
+        val reloadedY = runBlocking { dao.message(turnY.id) }!!
+        assertEquals("turn X's own earlier success must be untouched by Y's retry", turnXImages, reloadedX.images)
+        assertFalse("Y must no longer carry its own old failure once its retry succeeded", JSONObject(reloadedY.meta).has("imageFailure"))
+        assertEquals(1, JSONArray(reloadedY.images).length())
+        assertNotEquals("Y's retried image must be its own, not a copy of X's", JSONArray(reloadedX.images).getString(0), JSONArray(reloadedY.images).getString(0))
+    }
+
+    /**
      * DEVICE FAIL (dev.17): character established the immediate scene in dialogue (kitchen,
      * favorite shirt, eating toast); the actual generated photo was unrelated (street, green
      * sweater, shopping bags). Root cause: a bare photo ask like "Фото дай" always routes DIRECT

@@ -4,26 +4,30 @@
 
 ## [0.9.0-dev.19] - 2026-09-26
 
-Консолідований прохід перед RC. Деталі — `docs/TASKS.md`, розділ «FlaK dev.19 — FINAL PRE-dev.19 HARDENING PASS».
+Консолідований прохід перед RC (два послідовні кроки однієї збірки). Деталі — `docs/TASKS.md`, розділи «FlaK dev.19 — FINAL PRE-dev.19 HARDENING PASS» і «...GLOBAL CONVERSATIONAL RUNTIME + PRE-dev.19 HARDENING, PART 2».
 
 ### Виправлено
 
 - New Character: модальний аркуш тепер має `imePadding()`+прокрутку — поле імені й «Створити» більше не перекриваються клавіатурою.
 - `SceneMode`/`MultimodalIntentRouter` continuation-регекси: додано пропущені відмінкові форми («інший одяг/вбрання/образ», «таку саму», «такого самого») — той самий сигнал продовження сцени, що вже працював для «інший ракурс»/«та сама», лише інша словоформа.
 - `ShellViewModel.newChatNow()`: `session.open(null)` тепер викликається синхронно ДО суспендуючого лукапу персонажа/агента, а не всередині нього — старий чат більше не може лишитись «поточним» (і отримати повідомлення, призначене новому) на час цього лукапу.
+- `SceneMode.continues()`/`selfContained()`: delta-репліка НА активному фото («зніми шубу, жара ж», «перевдягнись», «поміняй одяг») тепер розпізнається як продовження, а не читається як опис нової, непов'язаної картинки — раніше втрачала і збережену сцену, і референс на попереднє фото.
 
 ### Додано
 
 - Редактор персонажа, вкладка «Інструкції»: окрема кнопка «Додати файл» (на додачу до перейменованого «Імпортувати текст») — файл стає стійким `CharacterReference` через уже наявний `CharacterReferenceStore`, а не одноразовою вставкою тексту.
 - Debug-панель промпту фото персонажа: розділ OWNERSHIP (characterId/conversationId/messageId/requestKind/previousShot-власник тощо) для швидкої діагностики cross-character репортів.
-- Тести: `ShellNewChatRaceTest`, `CharacterFileAttachmentTest`, `CharacterSuiteTest.cancelFromTheNotificationActuallyStopsAnInFlightCharacterPhoto`, `.aFailedAutonomousPhotoAttemptNeverLetsTheCharacterClaimItWasSent`, `VisualRouterTest.contextualDeltaPhrasesWithDifferentCaseEndingsAreRecognizedAsContinuations`.
+- Тести: `ShellNewChatRaceTest`, `CharacterFileAttachmentTest`, `CharacterSuiteTest.cancelFromTheNotificationActuallyStopsAnInFlightCharacterPhoto`, `.aFailedAutonomousPhotoAttemptNeverLetsTheCharacterClaimItWasSent`, `.retryingAFailedPhotoNeverBleedsIntoAnEarlierSuccessfulOneOrKeepsItsOwnOldFailure`, `VisualRouterTest.contextualDeltaPhrasesWithDifferentCaseEndingsAreRecognizedAsContinuations`, `.aClothingModifyImperativeContinuesTheActivePhotoInsteadOfDescribingANewOne`.
 
 ### Відомі проблеми
 
 - Оригінальний механізм cross-character витоку сцени (dev.18) лишається НЕ доведеним попри повторний, глибший аудит — усі перевірені шляхи коректно скоуплені за characterId/conversationId. `newChatNow()`-race — реальний, окремий, виправлений дефект, але лише правдоподібний, не підтверджений фактор оригінального репорту.
 - «Немає in-chat STOP» / «Скасувати не працює» під час фото персонажа — новий регресійний тест (`cancelFromTheNotificationActuallyStopsAnInFlightCharacterPhoto`) проходить на першому ж проході коду; конкретний пристроєвий репорт лишається DEVICE_PENDING, не відтворено.
+- Регенерація/retry фото і «стара подія проникає в нову відповідь» — новий наскрізний тест через реальний retry-шлях зелений на першому ж проході; конкретний пристроєвий репорт лишається DEVICE_PENDING, не відтворено.
+- Панель вкладень «+» (video 3434.mp4 evidence) — не вдалось візуально підтвердити в цьому середовищі (немає доступу до відео/пристрою); код виміряної координації висоти композера виглядає структурно коректним, свідомо не змінено сліпо. DEVICE_PENDING.
 - Чернетка редактора персонажа не переживає поворот екрана/смерть процесу (переживає перемикання вкладок і рекомпозицію) — задокументована, не виправлена цим проходом межа.
 - Експорт/імпорт персонажа не переносить файлові вкладення/фото-референси (лише скалярні поля) — задокументована, наявна раніше межа.
+- «Зберігати зовнішність» (нова опція) — свідомо НЕ додано: канонічна ідентичність вже безумовно застосовується в кожному фото-запиті незалежно від continuation-статусу, тумблер був би зайвим дублюванням без нової поведінки.
 
 ## [0.9.0-dev.18] - 2026-09-25
 
