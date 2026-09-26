@@ -176,7 +176,14 @@ object MultimodalIntentRouter {
         )
     private val genericSubject =
         Regex("$F(логотип|${B}лого${B}|постер|плакат|банер|іконк|ілюстрац|діаграм|схем|інфографік|${B}мем${B}|обкладинк|листівк|візитк|емблем|${B}logo|poster|banner|${B}icon|diagram|infographic|${B}meme|cover art|flyer|business card|для (мого|моєї|мене|нашого|нашої) (магазин|сайт|бренд|компані|кав|блог|канал))")
-    private val reference = Regex("$F(${B}(його|її|їх|це|цей|цю|ця|цього|цієї|той|та|те|то|it|this|that|these|those|them)${B}|сам[аийіеу]${B}|same)")
+    /**
+     * "Селфі яка ти саме зараз" / "покажи, як ти зараз виглядаєш" — asking about the PRESENT state
+     * is referential (to right now), not a description of new content, exactly like "той"/"це" refer
+     * back to a known thing. Without these, `selfContained()` — once the command/medium words were
+     * stripped — read "яка саме зараз" as enough leftover "content" to count as a complete, on-its-own
+     * description of a NEW picture, so the bare "current state" request never got recentScene grounding.
+     */
+    private val reference = Regex("$F(${B}(його|її|їх|це|цей|цю|ця|цього|цієї|той|та|те|то|зараз|саме|який|яка|яке|які|it|this|that|these|those|them|now)${B}|сам[аийіеу]${B}|same)")
     private val count = Regex("$F${B}(дв[аіе]|три|чотири|п.ять|шість|\\d{1,2}|two|three|four|five|six)\\s+(варіант|фото|картин|зображен|версі|логотип|ескіз|option|variant|version|image|picture|logo|photo)")
     /** "зроби так", "як на фото", "like this" — only meaningful with an attached photo. */
     private val likeThis = Regex("$F(${B}(зроби|зробиш|покажи|скинь|давай)\\s+(так|отак|таке|такий|таку)${B}|так само|як (тут|на фото|на цьому фото|на знімку|на картинці)|${B}ось так${B}|like (this|that)|this way)")
