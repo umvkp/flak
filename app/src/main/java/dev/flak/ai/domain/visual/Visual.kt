@@ -475,8 +475,17 @@ constructor(
         // as before — the immediately preceding turn is NOT used, however recent it is, so an
         // unrelated old/adult/refused scene never leaks into a request that already says what it
         // wants (see t6_neutralRequestCarriesIdentityButNoEarlierSceneOrBlockedPrompt).
+        // DEVICE FAIL: a CONTINUE/MODIFY request ("перероби селфі", "вдягнися трошки") kept the
+        // user's own delta but still fell back to "Action: going about their day" — because
+        // `stored` (the character's structured VisualScene) legitimately has no `action`/`location`
+        // recorded yet (a long dialogue-only conversation rarely gets explicitly captured as
+        // structured scene fields), and until now recentScene grounding was skipped outright
+        // whenever continueScene was true, on the assumption the stored scene alone was enough.
+        // recentScene is now available whenever the request doesn't state its own full scene,
+        // continuation or not — compileScene() below only actually uses it as a supplement when the
+        // stored scene itself has nothing to carry forward.
         val recentScene =
-            if (!continueScene && !routed.selfContained)
+            if (!routed.selfContained)
                 dao.recentHistory(scope.conversation.id, 8).filter { it.role == "assistant" && (user == null || it.created <= user.created) }.lastOrNull()?.text.orEmpty()
             else ""
         var source = "tool"
@@ -748,16 +757,25 @@ constructor(
      * still fully overrides whatever just happened).
      */
     private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, recentScene: String = ""): SceneBrief? {
+        // Whether there is anything in the stored scene worth "continuing" at all — a stale/thin
+        // stored scene (long dialogue-only chat, nothing ever explicitly captured as a structured
+        // field) must not silently win over the character's own actual last line just because
+        // continueScene happened to be true.
+        val storedIsThin = stored.location.isBlank() && stored.action.isBlank()
         val prompt =
             buildString {
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
-                if (continueScene) append("Rules: the user continues the previous photo — start from the stored scene and change a field only if the latest message changes it; ")
-                else if (recentScene.isNotBlank()) append("Rules: this is a NEW photo and the latest message states no scene of its own — ground it in the character's current scene below (what is actually happening right now), changed only where the latest message says otherwise; do not use any older, unrelated history; ")
+                if (continueScene && !storedIsThin) append("Rules: the user continues the previous photo — start from the stored scene and change a field only if the latest message changes it; ")
+                else if (recentScene.isNotBlank())
+                    append(
+                        if (continueScene) "Rules: the user continues the previous photo, but the stored scene below has no recorded place/activity to continue — ground location/activity in the character's own current line below instead (what is actually happening right now), and still apply whatever the latest message changes; "
+                        else "Rules: this is a NEW photo and the latest message states no scene of its own — ground it in the character's current scene below (what is actually happening right now), changed only where the latest message says otherwise; do not use any older, unrelated history; "
+                    )
                 else append("Rules: this is a NEW photo — use only what the latest message asks for; anything it does not state stays empty or plain and everyday (no details from elsewhere); ")
                 append("never describe the face or body (identity comes from references); write values in English.\n")
                 append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 if (continueScene) append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
-                else if (recentScene.isNotBlank()) append("Character's current scene right now (its own immediately preceding message, not older history): ").append(recentScene.take(600)).append('\n')
+                if (recentScene.isNotBlank() && (!continueScene || storedIsThin)) append("Character's current scene right now (its own immediately preceding message, not older history): ").append(recentScene.take(600)).append('\n')
                 append("Latest user message: ").append(user?.text.orEmpty())
             }
         val o = json(complete(target, prompt)) ?: return null
