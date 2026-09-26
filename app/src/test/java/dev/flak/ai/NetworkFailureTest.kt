@@ -47,6 +47,7 @@ class NetworkFailureTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var jobs: GenerationJobDao
     @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var runtime: dev.flak.ai.domain.background.GenerationRuntime
 
     private val b64 by lazy {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
@@ -217,6 +218,12 @@ class NetworkFailureTest {
         assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
         val job = runBlocking { jobs.forMessage(failed.id) }
         assertEquals("the job registry must also resolve to a terminal state, never stay stuck", "FAILED", job?.state)
+        // dev.22 P0 #4 (notification/job-count desync): a job that never reaches a terminal state
+        // never calls GenerationRuntime.finished()/end(), so it never leaves _running — the exact
+        // mechanism behind the reported "Відповідь готова" + stale "Генерую... Завдань: N" desync.
+        // The idle timeout above is what makes this job terminal at all: closing the loop here
+        // proves the notification/job-count symptom is resolved BY this fix, not a separate bug.
+        assertTrue("a terminal (timed-out) job must leave the live-jobs registry the notification count is built from", runtime.running.value.isEmpty())
     }
 
     /**
