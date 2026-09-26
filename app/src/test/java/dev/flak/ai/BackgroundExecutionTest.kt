@@ -298,6 +298,24 @@ class BackgroundExecutionTest {
     }
 
     /**
+     * P0 DEVICE FAIL: a real device reported FlaK crashing/exiting on a Cancel/Stop tap.
+     * `GenerationActionReceiver.onReceive()` is a plain `BroadcastReceiver` callback — it runs on the
+     * main thread, completely outside any coroutine's or lifecycle owner's own try/catch, unlike
+     * `promote()`/`stop()` in the same file which already guard the analogous OEM/lifecycle throw. An
+     * uncaught exception here (Hilt's entry point failing to resolve, or anything `cancel()` itself
+     * does) crashes the whole app process on a plain STOP tap. A bare, never-attached `Application` as
+     * the receiver's context reproduces exactly that failure at `context.applicationContext`
+     * (`ContextWrapper.getApplicationContext()` on an unattached base throws `NullPointerException`) —
+     * the receiver must swallow it, not let it propagate.
+     */
+    @Test
+    fun cancelFromTheNotificationNeverCrashesTheAppEvenWhenTheEngineLookupFails() {
+        val broken = android.app.Application()
+        GenerationActionReceiver().onReceive(broken, Intent(GenerationActionReceiver.ACTION_CANCEL).putExtra(Notifications.EXTRA_CONVERSATION, "some-conversation"))
+        assertTrue(JobLog.events.any { it.startsWith("CANCEL_FROM_NOTIFICATION_RECEIVER_FAILED") })
+    }
+
+    /**
      * dev.15 DEVICE FAIL: with several jobs running at once, the shared ongoing notification's single
      * "Скасувати" action targeted only `jobs.firstOrNull()`'s conversation — one tap cancelled one job
      * while the notification kept reporting "Завдань: N-1", which looked like Cancel had failed. The

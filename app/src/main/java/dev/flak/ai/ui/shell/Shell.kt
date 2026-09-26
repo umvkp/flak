@@ -469,7 +469,16 @@ private fun Shell(shell: ShellViewModel) {
                         )
                     }
                     composable("viewer?path={path}") { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), onBack = { nav.popBackStack() }) }
-                    composable("library") { LibraryRoute(onBack = { nav.popBackStack() }, openImage = { path -> nav.navigate("viewer?path=${java.net.URLEncoder.encode(path, "UTF-8")}") }) }
+                    composable("library") {
+                        LibraryRoute(
+                            onBack = { nav.popBackStack() },
+                            openImage = { path -> nav.navigate("viewer?path=${java.net.URLEncoder.encode(path, "UTF-8")}") },
+                            openChat = { id ->
+                                shell.open(Conversation(id = id))
+                                go(Routes.CHAT)
+                            },
+                        )
+                    }
                     composable("search") {
                         SearchRoute(
                             onBack = { nav.popBackStack() },

@@ -22,7 +22,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import dev.flak.ai.BuildConfig
+import dev.flak.ai.domain.diagnosticsAllowed
 import dev.flak.ai.MainActivity
 import dev.flak.ai.R
 import dev.flak.ai.data.GenerationJob
@@ -60,7 +60,7 @@ object JobLog {
     @Volatile var enabled = true
 
     fun event(name: String, jobId: String = "", detail: String = "") {
-        if (!BuildConfig.DEBUG || !enabled) return
+        if (!diagnosticsAllowed || !enabled) return
         val line = listOf(name, jobId.takeIf { it.isNotBlank() }?.let { "job=$it" }, detail.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" ")
         events += line
         if (events.size > 500) events.removeAt(0)
@@ -436,13 +436,23 @@ class GenerationService : Service() {
 /** "Скасувати" in the ongoing notification: cancels the request itself (job, HTTP call, state). */
 class GenerationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_CANCEL) return
-        val conversationIds = intent.getStringExtra(Notifications.EXTRA_CONVERSATION)?.split(",")?.filter { it.isNotBlank() } ?: return
-        val engine = EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java).engine()
-        // One tap on the shared notification cancels every job it currently represents, not just one.
-        conversationIds.forEach { id ->
-            JobLog.event("CANCEL_FROM_NOTIFICATION", detail = "conversation=$id")
-            engine.cancel(id)
+        // Runs directly on the main thread as a system broadcast callback, entirely outside any
+        // coroutine or lifecycle owner's own try/catch (unlike promote()/stop() above, which are
+        // careful about exactly this class of OEM/lifecycle throw). An uncaught exception here —
+        // Hilt's entry point not being resolvable, or anything cancel() itself does — would crash
+        // the whole app process on a plain STOP tap. It must never do that.
+        try {
+            if (intent.action != ACTION_CANCEL) return
+            val conversationIds = intent.getStringExtra(Notifications.EXTRA_CONVERSATION)?.split(",")?.filter { it.isNotBlank() } ?: return
+            val engine = EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java).engine()
+            // One tap on the shared notification cancels every job it currently represents, not just one.
+            conversationIds.forEach { id ->
+                JobLog.event("CANCEL_FROM_NOTIFICATION", detail = "conversation=$id")
+                runCatching { engine.cancel(id) }
+                    .onFailure { JobLog.event("CANCEL_FROM_NOTIFICATION_FAILED", detail = "${it.javaClass.simpleName}: conversation=$id") }
+            }
+        } catch (e: Exception) {
+            JobLog.event("CANCEL_FROM_NOTIFICATION_RECEIVER_FAILED", detail = e.javaClass.simpleName)
         }
     }
 

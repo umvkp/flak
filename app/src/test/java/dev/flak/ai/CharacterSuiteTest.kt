@@ -768,14 +768,21 @@ class CharacterSuiteTest {
     }
 
     /**
-     * P0 device fail: the model streamed internal planning prose ("[The user asks... Let me call the
-     * image tool...]") in the SAME step it called the image tool; when that action then failed, the
-     * planning text stayed visible, concatenated with the character's later reply. The step's own
-     * text must never survive as the reply when the action it accompanied produced no image — the
-     * model gets a fresh next step to react to the real outcome instead.
+     * Corrected classification (this pass): an earlier fix for a P0 device fail (leaked planning
+     * prose, "[The user asks... Let me call the image tool...]", streamed alongside a failing image
+     * tool call) used to unconditionally wipe the WHOLE step's visible text whenever an image action
+     * in that step produced no image — not just the leaked prose. That silently deleted real,
+     * unrelated reply content too (an answer to something else asked the same turn, an
+     * acknowledgement) any time a photo request merely failed or was declined, which is its own,
+     * separately reported device fail ("visible assistant text must not suddenly disappear from
+     * chat"). The runtime no longer deletes this text; the leak itself is now prevented at the
+     * source (an explicit system instruction telling the model never to narrate its own
+     * tool-calling deliberation as visible reply text — see Context.kt), and a genuine failure still
+     * gets its guaranteed, honest corrective next step, visible right alongside the earlier text
+     * rather than erasing it.
      */
     @Test
-    fun textStreamedAlongsideAFailingImageToolCallNeverSurvivesAsTheVisibleReply() {
+    fun textStreamedAlongsideAFailingImageToolCallSurvivesAlongsideTheCorrection() {
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         var step = 0
         serve { r, body ->
@@ -822,9 +829,8 @@ class CharacterSuiteTest {
         }
         chat(c, "як справи?")
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
-        assertFalse("internal planning prose must never reach the visible/persisted reply", answer.text.contains("Let me call the image tool"))
-        assertFalse(answer.text.contains("The user asks"))
-        assertEquals("only the later, genuine reactive reply remains", "Ой, не вийшло.", answer.text)
+        assertTrue("real, already-streamed reply text must never silently disappear", answer.text.contains("Let me call the image tool"))
+        assertTrue("the later, genuine reactive reply must still be appended, not replace the earlier text", answer.text.contains("Ой, не вийшло."))
         assertTrue(JSONObject(answer.meta).has("imageFailure"))
     }
 

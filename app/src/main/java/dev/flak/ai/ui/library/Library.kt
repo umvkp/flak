@@ -5,6 +5,7 @@ package dev.flak.ai.ui.library
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -20,9 +21,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,6 +50,9 @@ import dev.flak.ai.ui.components.EmptyState
 import dev.flak.ai.ui.components.ScreenTopBar
 import dev.flak.ai.ui.components.shareFile
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +62,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class LibraryFilter(val label: String) {
     ALL("Усі"),
@@ -78,12 +87,21 @@ data class LibraryEntry(
     val displayName: String,
     val size: Long,
     val created: Long,
+    /** Only ever set for an [LibrarySource.IMPORTED] entry — [GeneratedImage] does not track it yet. */
+    val conversationId: String? = null,
+    /** The model that made it, for a [LibrarySource.GENERATED] entry's own details view. */
+    val model: String = "",
 ) {
     companion object {
-        fun of(g: GeneratedImage) = LibraryEntry(g.id, g.path, g.mime, LibraryKind.PHOTO, LibrarySource.GENERATED, g.prompt.ifBlank { File(g.path).name }, 0, g.created)
+        fun of(g: GeneratedImage) = LibraryEntry(g.id, g.path, g.mime, LibraryKind.PHOTO, LibrarySource.GENERATED, g.prompt.ifBlank { File(g.path).name }, 0, g.created, model = g.model)
 
-        fun of(i: LibraryItem) = LibraryEntry(i.id, i.path, i.mime, i.kind, i.source, i.displayName.ifBlank { File(i.path).name }, i.size, i.created)
+        fun of(i: LibraryItem) = LibraryEntry(i.id, i.path, i.mime, i.kind, i.source, i.displayName.ifBlank { File(i.path).name }, i.size, i.created, conversationId = i.conversationId)
     }
+}
+
+enum class LibrarySort(val label: String) {
+    NEWEST("Спочатку нові"),
+    OLDEST("Спочатку старі"),
 }
 
 private fun LibraryEntry.matches(filter: LibraryFilter) =
@@ -97,16 +115,25 @@ private fun LibraryEntry.matches(filter: LibraryFilter) =
 @HiltViewModel
 class LibraryViewModel
 @Inject
-constructor(private val dao: LumaDao, private val notices: Notices) : ViewModel() {
-    val entries =
-        combine(dao.images(), dao.libraryItems()) { generated, imported -> (generated.map(LibraryEntry::of) + imported.map(LibraryEntry::of)).sortedByDescending { it.created } }
+constructor(private val dao: LumaDao, private val notices: Notices, private val session: Session) : ViewModel() {
+    private val raw =
+        combine(dao.images(), dao.libraryItems()) { generated, imported -> generated.map(LibraryEntry::of) + imported.map(LibraryEntry::of) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filter = MutableStateFlow(LibraryFilter.ALL)
+    val sort = MutableStateFlow(LibrarySort.NEWEST)
     val selection = MutableStateFlow<Set<String>>(emptySet())
+
+    val entries =
+        combine(raw, sort) { list, s -> if (s == LibrarySort.NEWEST) list.sortedByDescending { it.created } else list.sortedBy { it.created } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setFilter(f: LibraryFilter) {
         filter.value = f
+    }
+
+    fun toggleSort() {
+        sort.value = if (sort.value == LibrarySort.NEWEST) LibrarySort.OLDEST else LibrarySort.NEWEST
     }
 
     fun toggle(id: String) = selection.update { if (id in it) it - id else it + id }
@@ -118,7 +145,7 @@ constructor(private val dao: LumaDao, private val notices: Notices) : ViewModel(
     fun deleteSelected() =
         viewModelScope.launch {
             val ids = selection.value
-            val toDelete = entries.value.filter { it.id in ids }
+            val toDelete = raw.value.filter { it.id in ids }
             if (toDelete.isEmpty()) return@launch
             val generatedPaths = toDelete.filter { it.source == LibrarySource.GENERATED }.map { it.path }
             val importedIds = toDelete.filter { it.source != LibrarySource.GENERATED }.map { it.id }
@@ -128,16 +155,31 @@ constructor(private val dao: LumaDao, private val notices: Notices) : ViewModel(
             notices.post(if (toDelete.size == 1) "Видалено 1 елемент" else "Видалено ${toDelete.size} елементів")
             selection.value = emptySet()
         }
+
+    /** Attaches [entry] to the currently open chat's draft (a new one if none is open) — the same
+     * mechanism the Images studio's own "Надіслати в чат" already uses, reused here so a Library item
+     * can be reused/attached again without leaving the app's one attachment contract. */
+    fun attachToChat(entry: LibraryEntry) =
+        viewModelScope.launch {
+            val id = session.current.value ?: Conversation().also { dao.save(it); session.open(it.id) }.id
+            val c = dao.conversation(id) ?: return@launch
+            val arr = JSONArray(c.draftAttachments)
+            arr.put(JSONObject().put("name", File(entry.path).name).put("value", "${entry.mime}|${entry.path}"))
+            dao.draftAttachments(id, arr.toString())
+            notices.post("Додано до чернетки чату")
+        }
 }
 
 @Composable
-fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, vm: LibraryViewModel = hiltViewModel()) {
+fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (String) -> Unit = {}, vm: LibraryViewModel = hiltViewModel()) {
     val entries by vm.entries.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
+    val sort by vm.sort.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
     val selecting = selection.isNotEmpty()
     val shown = remember(entries, filter) { entries.filter { it.matches(filter) } }
     var confirmDelete by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf<LibraryEntry?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -151,7 +193,12 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, vm: LibraryVie
                     navigationIcon = { IconButton({ vm.clearSelection() }) { Icon(Icons.Filled.Close, "Скасувати вибір") } },
                     actions = { IconButton({ confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Видалити вибране") } },
                 )
-            else ScreenTopBar("Бібліотека", onBack)
+            else
+                ScreenTopBar(
+                    "Бібліотека",
+                    onBack,
+                    actions = { IconButton(vm::toggleSort) { Icon(Icons.Outlined.SwapVert, sort.label) } },
+                )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -163,13 +210,27 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, vm: LibraryVie
                 else if (filter == LibraryFilter.FILES)
                     LazyColumn {
                         items(shown, key = { it.id }) { entry ->
-                            FileRow(entry, selecting, entry.id in selection, onToggle = { vm.toggle(entry.id) }, onOpen = { scope.launch { shareFile(context, File(entry.path), entry.mime) } })
+                            FileRow(
+                                entry,
+                                selecting,
+                                entry.id in selection,
+                                onToggle = { vm.toggle(entry.id) },
+                                onOpen = { scope.launch { shareFile(context, File(entry.path), entry.mime) } },
+                                onDetails = { details = entry },
+                            )
                         }
                     }
                 else
                     LazyVerticalGrid(GridCells.Adaptive(120.dp), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(shown, key = { it.id }) { entry ->
-                            LibraryTile(entry, selecting, entry.id in selection, onClick = { if (selecting) vm.toggle(entry.id) else openImage(entry.path) }, onLongClick = { vm.toggle(entry.id) })
+                            LibraryTile(
+                                entry,
+                                selecting,
+                                entry.id in selection,
+                                onClick = { if (selecting) vm.toggle(entry.id) else openImage(entry.path) },
+                                onLongClick = { vm.toggle(entry.id) },
+                                onDetails = { details = entry },
+                            )
                         }
                     }
             }
@@ -180,6 +241,46 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, vm: LibraryVie
             vm.deleteSelected()
             confirmDelete = false
         }
+    details?.let { entry ->
+        LibraryDetailsSheet(
+            entry,
+            dismiss = { details = null },
+            onOpenChat = { id -> details = null; openChat(id) },
+            onReuse = { vm.attachToChat(entry); details = null },
+            onShare = { scope.launch { shareFile(context, File(entry.path), entry.mime) } },
+            onDelete = {
+                details = null
+                vm.toggle(entry.id)
+                confirmDelete = true
+            },
+        )
+    }
+}
+
+@Composable
+private fun LibraryDetailsSheet(entry: LibraryEntry, dismiss: () -> Unit, onOpenChat: (String) -> Unit, onReuse: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+    ModalBottomSheet(dismiss) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(entry.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (entry.source == LibrarySource.GENERATED) "Згенеровано FlaK" + entry.model.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() else "Додано в чаті",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                listOf(SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(entry.created)), sizeLabel(entry.size).takeIf { it.isNotBlank() }, entry.mime.ifBlank { null }).filterNotNull().joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (entry.kind != LibraryKind.FILE)
+                TextButton(onReuse, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Використати знову в чаті") }
+            else TextButton(onReuse, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Прикріпити знову в чаті") }
+            TextButton(onShare, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Поділитися") }
+            entry.conversationId?.let { id -> TextButton({ onOpenChat(id) }, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Відкрити чат-джерело") } }
+            TextButton(onDelete, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Видалити") }
+        }
+    }
 }
 
 private fun emptyHint(filter: LibraryFilter) =
@@ -191,7 +292,7 @@ private fun emptyHint(filter: LibraryFilter) =
     }
 
 @Composable
-private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onDetails: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
@@ -207,6 +308,13 @@ private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boole
                 tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(2.dp),
             )
+        else
+            Icon(
+                Icons.Outlined.Info,
+                "Деталі",
+                tint = Color.White,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(4.dp).clickable(onClick = onDetails),
+            )
         if (entry.source == LibrarySource.GENERATED)
             Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)) {
                 Icon(Icons.Outlined.PermMedia, "Згенеровано FlaK", tint = Color.White, modifier = Modifier.padding(4.dp))
@@ -215,12 +323,15 @@ private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boole
 }
 
 @Composable
-private fun FileRow(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
+private fun FileRow(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, onDetails: () -> Unit) {
     ListItem(
         headlineContent = { Text(entry.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(sizeLabel(entry.size)) },
         leadingContent = { Icon(Icons.Outlined.InsertDriveFile, null) },
-        trailingContent = { if (selecting) Checkbox(selected, { onToggle() }) },
+        trailingContent = {
+            if (selecting) Checkbox(selected, { onToggle() })
+            else IconButton(onDetails) { Icon(Icons.Outlined.Info, "Деталі") }
+        },
         modifier = Modifier.combinedClickable(onClick = { if (selecting) onToggle() else onOpen() }, onLongClick = onToggle),
     )
 }

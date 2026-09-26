@@ -9,6 +9,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.ui.library.LibraryEntry
 import dev.flak.ai.ui.library.LibraryFilter
+import dev.flak.ai.ui.library.LibrarySort
 import dev.flak.ai.ui.library.LibraryViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
@@ -44,6 +45,7 @@ class LibraryTest {
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
 
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var session: Session
 
     private lateinit var vm: LibraryViewModel
     private lateinit var dir: File
@@ -53,7 +55,7 @@ class LibraryTest {
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
         hilt.inject()
-        vm = LibraryViewModel(dao, Notices())
+        vm = LibraryViewModel(dao, Notices(), session)
         dir = File.createTempFile("lib", "").apply {
             delete()
             mkdirs()
@@ -128,5 +130,54 @@ class LibraryTest {
             assertFalse(fg.exists())
             assertFalse(fi.exists())
             assertFalse(ff.exists())
+        }
+
+    @Test
+    fun toggleSortFlipsBetweenNewestAndOldestFirst() =
+        runBlocking {
+            dao.save(GeneratedImage(id = "g1", path = file("g1.png").absolutePath, prompt = "p", model = "m", metadata = "{}", created = 1))
+            dao.save(GeneratedImage(id = "g2", path = file("g2.png").absolutePath, prompt = "p", model = "m", metadata = "{}", created = 2))
+            val newestFirst = vm.entries.first { it.size == 2 }
+            assertEquals(listOf("g2", "g1"), newestFirst.map { it.id })
+            assertEquals(LibrarySort.NEWEST, vm.sort.value)
+            vm.toggleSort()
+            assertEquals(LibrarySort.OLDEST, vm.sort.value)
+            val oldestFirst = vm.entries.first { it.map { e -> e.id } == listOf("g1", "g2") }
+            assertEquals(listOf("g1", "g2"), oldestFirst.map { it.id })
+        }
+
+    /** Origin metadata (section 15/§new-scope): a Library entry must carry where it can be traced
+     * back to, so "open originating conversation" and details (model, provider-attributed source)
+     * have real data to show, not just the raw path/mime the grid needs to render a tile. */
+    @Test
+    fun entriesCarryOriginMetadataForDetailsAndOpeningTheSourceConversation() =
+        runBlocking {
+            dao.save(GeneratedImage(id = "g1", path = file("g1.png").absolutePath, prompt = "a cat", model = "anthropic/claude-opus-5.5", metadata = "{}", created = 1))
+            dao.save(LibraryItem(id = "i1", path = file("i1.png").absolutePath, mime = "image/png", kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED, displayName = "i1.png", conversationId = "conv-42", created = 2))
+            val all = vm.entries.first { it.size == 2 }
+            val generated = all.single { it.id == "g1" }
+            val imported = all.single { it.id == "i1" }
+            assertEquals("anthropic/claude-opus-5.5", generated.model)
+            assertNull("a generated image has no originating conversation to trace back to yet", generated.conversationId)
+            assertEquals("conv-42", imported.conversationId)
+        }
+
+    /** "Reuse / attach again" (section 15/§new-scope): a Library entry can be attached to the
+     * currently open chat's draft again, the same mechanism the Images studio's own "Надіслати в
+     * чат" already uses — reusing one attachment contract instead of a second, Library-only one. */
+    @Test
+    fun attachToChatAddsTheEntryToTheOpenConversationsDraftAttachments() =
+        runBlocking {
+            val c = Conversation(title = "Чат")
+            dao.save(c)
+            session.open(c.id)
+            val f = file("g1.png")
+            dao.save(GeneratedImage(id = "g1", path = f.absolutePath, prompt = "a cat", model = "m", metadata = "{}"))
+            val entry = vm.entries.first { it.isNotEmpty() }.single()
+            vm.attachToChat(entry).join()
+            val fresh = dao.conversation(c.id)!!
+            val attachments = org.json.JSONArray(fresh.draftAttachments)
+            assertEquals(1, attachments.length())
+            assertTrue(attachments.getJSONObject(0).getString("value").endsWith(f.absolutePath))
         }
 }

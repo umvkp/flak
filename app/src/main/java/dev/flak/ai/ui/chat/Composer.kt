@@ -303,9 +303,19 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
                 headlineContent = { Text("Створити зображення") },
                 supportingContent = { Text(state.imageModel?.info?.name ?: "Модель зображень не вибрано") },
                 leadingContent = { Icon(Icons.Outlined.Image, null) },
-                trailingContent = { RadioButton(state.mode == ComposerMode.IMAGE, null) },
+                // "photo" is the same chat-scoped image-model slot ChatSettingsSheet's own "Модель
+                // зображень" row uses — a first-class way to change the image generator right from
+                // here, not only from that other sheet, without resetting the mode toggle or this
+                // conversation's own referents/state.
+                trailingContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (state.imageModel != null)
+                            IconButton({ actions.onPickModel("photo"); dismiss() }) { Icon(Icons.Outlined.Edit, "Змінити модель зображень") }
+                        RadioButton(state.mode == ComposerMode.IMAGE, null)
+                    }
+                },
                 modifier = Modifier.clickable {
-                    if (state.imageModel == null) actions.onPickModel("image")
+                    if (state.imageModel == null) actions.onPickModel("photo")
                     else actions.onMode(if (state.mode == ComposerMode.IMAGE) ComposerMode.CHAT else ComposerMode.IMAGE)
                     dismiss()
                 },

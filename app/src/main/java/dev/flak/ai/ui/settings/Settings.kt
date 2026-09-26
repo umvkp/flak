@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.flak.ai.BuildConfig
+import dev.flak.ai.domain.diagnosticsAllowed
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.GenerationOptions
 import dev.flak.ai.network.ConnectionStatus
@@ -792,7 +792,7 @@ private fun PrivacySection(vm: SettingsViewModel) {
         providers.forEach { Text("• ${it.name}: ${it.baseUrl}", style = MaterialTheme.typography.bodyMedium) }
         Text("• Пошук: ${settings["searchEndpoint"] ?: "https://api.tavily.com/search"} (лише якщо задано ключ)", style = MaterialTheme.typography.bodyMedium)
         Text("• Сторінки-джерела: читаються напряму за HTTPS під час Deep Research і інструмента url_reader", style = MaterialTheme.typography.bodyMedium)
-        Hint("Застосунок не додає модерації, класифікаторів чи прихованих системних промптів. Текст повідомлення надсилається вибраній моделі без змін. Кожен запит видно в Network Inspector (debug-збірка) із замаскованими ключами.")
+        Hint("Застосунок не додає модерації, класифікаторів чи прихованих системних промптів. Текст повідомлення надсилається вибраній моделі без змін. Кожен запит видно в Network Inspector (недоступно лише в STABLE-релізі) із замаскованими ключами.")
         Hint("Android backup застосунку вимкнено: ключі та історія не копіюються в хмару системою.")
     }
 }
@@ -804,7 +804,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (BuildConfig.DEBUG) {
+        if (diagnosticsAllowed) {
             // In-memory switches only (both logs are already process-lifetime, capped, in-memory
             // state that a restart clears regardless) — a quick way to pause collection mid-session
             // without needing a different build.
@@ -826,7 +826,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
             OutlinedButton(vm.client::clearInspections) { Text("Очистити журнал") }
             OutlinedButton(vm::clearCache) { Text("Очистити кеш") }
             OutlinedButton(vm::clearCatalogs) { Text("Скинути каталоги") }
-            if (BuildConfig.DEBUG)
+            if (diagnosticsAllowed)
                 OutlinedButton({
                     scope.launch {
                         val text = devLogExport(vm, inspections)
@@ -834,7 +834,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
                     }
                 }) { Text("Експортувати журнал") }
         }
-        if (!BuildConfig.DEBUG) Hint("Network Inspector доступний у debug-збірці.")
+        if (!diagnosticsAllowed) Hint("Network Inspector недоступний у цій збірці (лише в STABLE-релізі).")
         else {
             Text("Network Inspector", style = MaterialTheme.typography.titleMedium)
             Hint("Останні ${inspections.size} запитів у пам’яті процесу. Секрети завжди замасковано.")

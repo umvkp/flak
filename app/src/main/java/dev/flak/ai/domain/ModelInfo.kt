@@ -217,9 +217,18 @@ data class ModelInfo(
 object CapabilityRegistry {
     data class Hint(val input: List<String>, val output: List<String>)
 
-    private val imageOnly = Regex("(dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|sd3|midjourney|ideogram|recraft|seedream|playground-v|grok-2-image|grok-imagine|kandinsky)")
-    private val imageEditable = Regex("(gpt-image|flux.*kontext|seedream|imagen-.*edit|qwen-image-edit)")
-    private val textAndImage = Regex("(gemini-[\\w.-]*image|nano-banana)")
+    // A manually maintained fallback list, inherently incomplete against every model a provider
+    // could ever list — real provider-published modalities always win and never go through this
+    // (see the doc comment above). Names added as image-generation families were reported missing
+    // from the "Зображення" tab despite being genuinely image-capable (section 43 audit).
+    private val imageOnly =
+        Regex(
+            "(dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|sd3|midjourney|ideogram|recraft|seedream|playground-v|grok-2-image|" +
+                "grok-imagine|kandinsky|photon|sana|hidream|kolors|cogview|hunyuan-dit|hunyuan-image|omnigen|aura-?flow|pixart|" +
+                "qwen-image|titan-image|firefly|phoenix|lumina|wan2?\\.?\\d*-.*(image|t2i))"
+        )
+    private val imageEditable = Regex("(gpt-image|flux.*kontext|seedream|imagen-.*edit|qwen-image-edit|hidream-e|omnigen)")
+    private val textAndImage = Regex("(gemini-[\\w.-]*image|nano-banana|janus|bagel|chameleon-.*(7|30|anole))")
     private val embeddings = Regex("(embed|text-embedding)")
     private val vision = Regex("(gpt-4o|gpt-4\\.1|gpt-4-turbo|gpt-5|^o1(?!-mini)|^o3|^o4|chatgpt-4o|claude-3|claude-(sonnet|opus|haiku)-[4-9]|claude-[4-9]|gemini|gemma-3|pixtral|llava|qwen[\\w.-]*vl|grok-(2-vision|4|vision)|llama-(3\\.2-(11|90)b-vision|4)|mistral-(medium|small)-3|minicpm-v|internvl|moondream)")
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
@@ -26,11 +27,9 @@ import androidx.compose.ui.unit.dp
 import dev.flak.ai.ui.theme.LocalMotion
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** Real phases only (no invented percentages): what the request is actually doing. */
 enum class GenerationPhase(val label: String) {
@@ -57,14 +56,15 @@ private val Mint = Color(0xFF5EEAD4)
 private val Neon = Color(0xFF86EFAC)
 
 /**
- * A living dot field that gathers into flowing shapes: a 15×15 matrix whose points are lit by three
- * slow attractors and a soft radial wave. Every brightness change here is local to a moving point —
- * nothing modulates the whole canvas's opacity at once, which is what reads as flashing/strobing on
- * a real screen. Drawn in one Canvas; the clock is read only in the draw phase, so frames never
- * recompose the chat.
+ * A calm field of a few soft, moving light blobs and thin flowing contour arcs orbiting a centre
+ * glow — never a grid of discrete points. Every brightness/position change here is local to one
+ * blob or arc; nothing modulates the whole canvas's opacity at once, which is what reads as
+ * flashing/strobing on a real screen. Drawn in one Canvas; the clock is read only in the draw
+ * phase, so frames never recompose the chat.
  *
- * [settling] eases the field toward stillness (a calm, mostly-formed shape) without a hard cut, for
- * the brief window where a real result is already known and about to replace this canvas.
+ * [settling] gathers the blobs toward the centre and tightens the contours into one calm,
+ * mostly-formed shape without a hard cut, for the brief window where a real result is already
+ * known and about to replace this canvas with a soft reveal.
  */
 @Composable
 fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modifier, settling: Boolean = false) {
@@ -94,7 +94,7 @@ fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modi
             val start = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it }
             while (true) androidx.compose.animation.core.withInfiniteAnimationFrameNanos { now -> time.floatValue = (now - start) / 1_000_000_000f }
         }
-    val seeds = remember { Seeds(GRID) }
+    val seeds = remember { Seeds(BLOBS, ARCS) }
     Canvas(
         modifier
             .size(side)
@@ -103,69 +103,96 @@ fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modi
             .semantics { contentDescription = "Генерація зображення: ${phase.label}" }
     ) {
         val t = if (reduced) 2.4f else time.floatValue
-        drawField(t, energy.value, seeds, reduced, calm.value)
+        drawField(t, energy.value, seeds, calm.value)
     }
 }
 
-private const val GRID = 15
+private const val BLOBS = 4
+private const val ARCS = 3
 
-private class Seeds(n: Int) {
+private class Seeds(blobs: Int, arcs: Int) {
     private val random = java.util.Random(7)
-    val dx = FloatArray(n * n) { random.nextFloat() * 2f - 1f }
-    val dy = FloatArray(n * n) { random.nextFloat() * 2f - 1f }
-    val phase = FloatArray(n * n) { random.nextFloat() * 2f * PI.toFloat() }
+    val orbitR = FloatArray(blobs) { 0.30f + random.nextFloat() * 0.22f }
+    val speed = FloatArray(blobs) { 0.16f + random.nextFloat() * 0.22f }
+    val phase = FloatArray(blobs) { random.nextFloat() * 2f * PI.toFloat() }
+    val hue = FloatArray(blobs) { random.nextFloat() }
+    val arcRadius = FloatArray(arcs) { i -> 0.34f + i * 0.16f }
+    val arcSpeed = FloatArray(arcs) { i -> (0.12f + random.nextFloat() * 0.14f) * (if (i % 2 == 0) 1f else -1f) }
+    val arcPhase = FloatArray(arcs) { random.nextFloat() * 2f * PI.toFloat() }
 }
 
-private fun DrawScope.drawField(t: Float, energy: Float, seeds: Seeds, still: Boolean, calm: Float = 0f) {
+/**
+ * Soft moving light blobs orbiting a centre glow, plus a few thin flowing dashed contour arcs —
+ * calm start, local flowing motion, and a gradual gathering into one still, formed shape as
+ * [calm] rises toward the reveal. No discrete grid of points anywhere.
+ */
+private fun DrawScope.drawField(t: Float, energy: Float, seeds: Seeds, calm: Float = 0f) {
     val w = size.width
     val h = size.height
     // Deep base with a teal undertone — a fixed surface. Nothing ever multiplies this rect's own
     // alpha over time: nothing here can read as the whole canvas brightening or dimming at once.
     drawRect(Brush.verticalGradient(listOf(DeepTeal, Deep)))
 
-    // Three attractors on slow Lissajous paths: where they meet, the field "forms" a shape. As they
-    // wander, brightness travels spatially with them instead of the canvas pulsing in place.
-    val ax = floatArrayOf(0.42f * sin(t * 0.41f), 0.38f * sin(t * 0.33f + 2.1f), 0.30f * sin(t * 0.52f + 4.0f))
-    val ay = floatArrayOf(0.36f * cos(t * 0.37f), 0.40f * cos(t * 0.45f + 1.3f), 0.34f * cos(t * 0.29f + 3.2f))
-    // Scatter → drift → reassemble, once every 9 s (small amplitude; never chaotic). Settling toward
-    // completion fades this to zero, so the shape visibly comes to rest before the reveal.
-    val cycle = (1f - cos(2f * PI.toFloat() * t / 9f)) / 2f
-    val scatter = if (still) 0f else cycle * cycle * 0.045f * (1f - calm)
-    val step = w / (GRID + 1)
-    val base = step * 0.16f
-    for (j in 0 until GRID) {
-        for (i in 0 until GRID) {
-            val k = j * GRID + i
-            val px = (i + 1) / (GRID + 1f) * 2f - 1f
-            val py = (j + 1) / (GRID + 1f) * 2f - 1f
-            val x = px + seeds.dx[k] * scatter
-            val y = py + seeds.dy[k] * scatter
-            var field = 0f
-            for (a in 0 until 3) {
-                val ddx = x - ax[a]
-                val ddy = y - ay[a]
-                field += exp(-(ddx * ddx + ddy * ddy) / 0.11f)
-            }
-            val r = sqrt(x * x + y * y)
-            // A wave travelling outward from centre: local, moving brightness, not a global cycle.
-            val wave = 0.5f + 0.5f * sin(r * 7f - t * 2.1f)
-            // Each point's own twinkle phase is decorrelated from every other, so nothing lines up
-            // into a synchronized whole-field flash.
-            val twinkle = 0.5f + 0.5f * sin(t * 1.7f + seeds.phase[k])
-            val intensity = ((field * 0.62f + wave * 0.30f * exp(-r * 1.3f)) * energy + twinkle * 0.05f * (1f - calm * 0.6f)).coerceIn(0f, 1f)
-            val cx = (x + 1f) / 2f * w
-            val cy = (y + 1f) / 2f * h
-            val color = if (intensity < 0.6f) lerp(Teal, Mint, intensity / 0.6f) else lerp(Mint, Neon, (intensity - 0.6f) / 0.4f)
-            // Soft bloom only on the brightest points (a faint gradient, not a hard disc).
-            // (two faint concentric discs: soft, and no per-frame allocations)
-            if (intensity > 0.6f) {
-                val i2 = intensity * intensity
-                drawCircle(color.copy(alpha = 0.05f * i2), base * 2.9f, Offset(cx, cy))
-                drawCircle(color.copy(alpha = 0.09f * i2), base * 2.0f, Offset(cx, cy))
-            }
-            drawCircle(color.copy(alpha = 0.16f + 0.84f * intensity), base * (0.6f + 1.1f * intensity), Offset(cx, cy))
-        }
+    val cx0 = w / 2f
+    val cy0 = h / 2f
+    val minSide = min(w, h)
+
+    // Blobs gather toward the centre as `calm` rises (a real result is already known and about to
+    // replace this canvas) — orbit radius shrinks smoothly rather than cutting to stillness.
+    val gather = 1f - calm * 0.85f
+    for (b in 0 until BLOBS) {
+        val ang = t * seeds.speed[b] + seeds.phase[b]
+        val orbit = seeds.orbitR[b] * minSide * 0.5f * gather
+        val bx = cx0 + cos(ang) * orbit
+        val by = cy0 + sin(ang * 0.8f + seeds.phase[b]) * orbit
+        // Each blob's own pulse phase is decorrelated from the others, so nothing lines up into a
+        // synchronized whole-field flash — only ever one small moving light brightening locally.
+        val pulse = 0.55f + 0.45f * sin(t * 0.9f + seeds.phase[b] * 1.7f)
+        val radius = minSide * (0.20f + 0.10f * pulse) * (0.6f + 0.4f * energy)
+        val color = lerp(Teal, Mint, seeds.hue[b] * 0.5f + 0.5f * pulse)
+        val alpha = (0.20f + 0.22f * energy) * (0.5f + 0.5f * pulse)
+        drawCircle(
+            Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent), center = Offset(bx, by), radius = radius),
+            radius = radius,
+            center = Offset(bx, by),
+        )
     }
+
+    // Flowing contour arcs: thin dashed rings whose dash phase drifts, reading as motion along the
+    // contour (particles travelling a path) rather than a static ring; they tighten toward one
+    // calm shape as the field settles, just before the reveal.
+    for (a in 0 until ARCS) {
+        val radius = minSide * (seeds.arcRadius[a] * (1f - calm * 0.3f)) * 0.5f
+        val sweep = 210f + 60f * sin(t * 0.5f + seeds.arcPhase[a])
+        val start = (t * seeds.arcSpeed[a] * 40f + seeds.arcPhase[a] * 40f).mod(360f)
+        val strokeW = minSide * 0.006f
+        val dash = minSide * 0.05f
+        val alpha = (0.14f + 0.18f * energy) * (1f - calm * 0.3f)
+        drawArc(
+            color = Mint.copy(alpha = alpha),
+            startAngle = start,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = Offset(cx0 - radius, cy0 - radius),
+            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+            style =
+                androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokeW,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash * 0.7f), (t * 30f + a * 17f).mod(dash * 1.7f)),
+                ),
+        )
+    }
+
+    // Soft core glow at the centre, brightening with energy and tightening with calm — the
+    // "gradual formation → soft preview" shape right before the real image replaces this canvas.
+    val coreRadius = minSide * (0.16f + 0.05f * (0.5f + 0.5f * sin(t * 1.1f))) * (0.7f + 0.3f * calm)
+    val coreAlpha = 0.10f + 0.30f * energy + 0.15f * calm
+    drawCircle(
+        Brush.radialGradient(listOf(Neon.copy(alpha = coreAlpha), Mint.copy(alpha = coreAlpha * 0.5f), Color.Transparent), center = Offset(cx0, cy0), radius = coreRadius),
+        radius = coreRadius,
+        center = Offset(cx0, cy0),
+    )
+
     // Hairline edge for a crisp, premium frame.
     drawRoundRectEdge()
 }

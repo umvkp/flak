@@ -154,7 +154,7 @@ private fun Instructions(value: String, onSave: (String) -> Unit) {
             minLines = 2,
             trailingIcon = { if (text != value) TextButton({ onSave(text) }) { Text("Зберегти") } },
         )
-        TextButton(importFile, Modifier.align(Alignment.End)) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+        TextButton(importFile, Modifier.align(Alignment.End)) { Text("Імпортувати з файлу (TXT, MD, PDF…)") }
     }
 }
 

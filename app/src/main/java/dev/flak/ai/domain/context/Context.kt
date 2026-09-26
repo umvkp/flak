@@ -137,6 +137,13 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // was already shown live. The only real prevention is ordering: never let the
                         // reply commit to a completed photo before the tool result is known.
                         append("\nIf you are going to use the photo tool this turn, call it before writing anything that describes the photo as taken or sent — react to it, or to its failure, only after you have the tool's actual result; do not narrate the moment of taking or sending a photo as something that has already happened.")
+                        // Companion to the ordering rule above: the runtime no longer deletes a step's
+                        // visible text just because an image action in that same step produced no
+                        // image — that used to also erase real, unrelated reply content (an answer to
+                        // something else asked the same turn, an acknowledgement) whenever a photo
+                        // request was merely declined. The one thing that must never appear in the
+                        // reply itself is your own deliberation about whether/how to call a tool.
+                        append("\nNever narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user.")
                         // DEVICE FAIL (section 21): replies mixed Ukrainian and Russian mid-sentence.
                         // Root cause: nothing ever told the model which language the conversation is
                         // actually in, so during an intense/emotional moment it drifted toward whichever

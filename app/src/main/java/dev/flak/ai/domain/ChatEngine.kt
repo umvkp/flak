@@ -627,15 +627,6 @@ constructor(
                 val calls = mutableListOf<ToolCall>()
                 val opaque = mutableListOf<JSONObject>()
                 val text = StringBuilder()
-                // Where this step's own contribution to the user-visible transcript begins. A model
-                // that calls an image tool sometimes narrates its plan in this same step's own text
-                // ("Let me generate a photo…", or worse, a leaked internal-reasoning trace) before the
-                // outcome is known; if that image action then produces no image, this step's text is
-                // rolled back to here rather than left standing as if it were the reply — the same
-                // "no claim before authoritative success" rule the corrective tool message already
-                // enforces for the model's OWN next step, now also enforced for what the user sees.
-                val stepRawMark = raw.length
-                var imageActionFailedThisStep = false
                 val modelStep = run?.let { AgentRunStep(runId = it.id, type = "MODEL", name = activeModel.id, input = "step ${step + 1}").also { s -> runs.save(s) } }
                 val request = ChatRequest(activeModel.id, messages, tools, options, params, activeInfo, settings.stream)
                 if (step == 0) {
@@ -768,8 +759,6 @@ constructor(
                     val record = Message(conversationId = conversationId, role = "tool", text = toolRecord(call.name, call.arguments, "", "running"))
                     dao.save(record)
                     val toolStep = run?.let { AgentRunStep(runId = it.id, type = ToolRegistry.stepType(call.name), name = call.name, input = call.arguments.take(2000)).also { s -> runs.save(s) } }
-                    val isImageTool = call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"
-                    val imagesBefore = JSONArray(answer.images).length()
                     val result =
                         try {
                             if (call.name !in tools.map { it.name }) throw ToolNotEnabled(call.name)
@@ -899,19 +888,20 @@ constructor(
                             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> citations.putIfAbsent(c.url, c) } }
                         }
                     val failed = result.startsWith("Tool failed") || call.id in actionFailures
-                    if (isImageTool && JSONArray(answer.images).length() == imagesBefore) imageActionFailedThisStep = true
                     dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
                     toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
                     results += call to result
                 }
-                if (imageActionFailedThisStep) {
-                    // Discard this step's own text: whatever it said, the one action it was about did
-                    // not happen, so none of it may stand as the visible reply. The model still gets
-                    // its guaranteed next step (imageRefused/the corrective tool message above) to
-                    // react to the real outcome in its own words.
-                    raw.setLength(stepRawMark)
-                    applyRaw(complete = false)
-                }
+                // A failed image action must never stand as scene truth (handled above: the tool
+                // result the model sees is the real, classified failure, plus a guaranteed next step
+                // grounded in it) — but the text this step already streamed to the screen is real,
+                // already-shown conversation, not a claim the runtime invents; wiping it here used to
+                // delete legitimate visible replies (an answer to something else asked in the same
+                // turn, an acknowledgement, anything not about the photo) whenever an image action in
+                // the same step failed for any reason, including an ordinary declined/refused case.
+                // The model's own corrective next step (imageRefused / the "Tool failed" message above)
+                // still runs and is appended to this same message, so a false claim gets an honest,
+                // visible self-correction right below it instead of a silent disappearance.
                 toolResultTurns(dialect, results).forEach(messages::put)
                 if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
             }

@@ -163,7 +163,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         start: Long,
         model: String = "",
     ) {
-        if (!dev.flak.ai.BuildConfig.DEBUG || !inspecting) return
+        if (!dev.flak.ai.domain.diagnosticsAllowed || !inspecting) return
         fun show(headers: Headers) =
             headers.names().joinToString("\n") { name -> "$name: ${redactHeader(name, headers[name].orEmpty())}" }
         val entry =

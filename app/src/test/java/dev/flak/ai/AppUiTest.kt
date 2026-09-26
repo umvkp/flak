@@ -290,7 +290,7 @@ class AppUiTest {
         compose.onNodeWithText("Агенти").performClick()
         compose.onNodeWithText("Новий агент", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Назва").performTextInput("Аналітик")
-        compose.onNodeWithText("System instruction").performTextInput("Відповідай коротко з цифрами.")
+        compose.onNodeWithText("Системна інструкція").performTextInput("Відповідай коротко з цифрами.")
         shot("11_agent_editor")
         compose.onNodeWithText("Зберегти").performClick()
         waitFor { runBlocking { dao.agents().first().any { it.name == "Аналітик" } } }

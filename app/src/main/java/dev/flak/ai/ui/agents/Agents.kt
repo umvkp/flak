@@ -338,7 +338,13 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
             if (vm.isNew)
                 item {
                     Text("Почати з шаблону", style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // DEVICE FAIL: no horizontal padding at all on this scrollable Row meant the very
+                    // first chip started flush against the screen's own edge (only `contentPadding` on
+                    // the outer LazyColumn applied, and this Row's horizontalScroll measures/starts
+                    // independently of that) — it read as partially off-screen/cut off at rest. Same
+                    // padding-before-horizontalScroll idiom already used for the Tools sheet's
+                    // reasoning-effort chips (Composer.kt), so the leading chip always has a real gutter.
+                    Row(Modifier.padding(horizontal = 4.dp).horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Templates.agents.forEach { t -> AssistChip({ vm.applyTemplate(t) }, { Text("${t.avatar} ${t.name}") }) }
                     }
                 }
@@ -360,10 +366,10 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
                 items(AgentInstructions.order.filter { it.first != "INSTRUCTIONS" }, key = { "s:" + it.first }) { (key, title) ->
                     OutlinedTextField(sections[key].orEmpty(), { v -> sections = sections + (key to v) }, Modifier.fillMaxWidth(), label = { Text(title) }, minLines = 2)
                 }
-            item { OutlinedTextField(instruction, { instruction = it }, Modifier.fillMaxWidth(), label = { Text(if (advanced) "Instructions" else "System instruction") }, minLines = 5, supportingText = { Text("Надсилається як є, секції — у фіксованому порядку. Застосунок не додає прихованих інструкцій.") }) }
+            item { OutlinedTextField(instruction, { instruction = it }, Modifier.fillMaxWidth(), label = { Text(if (advanced) "Інструкції" else "Системна інструкція") }, minLines = 5, supportingText = { Text("Надсилається як є, секції — у фіксованому порядку. Застосунок не додає прихованих інструкцій.") }) }
             item {
                 val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instruction = it }
-                TextButton(importFile, Modifier.fillMaxWidth().wrapContentWidth(Alignment.End)) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+                TextButton(importFile, Modifier.fillMaxWidth().wrapContentWidth(Alignment.End)) { Text("Імпортувати з файлу (TXT, MD, PDF…)") }
             }
             if (!vm.isNew) {
                 item { SectionLabel("Прикріплені файли контексту") }

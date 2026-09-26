@@ -442,7 +442,7 @@ private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (S
             val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instructions = it }
             OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(), label = { Text("Інструкції проєкту") }, minLines = 4)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(importFile) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+                TextButton(importFile) { Text("Імпортувати з файлу (TXT, MD, PDF…)") }
                 TextButton({ vm.update { it.copy(instructions = instructions) } }, enabled = instructions != p.instructions) { Text("Зберегти інструкції") }
             }
         }
