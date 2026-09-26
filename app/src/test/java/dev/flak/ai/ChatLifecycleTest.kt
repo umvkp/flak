@@ -268,6 +268,10 @@ class ChatLifecycleTest {
 
     @Test
     fun updatesAreCheckedFromTheSourceCachedForADayAndNeverInstalled() = runBlocking {
+        // The mocked "latest" release is a 0.9.1 pre-release, not 0.9.0-dev.N: VersionName's own
+        // ordering ranks dev < beta < rc < stable of the SAME x.y.z, so a same-x.y.z fixture would
+        // stop being "newer" the moment the running build's own RELEASE_STATUS reaches rc/stable
+        // (exactly what happened bumping to 0.9.0-rc.1) — a patch bump is newer under any stage.
         updates.githubApi = TestServer.baseUrl().removeSuffix("/v1")
         var calls = 0
         TestServer.handler = { r ->
@@ -275,7 +279,7 @@ class ChatLifecycleTest {
                 calls++
                 MockResponse().setBody(
                     JSONArray()
-                        .put(JSONObject().put("tag_name", "v0.9.0-dev.99").put("draft", false).put("body", "- Нове").put("html_url", "https://github.com/flak-dev/flak/releases/tag/v0.9.0-dev.99").put("assets", JSONArray().put(JSONObject().put("name", "FlaK-0.9.0-dev.99-release.apk").put("browser_download_url", "https://github.com/flak-dev/flak/releases/download/v0.9.0-dev.99/FlaK-0.9.0-dev.99-release.apk"))))
+                        .put(JSONObject().put("tag_name", "v0.9.1-dev.1").put("draft", false).put("body", "- Нове").put("html_url", "https://github.com/flak-dev/flak/releases/tag/v0.9.1-dev.1").put("assets", JSONArray().put(JSONObject().put("name", "FlaK-0.9.1-dev.1-release.apk").put("browser_download_url", "https://github.com/flak-dev/flak/releases/download/v0.9.1-dev.1/FlaK-0.9.1-dev.1-release.apk"))))
                         .put(JSONObject().put("tag_name", "v1.0.0").put("draft", true))
                         .put(JSONObject().put("tag_name", "v0.9.0-dev.3").put("draft", false))
                         .toString()
@@ -290,8 +294,8 @@ class ChatLifecycleTest {
         val first = updates.checkIfDue()
         assertEquals(1, calls)
         assertTrue(first.available)
-        assertEquals("0.9.0-dev.99", first.latest!!.versionName)
-        assertTrue("the release APK is offered as a link", first.latest!!.downloadUrl.endsWith("FlaK-0.9.0-dev.99-release.apk"))
+        assertEquals("0.9.1-dev.1", first.latest!!.versionName)
+        assertTrue("the release APK is offered as a link", first.latest!!.downloadUrl.endsWith("FlaK-0.9.1-dev.1-release.apk"))
         assertEquals("- Нове", first.latest!!.notes)
         // Cached: no second request within a day; announced once.
         clock += 60 * 60 * 1000L
