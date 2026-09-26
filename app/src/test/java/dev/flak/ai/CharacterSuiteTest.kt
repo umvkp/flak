@@ -306,6 +306,56 @@ class CharacterSuiteTest {
     }
 
     /**
+     * dev.20 section 21 / acceptance matrix item N: a pending proposal is live for exactly the ONE
+     * user turn that follows it. If the conversation instead moves on to something unrelated, the
+     * window must close right there — a LATER, unrelated ambiguous "давай" must never resurrect the
+     * old blocked request, however superficially similar the wording looks to real consent.
+     */
+    @Test
+    fun aStaleProposalIsNeverResurrectedByALaterUnrelatedAmbiguousTurn() {
+        var imagesCalls = 0
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imagesCalls++
+                    MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Ой, не вийшло. Може, іншим разом.")
+                // Turn 2 is an ordinary, unrelated question — never a photo tool call.
+                body.contains("Як пройшов твій день") -> sse("Та нормально, дякую що спитав!")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at the beach","purpose":"user asked","outfit":"summer dress","location":"beach","user_requested":true}""")
+            }
+        }
+        val ref = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/stale.png").apply { parentFile!!.mkdirs(); writeBytes(png()) }
+        val c = runBlocking {
+            characters.save(Character(id = "stale", name = "Vika", memoryMode = "OFF"))
+            characters.save(CharacterReference(id = "rs", characterId = "stale", path = ref.absolutePath, role = "PRIMARY"))
+            Conversation.character(characters.character("stale")!!).also { dao.save(it) }
+        }
+        chat(c, "Покажи фото на пляжі")
+        assertEquals(1, imagesCalls)
+        assertTrue("sanity: the proposal is live right after the block", runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
+
+        // Turn 2: unrelated small talk — never accepts, never declines; the window closes anyway.
+        chat(c, "Як пройшов твій день?")
+        assertEquals("an unrelated turn must never itself spend a provider request", 1, imagesCalls)
+        assertEquals("moving on to something unrelated closes the window even without an explicit decline", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+
+        // Turn 3: a bare, ambiguous "давай" — on its own exactly the kind of word real consent could
+        // use. With no live proposal left, the router may still (correctly, on its own separate
+        // "doIt" grounds) decide this means a brand-new photo — but whatever it generates must never
+        // be treated as a RETRY of the long-blocked beach request: no RETRY_CONSENT lineage, no
+        // pointer back to the stale failedMessageId/imageRequestId, since that consent window is
+        // already gone. Non-resurrection is about the LINEAGE, not about whether a photo happens at all.
+        chat(c, "давай")
+        val turnThree = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        val turnThreeVisual = runCatching { JSONObject(turnThree.meta).optJSONObject("visual") }.getOrNull()
+        assertNotEquals("RETRY_CONSENT", turnThreeVisual?.optString("requestKind"))
+        assertTrue("must never carry the stale request's own lineage", turnThreeVisual?.optString("retryOf").orEmpty().isBlank())
+        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+    }
+
+    /**
      * DEVICE FAIL (dev.17): character claims a photo was taken/sent ("Спеціально для тебе щойно
      * клацнула на телефон...") while no image is ever delivered — survives the f5700ba fix because
      * text and a tool call can be emitted in the SAME step, before the model knows whether the tool
