@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,7 +186,14 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
     var template by remember { mutableStateOf(Templates.characters[1]) }
     var project by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(dismiss) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // DEVICE FAIL: with the keyboard open, "Створити" was pushed behind the IME (a fixed Column
+        // with no scroll and no ime inset never made room for it). imePadding() grows the bottom
+        // padding to the keyboard's height and verticalScroll lets the whole sheet ride up so the
+        // button — and whatever the user was filling in above it — stays reachable and visible.
+        Column(
+            Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text("Новий персонаж", style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Ім’я") }, singleLine = true)
             Text("Шаблон — лише стартові налаштування, усе можна змінити", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -414,6 +422,14 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     val loaded by vm.character.collectAsStateWithLifecycle()
     val c0 = loaded ?: return
     val context = LocalContext.current
+    // KNOWN LIMITATION (not fixed by this pass — same plain `remember` pattern as
+    // ProjectDetailRoute's own draft, so this is an existing, consistent choice, not a one-off gap):
+    // this draft survives tab switches and ordinary recomposition (it is hoisted above the pager,
+    // read by every tab), but NOT a configuration change (rotation) or process death — those tear
+    // down and recompose from scratch, so `edit` resets to the ViewModel's last-saved `c0`, silently
+    // discarding unsaved edits. Fixing that would mean moving this draft into the ViewModel (a
+    // `Character` has no SavedStateHandle-compatible Saver today) — out of scope here per "no
+    // elaborate new persistence subsystem for this task alone"; flagged so it is not claimed fixed.
     var edit by remember(c0.id) { mutableStateOf(c0) }
     // Swipeable tabs, same pattern as the project detail screen (ProjectDetailRoute): the pager is
     // the single source of truth for which tab is active, so tapping a tab and swiping the content
@@ -459,7 +475,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
         HorizontalPager(pager, Modifier.padding(padding).imePadding().fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
             when (page) {
                 0 -> ProfileTab(edit, vm, openProviders) { edit = it }
-                1 -> InstructionsTab(edit) { edit = it }
+                1 -> InstructionsTab(edit, vm) { edit = it }
                 2 -> CanonTab(edit) { edit = it }
                 3 -> MemoryTab(vm, edit) { edit = it }
                 4 -> VisualTab(edit, vm) { edit = it }
@@ -576,9 +592,11 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
 }
 
 @Composable
-private fun InstructionsTab(c: Character, update: (Character) -> Unit) {
+private fun InstructionsTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
     val sections = remember(c.instructionSections) { CharacterInstructions.sections(c) }
     val conflicts = remember(c) { CharacterInstructions.conflicts(c) }
+    val references by vm.references.collectAsStateWithLifecycle()
+    val documentCount = remember(references) { references.count { it.isDocument } }
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text(
@@ -611,10 +629,27 @@ private fun InstructionsTab(c: Character, update: (Character) -> Unit) {
                 }
             }
         item {
+            // "Імпортувати текст" pastes a file's TEXT into this field (edited like anything typed
+            // here — one more thing to keep in sync by hand). "Додати файл" is a DIFFERENT action: the
+            // file itself becomes a persistent, per-character attachment (CharacterReferenceStore,
+            // the same mechanism appearance/photo references already use) that survives on its own,
+            // reaches the model through the normal file/context pipeline (role-budgeted, never pasted
+            // whole into CHARACTER_INSTRUCTIONS) and is managed on the "Зовнішність" tab.
             val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { update(c.copy(instructions = it)) }
+            val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.addReference(it, emptyList()) } }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Field(if (c.instructionMode == "advanced") "Додаткові інструкції" else "Власні інструкції", c.instructions, 8) { update(c.copy(instructions = it)) }
-                TextButton(importFile, Modifier.align(Alignment.End)) { Text("Завантажити з файлу (TXT, MD, PDF…)") }
+                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton({ attachLauncher.launch(arrayOf("*/*")) }) { Text("Додати файл") }
+                    TextButton(importFile) { Text("Імпортувати текст (TXT, MD, PDF…)") }
+                }
+                if (documentCount > 0)
+                    Text(
+                        "Долучених файлів: $documentCount · перегляд і видалення — на вкладці «Зовнішність»",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.End),
+                    )
             }
         }
         item { Text("Остання зміна: ${DateFormat.getDateTimeInstance().format(Date(c.instructionsUpdated))} · версія ${c.instructionVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

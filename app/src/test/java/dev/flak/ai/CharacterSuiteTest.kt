@@ -10,6 +10,9 @@ import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.character.ContinuityEngine
 import dev.flak.ai.domain.character.MemoryConsolidator
+import dev.flak.ai.domain.background.GenerationActionReceiver
+import dev.flak.ai.domain.background.GenerationRuntime
+import dev.flak.ai.domain.background.Notifications
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -45,6 +48,7 @@ class CharacterSuiteTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var continuity: ContinuityEngine
+    @Inject lateinit var runtime: GenerationRuntime
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -379,6 +383,93 @@ class CharacterSuiteTest {
             }
         }
         assertFalse(c.id in engine.active.value)
+    }
+
+    /**
+     * DEVICE FAIL: the Android foreground notification's "Скасувати" showed during a Character photo
+     * generation but pressing it did not actually stop the request. `GenerationActionReceiver` cancels
+     * through the exact same `ChatEngine.cancel(conversationId)` the in-chat STOP button uses — this
+     * pins that funnel for the CHARACTER photo path specifically (both a router-direct request and a
+     * model-initiated tool call already have STOP-visibility coverage above; this adds actual
+     * cancel-to-completion): the request must actually stop (no late image ever attaches to the
+     * message), and no `CharacterPhoto` row or scene update may be left behind by a cancelled attempt.
+     */
+    @Test
+    fun cancelFromTheNotificationActuallyStopsAnInFlightCharacterPhoto() {
+        val app = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        serve { r, _ ->
+            if (r.path!!.contains("/images")) {
+                release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", java.util.Base64.getEncoder().encodeToString(png())))).toString())
+            } else sse("Ось!")
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "notifcancel", name = "Yulia", memoryMode = "OFF"))
+            Conversation.character(characters.character("notifcancel")!!).also { dao.save(it) }
+        }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "скинь фото"))
+            val job = engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!
+            withTimeout(5_000) { while (c.id !in engine.active.value) kotlinx.coroutines.delay(10) }
+            val started = System.currentTimeMillis()
+            GenerationActionReceiver().onReceive(app, android.content.Intent(GenerationActionReceiver.ACTION_CANCEL).putExtra(Notifications.EXTRA_CONVERSATION, c.id))
+            withTimeout(10_000) {
+                job.join()
+                engine.background.first { it == 0 }
+            }
+            assertTrue("cancel must not wait for the provider", System.currentTimeMillis() - started < 5_000)
+            release.countDown()
+        }
+        assertFalse("no zombie generation: the conversation must not stay active after cancel", c.id in engine.active.value)
+        assertTrue("the ongoing/running registry must not leak this job after cancel", runtime.running.value.isEmpty())
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Cancelled", answer.status)
+        assertEquals("no late image may attach after cancellation", "[]", answer.images)
+        assertTrue("a cancelled attempt must not leave a CharacterPhoto row behind", runBlocking { characters.recentPhotos("notifcancel", 10) }.isEmpty())
+        // The provider call the test itself was holding open finishes after the assertions above;
+        // let it drain so it cannot write a late result into a later test run.
+        Thread.sleep(300)
+        assertEquals("[]", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.images)
+    }
+
+    /**
+     * The authoritative photo-delivery grounding (imageEventNote / CharacterInstructions) must apply
+     * identically whether the photo was user-requested or the character decided on its own to show
+     * one (photoAutonomy NATURAL, `user_requested:false`): the mechanism reads only whether an image
+     * actually attached and whether `imageFailure` is set, never who asked for it, so a failed
+     * autonomous attempt must be recorded the same way and must never let the character claim success
+     * on a later turn. (A successful autonomous delivery is separately DEVICE_PENDING until tested on
+     * a real device — this pins the failure side of the same contract.)
+     */
+    @Test
+    fun aFailedAutonomousPhotoAttemptNeverLetsTheCharacterClaimItWasSent() {
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(500).setBody(JSONObject().put("error", JSONObject().put("message", "provider down")).toString())
+                body.contains("\"role\":\"tool\"") -> sse("Ой, не вийшло надіслати фото.")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","purpose":"character decided to show","outfit":"casual","location":"home","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "autonomyfail", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("autonomyfail")!!).also { dao.save(it) }
+        }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "як пройшов твій день?"))
+            withTimeout(15_000) {
+                engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join()
+                engine.background.first { it == 0 }
+            }
+        }
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("no image may attach to a failed autonomous attempt", "[]", answer.images)
+        assertTrue("a failed autonomous attempt must be recorded as a failure, not silently dropped", JSONObject(answer.meta).has("imageFailure"))
+        // Deliberately avoids the word "фото" here: that alone would route this turn straight back
+        // into a NEW direct photo request (a different, already-covered path) instead of testing
+        // what a plain text reply is grounded on.
+        val nextRequest = chat(c, "ну і що сталось далі?")
+        assertTrue("the model must be told no photo actually went out for the autonomous attempt, so it cannot repeat/confirm a false claim", nextRequest.contains("No photo was actually sent"))
     }
 
     /**

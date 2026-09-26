@@ -243,4 +243,18 @@ class VisualRouterTest {
             assertTrue(it, direct(it, character))
         }
     }
+
+    /**
+     * "Інший одяг давай" and "таку саму, але…" are the SAME continuation cue as the already-working
+     * "інший ракурс" / "така сама" — just a different Ukrainian case ending, not a different meaning.
+     * They used to fall through as an unrelated new scene instead of a delta on the current one.
+     */
+    @Test
+    fun contextualDeltaPhrasesWithDifferentCaseEndingsAreRecognizedAsContinuations() {
+        listOf("Інший одяг давай", "інше вбрання", "з іншого ракурсу", "таку саму, але усміхнену", "ще одну", "ще").forEach {
+            assertTrue("«$it» must be recognized as continuing the active photo, not starting a new one", SceneMode.continues(it, ImageIntent.CHARACTER_PHOTO))
+        }
+        // An explicit new scene (states its own location) is correctly NOT a continuation cue.
+        assertFalse(SceneMode.continues("а тепер на вулиці, у парку", ImageIntent.CHARACTER_PHOTO))
+    }
 }

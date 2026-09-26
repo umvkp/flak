@@ -1,0 +1,153 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.IncognitoChats
+import dev.flak.ai.domain.AppInfo
+import dev.flak.ai.domain.ImageService
+import dev.flak.ai.domain.UpdateChecker
+import dev.flak.ai.domain.android.ConfirmationGate
+import dev.flak.ai.domain.context.ConversationResolver
+import dev.flak.ai.domain.context.ModelResolver
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import dev.flak.ai.ui.chat.ChatViewModel
+import dev.flak.ai.ui.shell.ShellViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Regression test for the `ShellViewModel.newChatNow()` race fixed alongside f48d6c5: the new
+ * conversation used to be created and `session.open(c.id)` called INSIDE a fire-and-forget
+ * `viewModelScope.launch`, while the UI navigates to the chat screen synchronously right after —
+ * so for however long the character lookup took to suspend off the calling thread,
+ * `session.current` still named whichever conversation was open before. A message sent in that
+ * window would have been saved by `ChatViewModel.ensureConversation()` into that STALE conversation
+ * instead of the new one actually loading. Fixed by clearing `session.open(null)` synchronously
+ * before the suspending lookup, so the old conversation is never the "current" one — and so never
+ * reachable by `ensureConversation()` — from the instant `newChat()` is called.
+ *
+ * A hand-written `DelayedCharacterDao` widens the real suspend point (the same
+ * `characters.character(id)` lookup `newChatNow()` performs) into a reliable window, so this test
+ * does not depend on incidental Room/Robolectric timing to reproduce the race.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class ShellNewChatRaceTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var session: Session
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var notices: Notices
+    @Inject lateinit var gate: ConfirmationGate
+    @Inject lateinit var appInfo: AppInfo
+    @Inject lateinit var incognitoChats: IncognitoChats
+    @Inject lateinit var updates: UpdateChecker
+    @Inject lateinit var models: ModelRepository
+    @Inject lateinit var images: ImageService
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var resolver: ConversationResolver
+    @Inject lateinit var modelResolver: ModelResolver
+    @Inject lateinit var research: dev.flak.ai.domain.research.ResearchService
+    @Inject lateinit var visual: dev.flak.ai.domain.visual.VisualEngine
+    @Inject lateinit var jobDao: GenerationJobDao
+
+    private val mainDispatcher = UnconfinedTestDispatcher()
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("Ok."), Fixtures.finish(), "[DONE]") }
+        // Deterministic stand-in for the real main Looper (same pattern as
+        // CharacterEffectiveContextPreviewTest): viewModelScope.launch needs Dispatchers.Main to
+        // resume on, which Robolectric does not pump by default.
+        Dispatchers.setMain(mainDispatcher)
+    }
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    /** Delegates every CharacterDao call to the real one, except `character(id)` — the exact
+     * suspend point `ShellViewModel.newChatNow()` awaits — which is held open for [delayMs].
+     * A real `Thread.sleep` on `Dispatchers.IO` (not `delay`): `viewModelScope` runs on the test's
+     * virtual-time `UnconfinedTestDispatcher` (see `Dispatchers.setMain` below), where a plain
+     * `delay()` never elapses without a driving `runTest` scheduler — this needs a genuine,
+     * wall-clock suspend point instead. */
+    private class DelayedCharacterDao(private val real: CharacterDao, private val delayMs: Long) : CharacterDao by real {
+        override suspend fun character(id: String): Character? {
+            kotlinx.coroutines.withContext(Dispatchers.IO) { Thread.sleep(delayMs) }
+            return real.character(id)
+        }
+    }
+
+    private fun chatViewModel() =
+        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, ApplicationProvider.getApplicationContext())
+
+    @Test
+    fun aMessageSentWhileTheNewCharactersConversationIsStillLoadingNeverLandsInTheStaleOldConversation() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+
+        characters.save(Character(id = "A", name = "A", memoryMode = "OFF"))
+        val convA = Conversation.character(characters.character("A")!!).also { dao.save(it) }
+        dao.save(Message(conversationId = convA.id, role = "assistant", text = "A's own earlier line"))
+        session.open(convA.id)
+        assertEquals("sanity: A is the active conversation before the switch", convA.id, session.current.value)
+
+        characters.save(Character(id = "B", name = "B", memoryMode = "OFF"))
+        val shell = ShellViewModel(dao, prefs, session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates)
+        val chatVm = chatViewModel()
+
+        // The exact real-device sequence: "New Character" → open chat for B, done from the UI
+        // synchronously right after (go(Routes.CHAT)), while B's own lookup is still in flight.
+        shell.newChat(ShellViewModel.Target.Character("B"))
+        assertNotEquals("stale conversation A must stop being 'current' the instant newChat() is called, not after the lookup finishes", convA.id, session.current.value)
+
+        // A message sent RIGHT NOW — while B's (deliberately slow) lookup is still pending — must
+        // never be persisted into A: ensureConversation() must not be able to reach it.
+        chatVm.draft.value = "hello during the race"
+        withTimeout(5_000) { chatVm.send().join() }
+        assertTrue("A's history must be unchanged while B is still loading", dao.history(convA.id).none { it.text == "hello during the race" })
+
+        // Once B's lookup actually completes, session.current must settle on B's own, fresh conversation.
+        withTimeout(5_000) { while (session.current.value == null || dao.conversation(session.current.value!!)?.ownerId != "B") delay(20) }
+        val convB = dao.conversation(session.current.value!!)!!
+        assertEquals("B", convB.ownerId)
+        assertNotEquals("B must be a genuinely different conversation than A, never A reused", convA.id, convB.id)
+
+        chatVm.draft.value = "hello to B"
+        withTimeout(5_000) { chatVm.send().join() }
+        assertTrue("B's own conversation must have the message actually meant for B", dao.history(convB.id).any { it.text == "hello to B" })
+        assertTrue("A's conversation must never receive a message meant for B", dao.history(convA.id).none { it.text == "hello to B" })
+        assertTrue("the earlier race-window message must never have leaked into B either", dao.history(convB.id).none { it.text == "hello during the race" })
+    }
+}

@@ -1,6 +1,62 @@
 # FlaK — Master Task Ledger
 
-Стан на 2026-09-25: **FlaK dev.18 — POST-BUILD DEVICE FEEDBACK** (нижче, найновіший розділ) — джерело коду наступне за комітом `00b3e00` (dev.18 APK), **APK НЕ перезбиралась і версія НЕ бампалась цим проходом** — за прямою вказівкою: спочатку зібрати весь пакет пристроєвих репортів. Розділи dev.9–dev.17 нижче лишаються як історія.
+Стан на 2026-09-26: **FlaK dev.19 — FINAL PRE-dev.19 HARDENING PASS** (нижче, найновіший розділ). Ця збірка (0.9.0-dev.19, versionCode 22) — **ще один DEVICE-TEST білд**, підписаний тестовим (не GriM release) ключем; GriM release-підпис і RC цим проходом НЕ виконувались за прямою вказівкою. Розділи dev.9–dev.18 нижче лишаються як історія; де нове пристроєве свідчення суперечить старій міткою DONE — новіше свідчення має пріоритет (позначено явно нижче).
+
+## FlaK dev.19 — FINAL PRE-dev.19 HARDENING PASS (2026-09-26)
+
+Консолідований прохід перед наступним пристроєвим тестуванням. HEAD на початку проходу: `f48d6c5`. Правило проходу без змін: спочатку root cause, потім фікс; жодних phrase-blacklist/regex-списків там, де потрібна архітектура; фокусні тести під час роботи, один повний прогін лише в кінці.
+
+### 1. Ізоляція персонажів — статус БЕЗ ЗМІН від f48d6c5, чесно НЕ "вирішено повністю"
+
+Оригінальний механізм пристроєвого репорту (кухня/хліб/варення персонажа A потрапили у фото персонажа B, створеного через «New Character → Realistic Character», НЕ через `duplicateCharacter`) **лишається НЕ доведеним** після повторного, ще глибшого трасування (перевірено все з переліку користувача: profile/instructions/canon/memory/CHARACTER_STATE/relationship/active scene/conversations/references/identity sets/visual state/photo history/previousShot/generated-image metadata/continuity/runtime-cache/tool-image state — усе коректно скоуплено за `characterId`/`conversationId`, жодного спільного мутабельного стану не знайдено).
+
+Що РЕАЛЬНО виправлено й підтверджено (не як «оригінальний корінь», а як окремі, доведені дефекти):
+- `OwnerRepository.duplicateCharacter(full=true)` більше не копіює `visualScene` (commit `15cf229`) — реальний, окремий баг, підтверджено тестом.
+- `ContinuityEngine.extract()` тепер ЗАМІНЮЄ (не мерджить) збережену сцену (commit `15cf229`) — реальний, окремий баг, підтверджено тестом.
+- `ShellViewModel.newChatNow()` тепер синхронно скидає `session.current` ДО суспендуючого лукапу персонажа/агента (commit `f48d6c5`) — реальна, вужча вада (race, коли стара розмова могла лишатись «активною» протягом лукапу); **правдоподібний, але НЕ доведений** фактор саме оригінального репорту. Регресія: новий `ShellNewChatRaceTest.aMessageSentWhileTheNewCharactersConversationIsStillLoadingNeverLandsInTheStaleOldConversation` — доведено падає на коді ДО фіксу (перевірено вручну відкатом), зелений після.
+
+Глобальний інваріант (кожен Character-owned datum — суворо за `characterId`; ізоляція НЕ через глобальне очищення стану при перемиканні) лишається дотриманим по всьому коду, наскільки трасовано.
+
+### 2. Debug-трейс для наступного пристроєвого тесту — ДОДАНО
+
+`VisualEngine.character()`'s `inspector` JSON (не лише DEBUG-збірки — цей верхній рівень уже завжди присутній) тепер додатково містить: `conversationId`, `messageId`, `requestKind` (NEW/CONTINUATION/REGENERATION), `activeScene` (короткий підсумок), `canonicalReferenceIds`/`secondaryReferenceIds`, `previousShotId`/`previousShotConversationId`/`previousShotCharacterId` (структурно завжди дорівнюють ЦЬОМУ запиту — тепер це видно без читання коду). У `PromptInspectorPanel` (чат UI) додано DEBUG-only секцію «OWNERSHIP», що показує все це людині-тестувальнику одним поглядом. Ніяких ключів/секретів/сирих даних сховища.
+
+### 3. Скасування генерації зображення — аудит завершено, реальних дефектів у ядрі НЕ знайдено
+
+Повторно простежено весь ланцюжок: `ChatEngine.jobs`/`_active` (спільний реєстр для тексту й зображення, і для прямого роутингу, і для виклику інструмента моделлю, і для retry), `GenerationRuntime`/notification (`GenerationActionReceiver` → `engine.cancel(id)` — той самий фунел, що й in-chat STOP), і — найважливіше — сам HTTP-рівень (`ProviderClient.execute()`): скасування корутини вже коректно викликає `call.cancel()` на реальному OkHttp-виклику (перевірено, не just «coroutine cancelled» — реальний сокет закривається), тому «скасування не зупиняє I/O провайдера» не підтвердилось як дефект. Додано `CharacterSuiteTest.cancelFromTheNotificationActuallyStopsAnInFlightCharacterPhoto` — це ЄДИНИЙ шлях (Character-фото через notification-скасування), що раніше не мав власного end-to-end тесту (генерик image-шлях і retry вже мали покриття з dev.15); тест зелений на першому ж проході коду, без жодної зміни виробничого коду. **Оскільки конкретний пристроєвий репорт («немає STOP», «Скасувати» не працює, «Завдань: 2») не вдалось відтворити жодним новим тестом, він лишається DEVICE_PENDING, а не DONE** — якщо повториться, потрібен точний пристроєвий логкат (`FlaK/Job`) саме навколо моменту репорту.
+
+### 4. Контекстна семантика фото-запитів — знайдено й виправлено конкретну прогалину (не переписування)
+
+Аудит `SceneMode`/`MultimodalIntentRouter`'s continuation-регексів на прикладах з ТЗ показав: «інший ракурс», «та сама (сцена)», баре «ще» — вже розпізнавались; «Інший одяг давай» і «таку саму, але…» (знахідний відмінок) — НІ, хоча семантично це ТОЧНО той самий continuation-сигнал, лише інша відмінкова форма того самого слова. Додано відмінкові форми (`інш(ий|у|е|і) (…|одяг|вбрання|образ|стиль)`, `таку саму`, `такого самого`) до `continuation`/`strongContinuation` в `Intent.kt` — не новий regex-список фраз, а закриття пропущених словоформ у ВЖЕ існуючому механізмі. Тест: `VisualRouterTest.contextualDeltaPhrasesWithDifferentCaseEndingsAreRecognizedAsContinuations`.
+
+### 5. Авторитетне обґрунтування фото-доставки — підтверджено для автономного шляху
+
+`imageEventNote()`/`CharacterInstructions`'s інваріант («персонаж не може стверджувати успішну доставку фото, якщо реального успіху не було») читає лише `imgs.isEmpty()`/`meta.imageFailure` — НІКОЛИ не `initiatedBy`/`user_requested`, тож механізм структурно однаковий для запиту користувача й автономного рішення персонажа. Додано `CharacterSuiteTest.aFailedAutonomousPhotoAttemptNeverLetsTheCharacterClaimItWasSent` (photoAutonomy NATURAL, `user_requested:false`, провайдер повертає помилку) — підтверджує саме це для шляху, який раніше не мав власного тесту. Успішна автономна доставка на реальному пристрої лишається DEVICE_PENDING.
+
+### 6. New Character — IME перекривала «Створити» — ВИПРАВЛЕНО
+
+`CreateCharacterSheet` (Characters.kt): `Column` без прокрутки й без ime-inset. Додано `.imePadding().verticalScroll(rememberScrollState())` — той самий патерн, що вже використовується в Projects.kt/Settings.kt. Чернетка (`name`/`template`/`project`) не втрачається — це той самий `remember`, не перестворюється появою клавіатури.
+
+### 7. Реальні файлові вкладення персонажа — ДОДАНО (відмінне від імпорту тексту)
+
+Вкладка «Інструкції»: стара кнопка перейменована на «Імпортувати текст (TXT, MD, PDF…)» (як і раніше — вставляє ВИТЯГНУТИЙ текст у поле інструкцій). Нова кнопка «Додати файл» використовує вже існуючий `CharacterReferenceStore`/`CharacterDetailViewModel.addReference()` (той самий механізм, що й фото-референси) — файл стає ОКРЕМИМ, стійким `CharacterReference` (`isDocument=true`), що проходить через штатний контекстний пайплайн (`roleGroupedContextParts`, token-бюджет, роль Інструкції/Канон-пам'ять/Довідкові знання — керується на вкладці «Зовнішність», де вже було все необхідне UI для перегляду/видалення/ролі). Ніякого другого парсера — той самий `OfficeDocumentParser`. Тести (`CharacterFileAttachmentTest`): persist+reload, ізоляція A/B, видалення, розрізнення «імпорт тексту» від «додати файл». **Відома, задокументована межа**: `OwnerRepository.exportCharacter`/`importCharacter` НЕ включають `CharacterReference` (ні фото, ні файли) — експорт/імпорт персонажа сьогодні НЕ переносить вкладення; позначено коментарем у коді, а не мовчки.
+
+### 8–9. Свайп-вкладки редактора персонажа й чернетка — перевірено, не переписано
+
+`CharacterDetailRoute` вже коректно на `HorizontalPager` (один source of truth для табів і свайпу) — залишено без змін, підтверджує dev.18. Чернетка (`edit`) переживає перемикання вкладок і звичайну рекомпозицію (спільний `remember` над пейджером), але НЕ переживає зміну конфігурації (поворот екрана) чи смерть процесу — це чесно задокументовано коментарем у коді (не виправлено цим проходом: потребує перенесення чернетки у ViewModel, що виходить за рамки «без нової елаборatної підсистеми для цього завдання»). Обидва пункти лишаються DEVICE_PENDING до наступної збірки.
+
+### 10. Регресія існуючих фіксів — без змін, підтверджено фокусними тестами
+
+Text STOP, Message Delete, branch independence, photo claim correction, Natural Photo, CHARACTER_STATE continuity, negated-photo guard, bare «Фото» scene grounding, provider error ownership — жоден не чіпався; фокусні прогони (`CharacterSuiteTest`, `CharacterVisualIsolationTest`, `VisualEngineTest`, `VisualRouterTest`, `ImageRoutingTest`) зелені після кожної зміни цього проходу.
+
+### 11–12. Один повний прогін і збірка — результат
+
+`./gradlew testDebugUnitTest` (повний, один раз після фінального стану коду): **457 тестів, 4 FAIL**, кожен класифіковано:
+- `ImageSpeedBenchmarkTest.preparationCallsRunTogetherBeforeTheImageRequest` — environment/timing-сенситивний бенчмарк; падає ІДЕНТИЧНО на чистому `f48d6c5` (перевірено `git stash` + прогін). Не регресія.
+- `AppUiTest.whatsNewIsShownOnceAfterAnUpdate`, `AppUiTest.switchingModelDuringGenerationKeepsStopAndStopStillCancels` — full-app Compose UI-тести (реальний `MainActivity`, `CountDownLatch`, `throttleBody`); на чистому `f48d6c5` цей самий клас теж дав 3 FAIL за один прогін (перевірено тим самим `git stash`) — environment/timing-сенситивно, не регресія цього проходу.
+- `ProductFeaturesTest.everyReleaseHasNotesAndAChangelogEntryForItsVersion` — очікувано впав одразу після бампу версії (ще не було запису dev.19 в `RELEASE_NOTES.md`/`CHANGELOG.md`); ДОДАНО обидва записи цим же проходом, після чого тест окремо перезапущено — зелений.
+
+`./gradlew assembleRelease` — **BUILD SUCCESSFUL**, `FlaK-0.9.0-dev.19-release.apk`, підписано debug-ключем (без `FLAK_KEYSTORE*` — очікувано, тестовий білд; GriM release-підпис НЕ виконувався за прямою вказівкою).
 
 ## FlaK dev.18 — POST-BUILD DEVICE FEEDBACK (2026-09-25, без нової збірки)
 

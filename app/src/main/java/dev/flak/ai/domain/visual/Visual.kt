@@ -615,19 +615,30 @@ constructor(
             )
         )
         val scene = outcome.scene ?: VisualScene()
+        // Ownership-tracing fields only (debug/details, never secrets/keys): which character and
+        // conversation this exact request actually resolved to, so a future cross-character device
+        // repro can be pinned down from the inspector alone instead of re-auditing the whole pipeline.
+        val requestKind = if (replay != null) "REGENERATION" else if (continueScene) "CONTINUATION" else "NEW"
+        val secondaryReferenceIds = trace.faceReferenceIds.filterNot { it == trace.primaryReferenceId }
         val inspector =
             routed.toJson()
                 .put("conversationType", scope.conversation.kind.name)
                 .put("characterId", character.id)
+                .put("conversationId", scope.conversation.id)
+                .put("messageId", answerId)
                 .put("resolvedSubject", character.name)
                 .put("visualIdentity", "${character.id}@v${character.instructionVersion}")
                 .put("references", JSONArray(outcome.referenceIds))
+                .put("canonicalReferenceIds", JSONArray(listOfNotNull(trace.primaryReferenceId.takeIf { it.isNotBlank() })))
+                .put("secondaryReferenceIds", JSONArray(secondaryReferenceIds))
                 .put("outfit", scene.clothing)
                 .put("location", scene.location)
                 .put("activity", scene.action)
+                .put("activeScene", listOf(scene.location, scene.action, scene.clothing).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "(empty)" })
                 .put("photoType", type)
                 .put("photoStyle", outcome.style)
                 .put("briefSource", source)
+                .put("requestKind", requestKind)
                 .put("continuity", SceneContinuity.of(character).name)
                 .put("imageModel", outcome.model)
                 .put("provider", outcome.provider)
@@ -642,6 +653,13 @@ constructor(
                 .put("fidelity", fidelityMode.name)
                 .put("noFaceReference", outcome.noFaceReference)
                 .put("sceneContinuation", continueScene)
+                // previousShot is read from THIS conversation's own VisualState (see `previous` /
+                // ImageReferentResolver above) — its owning ids are always this request's own, never
+                // borrowed from another character/conversation; recorded explicitly so that invariant
+                // is provable from the inspector alone, not just from re-reading the source.
+                .put("previousShotId", if (previous != null) state.activeImageId.ifBlank { null } else null)
+                .put("previousShotConversationId", if (previous != null) scope.conversation.id else null)
+                .put("previousShotCharacterId", if (previous != null) character.id else null)
                 .apply { outcome.identity?.let { put("identity", it.put("required", trace.identityRequired).put("modelSupportsReference", trace.modelSupportsReference).put("transport", trace.transport).put("primaryReferenceId", trace.primaryReferenceId).put("faceReferenceIds", JSONArray(trace.faceReferenceIds)).put("selectedReferenceIds", JSONArray(trace.referenceIds)).put("provider", outcome.provider).put("model", outcome.model)) } }
                 .apply {
                     referenceBrief?.let { put("referenceBrief", it.toJson()) }

@@ -86,6 +86,13 @@ constructor(
 
     // ---------- Portable JSON ----------
 
+    /**
+     * KNOWN LIMITATION: this exports only the Character's own scalar fields (profile, instructions,
+     * canon, settings, memory when requested) — it does NOT include `CharacterReference` rows (photo
+     * references or file attachments added via [dev.flak.ai.domain.character.CharacterReferenceStore]).
+     * Importing this JSON elsewhere recreates the character with no references/attachments at all;
+     * that is a real gap, not a bug — flagged here rather than silently losing data without saying so.
+     */
     suspend fun exportCharacter(id: String, includeMemory: Boolean): String {
         val c = characters.character(id) ?: error("Персонажа не знайдено")
         val o =

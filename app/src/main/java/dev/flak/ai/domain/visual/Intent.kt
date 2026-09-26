@@ -135,12 +135,16 @@ object MultimodalIntentRouter {
 
     private val continuation =
         Regex(
-            "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again|more)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|такий самий|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo)|from (another|a different|the other) (angle|side)|different angle|${B}тепер${B}|^\\s*а тепер|${B}now (make|show|do|with|without|in|at)${B})"
+            "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again|more)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі|одяг|вбрання|образ|стиль)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|таку саму|такий самий|такого самого|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo|outfit)|from (another|a different|the other) (angle|side)|different (angle|outfit|clothes)|${B}тепер${B}|^\\s*а тепер|${B}now (make|show|do|with|without|in|at)${B})"
         )
     /** Continuation cues that are unambiguous even in a character chat ("тепер" alone is not). */
     private val strongContinuation =
         Regex(
-            "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|такий самий|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo)|from (another|a different|the other) (angle|side)|different angle)"
+            // "інший одяг/вбрання/образ давай" and "таку саму(, але…)" (accusative case) are the same
+            // continuation cue as "інший ракурс"/"така сама" grammatically — Ukrainian's case endings
+            // just spell the SAME request differently; these were missing, not a semantic difference,
+            // so "інший одяг давай" fell through as if it were an unrelated new scene.
+            "$F(^\\s*(ще|ще раз|ще одн[уаеі]|ще одне|ще варіант|ще фото|ще таку|ще такий|ще таке|ще кілька|another( one)?|one more|again)${B}|інш(ий|у|е|і) (варіант|ракурс|кадр|версі|одяг|вбрання|образ|стиль)|(з|під) інш(ого|им) (ракурс|бок|кут)|з іншого боку|таке саме|така сама|таку саму|такий самий|такого самого|так само|(та|той|те|ті) сам[аийіеу]|ц(ієї|ього|ей|ю|я) ж${B}|the same|same (girl|guy|person|one|scene|photo|outfit)|from (another|a different|the other) (angle|side)|different (angle|outfit|clothes))"
         )
     private val textVerb = Regex("$F${B}(розкажи|поясни|напиши|переклади|перекажи|порахуй|порівняй|опиши словами|tell|explain|write|translate|summari[sz]e|compare|calculate)${B}")
     private val edit =

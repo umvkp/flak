@@ -46,6 +46,12 @@ data class PromptInspection(
     val sections: List<Pair<String, String>> = emptyList(),
     /** Debug builds: imageRequestId, scene source, identity/transport, timings… */
     val diagnostics: List<Pair<String, String>> = emptyList(),
+    /**
+     * Debug builds: which character/conversation/turn this exact request resolved to and what it
+     * used (scene, references, previous shot) — so a future cross-character device repro can be
+     * pinned down from this panel alone. Never keys/auth/secrets.
+     */
+    val ownership: List<Pair<String, String>> = emptyList(),
 ) {
     /** The provider received exactly what the user wrote. */
     val unchanged get() = final.isBlank() || final.trim() == original.trim()
@@ -71,7 +77,31 @@ data class PromptInspection(
                     else -> reasons.joinToString("; ")
                 }
             val refs = visual?.optJSONObject("referenceTags")?.let { o -> o.keys().asSequence().associateWith { o.optInt(it) }.filterValues { it > 0 } }.orEmpty()
-            return PromptInspection(original, a?.optString("mode")?.takeIf { it.isNotBlank() }, note, final, refs, sections, diagnostics)
+            fun ids(key: String): String {
+                val arr = visual?.optJSONArray(key) ?: return "—"
+                return (0 until arr.length()).map { arr.getString(it) }.joinToString(", ").ifBlank { "—" }
+            }
+            val ownership =
+                visual?.let {
+                    listOf(
+                        "characterId" to it.optString("characterId").ifBlank { "—" },
+                        "conversationId" to it.optString("conversationId").ifBlank { "—" },
+                        "messageId" to it.optString("messageId").ifBlank { "—" },
+                        "requestKind" to it.optString("requestKind").ifBlank { "—" },
+                        "briefSource" to it.optString("briefSource").ifBlank { "—" },
+                        "sceneContinuation" to it.optString("sceneContinuation").ifBlank { "—" },
+                        "activeScene" to it.optString("activeScene").ifBlank { "—" },
+                        "canonicalReferenceIds" to ids("canonicalReferenceIds"),
+                        "secondaryReferenceIds" to ids("secondaryReferenceIds"),
+                        "previousShotId" to it.optString("previousShotId").ifBlank { "—" },
+                        "previousShotConversationId" to it.optString("previousShotConversationId").ifBlank { "—" },
+                        "previousShotCharacterId" to it.optString("previousShotCharacterId").ifBlank { "—" },
+                        "continuity" to it.optString("continuity").ifBlank { "—" },
+                        "imageModel" to it.optString("imageModel").ifBlank { "—" },
+                        "provider" to it.optString("provider").ifBlank { "—" },
+                    )
+                }.orEmpty()
+            return PromptInspection(original, a?.optString("mode")?.takeIf { it.isNotBlank() }, note, final, refs, sections, diagnostics, ownership)
         }
 
         fun label(tag: String) =
@@ -132,6 +162,15 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean) {
                 )
             TextButton({ copyToClipboard(context, inspection.final.ifBlank { inspection.original }, "FlaK prompt") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
                 Text("Копіювати фінальний промпт", style = MaterialTheme.typography.labelMedium)
+            }
+            // Debug builds only: which character/conversation/turn this request actually resolved
+            // to, and what it used (scene, references, previous shot) — ownership tracing for the
+            // next cross-character device repro, never keys/secrets.
+            if (dev.flak.ai.BuildConfig.DEBUG && inspection.ownership.isNotEmpty()) {
+                Column(Modifier.testTag("image-request-ownership"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Label("OWNERSHIP")
+                    SelectionContainer { Text(inspection.ownership.joinToString("\n") { (k, v) -> "$k: $v" }, style = MaterialTheme.typography.bodySmall) }
+                }
             }
             // Debug builds only: the exact request FlaK built, section by section, and its diagnostics
             // (no image bytes, no keys).
