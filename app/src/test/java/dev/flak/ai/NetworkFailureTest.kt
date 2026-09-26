@@ -119,8 +119,16 @@ class NetworkFailureTest {
         assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
     }
 
+    /**
+     * dev.20 section 22 runtime hardening: an image failure — network/timeout included — must never
+     * leave a same-turn false completion claim uncorrected merely because ending the turn immediately
+     * was cheaper. The model now gets exactly ONE guaranteed corrective step after ANY image failure
+     * (a second, real call to the TEXT provider — which is not necessarily the same unreachable host
+     * as the image provider), but a repeat image-tool call in that same turn is still deterministically
+     * blocked without ever reaching the (still-unreachable) image provider again.
+     */
     @Test
-    fun imageToolUnreachableEndsTheTurnWithOneFailureAndNoSecondModelCall() {
+    fun imageToolUnreachableStillGivesTheModelExactlyOneCorrectiveStepButNeverRetriesTheImageCall() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
         // Images come from a second provider whose host cannot be resolved.
@@ -129,34 +137,47 @@ class NetworkFailureTest {
             dao.saveModels(dao.catalog("or").filter { it.image }.map { it.copy(providerId = "img") })
             prefs.set("imageModel", "img|openai/gpt-image-2.5-flare")
         }
+        var chatStep = 0
         TestServer.handler = { r ->
             if (r.path!!.contains("/images")) imageOk()
-            else
-                TestServer.sse(
-                    JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
-                        JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_image").put("arguments", JSONObject().put("prompt", "a red lighthouse at dawn").toString()))))))).toString(),
-                    Fixtures.finish("tool_calls"),
-                    "[DONE]",
-                )
+            else if (r.path!!.endsWith("/chat/completions")) {
+                chatStep++
+                if (chatStep == 1)
+                    // Step 1: the model (falsely, before knowing the outcome) claims delivery AND calls the tool.
+                    TestServer.sse(
+                        Fixtures.chunk("Ось маяк для тебе! "),
+                        JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                            JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_image").put("arguments", JSONObject().put("prompt", "a red lighthouse at dawn").toString()))))))).toString(),
+                        Fixtures.finish("tool_calls"),
+                        "[DONE]",
+                    )
+                // Step 2: a well-behaved model, told the image failed and not to call the tool again, corrects itself in plain text.
+                else TestServer.sse(Fixtures.chunk("Ох, вибач, фото не надіслалось."), Fixtures.finish(), "[DONE]")
+            } else MockResponse().setResponseCode(404)
         }
         val c = Conversation().also { runBlocking { dao.save(it) } }
         TestServer.downHosts += TestServer.IMAGES_HOST
         val failed = send(c, provider, model, "Розкажи коротко про маяки", force = false)
-        val chatCalls = TestServer.requests.count { it.path!!.endsWith("/chat/completions") }
-        assertEquals("the model is not asked again after the image host is unreachable", 1, chatCalls)
+        assertEquals("the model gets exactly one corrective step after the image failure", 2, chatStep)
+        // downHosts fails the connection before it is ever recorded as a request — zero recorded
+        // image-provider requests while the host is down proves the corrective step's guaranteed
+        // extra model round never triggers a wasteful, doomed-to-fail second attempt at the image itself.
+        assertEquals("no repeat attempt at the still-unreachable image provider", 0, TestServer.requests.count { it.path!!.contains("/images") })
+        assertTrue("the corrective step's own text must survive in the final message", failed.text.contains("не надіслалось"))
         val meta = JSONObject(failed.meta)
         assertTrue(meta.has("imageFailure"))
         assertFalse(meta.has("error"))
         val view = present(failed)
         assertEquals("Немає з’єднання з Image Cloud", view.title)
         assertEquals("images.test", view.host)
+        assertEquals("still exactly one assistant turn, not a duplicate", 1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
 
         TestServer.downHosts.clear()
         runBlocking { withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id) {}!!.join() } }
         val done = runBlocking { dao.message(failed.id)!! }
         assertEquals(1, JSONArray(done.images).length())
         assertFalse(JSONObject(done.meta).has("imageFailure"))
-        assertEquals("retry does not call the text model again", 1, TestServer.requests.count { it.path!!.endsWith("/chat/completions") })
+        assertEquals("the explicit Retry button never calls the text model again", 2, TestServer.requests.count { it.path!!.endsWith("/chat/completions") })
         val body = JSONObject(TestServer.requests.single { it.path!!.contains("/images") }.body.readUtf8())
         assertTrue("same tool arguments", body.getString("prompt").contains("red lighthouse at dawn"))
         assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })

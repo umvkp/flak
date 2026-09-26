@@ -587,8 +587,9 @@ constructor(
             // Cumulative across steps: a tool call in an earlier step already left something visible
             // (a tool row), even if the final step's own text is empty.
             var anyToolCalls = false
-            var imageUnreachable = false
-            // Set after a terminal image failure: further image tool calls this turn are not sent.
+            // Set after ANY image failure (terminal or not — network/timeout included): further
+            // image tool calls this turn are not sent again, but the model still gets its one
+            // guaranteed next step to react to (and correct any false claim about) the real outcome.
             var imageRefused = false
             var finishReason = ""
             val maxSteps = agent?.maxSteps?.coerceAtLeast(1) ?: if (tools.isNotEmpty()) 12 else 1
@@ -801,21 +802,22 @@ constructor(
                                 val intent = if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL) "CHARACTER_PHOTO" else "GENERATE_IMAGE"
                                 val n = imageError(e, scopeNow)
                                 meta.put("imageFailure", imageFailureJson(e, scopeNow, intent, lastUser?.id, call.arguments, null))
-                                // No connection: asking the model again would fail the same way and add a
-                                // second error for one cause; the turn ends with this one image failure.
-                                if (n.kind == ErrorKind.NetworkError || n.kind == ErrorKind.Timeout) imageUnreachable = true
-                                // A content-policy refusal (or an impossible reference/parameter request)
-                                // is terminal: the model is not given the chance to re-call the tool
-                                // with a rephrased prompt in this turn.
-                                // Either failure branch is this model's one chance, in its next step, to
-                                // see the real outcome and correct itself — the same text/tool-call step
-                                // may already have claimed or implied a photo was taken/sent before this
-                                // result came back; that claim must not stand uncorrected.
+                                // section 22 runtime hardening: EVERY image failure — including a network/
+                                // timeout one, previously handled by ending the turn immediately
+                                // (`imageUnreachable`) before the model ever got a corrective step — now
+                                // deterministically blocks a same-turn repeat (`imageRefused`, already free:
+                                // no real provider call) AND still lets the model take its one guaranteed
+                                // next step. The image provider being unreachable says nothing about the
+                                // TEXT provider (often a different account/endpoint entirely), and this is
+                                // the model's only chance, in that next step, to see the real outcome and
+                                // correct itself — the same text/tool-call step may already have claimed or
+                                // implied a photo was taken/sent before this result came back; that claim
+                                // must never stand uncorrected within its own turn merely because the
+                                // specific failure was a network one rather than a policy refusal.
+                                imageRefused = true
                                 val correction = "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it."
-                                if (imageTerminal(n)) {
-                                    imageRefused = true
-                                    "Tool failed: ${FailurePresenter.present(n, FailureOperation.IMAGE).title}. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
-                                } else "Tool failed: ${e.message}. No image was created. $correction"
+                                if (imageTerminal(n)) "Tool failed: ${FailurePresenter.present(n, FailureOperation.IMAGE).title}. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
+                                else "Tool failed: ${e.message}. No image was created. Do not call an image tool again in this turn. $correction"
                             } else "Tool failed: ${e.message}"
                         }
                     if (call.name == "web_search")
@@ -826,10 +828,6 @@ constructor(
                     dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
                     toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
                     results += call to result
-                }
-                if (imageUnreachable) {
-                    done = true
-                    break
                 }
                 toolResultTurns(dialect, results).forEach(messages::put)
                 if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
