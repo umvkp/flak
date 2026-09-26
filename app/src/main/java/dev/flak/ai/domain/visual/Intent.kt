@@ -121,6 +121,28 @@ object MultimodalIntentRouter {
     private val question = Regex("$F^\\s*(як|що|чому|навіщо|нащо|де|коли|скільки|чи|який|яка|яке|які|розкажи|поясни|опиши|порадь|підкажи|how|what|why|where|when|which|who|explain|tell me|describe|is|are|can you explain|should)${B}")
     private val howTo = Regex("$F(як (зробити|створити|намалювати|згенерувати|сфотографувати|зробиш|правильно)|how (to|do i|do you|can i|should)|що таке|what is|what's a|tips for|поради)")
     /**
+     * DEVICE FAIL: "покажи" is one of [create]'s own trigger words (real photo requests use it —
+     * "покажи своє фото" — so it cannot simply be removed from there), but the SAME verb also
+     * appears in ordinary informational requests that have nothing to do with a picture ("покажи,
+     * як це працює", "покажи, де налаштування") — [route] itself already classifies these correctly
+     * as TEXT_RESPONSE (no visual noun anywhere makes `imperative && noun` false, so it never goes
+     * DIRECT), but a model that is OFFERED the image tool this turn can still independently decide
+     * to call it anyway, purely because the literal word "покажи"/"show" is present. Anywhere
+     * [route] itself concludes TEXT_RESPONSE is too broad a signal to gate a tool call on — an
+     * ordinary chat turn with NO show/create verb at all must keep working exactly as before
+     * (Character autonomous photo offers, "NATURAL" photo mode, do not depend on any such verb
+     * being present, so they are never touched by this). This is narrower and deterministic: only
+     * when the message ITSELF contains one of [create]'s own command words (so it is the model,
+     * not the router, choosing to treat this AS a picture command) AND the rest of the sentence
+     * asks about the topic in words, with no visual noun/self-reference/look-cue anywhere.
+     */
+    private val infoWord = Regex("$F(${B}як${B}|${B}що${B}|${B}чому${B}|${B}навіщо${B}|${B}нащо${B}|${B}де${B}|${B}коли${B}|${B}скільки${B}|${B}чи${B}|${B}який${B}|${B}яка${B}|${B}яке${B}|${B}які${B}|приклад\\w*|різниц\\w*|поясненн\\w*|how|what|why|where|when|which|example\\w*|difference\\w*|explanation\\w*)")
+    fun looksLikeAnImageCommandButAsksAboutTheTopicInstead(text: String): Boolean {
+        val t = text.trim()
+        if (!create.containsMatchIn(t) || visualNoun.containsMatchIn(t) || self.containsMatchIn(t) || look.containsMatchIn(t)) return false
+        return howTo.containsMatchIn(t) || infoWord.containsMatchIn(t) || textVerb.containsMatchIn(t)
+    }
+    /**
      * "The same one as in the previous picture": цю саму / ту саму / того самого / цього ж / її ж /
      * його ж / те саме, але… The subject (a person above all) must be carried over by the previous
      * image itself, not by words — see [sameSubject].

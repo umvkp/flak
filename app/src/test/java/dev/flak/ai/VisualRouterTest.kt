@@ -274,4 +274,29 @@ class VisualRouterTest {
             assertFalse("«$it» must not be read as a self-contained new-picture description", MultimodalIntentRouter.selfContained(it))
         }
     }
+
+    /**
+     * dev.23 DEVICE FAIL: "покажи" (show) is a real photo-request verb ("покажи своє фото") but the
+     * same verb also appears in purely informational messages that have nothing to do with a
+     * picture. The router itself already never routes these DIRECT (no visual noun anywhere), but a
+     * model offered the image tool this turn could still independently decide to call it anyway,
+     * purely because that one literal word is present — the actual execution-boundary guard
+     * (ChatEngine) is what this function backs; verified here directly since it is a pure classifier.
+     */
+    @Test
+    fun showVerbInAnInformationalQuestionIsNeverConfusedWithAPictureRequest() {
+        listOf("Покажи, як це працює", "покажи де налаштування", "Покажи приклад", "покажи різницю між ними", "show me how this works", "show me where the settings are").forEach {
+            assertFalse("never DIRECT-routed as an image request", direct(it, main))
+            assertTrue("«$it» must be recognized as informational despite the show/create verb", MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(it))
+        }
+        // Real photo requests using the exact same verb must never be affected.
+        listOf("покажи своє фото", "покажи себе", "покажи, як ти виглядаєш", "show me a selfie").forEach {
+            assertFalse("«$it» is a real photo request, not informational", MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(it))
+        }
+        // Ordinary chat with no show/create verb at all must never trigger this guard (Character
+        // autonomous/NATURAL photo offers do not depend on any such verb being present).
+        listOf("як твої справи сьогодні?", "де ти зараз живеш?", "").forEach {
+            assertFalse(MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(it))
+        }
+    }
 }

@@ -771,6 +771,19 @@ constructor(
                             // the actual execution boundary, not only at the router (dev.18 device fail).
                             else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.negatesPhoto(lastUserText))
                                 "Tool failed: the user's latest message explicitly asked not to take/send a photo. No image was generated. Do not call an image tool again in this turn; acknowledge in your own words instead."
+                            // DEVICE FAIL: "покажи" (show) is a real photo-request verb ("покажи своє
+                            // фото") but the same verb also appears in purely informational messages
+                            // ("покажи, як це працює", "покажи, де налаштування") that have nothing to
+                            // do with a picture — the router itself never routes these DIRECT (no
+                            // visual noun makes it non-image), but a model offered the image tool this
+                            // turn could still decide to call it anyway, purely because that one literal
+                            // word is present. Narrower than "no image request" in general (which would
+                            // also block a Character's own autonomous/NATURAL photo offer): this only
+                            // fires when the triggering message itself contains one of the image
+                            // command's own trigger words AND is otherwise asking about the topic in
+                            // words, with no visual noun/self-reference/look-cue anywhere.
+                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(lastUserText))
+                                "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
                             else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
                                 // One execution state in place: this message shows "Створюю зображення…".
                                 val imageTarget = runCatching { models.image(scopeNow) }.getOrNull()
