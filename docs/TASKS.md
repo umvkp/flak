@@ -1,6 +1,36 @@
 # FlaK — Master Task Ledger
 
-Стан на 2026-09-26: **FlaK dev.20 — DEVICE-FAIL DRIVEN CORRECTIVE PASS** (нижче). Ця збірка (0.9.0-dev.20, versionCode 23) — **ще один DEVICE-TEST білд**, підписаний тестовим (не GriM release) ключем; GriM release-підпис і RC цим проходом НЕ виконувались за прямою вказівкою. Розділи dev.9–dev.19 нижче лишаються як історія; де нове пристроєве свідчення суперечить старій міткою DONE — новіше свідчення має пріоритет (позначено явно нижче).
+Стан на 2026-09-26: **FlaK dev.20.1 (версія 0.9.0-dev.21) — COMPLETION PASS** (нижче). Ця збірка — **ще один DEVICE-TEST білд**, підписаний тестовим (не GriM release) ключем; GriM release-підпис і RC цим проходом НЕ виконувались. Розділи dev.9–dev.20 нижче лишаються як історія; де новіший прохід закриває пункт, явно позначений старішим як «НЕ реалізовано», новіший запис має пріоритет (позначено явно нижче).
+
+## FlaK dev.20.1 — COMPLETION PASS (2026-09-26, версія 0.9.0-dev.21, versionCode 24)
+
+Базова лінія: `6873f7c` (dev.20, versionCode 23). dev.20 сам був коригувальним проходом на 6 конкретних DEVICE FAIL проти значно ширшої 51-розділової архітектурної специфікації, з якої свідомо залишилось НЕ реалізовано (задокументовано в самому dev.20 розділі нижче): namespaced cross-chat пам'ять, pending-proposal-як-референт з consent-gated retry lineage, розширений context/effective-context inspector, узагальнена referential-continuity архітектура для файлів/Agent/Research, повна тестова матриця розділу 44. Цей прохід — пряме продовження САМЕ на ці пункти, плюс нове пристроєве UI-свідчення (jerky chat scroll, відео) і запит переробити панель дій повідомлення.
+
+### Реалізовано (з тим, що dev.20 явно назвав НЕ реалізованим)
+
+- **Namespaced cross-chat пам'ять**: `ORDINARY_CHAT_MEMORY` — новий, вимкнений за замовчуванням простір для звичайних (Main-скоуп) чатів, з власним налаштуванням («Пам'ять між звичайними чатами» в Settings). `CHARACTER_MEMORY(characterId)`/`AGENT_MEMORY(agentId)` вже були коректно заскоуплені раніше (перевірено, не потребувало міграції — жодних неправильно-заскоупованих legacy-даних не існувало, бо ordinary-чатова пам'ять просто не існувала до цього проходу). Вимкнення налаштування НЕ видаляє записи (роблять сплячими); ПОТОЧНИЙ тред завжди доступний незалежно від налаштування. Тести: `ContextIsolationTest.ordinaryChatMemoryIsOffByDefaultAndScopedWhenEnabled`, `.ordinaryMemoryOffNeverBreaksCurrentThreadContext`.
+- **Pending-proposal-як-референт + consent-gated retry lineage**: `VisualState.pendingProposal` — реальний conversational referent (власна `conversationId`, джерело, replay-снапшот, вікно рівно на один наступний хід), не глобальний boolean. Довільна, непередбачувана згода в звичайній розмові (не лише кнопка «Retry») тепер коректно розпізнається як консент — РІВНО один новий виклик провайдера, коректний `retryOf`/`derivedFromMessageId`. Відмова — нуль нових викликів. Застаріла пропозиція ніколи не воскрешається пізнішим непов'язаним ходом. Тести: `CharacterSuiteTest.aBlockedPhotoProposalIsAcceptedThroughOrdinaryConversationWithExactlyOneRetryAndCorrectLineage`, `.decliningTheProposalMakesZeroNewProviderCallsAndClosesTheWindow`, `.aStaleProposalIsNeverResurrectedByALaterUnrelatedAmbiguousTurn`.
+- **Runtime-рівневий (не лише інструкційний) захист від хибних тверджень про дію**: гарантований коригувальний крок після КОЖНОЇ невдачі фото (не лише термінальної), адверсаріальний тест де модель хибно заявляє успіх до відомого результату інструмента. Один чесно задокументований залишковий нюанс — див. «Відомі обмеження» нижче.
+- **Розширений context/effective-context inspector (розділ 49)**: `turnId`, `memoryNamespace`/`memoryIds` (не лише лічильник), структурований `referentResolutionSource`, `previousActionStatus`, буквально названі `SEMANTIC/SCENE INPUT channel`/`VISUAL REFERENCE INPUT channel` — усе на верхньому рівні inspector JSON, видно з UI «Деталі відповіді», не лише в debug-збірці.
+- **Узагальнена referential-continuity архітектура для файлів/Agent/Research**: аудит НЕ знайшов дублювання логіки між типами referent'ів, яке спільна абстракція реально спростила б — файлові посилання вже вирішуються моделлю через повний транскрипт (без recency-ліміту, на відміну від зображень), Agent/Research використовують structured tool-call ID замість phrase-роутингу. **Свідоме архітектурне рішення: спільний «referent registry» НЕ побудовано** — це була б передчасна абстракція без другого конкретного споживача. Нові тести підтверджують обидві властивості: `AcceptanceMatrixTest.anAttachedFilesContentIsAvailableToResolveAnUnseenLaterReferenceNoMatterHowManyTurnsHavePassed`, `.aFullConversationHistoryIsPreservedInOrderSoTheModelCanResolveReferentsCorrectionsAndParaphrases`.
+- **Повна тестова матриця розділу 52 (пункти A-AO)**: `AcceptanceMatrixTest.kt` — таблиця-індекс, що мапить кожен пункт на його авторитетний тест; знайдені й закриті реальні прогалини — I (multi-image referent, новий `ImageReferentResolverTest.kt`), N (stale-proposal non-resurrection), AA (file referent), A/B/C (text referent/correction/paraphrase — FlaK-owned половина контракту).
+
+### Реалізовано (нове пристроєве UI-свідчення)
+
+- **Chat viewport jerking (розділ 42, P0)**: root cause — одна умова в `MessageList`, яка форсувала `follow=true` на БУДЬ-яке зростання списку, не лише нове повідомлення користувача. Виправлено, винесено в чисту тестовану функцію `shouldForceFollow`.
+- **Переробка панелі дій повідомлення (розділи 43-48)**: компактний рядок + реальне overflow-меню; 👍/👎 реальний персистентний стан; Read Aloud (Android TTS, реальний старт/стоп); підтверджено коректність вже наявної логіки гілки розмови + додано перенесення visual continuity; видалення повідомлення тепер очищує активний referent/pending proposal, якщо саме на них посилалось.
+
+### Свідомо НЕ реалізовано (архітектурне рішення — див. вище)
+
+- Узагальнений `ReferentRegistry`/`Referent` sealed-тип як спільна абстракція — не існує коду, що його потребує (аудит не знайшов дублювання, яке б виправдало абстракцію).
+
+### Відомі обмеження
+
+- Хибне текстове твердження моделі («Ось фото!») ще ДО відомого результату інструмента технічно й досі може лишитись у фінальному тексті (конкатенованим із коригуванням) — живий стрімінг показує токени до відомого результату; повне усунення потребувало б вимкнення живого стрімінгу для ходів з фото-інструментом (та сама межа, що й у dev.20). ФІНАЛЬНИЙ СТАН завжди авторитетний — це косметичний залишок тексту, не архітектурна діра.
+- `AppUiTest` (різні конкретні тести на різних прогонах повного набору) і `ImageSpeedBenchmarkTest.preparationCallsRunTogetherBeforeTheImageRequest` лишаються середовищно-чутливими (timing/Robolectric) — той самий клас нестабільності, що вже задокументований у dev.20, підтверджено повторними прогонами (кожен тест окремо — зелений).
+- Жодне з виправлень цього проходу НЕ перевірено на реальному пристрої (для цього й зібрана ця APK) — усі лишаються DEVICE_PENDING до повторного пристроєвого тесту.
+
+Повний опис — `CHANGELOG.md` (`[0.9.0-dev.21]`), деталі коду — комміти цієї сесії.
 
 ## FlaK dev.20 — DEVICE-FAIL DRIVEN CORRECTIVE PASS (2026-09-26)
 
