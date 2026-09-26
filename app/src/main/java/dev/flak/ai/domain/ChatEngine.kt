@@ -627,6 +627,15 @@ constructor(
                 val calls = mutableListOf<ToolCall>()
                 val opaque = mutableListOf<JSONObject>()
                 val text = StringBuilder()
+                // Where this step's own contribution to the user-visible transcript begins. A model
+                // that calls an image tool sometimes narrates its plan in this same step's own text
+                // ("Let me generate a photo…", or worse, a leaked internal-reasoning trace) before the
+                // outcome is known; if that image action then produces no image, this step's text is
+                // rolled back to here rather than left standing as if it were the reply — the same
+                // "no claim before authoritative success" rule the corrective tool message already
+                // enforces for the model's OWN next step, now also enforced for what the user sees.
+                val stepRawMark = raw.length
+                var imageActionFailedThisStep = false
                 val modelStep = run?.let { AgentRunStep(runId = it.id, type = "MODEL", name = activeModel.id, input = "step ${step + 1}").also { s -> runs.save(s) } }
                 val request = ChatRequest(activeModel.id, messages, tools, options, params, activeInfo, settings.stream)
                 if (step == 0) {
@@ -759,9 +768,11 @@ constructor(
                     val record = Message(conversationId = conversationId, role = "tool", text = toolRecord(call.name, call.arguments, "", "running"))
                     dao.save(record)
                     val toolStep = run?.let { AgentRunStep(runId = it.id, type = ToolRegistry.stepType(call.name), name = call.name, input = call.arguments.take(2000)).also { s -> runs.save(s) } }
+                    val isImageTool = call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"
+                    val imagesBefore = JSONArray(answer.images).length()
                     val result =
                         try {
-                            require(call.name in tools.map { it.name }) { "Tool is not enabled: ${call.name}" }
+                            if (call.name !in tools.map { it.name }) throw ToolNotEnabled(call.name)
                             if (imageRefused && (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"))
                                 "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
                             // Deterministic guarantee, independent of the model's own judgement: an explicit
@@ -834,6 +845,12 @@ constructor(
                             else localTools.run(call, scopeNow.project?.id, agentConfig)
                         } catch (e: CancellationException) {
                             throw e
+                        } catch (e: ToolNotEnabled) {
+                            // A config rejection, never an image-generation attempt: no provider call was
+                            // ever made, so this must not be recorded as an `imageFailure` (that would
+                            // conflate "not permitted here" with "the runtime tried and failed") nor
+                            // classified through the same reason text a real generation failure gets.
+                            "Tool failed: ${e.message}"
                         } catch (e: Throwable) {
                             if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
                                 // Shown as "image failed" with retry/change model/details; never a fake image.
@@ -861,7 +878,10 @@ constructor(
                                 // must never stand uncorrected within its own turn merely because the
                                 // specific failure was a network one rather than a policy refusal.
                                 imageRefused = true
-                                val correction = "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it."
+                                val correction =
+                                    "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it. " +
+                                        "Do not invent a cause beyond the reason given above (no Wi-Fi/network/camera/phone/upload problem, no \"I pressed send\", no claim the photo sent/arrived/didn't save, no asking whether the user received it) unless this reason actually says so. " +
+                                        "Do not say you will try again or are about to — you cannot start another attempt yourself; only the user can ask for one."
                                 // The REAL, classified failure — never the raw exception message — is what
                                 // the model gets to react to, whether or not this specific kind allows a
                                 // same-turn retry with different arguments (imageTerminal only gates that,
@@ -879,9 +899,18 @@ constructor(
                             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> citations.putIfAbsent(c.url, c) } }
                         }
                     val failed = result.startsWith("Tool failed") || call.id in actionFailures
+                    if (isImageTool && JSONArray(answer.images).length() == imagesBefore) imageActionFailedThisStep = true
                     dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
                     toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
                     results += call to result
+                }
+                if (imageActionFailedThisStep) {
+                    // Discard this step's own text: whatever it said, the one action it was about did
+                    // not happen, so none of it may stand as the visible reply. The model still gets
+                    // its guaranteed next step (imageRefused/the corrective tool message above) to
+                    // react to the real outcome in its own words.
+                    raw.setLength(stepRawMark)
+                    applyRaw(complete = false)
                 }
                 toolResultTurns(dialect, results).forEach(messages::put)
                 if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
@@ -1085,6 +1114,10 @@ constructor(
 }
 
 /** Tool activity is stored as JSON so the UI can render operational cards, not reasoning. */
+/** The model called a tool this scope/config does not offer — a FlaK-side config rejection, distinct
+ * from any runtime/provider failure of an actually-attempted action. */
+class ToolNotEnabled(name: String) : IllegalStateException("Tool is not enabled: $name")
+
 fun toolRecord(name: String, arguments: String, result: String, status: String): String =
     JSONObject().put("tool", name).put("arguments", arguments.take(4000)).put("result", result.take(12000)).put("status", status).toString()
 

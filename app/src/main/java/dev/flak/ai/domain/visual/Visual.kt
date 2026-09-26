@@ -597,9 +597,17 @@ constructor(
         // recentScene is now available whenever the request doesn't state its own full scene,
         // continuation or not — compileScene() below only actually uses it as a supplement when the
         // stored scene itself has nothing to carry forward.
+        // DEVICE FAIL: after a failed/blocked/cancelled photo, the character's own next line is
+        // commentary ABOUT that failure ("може воно вилетіло", "я вдома у нормальному Wi-Fi") — never
+        // an actual physical scene. Grounding a bare follow-up request ("Перероби") in that line let
+        // the invented excuse become the photo's own location/held-object/action, which the provider
+        // then rendered literally (a router, an "Upload Failed" screen). A turn marked with its own
+        // `imageFailure` is therefore never eligible as scene grounding, however recent it is.
         val recentScene =
             if (!routed.selfContained)
-                dao.recentHistory(scope.conversation.id, 8).filter { it.role == "assistant" && (user == null || it.created <= user.created) }.lastOrNull()?.text.orEmpty()
+                dao.recentHistory(scope.conversation.id, 8)
+                    .filter { it.role == "assistant" && (user == null || it.created <= user.created) && !hasImageFailure(it) }
+                    .lastOrNull()?.text.orEmpty()
             else ""
         var source = "tool"
         var change = ""
@@ -907,3 +915,7 @@ constructor(
         return SceneBrief(scene, o.optString("change"), o.optString("photo_type").uppercase().takeIf { it in setOf("SELFIE", "PORTRAIT", "FULL_BODY", "MIRROR", "CANDID", "ENVIRONMENT", "OUTFIT", "ACTIVITY") })
     }
 }
+
+/** This turn's own photo/image action failed, was blocked, or was cancelled — its text is reactive
+ * commentary about that outcome, never a scene fact eligible for grounding a later request. */
+private fun hasImageFailure(message: Message): Boolean = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrNull()?.has("imageFailure") == true
