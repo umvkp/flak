@@ -490,13 +490,15 @@ private fun MessageList(
             }
         }
     }
-    // A new message (usually the user's own, or the start of a new reply) always brings the thread to
-    // the end; the jump itself is a trivial, exact (0, 0) — there is no "end" to estimate here.
+    // DEVICE FAIL (dev.20 section 42): this used to force `follow = true` on ANY size change,
+    // including a background tool-card/image/reply appended to the CURRENT turn while the user had
+    // deliberately scrolled up to reread earlier history — yanking their viewport back down mid-read.
+    // A new user-authored message is the one unambiguous "take me to the bottom" signal (the user
+    // just acted, expecting a reply); any other new item (an assistant reply, a tool card, an image)
+    // only keeps the thread pinned if it was ALREADY following — it never steals the reading position.
     LaunchedEffect(items.size) {
-        if (items.isNotEmpty()) {
-            follow = true
-            list.scrollToItem(0, 0)
-        }
+        if (shouldForceFollow(items.lastOrNull())) follow = true
+        if (follow) list.scrollToItem(0, 0)
     }
     // Opened from a notification: show that result (its end, when it is the last item).
     LaunchedEffect(focus, items.size) {
@@ -560,6 +562,15 @@ private fun MessageList(
     }
     }
 }
+
+/**
+ * Whether a newly appended item should pull the thread back to the end even if the user had
+ * scrolled away to reread earlier history. Only the user's own new message expresses that intent
+ * unambiguously (they just acted, expecting a reply); any other addition — an assistant reply, a
+ * tool card, an image finishing — must never steal the reading position on its own; it only keeps
+ * the thread pinned when the thread was ALREADY following (checked separately by the caller).
+ */
+internal fun shouldForceFollow(newLastItem: ChatItem?): Boolean = newLastItem is ChatItem.User
 
 /** The newest message (index 0, since the list is laid out bottom-up) is fully in view. */
 internal fun isNearEnd(list: LazyListState, slackPx: Int): Boolean {
