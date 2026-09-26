@@ -767,6 +767,129 @@ class CharacterSuiteTest {
         assertFalse("the character's unrelated generic default must not silently win over the current scene", imagePrompt.contains("grey t-shirt"))
     }
 
+    /**
+     * P0 device fail: the model streamed internal planning prose ("[The user asks... Let me call the
+     * image tool...]") in the SAME step it called the image tool; when that action then failed, the
+     * planning text stayed visible, concatenated with the character's later reply. The step's own
+     * text must never survive as the reply when the action it accompanied produced no image — the
+     * model gets a fresh next step to react to the real outcome instead.
+     */
+    @Test
+    fun textStreamedAlongsideAFailingImageToolCallNeverSurvivesAsTheVisibleReply() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        var step = 0
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(500).setBody(JSONObject().put("error", JSONObject().put("message", "provider down")).toString())
+                body.contains("\"role\":\"tool\"") -> sse("Ой, не вийшло.")
+                else -> {
+                    step++
+                    // A single SSE response carrying plain content ("internal planning") and then the
+                    // tool call, in the same step — the exact shape a model that leaks its own
+                    // reasoning into content produces.
+                    val toolCallChunk =
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(
+                                JSONObject().put("index", 0).put(
+                                    "delta",
+                                    JSONObject().put(
+                                        "tool_calls",
+                                        JSONArray().put(
+                                            JSONObject().put("index", 0).put("id", "call_1").put(
+                                                "function",
+                                                JSONObject().put("name", "generate_character_image").put("arguments", """{"photo_type":"SELFIE","scene_intent":"a quick photo","purpose":"showing off","user_requested":true}"""),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ).toString()
+                    TestServer.sse(
+                        Fixtures.chunk("[The user asks for another photo. Let me call the image tool.]"),
+                        toolCallChunk,
+                        Fixtures.finish("tool_calls"),
+                        "[DONE]",
+                    )
+                }
+            }
+        }
+        val ref = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/leakref.png").apply { parentFile!!.mkdirs(); writeBytes(png()) }
+        val c = runBlocking {
+            characters.save(Character(id = "leak", name = "Vira", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            characters.save(CharacterReference(id = "rleak", characterId = "leak", path = ref.absolutePath, role = "PRIMARY"))
+            Conversation.character(characters.character("leak")!!).also { dao.save(it) }
+        }
+        chat(c, "як справи?")
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertFalse("internal planning prose must never reach the visible/persisted reply", answer.text.contains("Let me call the image tool"))
+        assertFalse(answer.text.contains("The user asks"))
+        assertEquals("only the later, genuine reactive reply remains", "Ой, не вийшло.", answer.text)
+        assertTrue(JSONObject(answer.meta).has("imageFailure"))
+    }
+
+    /**
+     * P0 device fail: a photo action fails; the character's own reactive reply (same turn, after the
+     * tool result) invents a physical cause ("Wi-Fi роутер", "я вдома") — never an authoritative fact,
+     * just model prose. The next bare "Перероби" must not ground its scene in that invented
+     * commentary via recentScene, or the provider ends up rendering the excuse itself (a router, an
+     * "Upload Failed" screen) — the actual real-device chain this closes.
+     */
+    @Test
+    fun failedPhotoExplanationNeverGroundsTheNextBareContinuationsScene() {
+        var sceneBriefPrompt = ""
+        var imagePrompt = ""
+        var imagesCall = 0
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imagesCall++
+                    if (imagesCall == 1) MockResponse().setResponseCode(500).setBody(JSONObject().put("error", JSONObject().put("message", "provider down")).toString())
+                    else {
+                        imagePrompt = body
+                        MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                    }
+                }
+                body.contains("CHARACTER_SCENE_BRIEF") -> {
+                    sceneBriefPrompt = body
+                    MockResponse().setBody(
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", JSONObject().put("photo_type", "SELFIE").toString()))),
+                        ).toString()
+                    )
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Ой, здається, не долетіло... Може, це через Wi-Fi роутер, я ж вдома. Спробую ще раз.")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"a quick smiling photo","purpose":"showing off","user_requested":false}""")
+            }
+        }
+        val ref = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/excuseref.png").apply { parentFile!!.mkdirs(); writeBytes(png()) }
+        val c = runBlocking {
+            characters.save(Character(id = "excuse", name = "Sonya", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            characters.save(CharacterReference(id = "rex", characterId = "excuse", path = ref.absolutePath, role = "PRIMARY"))
+            Conversation.character(characters.character("excuse")!!).also { dao.save(it) }
+        }
+        // Ordinary chat, no photo wording at all: the router never routes this DIRECT, so the mocked
+        // tool call below is genuinely the MODEL's own decision (as with an autonomous NATURAL-mode
+        // offer) — its own text and the tool call arrive in the same step, then the failure, then the
+        // character's own reactive next words. Matches the real-device shape exactly.
+        chat(c, "як пройшов твій день?")
+        val failed = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("[]", failed.images)
+        assertTrue(JSONObject(failed.meta).has("imageFailure"))
+        assertTrue("the character's own reply invents a physical excuse, as the device report showed", failed.text.contains("Wi-Fi", ignoreCase = true))
+
+        chat(c, "Перероби")
+        val second = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("the retry itself must still succeed", 1, JSONArray(second.images).length())
+        assertFalse("recentScene grounding must never see the invented excuse", sceneBriefPrompt.contains("Wi-Fi", ignoreCase = true) || sceneBriefPrompt.contains("роутер", ignoreCase = true))
+        assertFalse(
+            "the final image prompt must never contain the invented excuse",
+            imagePrompt.contains("wifi", ignoreCase = true) || imagePrompt.contains("router", ignoreCase = true) || imagePrompt.contains("роутер", ignoreCase = true),
+        )
+    }
+
     @Test
     fun consolidationMergesSimilarButNeverPinnedOrUserDefined() {
         val now = System.currentTimeMillis()
