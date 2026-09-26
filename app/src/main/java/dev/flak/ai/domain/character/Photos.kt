@@ -353,7 +353,16 @@ object CharacterImagePromptCompiler {
         // A framing the user or the reference asked for replaces the rotating camera variants.
         val camera = lock?.framing?.takeIf { it.isNotBlank() }?.let { "phone photo, $it" } ?: camera(request.type, recent, natural)
         val gaze = gaze(request.type, state, recent, natural)
-        val action = request.scene.ifBlank { scene.action.ifBlank { "going about their day" } }
+        // DEVICE FAIL ("Перероби" showed generic "Action: going about their day" in the inspector):
+        // when NEITHER this request NOR the stored scene says what is happening (a bare first photo
+        // with no scene of its own, immediately followed by a bare rework with nothing new to add
+        // either), this used to fall back to a hardcoded, fabricated "going about their day" even
+        // while continuing from a real previous photo — contradicting the very next line below
+        // ("same moment and place... keep everything unless stated otherwise") with an invented,
+        // unrelated specific claim instead of just letting that continuity (and the actual reference
+        // image bytes) speak for itself. The fallback still applies to a genuinely FRESH photo with
+        // no information anywhere (nothing to continue from), where the compiler must say something.
+        val action = request.scene.ifBlank { scene.action.ifBlank { if (continuingShot) "" else "going about their day" } }
         val preset = styleOverride ?: identity.preferredStyle
         // Priority: identity → visual canon → requested scene → continuity → state → action/pose → camera → style.
         // Photo style never names a person, so it can never replace the subject.
@@ -376,7 +385,7 @@ object CharacterImagePromptCompiler {
                 if (change.isNotBlank()) append("Requested for this photo: ").append(change).append(". ")
                 if (continuingShot) append("Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise. ")
                 if (scene.location.isNotBlank()) append("Place: ").append(scene.location).append(". ")
-                append("Action: ").append(action).append(". ")
+                if (action.isNotBlank()) append("Action: ").append(action).append(". ")
                 if (scene.heldObjects.isNotBlank()) append("Holding: ").append(scene.heldObjects).append(". ")
                 if (scene.nearbyObjects.isNotBlank()) append("Nearby: ").append(scene.nearbyObjects).append(". ")
                 if (scene.posture.isNotBlank()) append("Posture: ").append(scene.posture).append(". ")

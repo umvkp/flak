@@ -121,6 +121,47 @@ class NetworkFailureTest {
     }
 
     /**
+     * Fresh-install / "Image Generator = Не вибрано": no automatic default is ever silently picked
+     * (verified separately at the ModelResolver/ModelRepository level — a blank preference always
+     * resolves to null, never "first available model"). This is the end-to-end behavior contract:
+     * ordinary conversation that merely mentions "фото" must never be blocked or misrouted, and only
+     * once a message is an ACTUALLY EXECUTABLE image request does FlaK check the generator at all —
+     * where it must make zero provider calls, zero image jobs, no silent fallback to another
+     * generator, and leave the conversation completely healthy for the next (ordinary) turn.
+     */
+    @Test
+    fun noImageGeneratorSelectedNeverBlocksOrdinaryTextAndFailsCleanlyOnlyForAnExecutableImageRequest() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        // "Не вибрано": seedProvider sets a default image model too — clear it back to unselected,
+        // exactly the fresh-install state (no auto-pick exists anywhere in ModelResolver/ModelRepository).
+        runBlocking { prefs.set("imageModel", "") }
+        TestServer.handler = { r -> if (r.path!!.contains("/images")) imageOk() else TestServer.sse(Fixtures.chunk("Так, дуже гарне!"), Fixtures.finish(), "[DONE]") }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+
+        // Ordinary conversation merely containing the word "фото": normal text path, no image check at all.
+        val chatted = send(c, provider, model, "Це фото гарне, як тобі?", force = false)
+        assertEquals("Completed", chatted.status)
+        assertEquals("Так, дуже гарне!", chatted.text)
+        assertTrue("no image job was ever considered for ordinary text", TestServer.requests.none { it.path!!.contains("/images") })
+        assertFalse(JSONObject(chatted.meta).has("imageFailure"))
+
+        // An executable image request with no generator selected: zero provider calls, clean failure, healthy next turn.
+        val failed = send(c, provider, model, "намалюй кота на даху", force = true)
+        val meta = JSONObject(failed.meta)
+        assertTrue("an explicit image failure is recorded, not a silent no-op", meta.has("imageFailure"))
+        assertEquals("[]", failed.images)
+        assertTrue("zero provider calls — no silent fallback to another generator", TestServer.requests.none { it.path!!.contains("/images") })
+        assertTrue("a clear, specific reason is shown — not a generic error", meta.getJSONObject("imageFailure").optBoolean("noImageModel"))
+        assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
+
+        // Next (ordinary) turn remains completely healthy.
+        val next = send(c, provider, model, "Що новенького?", force = false)
+        assertEquals("Completed", next.status)
+        assertEquals(3, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
+    }
+
+    /**
      * dev.20 section 22 runtime hardening: an image failure — network/timeout included — must never
      * leave a same-turn false completion claim uncorrected merely because ending the turn immediately
      * was cheaper. The model now gets exactly ONE guaranteed corrective step after ANY image failure

@@ -217,6 +217,28 @@ class CharacterEngineTest {
         assertTrue(prompt.contains("green sweater"))
     }
 
+    /**
+     * dev.22 P1 DEVICE FAIL: "Перероби" right after a bare "Покажи своє фото" showed a related-
+     * looking image, but the Prompt Inspector still showed generic "Action: going about their day".
+     * Root cause: when NEITHER this request nor the stored scene says what is happening (both blank
+     * — a bare first photo with no scene of its own, immediately followed by a bare rework with
+     * nothing new to add either), the compiler used to fall back to a hardcoded, fabricated "going
+     * about their day" EVEN while continuing from a real previous photo — directly contradicting its
+     * own very next-door continuity line ("same moment and place... keep everything unless stated
+     * otherwise") with an invented, unrelated claim. Continuing from a real reference must let that
+     * continuity (and the actual reference image bytes sent alongside it) speak for itself instead.
+     */
+    @Test
+    fun continuingAPhotoWithNothingNewNeverFabricatesAGenericActionClaim() {
+        val identity = VisualIdentity()
+        val scene = VisualScene() // nothing recorded yet — the bare first photo had no scene of its own
+        val req = PhotoRequest("SELFIE", "", "", null, null, true) // "Перероби": no new scene stated either
+        val (prompt, _) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", continuingShot = true, natural = true)
+        assertFalse("must not fabricate an unrelated specific claim when continuing with nothing new", prompt.contains("going about their day"))
+        assertFalse("no dangling empty Action: line either", prompt.contains("Action: ."))
+        assertTrue("the continuity line alone must carry it", prompt.contains("Same moment and place as the previous photo"))
+    }
+
     @Test
     fun explicitCameraAndStyleRequestsWinOverNaturalPhotoDefaults() {
         val identity = VisualIdentity()
