@@ -10,9 +10,11 @@ import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.ui.library.LibraryEntry
 import dev.flak.ai.ui.library.LibraryFilter
 import dev.flak.ai.ui.library.LibraryViewModel
+import androidx.lifecycle.viewModelScope
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -59,7 +61,16 @@ class LibraryTest {
     }
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        // entries is stateIn'd with WhileSubscribed(5000): without cancelling it, its sharing
+        // coroutine survives past this test method's own end (for up to 5s of real time) and can
+        // then race a LATER test class's own Dispatchers.setMain(), which kotlinx-coroutines-test
+        // reports as "Dispatchers.Main is used concurrently with setting it". ViewModel.clear()
+        // (what the real ViewModelStore calls on teardown) is internal, so cancel the same scope
+        // it would have closed directly — viewModelScope is a public CoroutineScope.
+        vm.viewModelScope.cancel()
+        Dispatchers.resetMain()
+    }
 
     private fun file(name: String) = File(dir, name).apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
