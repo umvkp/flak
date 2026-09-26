@@ -471,4 +471,48 @@ class CharacterVisualIsolationTest {
         assertFalse("the stale prop must actually be cleared, not kept forever", scene.contains("bread"))
         assertFalse(scene.contains("kitchen"))
     }
+
+    /**
+     * dev.23 P0 DEVICE FAIL re-investigation: "STOP during image generation does not stop it". Every
+     * existing STOP/image regression test (`NetworkFailureTest`) uses a Character with NO face
+     * reference and no continuation — [ProviderClient.generateImages] then always takes the plain
+     * JSON `post()` branch (`request.references.isEmpty()`), never the multipart `editImages()`
+     * branch used whenever a real reference image (identity face, "ще одне" previous-shot, or a
+     * user-attached photo) is actually being sent — which is exactly what a real device's Character
+     * chat normally has (this file's own `character()` helper always seeds a face reference). That
+     * multipart path was NEVER exercised for cancellation by any existing test. It shares the exact
+     * same `execute()`/`invokeOnCompletion { call.cancel() }` mechanism as the plain JSON branch, so
+     * this proves — rather than assumes — that it is equally cancellable, closing the one previously
+     * untested gap in the STOP-during-image-generation coverage.
+     */
+    @Test
+    fun stopDuringAMultipartImageEditRequestWithARealFaceReferenceStillCancelsPromptly() {
+        val c = character("mp", "MultipartCheck", "", refSeed = 42)
+        var sawImageRequest = false
+        var wasMultipart = false
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    sawImageRequest = true
+                    wasMultipart = body.contains("name=\"image")
+                    MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+                }
+                else -> sse("Ось!")
+            }
+        }
+        val fresh = runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "покажи себе")); dao.conversation(c.id)!! }
+        val job = engine.generate(fresh, provider, model, ChatSettings(forceImage = true))!!
+        runBlocking {
+            withTimeout(10_000) { while (!sawImageRequest) kotlinx.coroutines.delay(10) }
+            val started = System.currentTimeMillis()
+            engine.cancelAndJoin(c.id)
+            assertTrue("cancel does not wait for the server", System.currentTimeMillis() - started < 5_000)
+        }
+        assertTrue("this request actually used the multipart edit path (a real face reference sent), the one previously untested gap", wasMultipart)
+        assertTrue(job.isCancelled)
+        assertTrue("no zombie active-job entry for this conversation", c.id !in engine.active.value)
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Cancelled", answer.status)
+        assertEquals("no late image slipped in", "[]", answer.images)
+    }
 }
