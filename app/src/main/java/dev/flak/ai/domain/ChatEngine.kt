@@ -132,6 +132,23 @@ constructor(
      */
     var networkRetryDelays: List<Long> = listOf(2_000L, 5_000L, 10_000L)
 
+    /**
+     * DEVICE FAIL: a turn can sit at "Підключення…"/"Міркую…" for many minutes with no visible
+     * error. Root cause: some providers' proxies (OpenRouter's included — see [readSse]'s own
+     * keep-alive comment example) send periodic SSE comment lines ("keep-alive pings") solely to
+     * keep the HTTP connection itself from looking idle, while the model has not actually started
+     * responding. Those pings keep resetting OkHttp's own read timeout (180s) — and the outer
+     * callTimeout is a full 15 minutes — so neither ever fires; the connection looks "alive" to
+     * OkHttp the whole time even though nothing useful is happening. A keep-alive comment produces
+     * no [StreamEvent] (only the FIRST byte of any kind emits [NetStage.FIRST_BYTE], once), so this
+     * idle timeout — applied directly to the upstream event flow, before retry/fallback — correctly
+     * measures "time since the last REAL event", not "time since the connection opened": CONNECTING
+     * must never be an effectively-infinite state. A firing of this timeout is a bounded, retriable
+     * FAILURE, never a silent hang and never confused with the user's own STOP (see the dedicated
+     * `TimeoutCancellationException` handling in [run] — it never sets `cancelled = true`).
+     */
+    var streamIdleTimeout: kotlin.time.Duration = kotlin.time.Duration.parse("120s")
+
     init {
         scope.launch {
             reconcileInterrupted()
@@ -407,6 +424,7 @@ constructor(
     fun generate(conversation: Conversation, provider: ProviderEntity, model: ModelEntity, params: String, strategy: ContextStrategy, limit: Int, regenerate: Boolean = false) =
         generate(conversation, provider, model, ChatSettings(strategy, limit, params), regenerate)
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     private suspend fun run(conversationId: String, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings, regenerate: Boolean, jobId: String = uid()) {
         val info = ModelInfo.parse(model.raw, model.image)
         // State machine of one answer (one source of truth, persisted on every change):
@@ -623,6 +641,7 @@ constructor(
                 val uploading = messages.toString().length > 512_000
                 client
                     .chat(activeProvider, request)
+                    .timeout(streamIdleTimeout)
                     .retryWhen { cause, attempt ->
                         // Only when the connection could not be opened and nothing arrived yet.
                         val retry = cause !is CancellationException && text.isEmpty() && calls.isEmpty() && connectPhase(cause) && attempt < networkRetryDelays.size
@@ -656,7 +675,7 @@ constructor(
                         tools = if (toolsAllowed) selection.tools else emptyList()
                         answer = answer.copy(model = nextModel.id, provider = nextProvider.name)
                         dao.save(Message(conversationId = conversationId, role = "tool", text = toolRecord("fallback", "${nextProvider.name} / ${nextModel.id}", n.kind.title, "done")))
-                        emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, info = activeInfo)))
+                        emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, info = activeInfo)).timeout(streamIdleTimeout))
                     }
                     .collect { event ->
                         when (event) {
@@ -882,6 +901,19 @@ constructor(
             // Real evidence for the model picker's status dot: the provider did answer (connectivity
             // is fine), whether or not its content was usable.
             availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Available)
+        } catch (e: TimeoutCancellationException) {
+            // NOT the user's own STOP (that is a plain CancellationException, handled by the next
+            // branch) — [streamIdleTimeout] fired because the provider stopped making real progress
+            // (see that property's own doc comment). `cancelled` stays false, so this ends Failed
+            // with Retry, never Cancelled: CONNECTING/Thinking must never be an effectively infinite
+            // state, but a bounded timeout is a real failure, not the user asking to stop.
+            val n = NormalizedError(ErrorKind.Timeout, "Провайдер не відповідає понад ${streamIdleTimeout.inWholeSeconds} с — жодної події від моделі.", activeProvider.name, activeProvider.baseUrl)
+            if (raw.isNotEmpty()) applyRaw(complete = true)
+            availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))
+            meta.put("error", n.toJson()).put("latencyMs", System.currentTimeMillis() - start)
+            if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
+            answer = answer.copy(status = GenerationState.Failed.name, diagnostics = n.message, meta = meta.toString())
+            run = run?.copy(status = "FAILED")
         } catch (e: CancellationException) {
             cancelled = true
             if (raw.isNotEmpty()) applyRaw(complete = true)

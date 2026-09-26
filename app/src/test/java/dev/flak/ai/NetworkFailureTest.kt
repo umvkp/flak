@@ -183,6 +183,42 @@ class NetworkFailureTest {
         assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
     }
 
+    /**
+     * dev.22 P0 DEVICE FAIL: a turn reported "stuck at Підключення…" indefinitely, with DeepSeek V4
+     * Flash 0423 on OpenRouter. Root cause traced to `readSse`'s own documented behavior: some
+     * providers' proxies (OpenRouter's included) send periodic SSE keep-alive COMMENT lines (no
+     * "data:" prefix, e.g. ": OPENROUTER PROCESSING") purely to keep the HTTP connection itself
+     * from looking idle — these reset OkHttp's own read timeout but never advance the model's own
+     * reply, so with a 180s read timeout and a 15-MINUTE call timeout in production, "Підключення…"/
+     * "Міркую…" could sit for a very long time with no visible error. `ChatEngine.streamIdleTimeout`
+     * (applied via `Flow.timeout`) measures time since the last REAL stream event — headers arrive
+     * (one emission), then nothing else ever follows — and must fire well before that, ending the
+     * turn Failed (never Cancelled: this is not the user's own STOP) with Retry available.
+     */
+    @Test
+    fun aStreamThatNeverProgressesPastHeadersFailsWithinTheIdleTimeoutInsteadOfHangingIndefinitely() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        // Headers/connection succeed at once; the body (any real content) never arrives within the
+        // test's lifetime — standing in for a provider proxy that only ever sends keep-alive pings.
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions"))
+                MockResponse().setHeader("Content-Type", "text/event-stream").setBody(": keep-alive\n\n").setBodyDelay(60, java.util.concurrent.TimeUnit.SECONDS)
+            else MockResponse().setResponseCode(404)
+        }
+        engine.streamIdleTimeout = kotlin.time.Duration.parse("300ms")
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val failed = send(c, provider, model, "Привіт", force = false)
+        assertEquals("the turn must end, not hang — Failed, never a silent stuck Connecting/Thinking", "Failed", failed.status)
+        val meta = JSONObject(failed.meta)
+        assertTrue("a real error must be recorded, not a quiet no-op", meta.has("error"))
+        assertEquals("Timeout", meta.getJSONObject("error").getString("kind"))
+        assertFalse("this is a bounded failure, never confused with the user's own STOP", failed.status == "Cancelled")
+        assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
+        val job = runBlocking { jobs.forMessage(failed.id) }
+        assertEquals("the job registry must also resolve to a terminal state, never stay stuck", "FAILED", job?.state)
+    }
+
     /** TASKS #4: Stop's state is the engine's job registry — visible at once, unaffected by a model switch, gone only when the job ends. */
     @Test
     fun activeStateFollowsTheJobRegistryAndSurvivesAModelSwitch() {
