@@ -81,6 +81,25 @@ object TestServer {
     /** The next N lookups fail (a short network blip), then the network is back. */
     val lookupFailures = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /**
+     * Simulates a response whose OWN close() throws — standing in for a STOP racing the read
+     * (call.cancel() tearing down the same connection from another thread while `onResponse` is
+     * still using it): closing an already-forcibly-closed socket can itself throw. This exception
+     * surfaces from `response.use{}`'s own auto-close, on OkHttp's dispatcher thread, entirely
+     * outside coroutine structured concurrency — see [dev.flak.ai.network.ProviderClient.chat].
+     */
+    @Volatile var closeThrows = false
+
+    private class ThrowingBody(private val delegate: okhttp3.ResponseBody) : okhttp3.ResponseBody() {
+        override fun contentType() = delegate.contentType()
+        override fun contentLength() = delegate.contentLength()
+        override fun source() = delegate.source()
+        override fun close() {
+            delegate.close()
+            throw java.io.IOException("Simulated close-time failure (socket already torn down)")
+        }
+    }
+
     fun client(): OkHttpClient =
         OkHttpClient.Builder()
             // Local server only: never through a system/JVM proxy (the resolver below decides).
@@ -97,6 +116,10 @@ object TestServer {
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .followRedirects(false)
+            .addInterceptor { chain ->
+                val response = chain.proceed(chain.request())
+                if (closeThrows) response.body?.let { response.newBuilder().body(ThrowingBody(it)).build() } ?: response else response
+            }
             .build()
 
     fun reset() {
@@ -104,6 +127,7 @@ object TestServer {
         lookupFailures.set(0)
         downHosts.clear()
         requests.clear()
+        closeThrows = false
         handler = { MockResponse().setResponseCode(404) }
     }
 

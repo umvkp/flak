@@ -219,6 +219,39 @@ class NetworkFailureTest {
         assertEquals("the job registry must also resolve to a terminal state, never stay stuck", "FAILED", job?.state)
     }
 
+    /**
+     * dev.22 P0 DEVICE FAIL: pressing STOP specifically on a stuck/glitched request crashed FlaK.
+     * Root cause traced to `ProviderClient.chat()`'s raw OkHttp `Callback.onResponse()` — it runs on
+     * OkHttp's OWN dispatcher thread, entirely outside any coroutine's structured concurrency. The
+     * old code wrapped only the callback's OWN business logic in try/catch, INSIDE `response.use{}`;
+     * `use{}`'s own auto-close (its finally, which runs after that inner try/catch already
+     * completed) called `res.close()` completely unprotected. A STOP racing this same callback
+     * (`awaitClose { call.cancel() }` tearing down the same connection from another thread) can make
+     * that unprotected close() throw on an already-forcibly-closed socket — and an uncaught
+     * throwable on a raw dispatcher thread is not part of any coroutine's exception handling; on a
+     * real device, Android's default per-thread handler kills the whole process. This is reproduced
+     * here deterministically (no real STOP-timing race needed) via a response whose OWN close()
+     * throws. Before the fix this exception escaped `onResponse` uncaught — the flow's channel was
+     * never closed, so the turn hung forever (the test's own `withTimeout` would fire). After the
+     * fix, the whole `response.use{...}` call is inside one try/catch(Throwable), so the close-time
+     * exception is routed through the same `close(e)` terminal path as any other provider failure:
+     * the turn ends Failed (not stuck, not a crash), same as any other request-scoped error.
+     */
+    @Test
+    fun aResponseWhoseOwnCloseThrowsNeverEscapesUncaughtAndTheTurnEndsFailedInstead() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("hello"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        TestServer.closeThrows = true
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val failed = send(c, provider, model, "Привіт", force = false)
+        assertEquals("a close-time failure must still end the turn, never hang or crash", "Failed", failed.status)
+        assertTrue("a real error must be recorded", JSONObject(failed.meta).has("error"))
+        assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
+        val job = runBlocking { jobs.forMessage(failed.id) }
+        assertEquals("the job registry must also resolve to a terminal state, never stay stuck", "FAILED", job?.state)
+    }
+
     /** TASKS #4: Stop's state is the engine's job registry — visible at once, unaffected by a model switch, gone only when the job ends. */
     @Test
     fun activeStateFollowsTheJobRegistryAndSurvivesAModelSwitch() {

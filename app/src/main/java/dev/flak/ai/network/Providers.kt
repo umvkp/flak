@@ -311,9 +311,20 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                         }
 
                         override fun onResponse(call: Call, response: Response) {
-                            response.use { res ->
-                                val diagnostic = StringBuilder()
-                                try {
+                            // The whole response.use{...} call — not just its body — is inside this
+                            // try: `use`'s own auto-close (its finally, after the lambda returns OR
+                            // throws) calls res.close(), and a STOP racing this callback (awaitClose's
+                            // call.cancel() tearing down the same connection from another thread) can
+                            // make that close() itself throw on an already-forcibly-closed socket. This
+                            // callback runs on OkHttp's own dispatcher thread, entirely outside any
+                            // coroutine's structured concurrency — a throwable escaping here uncaught
+                            // would crash the whole process (Android's default per-thread handler),
+                            // regardless of ChatEngine's own cancellation/error handling. Catching it
+                            // here and forwarding it as close(e) keeps it on the same terminal path as
+                            // any other provider-call failure instead of taking the app down.
+                            val diagnostic = StringBuilder()
+                            try {
+                                response.use { res ->
                                     if (!res.isSuccessful) {
                                         val raw = res.body?.string().orEmpty()
                                         inspect(config, req, body.toString(), res.code, res.headers, raw, start, request.model)
@@ -343,15 +354,27 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                                     }
                                     inspect(config, req, body.toString(), res.code, res.headers, diagnostic.toString(), start, request.model)
                                     parser.finish().forEach { trySend(it) }
-                                    close()
-                                } catch (e: ApiFailure) {
-                                    if (e.provider.isBlank())
-                                        close(ApiFailure(e.kind, safe(config, e.raw), e.status ?: res.code, req.url.toString(), e.requestId, config.name))
-                                    else close(e)
-                                } catch (e: Exception) {
-                                    if (diagnostic.isNotEmpty())
-                                        inspect(config, req, body.toString(), res.code, res.headers, diagnostic.toString(), start, request.model)
-                                    close(e)
+                                }
+                                close()
+                            } catch (e: Throwable) {
+                                // Same reasoning as onFailure above: a STOP racing this thread (awaitClose's
+                                // call.cancel() tearing down the read, or the response's own auto-close, mid-
+                                // read) surfaces here as a plain IOException/ApiFailure, indistinguishable
+                                // from a genuine provider/network failure unless we check who cancelled.
+                                // Without this, STOP during an in-flight response could end the turn Failed
+                                // instead of Cancelled — cancellation must always win.
+                                if (!isActive) {
+                                    close(CancellationException("Cancelled", e))
+                                    return
+                                }
+                                when (e) {
+                                    is ApiFailure ->
+                                        close(if (e.provider.isBlank()) ApiFailure(e.kind, safe(config, e.raw), e.status ?: response.code, req.url.toString(), e.requestId, config.name) else e)
+                                    else -> {
+                                        if (diagnostic.isNotEmpty())
+                                            inspect(config, req, body.toString(), response.code, response.headers, diagnostic.toString(), start, request.model)
+                                        close(e)
+                                    }
                                 }
                             }
                         }
