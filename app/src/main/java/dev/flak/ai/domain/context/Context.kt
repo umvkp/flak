@@ -196,12 +196,25 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
     }
 }
 
-class MemoryContextProvider @Inject constructor(private val memory: MemoryDao) : ContextProvider {
+class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, private val prefs: Preferences) : ContextProvider {
+    companion object {
+        /**
+         * Ordinary chats have no owning entity of their own, unlike a Character/Agent — this is the
+         * fixed, single namespace key every ordinary chat shares when cross-chat memory is enabled
+         * (section 24-25: ORDINARY_CHAT_MEMORY is its own namespace, never the same pool a Character
+         * or Agent reads from, and never returned for any other ownerType).
+         */
+        const val ORDINARY_OWNER = "ordinary"
+    }
+
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         val (type, owner, mode) =
             when (scope) {
                 is ConversationScope.CharacterChat -> Triple("CHARACTER", scope.character.id, MemoryMode.of(scope.character.memoryMode))
                 is ConversationScope.AgentChat -> Triple("AGENT", scope.agent.id, MemoryMode.of(scope.agent.memoryMode))
+                // Off by default (a new, opt-in capability): current-thread context (this conversation's
+                // own messages) is unaffected either way — only this optional cross-chat retrieval is gated.
+                is ConversationScope.Main -> if (OrdinaryMemorySetting.enabled(prefs)) Triple("ORDINARY", ORDINARY_OWNER, MemoryMode.AUTOMATIC) else return emptyList()
                 else -> return emptyList()
             }
         if (mode == MemoryMode.OFF) return emptyList()

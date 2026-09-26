@@ -51,7 +51,7 @@ class ContextIsolationTest {
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
 
-    private val secrets = listOf("SECRET_PROJECT_A_123", "SECRET_PROJECT_B_456", "SECRET_CHARACTER_A_789", "SECRET_CHARACTER_B_000", "SECRET_AGENT_A_111", "SECRET_AGENT_B_222", "SECRET_MEMORY_A_333", "SECRET_KNOWLEDGE_B_444", "SECRET_MEMORY_AGENT_A_555")
+    private val secrets = listOf("SECRET_PROJECT_A_123", "SECRET_PROJECT_B_456", "SECRET_CHARACTER_A_789", "SECRET_CHARACTER_B_000", "SECRET_AGENT_A_111", "SECRET_AGENT_B_222", "SECRET_MEMORY_A_333", "SECRET_KNOWLEDGE_B_444", "SECRET_MEMORY_AGENT_A_555", "SECRET_MEMORY_ORDINARY_666")
 
     @Before
     fun setUp() {
@@ -117,6 +117,41 @@ class ContextIsolationTest {
         val alice = runBlocking { characters.character("ca")!! }
         assertOnly(send(Conversation.character(alice)), setOf("SECRET_CHARACTER_A_789", "SECRET_MEMORY_A_333"))
         assertOnly(send(Conversation.main()), emptySet())
+    }
+
+    /**
+     * dev.20 architectural pass (sections 24-25): ORDINARY_CHAT_MEMORY is a new, opt-in namespace
+     * for ordinary (non-Character, non-Agent) chats. Off by default: an ordinary chat must not leak
+     * memory from ANY namespace, including its own, until the user turns the setting on — and once
+     * on, it must only ever see the ORDINARY namespace, never CHARACTER/AGENT memory.
+     */
+    @Test
+    fun ordinaryChatMemoryIsOffByDefaultAndScopedWhenEnabled() {
+        runBlocking { memory.save(MemoryRecord(ownerType = "ORDINARY", ownerId = dev.flak.ai.domain.context.MemoryContextProvider.ORDINARY_OWNER, content = "User loves coffee SECRET_MEMORY_ORDINARY_666", importance = 5, pinned = true)) }
+        // Off by default: no cross-chat memory of any kind reaches an ordinary chat.
+        assertOnly(send(Conversation.main()), emptySet())
+        // Once enabled, an ordinary chat sees ONLY its own ORDINARY namespace — never Character/Agent memory.
+        runBlocking { prefs.set("ordinaryChatMemory", "true") }
+        assertOnly(send(Conversation.main()), setOf("SECRET_MEMORY_ORDINARY_666"))
+        // Turning it back off makes the stored memory dormant again, not deleted (the record itself still exists).
+        runBlocking { prefs.set("ordinaryChatMemory", "false") }
+        assertOnly(send(Conversation.main()), emptySet())
+        assertEquals("disabling the setting must not delete stored memory", 1, runBlocking { memory.active("ORDINARY", dev.flak.ai.domain.context.MemoryContextProvider.ORDINARY_OWNER).size })
+    }
+
+    /**
+     * A long current-thread conversation must still understand itself with cross-chat memory OFF —
+     * memory OFF means no CROSS-CHAT retrieval, never "forget the current conversation".
+     */
+    @Test
+    fun ordinaryMemoryOffNeverBreaksCurrentThreadContext() {
+        val c = Conversation.main()
+        runBlocking {
+            dao.save(c)
+            repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "TURN_$i mentions a distinctive current-thread fact CURRENT_THREAD_MARKER_777", created = 1000L + i)) }
+        }
+        val body = send(c, "Що я щойно казав?")
+        assertTrue("current-thread history must survive regardless of the cross-chat memory setting", body.contains("CURRENT_THREAD_MARKER_777"))
     }
 
     @Test

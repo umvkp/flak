@@ -936,6 +936,14 @@ constructor(
                             continuity.extract("AGENT", scope.agent.id, scope.agent.name, c, provider, model, withState = false)
                             dao.save(c.copy(memoryConfig = config.put("lastExtraction", System.currentTimeMillis()).toString()))
                         }
+                    // ORDINARY_CHAT_MEMORY (section 24-25): only written when the user has opted in
+                    // via the "Remember across chats" setting — off by default, and a per-chat
+                    // `config.memory == false` override still applies, same as Character/Agent.
+                    is ConversationScope.Main ->
+                        if (dev.flak.ai.data.OrdinaryMemorySetting.enabled(preferences) && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
+                            continuity.extract("ORDINARY", dev.flak.ai.domain.context.MemoryContextProvider.ORDINARY_OWNER, "the user", c, provider, model, withState = false)
+                            dao.save(c.copy(memoryConfig = config.put("lastExtraction", System.currentTimeMillis()).toString()))
+                        }
                     else -> Unit
                 }
             } catch (e: CancellationException) {

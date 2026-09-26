@@ -315,6 +315,13 @@ private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsView
 private fun LazyListScope.chat(settings: Map<String, String>, vm: SettingsViewModel) {
     item { SwitchRow("Streaming", "Показувати відповідь по мірі генерації", settings["streaming"] != "false") { vm.set("streaming", it.toString()) } }
     item {
+        SwitchRow(
+            "Пам'ять між звичайними чатами",
+            "Коли увімкнено, звичайні чати (не персонажі й не агенти) можуть використовувати релевантні факти з інших звичайних чатів. Вимкнення не стирає вже збережене й не впливає на розуміння поточної розмови — лише зупиняє підтягування фактів з ІНШИХ чатів.",
+            settings["ordinaryChatMemory"] == "true",
+        ) { vm.set("ordinaryChatMemory", it.toString()) }
+    }
+    item {
         Text("Стратегія контексту", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
         FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("FULL" to "Уся історія", "LAST_N_MESSAGES" to "Останні N", "TOKEN_WINDOW" to "Вікно токенів", "SUMMARY_PLUS_RECENT" to "Підсумок + останні").forEach { (v, l) ->
