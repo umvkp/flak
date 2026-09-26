@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.combinedClickable
 import dev.flak.ai.ui.models.ModelIdentity
 import dev.flak.ai.ui.models.ModelIdentitySheet
@@ -229,19 +230,27 @@ fun ChatScreen(
                     )
             }
             val atBottom by remember { derivedStateOf { !list.canScrollBackward } }
+            // The list's bottom clearance (bottomInset + 20.dp, ChatScreen below) only exists at the
+            // true scroll end — exactly where this button is hidden (!atBottom). At any other offset
+            // the list fills the whole area behind it, so a centered button sits directly over
+            // whatever message/image happens to be there. Sitting at BottomEnd (off the centered
+            // readable column most content lives in) plus its own elevated, opaque-backed circle
+            // keeps it legible over any content instead of relying on a gap that isn't there.
             androidx.compose.animation.AnimatedVisibility(
                 items.isNotEmpty() && !atBottom,
                 enter = scaleIn(LocalMotion.current.spring()) + fadeIn(LocalMotion.current.quick()),
                 exit = scaleOut(LocalMotion.current.quick()) + fadeOut(LocalMotion.current.quick()),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = composerDp + 8.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = composerDp + 12.dp, end = 16.dp),
             ) {
                 SmallFloatingActionButton(
                     {
                         follow.value = true
                         scope.launch { list.scrollToItem(0, 0) }
                     },
+                    modifier = Modifier.shadow(6.dp, CircleShape, clip = false),
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
                 ) {
                     Icon(Icons.Default.KeyboardArrowDown, "До останнього повідомлення")
                 }

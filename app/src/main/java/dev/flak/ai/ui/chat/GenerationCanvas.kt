@@ -58,35 +58,42 @@ private val Neon = Color(0xFF86EFAC)
 
 /**
  * A living dot field that gathers into flowing shapes: a 15×15 matrix whose points are lit by three
- * slow attractors and a soft radial wave, with a gentle "scatter → drift → reassemble" cycle.
- * Drawn in one Canvas; the clock is read only in the draw phase, so frames never recompose the chat.
+ * slow attractors and a soft radial wave. Every brightness change here is local to a moving point —
+ * nothing modulates the whole canvas's opacity at once, which is what reads as flashing/strobing on
+ * a real screen. Drawn in one Canvas; the clock is read only in the draw phase, so frames never
+ * recompose the chat.
+ *
+ * [settling] eases the field toward stillness (a calm, mostly-formed shape) without a hard cut, for
+ * the brief window where a real result is already known and about to replace this canvas.
  */
 @Composable
-fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modifier) {
+fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modifier, settling: Boolean = false) {
     val reduced = LocalMotion.current.reduced
     val time = remember { mutableFloatStateOf(0f) }
     // Energy eases between phases instead of switching abruptly.
     val energy = remember { androidx.compose.animation.core.Animatable(0.35f) }
-    LaunchedEffect(phase) {
+    LaunchedEffect(phase, settling) {
         energy.animateTo(
-            when (phase) {
-                GenerationPhase.PREPARING -> 0.55f
-                GenerationPhase.GENERATING -> 1f
-                GenerationPhase.WAITING_NETWORK -> 0.3f
-            },
-            tween(900),
+            if (settling) 0.22f
+            else
+                when (phase) {
+                    GenerationPhase.PREPARING -> 0.55f
+                    GenerationPhase.GENERATING -> 1f
+                    GenerationPhase.WAITING_NETWORK -> 0.3f
+                },
+            tween(if (settling) 500 else 900),
         )
     }
+    // Scatter (the small "gather into shape" excursion) calms to zero together with energy, so the
+    // field visibly settles into a quiet, mostly-still form just before the real image reveals.
+    val calm = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(settling) { calm.animateTo(if (settling) 1f else 0f, tween(500)) }
     if (!reduced)
         LaunchedEffect(Unit) {
             // Infinite-animation frames: paused with the window, and test/idle aware.
             val start = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it }
             while (true) androidx.compose.animation.core.withInfiniteAnimationFrameNanos { now -> time.floatValue = (now - start) / 1_000_000_000f }
         }
-    // Reduced motion: a still field that only breathes softly.
-    val breath =
-        if (reduced) rememberInfiniteTransition(label = "breath").animateFloat(0.75f, 1f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "b")
-        else null
     val seeds = remember { Seeds(GRID) }
     Canvas(
         modifier
@@ -96,7 +103,7 @@ fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modi
             .semantics { contentDescription = "Генерація зображення: ${phase.label}" }
     ) {
         val t = if (reduced) 2.4f else time.floatValue
-        drawField(t, energy.value * (breath?.value ?: 1f), seeds, reduced)
+        drawField(t, energy.value, seeds, reduced, calm.value)
     }
 }
 
@@ -109,22 +116,21 @@ private class Seeds(n: Int) {
     val phase = FloatArray(n * n) { random.nextFloat() * 2f * PI.toFloat() }
 }
 
-private fun DrawScope.drawField(t: Float, energy: Float, seeds: Seeds, still: Boolean) {
+private fun DrawScope.drawField(t: Float, energy: Float, seeds: Seeds, still: Boolean, calm: Float = 0f) {
     val w = size.width
     val h = size.height
-    // Deep base with a teal undertone.
+    // Deep base with a teal undertone — a fixed surface. Nothing ever multiplies this rect's own
+    // alpha over time: nothing here can read as the whole canvas brightening or dimming at once.
     drawRect(Brush.verticalGradient(listOf(DeepTeal, Deep)))
-    // Breathing core glow that slowly wanders.
-    val glowCenter = Offset(w * (0.5f + 0.08f * sin(t * 0.35f)), h * (0.5f + 0.08f * cos(t * 0.29f)))
-    val pulse = 0.5f + 0.5f * sin(t * 1.1f)
-    drawCircle(Brush.radialGradient(listOf(Mint.copy(alpha = 0.10f + 0.10f * pulse * energy), Color.Transparent), glowCenter, w * 0.62f), w * 0.62f, glowCenter)
 
-    // Three attractors on slow Lissajous paths: where they meet, the field "forms" a shape.
+    // Three attractors on slow Lissajous paths: where they meet, the field "forms" a shape. As they
+    // wander, brightness travels spatially with them instead of the canvas pulsing in place.
     val ax = floatArrayOf(0.42f * sin(t * 0.41f), 0.38f * sin(t * 0.33f + 2.1f), 0.30f * sin(t * 0.52f + 4.0f))
     val ay = floatArrayOf(0.36f * cos(t * 0.37f), 0.40f * cos(t * 0.45f + 1.3f), 0.34f * cos(t * 0.29f + 3.2f))
-    // Scatter → drift → reassemble, once every 9 s (small amplitude; never chaotic).
+    // Scatter → drift → reassemble, once every 9 s (small amplitude; never chaotic). Settling toward
+    // completion fades this to zero, so the shape visibly comes to rest before the reveal.
     val cycle = (1f - cos(2f * PI.toFloat() * t / 9f)) / 2f
-    val scatter = if (still) 0f else cycle * cycle * 0.045f
+    val scatter = if (still) 0f else cycle * cycle * 0.045f * (1f - calm)
     val step = w / (GRID + 1)
     val base = step * 0.16f
     for (j in 0 until GRID) {
@@ -141,9 +147,12 @@ private fun DrawScope.drawField(t: Float, energy: Float, seeds: Seeds, still: Bo
                 field += exp(-(ddx * ddx + ddy * ddy) / 0.11f)
             }
             val r = sqrt(x * x + y * y)
+            // A wave travelling outward from centre: local, moving brightness, not a global cycle.
             val wave = 0.5f + 0.5f * sin(r * 7f - t * 2.1f)
+            // Each point's own twinkle phase is decorrelated from every other, so nothing lines up
+            // into a synchronized whole-field flash.
             val twinkle = 0.5f + 0.5f * sin(t * 1.7f + seeds.phase[k])
-            val intensity = ((field * 0.62f + wave * 0.30f * exp(-r * 1.3f)) * energy + twinkle * 0.06f).coerceIn(0f, 1f)
+            val intensity = ((field * 0.62f + wave * 0.30f * exp(-r * 1.3f)) * energy + twinkle * 0.05f * (1f - calm * 0.6f)).coerceIn(0f, 1f)
             val cx = (x + 1f) / 2f * w
             val cy = (y + 1f) / 2f * h
             val color = if (intensity < 0.6f) lerp(Teal, Mint, intensity / 0.6f) else lerp(Mint, Neon, (intensity - 0.6f) / 0.4f)
@@ -156,19 +165,6 @@ private fun DrawScope.drawField(t: Float, energy: Float, seeds: Seeds, still: Bo
             }
             drawCircle(color.copy(alpha = 0.16f + 0.84f * intensity), base * (0.6f + 1.1f * intensity), Offset(cx, cy))
         }
-    }
-    // A soft diagonal light pass; subtle, no strobe.
-    if (!still) {
-        val sweep = ((t % 4.8f) / 4.8f) * 2.4f - 0.7f
-        drawRect(
-            Brush.linearGradient(
-                0f to Color.Transparent,
-                0.5f to Mint.copy(alpha = 0.07f * energy),
-                1f to Color.Transparent,
-                start = Offset(w * (sweep - 0.3f), 0f),
-                end = Offset(w * (sweep + 0.3f), h),
-            )
-        )
     }
     // Hairline edge for a crisp, premium frame.
     drawRoundRectEdge()

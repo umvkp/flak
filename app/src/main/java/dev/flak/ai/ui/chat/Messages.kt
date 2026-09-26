@@ -413,6 +413,11 @@ fun AssistantMessage(
                 contentKey = { it.key },
                 label = "image-area",
             ) { target ->
+                // While this exit content is still composing, the enclosing AnimatedContent's own
+                // transition already knows the incoming target — a real result is known and about to
+                // replace this canvas. Easing the field down on that signal (rather than an abrupt
+                // cut) is what "close to completion" means here: no separate progress channel exists.
+                val settling = target == ImageArea.Generating && this.transition.targetState is ImageArea.Result
                 when (target) {
                     ImageArea.Generating ->
                         BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -425,6 +430,7 @@ fun AssistantMessage(
                                         else -> GenerationPhase.PREPARING
                                     },
                                     side,
+                                    settling = settling,
                                 )
                                 val caption = listOf(meta.imageProvider, identity.title.takeIf { meta.imageModel.isNotBlank() }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
                                 if (caption.isNotBlank()) Text(caption, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -558,7 +564,11 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val side = rememberImagePanelSide(maxWidth)
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
+    // Wide enough that ordinary aspect ratios (down to ~9:19, the tallest realistic generated
+    // image) never force width below `side` — the loading canvas's own width — so the
+    // generating -> result transition never jumps sideways. Only pathological ratios past that
+    // still fall back to the flatter 0.55 cap.
+    val maxHeight = kotlin.math.max(LocalConfiguration.current.screenHeightDp * 0.55f, side.value / 0.42f).dp
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         images.forEach { value ->
             var menu by remember { mutableStateOf(false) }
