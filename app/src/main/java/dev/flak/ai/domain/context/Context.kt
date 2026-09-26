@@ -128,6 +128,12 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         if (c.fictionMode == "story") append("\nStory mode: fictional scene events are allowed as part of the story.")
                         else append("\nDo not invent past events, real-life history, or a real-world meeting or contact that was not established in this conversation, canon or memories.")
                         append("\nA photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.")
+                        // Root cause of a device-observed false claim: text and a tool call can stream
+                        // in the same reply, and by the time the tool's real result comes back the
+                        // preceding prose already reached the user — no later correction can undo what
+                        // was already shown live. The only real prevention is ordering: never let the
+                        // reply commit to a completed photo before the tool result is known.
+                        append("\nIf you are going to use the photo tool this turn, call it before writing anything that describes the photo as taken or sent — react to it, or to its failure, only after you have the tool's actual result; do not narrate the moment of taking or sending a photo as something that has already happened.")
                         append("\n\n").append(CharacterVoice.decisions(c.name))
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
                     },

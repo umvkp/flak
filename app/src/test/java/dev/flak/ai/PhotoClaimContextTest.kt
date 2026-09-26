@@ -69,6 +69,25 @@ class PhotoClaimContextTest {
         assertTrue("the durable grounding rule must be in the character's own instructions, not only inside a tool spec", assembled.system.contains("your words alone never send one"))
     }
 
+    /**
+     * dev.20 DEVICE FAIL (section 27): the character narrated "піднімаю телефон і фоткаю себе…" /
+     * "Відправляю…" as part of the same streamed reply that (should have) called the photo tool —
+     * by the time any corrective tool result comes back, that prose is already live on the user's
+     * screen, so no later correction can undo it. The only real prevention is ordering: the model
+     * must call the tool before describing the photo as taken/sent, never in the same breath as (or
+     * before) calling it. This must hold regardless of phrasing, so it is a standing sequencing rule
+     * in the instructions, not a check against the model's own wording.
+     */
+    @Test
+    fun theInstructionsRequireCallingThePhotoToolBeforeNarratingItAsSent() {
+        runBlocking { dao.save(Message(conversationId = conversation.id, role = "user", text = "привіт")) }
+        val assembled = assemble()
+        assertTrue(
+            "the model must be told to call the tool before narrating a completed photo action, since a streamed reply cannot be un-shown once sent",
+            assembled.system.contains("call it before writing anything that describes the photo as taken or sent"),
+        )
+    }
+
     @Test
     fun aPurelyTextualTurnNeverInventsANewlySentPhoto() {
         runBlocking {
