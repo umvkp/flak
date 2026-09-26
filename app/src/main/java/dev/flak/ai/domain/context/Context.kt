@@ -134,6 +134,19 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // was already shown live. The only real prevention is ordering: never let the
                         // reply commit to a completed photo before the tool result is known.
                         append("\nIf you are going to use the photo tool this turn, call it before writing anything that describes the photo as taken or sent — react to it, or to its failure, only after you have the tool's actual result; do not narrate the moment of taking or sending a photo as something that has already happened.")
+                        // DEVICE FAIL (section 21): replies mixed Ukrainian and Russian mid-sentence.
+                        // Root cause: nothing ever told the model which language the conversation is
+                        // actually in, so during an intense/emotional moment it drifted toward whichever
+                        // language that kind of scene is more strongly associated with in its training,
+                        // instead of staying anchored to the user's own. A standing instruction, not a
+                        // post-generation language filter or per-phrase check.
+                        append("\nReply in the same language the user is writing in in their latest message; never switch language mid-conversation and never mix two languages within one reply, even in an intense, emotional, or romantic moment — the conversation's language is the user's own, not whichever language this kind of scene is usually written in.")
+                        // DEVICE FAIL (sections 19-20): a plain, low-key message ("Юльчик.") produced a
+                        // malformed, over-amplified romantic reply that did not follow from what was
+                        // actually said. Root cause: nothing bounded reply intensity to what the current
+                        // message and scene actually support, so the model could default to the peak
+                        // intensity of an earlier exchange instead of reacting to what just happened.
+                        append("\nThe emotional and physical intensity of your reply follows from what this message and the current scene actually say, not from how intense an earlier exchange was — a short or low-key message gets a reply that matches it, never an automatic continuation at an earlier scene's peak intensity.")
                         append("\n\n").append(CharacterVoice.decisions(c.name))
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
                     },

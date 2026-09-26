@@ -76,6 +76,42 @@ class CharacterImmersionContextTest {
         listOf("as a language model", "as an AI", "I am an AI").forEach { assertFalse("must never be told to say this itself", system.contains(it, ignoreCase = true)) }
     }
 
+    /**
+     * dev.20 DEVICE FAIL (section 21): replies mixed Ukrainian and Russian mid-sentence during an
+     * intense/emotional moment. Root cause: nothing ever told the model which language the
+     * conversation is actually in, so nothing anchored it against drifting toward whichever language
+     * that kind of scene is more strongly represented in during training. Fixed with a standing
+     * instruction, not a post-generation language filter.
+     */
+    @Test
+    fun theLanguageAnchoringInvariantIsAlwaysPresent() = runBlocking {
+        val c = Character(id = "lang", name = "Оля")
+        characters.save(c)
+        val conv = Conversation.character(c)
+        dao.save(conv)
+        dao.save(Message(conversationId = conv.id, role = "user", text = "привіт"))
+        val system = assembler.assemble(conv.id, ContextAssembler.Options(model = "test")).system
+        assertTrue("the model must be anchored to the user's own conversation language", system.contains("Reply in the same language the user is writing in"))
+        assertTrue("must explicitly hold even during an intense/emotional moment", system.contains("even in an intense, emotional, or romantic moment"))
+    }
+
+    /**
+     * dev.20 DEVICE FAIL (sections 19-20): a plain, low-key message ("Юльчик.") produced a
+     * malformed, over-amplified romantic reply. Root cause: nothing bounded reply intensity to what
+     * the current message/scene actually support, so the model could default to an earlier
+     * exchange's peak intensity instead of reacting to what just happened.
+     */
+    @Test
+    fun theIntensityGroundingInvariantIsAlwaysPresent() = runBlocking {
+        val c = Character(id = "intensity", name = "Оля")
+        characters.save(c)
+        val conv = Conversation.character(c)
+        dao.save(conv)
+        dao.save(Message(conversationId = conv.id, role = "user", text = "привіт"))
+        val system = assembler.assemble(conv.id, ContextAssembler.Options(model = "test")).system
+        assertTrue("reply intensity must be grounded in the current message/scene, not a past peak", system.contains("follows from what this message and the current scene actually say"))
+    }
+
     // B, C, item 7: a developed relationship and standing positions must survive real compression.
     @Test
     fun aDevelopedRelationshipSurvivesEvenUnderTightTokenCompression() = runBlocking {
