@@ -1056,8 +1056,8 @@ class AppUiTest {
      * BUG6 (device report): under a pure photo message (no visible text), "Гілка з цієї відповіді"
      * (branch) didn't work and "Копіювати відповідь" (copy) copied nothing meaningful — neither
      * belongs to an image with no text of its own. Both must disappear for an image-only message
-     * while every other action (Поділитися, Деталі відповіді…) stays, and a normal text message's
-     * action bar must be completely unaffected.
+     * while every other action (Поділитися, Деталі відповіді…) stays; the counterpart check that a
+     * normal text message's action bar is unaffected is its own test below.
      */
     @Test
     fun imageOnlyMessageHidesBranchAndCopyButKeepsOtherActions() {
@@ -1074,17 +1074,82 @@ class AppUiTest {
         compose.waitForIdle()
         assertTrue("this message is genuinely image-only (no visible text)", lastAssistant()!!.text.isBlank())
         assertTrue("copy makes no sense on a pure photo message", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
-        assertTrue("branch doesn't work under a pure photo message", compose.onAllNodesWithContentDescription("Гілка з цієї відповіді").fetchSemanticsNodes().isEmpty())
         assertFalse("other image actions stay", compose.onAllNodesWithContentDescription("Поділитися").fetchSemanticsNodes().isEmpty())
-        assertFalse("other image actions stay", compose.onAllNodesWithContentDescription("Деталі відповіді").fetchSemanticsNodes().isEmpty())
+        // Branch/Info now live in the overflow menu (section 43 rework): open it to check contents.
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        assertTrue("branch doesn't work under a pure photo message", compose.onAllNodesWithText("Гілка з цієї відповіді").fetchSemanticsNodes().isEmpty())
+        assertFalse("other image actions stay", compose.onAllNodesWithText("Деталі відповіді").fetchSemanticsNodes().isEmpty())
+    }
 
-        // A normal text message's action bar is untouched.
+    /**
+     * Counterpart to [imageOnlyMessageHidesBranchAndCopyButKeepsOtherActions]: a normal text
+     * answer's action bar (quick row plus overflow) keeps copy and branch. A fresh launch, rather
+     * than reusing the image-only test's screen, since dismissing an already-open overflow popup
+     * from a test is not reliably scriptable (an outside tap can land on unrelated content).
+     */
+    @Test
+    fun textAnswerKeepsCopyAndBranchInTheActionArea() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]") }
+        launch()
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
         compose.waitForIdle()
         assertFalse("copy stays on a text answer", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
-        assertFalse("branch stays on a text answer", compose.onAllNodesWithContentDescription("Гілка з цієї відповіді").fetchSemanticsNodes().isEmpty())
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        assertFalse("branch stays on a text answer", compose.onAllNodesWithText("Гілка з цієї відповіді").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * dev.20 section 44: message feedback (👍/👎) must be real, persisted UI state — selected vs
+     * unselected, surviving recomposition — not decorative. Tapping the same value again clears it
+     * (no external analytics/upload; this app has no such infra).
+     */
+    @Test
+    fun tappingThumbsUpTogglesPersistedFeedbackAndTappingAgainClearsIt() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]") }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
+        compose.waitForIdle()
+        compose.onAllNodesWithContentDescription("Гарна відповідь").onLast().performClick()
+        waitFor { lastAssistant()?.feedback == "up" }
+        assertEquals("up", lastAssistant()!!.feedback)
+        compose.onAllNodesWithContentDescription("Погана відповідь").onLast().performClick()
+        waitFor { lastAssistant()?.feedback == "down" }
+        assertEquals("switching to the opposite value replaces it, never both at once", "down", lastAssistant()!!.feedback)
+        compose.onAllNodesWithContentDescription("Погана відповідь").onLast().performClick()
+        waitFor { lastAssistant()?.feedback == "" }
+        assertEquals("tapping the already-selected value again clears it", "", lastAssistant()!!.feedback)
+    }
+
+    /**
+     * dev.20 section 47: Read Aloud — start/stop lifecycle, no duplicate simultaneous playback.
+     * Uses Robolectric's TextToSpeech shadow rather than a real device engine.
+     */
+    @Test
+    fun readAloudStartsAndTappingAgainStopsIt() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("Привіт, як справи?"), Fixtures.finish(), "[DONE]") }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
+        compose.waitForIdle()
+        // Opening the menu closes it again (it self-dismisses on the tapped item), so each state
+        // check reopens it fresh rather than assuming the popup from the previous click is still up.
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        compose.onNodeWithText("Читати вголос").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        assertFalse("the overflow now offers to stop the message that is reading", compose.onAllNodesWithText("Зупинити читання").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Зупинити читання").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        assertFalse("stopping returns the menu to its 'start reading' label", compose.onAllNodesWithText("Читати вголос").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -1487,7 +1552,7 @@ class AppUiTest {
         compose.onNodeWithTag("prompt-disclosure").assertIsDisplayed()
         // Collapsed by default: no prompt text, no extra row.
         assertTrue(compose.onAllNodesWithText("Фінальний промпт").fetchSemanticsNodes().isEmpty())
-        val actionsTop = compose.onNodeWithContentDescription("Деталі відповіді").fetchSemanticsNode().boundsInRoot.top
+        val actionsTop = compose.onNodeWithContentDescription("Більше дій").fetchSemanticsNode().boundsInRoot.top
         assertEquals("in the action row, not below it", actionsTop, compose.onNodeWithTag("prompt-disclosure").fetchSemanticsNode().boundsInRoot.top, 2f)
         shot("53_prompt_inspector_collapsed")
         compose.onNodeWithTag("prompt-disclosure").performClick()

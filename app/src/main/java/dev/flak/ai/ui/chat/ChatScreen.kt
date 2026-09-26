@@ -137,7 +137,20 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     if (settingsOpen) ChatSettingsSheet(vm, state, callbacks.pickModel) { settingsOpen = false }
     val modelNames by vm.modelNames.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalRememberMessage provides rememberAction, LocalPhotoActions provides photoActions, LocalSaveImage provides saveImage, LocalResearchCard provides researchCard, LocalUseAsReference provides useAsReference, dev.flak.ai.ui.models.LocalModelNames provides modelNames) {
+    val readingMessageId by vm.readingMessageId.collectAsStateWithLifecycle()
+    val feedbackAction = remember(vm) { { message: Message, value: String -> vm.feedback(message, value); Unit } }
+    val readAloudAction = remember(vm) { { message: Message, text: String -> vm.readAloud(message, text); Unit } }
+    CompositionLocalProvider(
+        LocalRememberMessage provides rememberAction,
+        LocalPhotoActions provides photoActions,
+        LocalSaveImage provides saveImage,
+        LocalResearchCard provides researchCard,
+        LocalUseAsReference provides useAsReference,
+        dev.flak.ai.ui.models.LocalModelNames provides modelNames,
+        LocalMessageFeedback provides feedbackAction,
+        LocalReadAloud provides readAloudAction,
+        LocalReadingMessageId provides readingMessageId,
+    ) {
         ChatScreen(
             state,
             draft,

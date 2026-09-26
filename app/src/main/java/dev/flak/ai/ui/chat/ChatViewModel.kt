@@ -571,6 +571,67 @@ constructor(
         notices.post("Збережено в пам’ять")
     }
 
+    /** Message feedback (👍/👎): real, persisted per-message UI state — tapping the same value again clears it. */
+    fun feedback(message: Message, value: String) = launch {
+        dao.setFeedback(message.id, if (message.feedback == value) "" else value)
+    }
+
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private val _readingMessageId = MutableStateFlow<String?>(null)
+
+    /** The assistant message currently being read aloud, if any — drives the Stop-vs-Play icon. */
+    val readingMessageId = _readingMessageId.asStateFlow()
+
+    /**
+     * Read Aloud (section 47): plain Android TTS, no custom speech backend. Only one message plays
+     * at a time — tapping the message already reading stops it; tapping another switches to it
+     * without ever overlapping two utterances. Cleaned up in [onCleared].
+     */
+    fun readAloud(message: Message, text: String) {
+        if (_readingMessageId.value == message.id) {
+            stopReadingAloud()
+            return
+        }
+        val id = message.id
+        _readingMessageId.value = id
+        val engine = tts
+        if (engine == null) {
+            tts =
+                android.speech.tts.TextToSpeech(context) { status ->
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS && _readingMessageId.value == id) speak(id, text) else _readingMessageId.value = null
+                }
+        } else speak(id, text)
+    }
+
+    private fun speak(messageId: String, text: String) {
+        val engine = tts ?: return
+        engine.setOnUtteranceProgressListener(
+            object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+
+                override fun onDone(utteranceId: String?) {
+                    if (_readingMessageId.value == messageId) _readingMessageId.value = null
+                }
+
+                @Deprecated("required override") override fun onError(utteranceId: String?) {
+                    if (_readingMessageId.value == messageId) _readingMessageId.value = null
+                }
+            }
+        )
+        engine.stop()
+        engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, messageId)
+    }
+
+    fun stopReadingAloud() {
+        tts?.stop()
+        _readingMessageId.value = null
+    }
+
+    override fun onCleared() {
+        tts?.shutdown()
+        tts = null
+    }
+
     /** The result a notification points to; the chat scrolls there once. */
     val focus = session.focus
 

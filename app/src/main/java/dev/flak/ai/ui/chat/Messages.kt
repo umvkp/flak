@@ -133,6 +133,15 @@ val LocalUseAsReference = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 val LocalPhotoActions = staticCompositionLocalOf<PhotoActions?> { null }
 
+/** 👍/👎 feedback: (message, "up"|"down") — tapping the value already set clears it. */
+val LocalMessageFeedback = staticCompositionLocalOf<((Message, String) -> Unit)?> { null }
+
+/** Read Aloud (section 47): toggles reading (message, its visible text); only one message reads at a time. */
+val LocalReadAloud = staticCompositionLocalOf<((Message, String) -> Unit)?> { null }
+
+/** The assistant message currently being read aloud, if any. */
+val LocalReadingMessageId = staticCompositionLocalOf<String?> { null }
+
 data class FileRef(val name: String, val mime: String, val size: Long) {
     val label: String
         get() = listOfNotNull(typeLabel(), size.takeIf { it > 0 }?.let(::formatSize)).joinToString(" · ")
@@ -469,22 +478,49 @@ fun AssistantMessage(
             SourcesRow(meta.citations) { sources = true }
         }
         // Actions belong to this message: a fixed 40 dp row under the content (reserved while the
-        // answer is being generated, so nothing below shifts when the icons appear).
+        // answer is being generated, so nothing below shifts when the icons appear). Quick row
+        // (section 43): Copy, 👍, 👎, Share, More — everything else lives in the overflow menu so
+        // this row never crowds or grows as more actions are added.
         if (shown.isNotBlank() || images.isNotEmpty() || active)
             Row(Modifier.height(40.dp).offset(x = (-10).dp).graphicsLayer { alpha = if (active) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 @Composable
-                fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) =
-                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(40.dp)) { Icon(icon, label, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                // A pure photo message (no visible text) has nothing to copy and no branch target
-                // of its own — branching/copying belong to the text turn, not the image it made.
+                fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
+                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(40.dp)) { Icon(icon, label, Modifier.size(18.dp), tint = tint) }
+                // A pure photo message (no visible text) has nothing to copy, no branch target of its
+                // own, and nothing to read aloud — those belong to the text turn, not the image it made.
                 val imageOnly = shown.isBlank() && images.isNotEmpty()
+                val feedbackAction = LocalMessageFeedback.current
+                val readAloud = LocalReadAloud.current
+                val reading = LocalReadingMessageId.current == message.id
+                var menu by remember { mutableStateOf(false) }
                 if (!imageOnly) Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
-                if (item.last) Action(Icons.Outlined.Refresh, "Згенерувати ще раз", enabled = !running, onClick = onRetry)
+                if (feedbackAction != null) {
+                    Action(if (message.feedback == "up") Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Гарна відповідь", tint = if (message.feedback == "up") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) {
+                        feedbackAction(message, "up")
+                    }
+                    Action(if (message.feedback == "down") Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Погана відповідь", tint = if (message.feedback == "down") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) {
+                        feedbackAction(message, "down")
+                    }
+                }
                 Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
-                if (!imageOnly) Action(Icons.AutoMirrored.Filled.CallSplit, "Гілка з цієї відповіді") { onBranch(message) }
-                LocalRememberMessage.current?.let { remember -> Action(Icons.Outlined.BookmarkAdd, "Запам’ятати") { remember(message) } }
-                Action(Icons.Outlined.Delete, "Видалити") { deleting = true }
-                Action(Icons.Outlined.Info, "Деталі відповіді") { info = true }
+                Box {
+                    Action(Icons.Outlined.MoreVert, "Більше дій") { menu = true }
+                    DropdownMenu(menu, { menu = false }) {
+                        if (item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
+                        if (!imageOnly) DropdownMenuItem({ Text("Гілка з цієї відповіді") }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
+                        LocalRememberMessage.current?.let { remember ->
+                            DropdownMenuItem({ Text("Запам’ятати") }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
+                        }
+                        if (!imageOnly && readAloud != null)
+                            DropdownMenuItem(
+                                { Text(if (reading) "Зупинити читання" else "Читати вголос") },
+                                { menu = false; readAloud(message, shown) },
+                                leadingIcon = { Icon(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, null) },
+                            )
+                        DropdownMenuItem({ Text("Деталі відповіді") }, { menu = false; info = true }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
+                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                    }
+                }
                 if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }
             }
         else if (inspection != null && !active) Row(Modifier.offset(x = (-10).dp)) { PromptDisclosure(promptOpen) { promptOpen = !promptOpen } }
