@@ -219,4 +219,25 @@ class MigrationTest {
             assertEquals(1, it.getInt(0))
         }
     }
+
+    /**
+     * v14: blocked-image proposal/consent/retry lineage (dev.20 section 20-21). An existing chat's
+     * VisualState (created before this column existed) must survive the migration with its own data
+     * intact, and the new column must default to an empty JSON object — no chat silently gets a
+     * "pending proposal" it never actually had.
+     */
+    @Test
+    fun migrateFrom13KeepsExistingVisualStateAndDefaultsPendingProposalEmpty() {
+        helper.createDatabase("m13", 13).apply {
+            execSQL("INSERT INTO Conversation(id,title,pinned,draft,updated) VALUES('c','Chat',0,'',1)")
+            execSQL("INSERT INTO VisualState(conversationId,characterId,context,scene,activeImage,activeImageId,activeSnapshotId,lastIntent,updated) VALUES('c',NULL,'{}','{\"location\":\"park\"}','','','','',1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m13", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT scene, pendingProposal FROM VisualState WHERE conversationId='c'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("existing scene data must survive the migration", "{\"location\":\"park\"}", it.getString(0))
+            assertEquals("{}", it.getString(1))
+        }
+    }
 }

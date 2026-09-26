@@ -22,6 +22,16 @@ data class VisualState(
     /** Snapshot that produced [activeImage]; follow-ups continue from it. */
     @ColumnInfo(defaultValue = "''") val activeSnapshotId: String = "",
     @ColumnInfo(defaultValue = "''") val lastIntent: String = "",
+    /**
+     * A blocked-image proposal awaiting the user's consent to retry (dev.20 section 20-21):
+     * {"failedMessageId","imageRequestId","snapshot" (the failed request, replayable the same way
+     * an explicit Retry replays it), "afterUserMessageId" (the user turn that triggered the failure
+     * — the proposal is only live for the ONE user turn that follows it; every turn closes the
+     * window in [dev.flak.ai.domain.ChatEngine]'s afterAnswer, consumed or not)}. Never a global
+     * "waitingForYes" boolean — this is itself a conversational referent, scoped to this
+     * conversation, with its own source action and a bounded lifetime.
+     */
+    @ColumnInfo(defaultValue = "'{}'") val pendingProposal: String = "{}",
     val updated: Long = System.currentTimeMillis(),
 )
 
