@@ -131,8 +131,12 @@ private val MintDarkColors =
         onErrorContainer = Color(0xFFFFDAD6),
     )
 
-/** The defining Mint trait: the outgoing-message bubble, dark green rather than neutral graphite. */
-private val MintUserBubble = Color(0xFF1E3D2C)
+/**
+ * The defining Mint trait: the outgoing-message bubble, dark green rather than neutral graphite.
+ * `#032B23` — the user's own re-sampled hex from the reference screenshot (the first pass's
+ * `#1E3D2C` read too olive/light and was corrected against this exact value, not re-guessed).
+ */
+private val MintUserBubble = Color(0xFF032B23)
 private val MintUserBubbleContent = Color(0xFFE9EDE9)
 
 /** Background + content color for the user's chat bubble; a theme owns both so contrast is never guessed per call site. */

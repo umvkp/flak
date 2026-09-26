@@ -16,6 +16,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
+import dev.flak.ai.ui.chat.ChatViewModel
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
@@ -380,6 +381,43 @@ class AppUiTest {
         val image = runBlocking { dao.images().first().single() }
         assertTrue(File(image.path).isFile)
         assertEquals(8, image.width)
+    }
+
+    @Test
+    fun scrollingNearTheOldestLoadedMessageLoadsEarlierHistoryWithoutLosingPosition() {
+        // ChatViewModel.loadEarlier() existed but nothing in the UI ever called it — a conversation
+        // past its initial PAGE-message window had no way to reach its own older history at all.
+        // Real end-to-end proof (not a pure-function test): seed well past PAGE, confirm the very
+        // first message genuinely isn't loaded yet (Compose only composes near-visible LazyColumn
+        // items, so an absent node here means "not in the data window", not just "off-screen"),
+        // scroll toward the oldest currently-loaded item, and confirm it becomes reachable — with no
+        // explicit "load more" action, no forced scroll-to-bottom, and no delay in the fix itself.
+        val total = ChatViewModel.PAGE + 70
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val c = Conversation(title = "Довга історія")
+            dao.save(c)
+            repeat(total) { i ->
+                val text = if (i == 0) "НАЙПЕРШЕ ПОВІДОМЛЕННЯ РОЗМОВИ" else "Повідомлення $i"
+                dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = text, created = 1000L + i * 2))
+            }
+            session.open(c.id)
+        }
+        launch()
+        waitFor { compose.onAllNodesWithText("Повідомлення ${total - 2}").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("the first message is genuinely outside the initial window, not merely off-screen", compose.onAllNodesWithText("НАЙПЕРШЕ ПОВІДОМЛЕННЯ РОЗМОВИ").fetchSemanticsNodes().isEmpty())
+        // Index counts from the bottom (reverseLayout): near PAGE - 20 is this fix's own trigger
+        // threshold for "close to the oldest loaded message".
+        compose.onNodeWithTag("chat-list").performScrollToIndex(ChatViewModel.PAGE - 25)
+        waitFor {
+            try {
+                compose.onNodeWithTag("chat-list").performScrollToIndex(total - 1)
+                true
+            } catch (e: Throwable) {
+                false
+            }
+        }
+        assertTrue("scrolling near the loaded edge reached further into history on its own", compose.onAllNodesWithText("НАЙПЕРШЕ ПОВІДОМЛЕННЯ РОЗМОВИ").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

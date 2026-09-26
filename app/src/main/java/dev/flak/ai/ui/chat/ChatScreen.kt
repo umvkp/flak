@@ -58,6 +58,8 @@ import dev.flak.ai.ui.theme.LocalDarkTheme
 import dev.flak.ai.ui.theme.LocalMotion
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class ChatCallbacks(
@@ -170,6 +172,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
             },
             focus = focus,
             onFocused = vm::focused,
+            onLoadEarlier = vm::loadEarlier,
         )
     }
 }
@@ -189,6 +192,7 @@ fun ChatScreen(
     onSuggestion: (String, ComposerMode) -> Unit,
     focus: String? = null,
     onFocused: (String) -> Unit = {},
+    onLoadEarlier: () -> Unit = {},
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -227,6 +231,7 @@ fun ChatScreen(
                         focus = focus,
                         onFocused = onFocused,
                         followState = follow,
+                        onLoadEarlier = onLoadEarlier,
                     )
             }
             val atBottom by remember { derivedStateOf { !list.canScrollBackward } }
@@ -478,6 +483,7 @@ private fun MessageList(
     focus: String? = null,
     onFocused: (String) -> Unit = {},
     followState: MutableState<Boolean> = remember { mutableStateOf(true) },
+    onLoadEarlier: () -> Unit = {},
 ) {
     // Bottom anchor: the list is laid out bottom-up (reverseLayout), so the newest message always sits
     // at index 0 and "at the bottom" is the fixed point (index 0, offset 0) — never a moving target.
@@ -496,6 +502,22 @@ private fun MessageList(
     // open/closed, which raced scrollToItem's own forced remeasure against the measure pass already in
     // progress and crashed with "performMeasureAndLayout called during measure layout").
     var viewportHeight by remember { mutableIntStateOf(0) }
+    // History prepend: ChatViewModel.loadEarlier() previously had nothing calling it anywhere in
+    // the UI — a conversation past its initial window (PAGE messages) had no way to reach its own
+    // older history at all. That is a missing TRIGGER, not an "anchor jumps" bug: the list's own
+    // stable per-item keys already keep the visible window anchored once more messages appear at
+    // the far (historical, high-index in this reversed layout) end — Compose's LazyColumn re-uses
+    // the same composables for the same keys regardless of how many more items exist further away.
+    // So this asks the ViewModel for more data once the user has scrolled close to the oldest
+    // currently-loaded message; it never scrolls, waits, or re-pins anything itself. Restarting on
+    // items.size keeps `reversedItems.lastIndex` current and self-terminates once loadEarlier()
+    // stops actually growing the list (nothing left to load).
+    LaunchedEffect(list, items.size) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .map { it >= reversedItems.lastIndex - 20 }
+            .distinctUntilChanged()
+            .collect { nearOldestLoaded -> if (nearOldestLoaded) onLoadEarlier() }
+    }
     LaunchedEffect(list) {
         var userScroll = false
         launch {
@@ -567,7 +589,7 @@ private fun MessageList(
     LazyColumn(
         state = list,
         reverseLayout = true,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("chat-list"),
         // +20dp: a small visual gap above the composer, never a hardcoded stand-in for its height.
         // contentPadding's top/bottom stay tied to the screen's visual top/bottom regardless of
         // reverseLayout, so "bottom" here is still the gap just above the composer.
