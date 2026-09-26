@@ -56,8 +56,11 @@ object JobLog {
     const val TAG = "FlaK/Job"
     val events = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** DEV-build "Діагностика" switch: pauses collection without changing the build. */
+    @Volatile var enabled = true
+
     fun event(name: String, jobId: String = "", detail: String = "") {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.DEBUG || !enabled) return
         val line = listOf(name, jobId.takeIf { it.isNotBlank() }?.let { "job=$it" }, detail.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" ")
         events += line
         if (events.size > 500) events.removeAt(0)

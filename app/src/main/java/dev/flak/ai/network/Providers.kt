@@ -102,6 +102,9 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     private val _inspections = MutableStateFlow<List<Inspection>>(emptyList())
     val inspections = _inspections.asStateFlow()
 
+    /** DEV-build "Network Inspector" switch: pauses collection without changing the build. */
+    @Volatile var inspecting = true
+
     fun clearInspections() {
         _inspections.value = emptyList()
     }
@@ -160,7 +163,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         start: Long,
         model: String = "",
     ) {
-        if (!dev.flak.ai.BuildConfig.DEBUG) return
+        if (!dev.flak.ai.BuildConfig.DEBUG || !inspecting) return
         fun show(headers: Headers) =
             headers.names().joinToString("\n") { name -> "$name: ${redactHeader(name, headers[name].orEmpty())}" }
         val entry =

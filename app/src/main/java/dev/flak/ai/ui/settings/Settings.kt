@@ -3,6 +3,8 @@
 package dev.flak.ai.ui.settings
 
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import dev.flak.ai.ui.adaptive.ContentWidth
@@ -790,11 +792,38 @@ private fun PrivacySection(vm: SettingsViewModel) {
 private fun DeveloperSection(vm: SettingsViewModel) {
     val inspections by vm.client.inspections.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<dev.flak.ai.network.Inspection?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (BuildConfig.DEBUG) {
+            // In-memory switches only (both logs are already process-lifetime, capped, in-memory
+            // state that a restart clears regardless) — a quick way to pause collection mid-session
+            // without needing a different build.
+            var diagnosticsOn by remember { mutableStateOf(dev.flak.ai.domain.background.JobLog.enabled) }
+            var inspectorOn by remember { mutableStateOf(vm.client.inspecting) }
+            SwitchRow("Діагностика", "Лог подій завдань (FlaK/Job): id, стани, провайдер і модель — без вмісту.", diagnosticsOn) {
+                diagnosticsOn = it
+                dev.flak.ai.domain.background.JobLog.enabled = it
+            }
+            SwitchRow("Network Inspector", "Останні запити/відповіді в пам’яті процесу для перегляду нижче.", inspectorOn) {
+                inspectorOn = it
+                vm.client.inspecting = it
+            }
+        }
+        // A plain Row let a narrow window or a large font scale squeeze "Скинути каталоги" until its
+        // own label wrapped and the button collapsed vertically; FlowRow wraps whole buttons onto a
+        // second line instead, so no single button is ever narrower than its label needs.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(vm.client::clearInspections) { Text("Очистити журнал") }
             OutlinedButton(vm::clearCache) { Text("Очистити кеш") }
             OutlinedButton(vm::clearCatalogs) { Text("Скинути каталоги") }
+            if (BuildConfig.DEBUG)
+                OutlinedButton({
+                    scope.launch {
+                        val text = devLogExport(vm, inspections)
+                        dev.flak.ai.ui.components.shareText(context, text, "flak-log-${System.currentTimeMillis()}.md") { vm.notify(it) }
+                    }
+                }) { Text("Експортувати журнал") }
         }
         if (!BuildConfig.DEBUG) Hint("Network Inspector доступний у debug-збірці.")
         else {
@@ -834,6 +863,34 @@ private fun DeveloperSection(vm: SettingsViewModel) {
 }
 
 private fun pretty(text: String): String = runCatching { JSONObject(text).toString(2) }.getOrDefault(text).take(30000)
+
+/**
+ * Timestamped lifecycle/network log for pasting into ChatGPT/Claude when reporting a bug: device
+ * and connection diagnostics, the job lifecycle trail (id/state/provider/model transitions, never
+ * content) and recent network requests (method/endpoint/status/duration, headers and bodies with
+ * secrets already masked by ProviderClient — never raw here). Deliberately excludes message/file
+ * content, matching what "Копіювати діагностику" already excludes.
+ */
+private suspend fun devLogExport(vm: SettingsViewModel, inspections: List<dev.flak.ai.network.Inspection>): String {
+    val stamp = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+    return buildString {
+        appendLine("# FlaK log export — ${stamp.format(java.util.Date())}")
+        appendLine()
+        appendLine("## Diagnostics")
+        vm.diagnostics.rows().forEach { appendLine("- ${it.label}: ${it.value}") }
+        appendLine()
+        appendLine("## Job lifecycle (FlaK/Job, most recent last)")
+        if (dev.flak.ai.domain.background.JobLog.events.isEmpty()) appendLine("(empty)")
+        else dev.flak.ai.domain.background.JobLog.events.takeLast(500).forEach { appendLine("- $it") }
+        appendLine()
+        appendLine("## Network Inspector (most recent first, secrets masked)")
+        if (inspections.isEmpty()) appendLine("(empty)")
+        else
+            inspections.forEach { i ->
+                appendLine("- ${stamp.format(java.util.Date(i.time))} ${i.method} ${i.endpoint} · status=${i.status} · ${i.duration}ms · ${i.provider}${if (i.model.isNotBlank()) "/${i.model}" else ""}")
+            }
+    }
+}
 
 /** A labelled single choice with a short description per option and an info button. */
 @Composable
