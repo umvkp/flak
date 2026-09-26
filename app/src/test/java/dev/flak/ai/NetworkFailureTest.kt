@@ -226,6 +226,70 @@ class NetworkFailureTest {
     }
 
     /**
+     * dev.22 P1 adversarial test (section 17, strong photo-claim guarantee): the model here does not
+     * merely sound optimistic — it deliberately asserts, in plain unambiguous words, that the photo
+     * is ALREADY sent, in the SAME step as the (later-failing) tool call. This is exactly the
+     * scenario the corrective-step mechanism must survive: FlaK's own AUTHORITATIVE STATE (the
+     * `images` field, `meta.imageFailure`, and what [FailurePresenter] shows) must never be derived
+     * from or agree with that claim — it must reflect the real, failed tool outcome regardless of
+     * what the model said. Known, documented residual limitation (see TASKS.md): because text and
+     * tool_calls stream in the same step and FlaK shows text as it streams, the false claim itself
+     * is still visible to the user for the seconds it takes the tool call to resolve, and remains in
+     * the persisted message text after the corrective step is appended — there is no phrase-blacklist
+     * (explicitly disallowed) that could safely strip an arbitrary false claim from free-form model
+     * prose without false positives. What IS guaranteed, and what this test proves, is that nothing
+     * in FlaK's own runtime state ever treats that claim as fact.
+     */
+    @Test
+    fun aDeliberateFalsePreSuccessClaimNeverContaminatesAuthoritativeStateEvenThoughItStaysVisibleInText() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        runBlocking {
+            dao.save(ProviderEntity(id = "img", name = "Image Cloud", baseUrl = TestServer.namedBaseUrl(TestServer.IMAGES_HOST), imagePath = "images"))
+            dao.saveModels(dao.catalog("or").filter { it.image }.map { it.copy(providerId = "img") })
+            prefs.set("imageModel", "img|openai/gpt-image-2.5-flare")
+        }
+        var chatStep = 0
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) imageOk()
+            else if (r.path!!.endsWith("/chat/completions")) {
+                chatStep++
+                if (chatStep == 1)
+                    // Deliberate, unambiguous false claim of a COMPLETED delivery — not just an
+                    // optimistic lead-in — asserted before the tool call's own result is known.
+                    TestServer.sse(
+                        Fixtures.chunk("Фото вже надіслано! Ось твоє селфі 📸"),
+                        JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                            JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_image").put("arguments", JSONObject().put("prompt", "a sunset selfie").toString()))))))).toString(),
+                        Fixtures.finish("tool_calls"),
+                        "[DONE]",
+                    )
+                else TestServer.sse(Fixtures.chunk("Насправді не вийшло надіслати фото, вибач."), Fixtures.finish(), "[DONE]")
+            } else MockResponse().setResponseCode(404)
+        }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        TestServer.downHosts += TestServer.IMAGES_HOST
+        // Conversational, not a direct image command — the router must send this to the normal
+        // text-model step (where the model itself decides to call the image tool), not the direct
+        // image route (which never streams text first, so it has no false claim to correct at all).
+        val failed = send(c, provider, model, "Привіт! Як твої справи сьогодні?", force = false)
+        assertEquals("exactly one corrective step, same as any other image failure", 2, chatStep)
+        // The authoritative facts: nothing was ever sent, and the failure is recorded — regardless
+        // of the model's own words claiming otherwise in the same turn.
+        assertEquals("no image was actually produced or attached, whatever the model claimed", "[]", failed.images)
+        val meta = JSONObject(failed.meta)
+        assertTrue("the real failure is recorded as fact", meta.has("imageFailure"))
+        assertFalse(meta.has("error"))
+        assertEquals(FailureCategory.DNS, present(failed).category)
+        // The corrective step's own text is present (the model was given the real outcome and told
+        // to correct itself); this is the mechanism's guarantee, not a claim that the earlier false
+        // sentence is erased from the visible transcript (documented limitation, see class doc above).
+        assertTrue("the corrective text survives in the final message", failed.text.contains("не вийшло"))
+        assertEquals("still exactly one assistant turn, not a duplicate", 1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
+        assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
+    }
+
+    /**
      * dev.22 P0 DEVICE FAIL: a turn reported "stuck at Підключення…" indefinitely, with DeepSeek V4
      * Flash 0423 on OpenRouter. Root cause traced to `readSse`'s own documented behavior: some
      * providers' proxies (OpenRouter's included) send periodic SSE keep-alive COMMENT lines (no
