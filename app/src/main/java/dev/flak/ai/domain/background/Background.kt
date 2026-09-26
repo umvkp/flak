@@ -28,6 +28,7 @@ import dev.flak.ai.R
 import dev.flak.ai.data.GenerationJob
 import dev.flak.ai.data.GenerationJobDao
 import dev.flak.ai.data.JobState
+import dev.flak.ai.data.Session
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.FailureOperation
 import dev.flak.ai.domain.FailurePresenter
@@ -108,6 +109,7 @@ constructor(
     @ApplicationContext private val context: Context,
     private val visibility: AppVisibility,
     private val jobs: GenerationJobDao,
+    private val session: Session,
 ) {
     private val _running = MutableStateFlow<Map<String, RunningJob>>(emptyMap())
     val running: StateFlow<Map<String, RunningJob>> = _running.asStateFlow()
@@ -157,7 +159,12 @@ constructor(
             Notifications.cancelResult(context, job.conversationId)
             return
         }
-        if (job.notified || visibility.visible.value) return
+        // Foreground alone is not "the user already saw this": it only excuses skipping the
+        // notification while the visible screen is (or defaults to) this same conversation. If the
+        // user is foregrounded but knowably looking at a *different* chat, this job's result is just
+        // as invisible to them as if the app were backgrounded, and must still be announced.
+        val viewingElsewhere = session.current.value != null && session.current.value != job.conversationId
+        if (job.notified || (visibility.visible.value && !viewingElsewhere)) return
         if (!notificationsAllowed()) {
             JobLog.event("NOTIFICATION_SKIPPED", job.id, "permission")
             return

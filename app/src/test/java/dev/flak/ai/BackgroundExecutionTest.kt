@@ -62,6 +62,7 @@ class BackgroundExecutionTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var runtime: GenerationRuntime
     @Inject lateinit var visibility: AppVisibility
+    @Inject lateinit var session: dev.flak.ai.data.Session
 
     private val app get() = ApplicationProvider.getApplicationContext<HiltTestApplication>()
     private lateinit var provider: ProviderEntity
@@ -87,6 +88,11 @@ class BackgroundExecutionTest {
         runBlocking {
             provider = Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl())
             model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+            // Session persists the open conversation to disk (survives process death on a real
+            // device); Robolectric can reuse that file across test methods in this class, so without
+            // this, a later test could inherit a stale non-null `session.current` from an earlier one.
+            session.awaitRestored()
+            session.open(null)
         }
     }
 
@@ -223,6 +229,24 @@ class BackgroundExecutionTest {
         finish(generate(c, "намалюй кота на даху"))
         assertEquals(1, JSONArray(answer(c).images).length())
         assertTrue(results().isEmpty())
+    }
+
+    /**
+     * dev.23 device fail: foreground alone was treated as "the user already saw this", even when the
+     * visible screen was a *different* conversation — a slow image job in chat A that finished while
+     * the user had navigated to chat B produced no notification at all in either chat, silently
+     * losing the result. Foreground now only excuses the notification when the visible conversation
+     * is this job's own (or nothing else is known to be open).
+     */
+    @Test
+    fun foregroundInADifferentChatStillGetsANotificationForTheOtherConversationsResult() {
+        visibility.started()
+        val c1 = chat()
+        val c2 = chat()
+        session.open(c2.id)
+        finish(generate(c1, "намалюй кота на даху"))
+        assertEquals(1, JSONArray(answer(c1).images).length())
+        assertEquals("one notification for the conversation the user isn't looking at", 1, results().size)
     }
 
     @Test
