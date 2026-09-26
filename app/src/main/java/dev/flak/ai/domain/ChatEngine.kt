@@ -862,8 +862,16 @@ constructor(
                                 // specific failure was a network one rather than a policy refusal.
                                 imageRefused = true
                                 val correction = "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it."
-                                if (imageTerminal(n)) "Tool failed: ${FailurePresenter.present(n, FailureOperation.IMAGE).title}. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
-                                else "Tool failed: ${e.message}. No image was created. Do not call an image tool again in this turn. $correction"
+                                // The REAL, classified failure — never the raw exception message — is what
+                                // the model gets to react to, whether or not this specific kind allows a
+                                // same-turn retry with different arguments (imageTerminal only gates that,
+                                // never which reason the model is told): the invariant is the same one
+                                // imageEventNote() already enforces for the NEXT turn's own history — the
+                                // model must never be left to invent a physical/technical cause ("камера
+                                // забастувала", "телефон глючить") just because it wasn't told the real one.
+                                val reason = FailurePresenter.present(n, FailureOperation.IMAGE).title
+                                if (imageTerminal(n)) "Tool failed: $reason. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
+                                else "Tool failed: $reason. No image was created. Do not call an image tool again in this turn. $correction"
                             } else "Tool failed: ${e.message}"
                         }
                     if (call.name == "web_search")

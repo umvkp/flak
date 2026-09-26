@@ -301,16 +301,25 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
     }
     if (meta.has("imageFailure")) {
         val prefix = if (forModel.isNotBlank()) "$forModel " else ""
-        // DEVICE FAIL (section 28): after a provider content-block, the character invented a false
-        // physical/technical cause ("щось з камерою", "не збереглося", "глючить телефон") because the
-        // only fact it was given was the generic "failed or cancelled" — it had nothing to distinguish
-        // a policy refusal from an actual device/connection problem, so it filled the gap itself. The
-        // real reason (never raw provider jargon) is authoritative FlaK state, not something for the
-        // model to guess at.
+        val failure = meta.optJSONObject("imageFailure")
+        // DEVICE FAIL (section 28, re-verified dev.23): after ANY image failure — not only a
+        // content-block — the character could invent a false physical/technical cause ("щось з
+        // камерою", "не збереглося", "глючить телефон") because the only fact a LATER turn's own
+        // history gave it was the generic "failed or cancelled" — it had nothing to distinguish a
+        // policy refusal from a real connectivity problem from the user's own STOP, so it filled the
+        // gap itself. The real, classified reason (never raw provider jargon) is authoritative FlaK
+        // state, not something for the model to guess at, for every failure kind — not just
+        // content-policy ones.
         return prefix +
-            if (meta.optJSONObject("imageFailure")?.optString("imageKind") == "CONTENT_POLICY")
-                "[No photo was actually sent in this turn: the request was declined by content moderation — this is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. React naturally without exposing technical/provider terms; do not retry or generate another image on your own without the user asking again.]"
-            else "[No photo was actually sent in this turn: the image request failed or was cancelled.]"
+            when {
+                failure?.optString("imageKind") == "CONTENT_POLICY" ->
+                    "[No photo was actually sent in this turn: the request was declined by content moderation — this is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. React naturally without exposing technical/provider terms; do not retry or generate another image on your own without the user asking again.]"
+                failure?.optString("kind").let { it == "NetworkError" || it == "Timeout" } ->
+                    "[No photo was actually sent in this turn: the image provider could not be reached (a real connection/timeout problem, not the phone's camera or storage). Never invent a device-side cause; if it comes up, say the connection to the image service failed, in your own words.]"
+                failure?.optString("kind") == "Cancelled" ->
+                    "[No photo was actually sent in this turn: the request was stopped before it finished (the user's own action, not a device problem). Never invent a camera/phone/saving cause.]"
+                else -> "[No photo was actually sent in this turn: the image request failed. Never invent a camera, phone, connection, or saving cause you were not actually told — if it comes up, say only that the image could not be created.]"
+            }
     }
     return forModel
 }
