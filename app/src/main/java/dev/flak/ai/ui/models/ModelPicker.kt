@@ -264,6 +264,25 @@ fun ModelPickerSheet(
                 snapshot == null || snapshot.isEmpty -> Box(Modifier.weight(1f)) { EmptyState("Нічого не знайдено", "Змініть запит або фільтр.") }
                 else ->
                     LazyColumn(Modifier.weight(1f).nestedScroll(keepInList).testTag("model-list"), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                        // Explicit "unselected" is its own row with its own checkmark (not just the
+                        // header's reset button), so the invariant "exactly one active selection, ✓
+                        // shown on whichever it is" holds even when nothing is chosen. Only for the
+                        // slot-based picker: the ad-hoc onPicked variant (e.g. "retry with a different
+                        // model") always needs a real model, never None.
+                        if (onPicked == null)
+                            item(key = "none", contentType = "none") {
+                                NoneRow(selected = selectedRef.isBlank()) {
+                                    if (!closing) {
+                                        closing = true
+                                        keyboard?.hide()
+                                        scope.launch {
+                                            sheet.hide()
+                                            vm.clear(slot)
+                                            dismiss()
+                                        }
+                                    }
+                                }
+                            }
                         snapshot.sections.forEach { (title, refs) ->
                             stickyHeader(key = "h:$title", contentType = "header") {
                                 // Long provider names wrap instead of being cut.
@@ -336,6 +355,26 @@ private fun StatusDot(status: ModelAvailability) {
             rememberInfiniteTransition(label = "check").animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a").value
         else 1f
     Box(Modifier.size(10.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(color))
+}
+
+/** The explicit "no model chosen" row: its own selectable item, not just a header reset button. */
+@Composable
+private fun NoneRow(selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = ROW_HEIGHT)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(onClickLabel = "Не вибрано", onClick = onClick)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("model-row-none"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("Не вибрано", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    }
 }
 
 @Composable

@@ -25,6 +25,7 @@ import dev.flak.ai.ui.chat.compactChatActions
 import dev.flak.ai.ui.models.ModelIdentity
 import dev.flak.ai.ui.models.ModelNames
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -236,6 +237,39 @@ class ModelNameUiTest {
         seed()
         launch()
         checkPicker("m320")
+    }
+
+    /**
+     * "Не вибрано" is its own selectable row with its own checkmark, not just the header's reset
+     * button — so exactly one row is ever checked, including when nothing is chosen (clean install).
+     */
+    private fun openModelsSettingsPicker(slotLabel: String) {
+        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        compose.onNodeWithText("Налаштування").performClick()
+        compose.onNodeWithText("Моделі").performClick()
+        reopenModelPicker(slotLabel)
+    }
+
+    /** Picking a model dismisses only the sheet: the "Моделі" settings screen underneath stays open. */
+    private fun reopenModelPicker(slotLabel: String) {
+        compose.onAllNodesWithText(slotLabel).onFirst().performClick()
+        waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun noneRowCarriesTheCheckmarkUntilAModelIsPickedThenMovesItThere() {
+        seed(textModel = "")
+        launch()
+        openModelsSettingsPicker("Текст")
+        waitFor { compose.onAllNodesWithTag("model-row-none").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("exactly one active selection: None, on a clean install", 1, compose.onAllNodesWithContentDescription("Вибрано", useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNode(hasTestTag("model-row-none") and hasAnyDescendant(hasContentDescription("Вибрано")), useUnmergedTree = true).assertExists()
+        search("v4-flash-vision")
+        compose.onAllNodesWithTag("model-row").onFirst().performClick()
+        waitFor { runBlocking { prefs.values.first()["textModel"] }?.isNotBlank() == true }
+        reopenModelPicker("Текст")
+        // What must never happen once a real model is picked is None still showing the checkmark.
+        compose.onNode(hasTestTag("model-row-none") and hasAnyDescendant(hasContentDescription("Вибрано")), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
