@@ -80,6 +80,7 @@ data class ChatCallbacks(
 fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
     val state by vm.state.collectAsStateWithLifecycle()
     val draft by vm.draft.collectAsStateWithLifecycle()
+    val draftGeneration by vm.draftGeneration.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val notificationsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> vm.notificationPermission(granted) }
     LaunchedEffect(vm) {
@@ -154,6 +155,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
         ChatScreen(
             state,
             draft,
+            draftGeneration,
             actions,
             callbacks.copy(openSettings = { settingsOpen = true }),
             onRetry = vm::retry,
@@ -175,6 +177,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
 fun ChatScreen(
     state: ChatUiState,
     draft: String,
+    draftGeneration: Int,
     actions: ComposerActions,
     callbacks: ChatCallbacks,
     onRetry: () -> Unit,
@@ -253,7 +256,7 @@ fun ChatScreen(
                     .padding(top = 12.dp)
             ) {
                 // Composer aligns with the readable chat column on wide windows.
-                Composer(state, draft, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + 24.dp).padding(start = 12.dp, end = 12.dp, top = 4.dp).navigationBarsPadding().padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
+                Composer(state, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + 24.dp).padding(start = 12.dp, end = 12.dp, top = 4.dp).navigationBarsPadding().padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
             }
         }
     }

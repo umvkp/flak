@@ -134,6 +134,19 @@ constructor(
 ) : ViewModel() {
     /** Draft text is its own flow so typing never recomposes the message list. */
     val draft = MutableStateFlow("")
+
+    /**
+     * DEVICE FAIL: after Send, already-sent text could remain visibly in the input field. Root
+     * cause: Compose's `BasicTextField` is a controlled component, but Android's IME keeps its own
+     * text/composition buffer — right after `draft.value` is cleared to "" here, a trailing IME
+     * callback (autocorrect finalizing a composition, predictive text, spell-check) can still fire
+     * `onValueChange` with the IME's own STALE (pre-clear) buffer contents, visually reviving the
+     * just-sent text even though the ViewModel's own state was already correctly cleared. Bumped
+     * every time a send/clear (never a normal keystroke) empties the draft; the Composer wraps its
+     * text field in `key(draftGeneration)`, forcing Compose to fully discard and recreate the field
+     * (and its IME connection) so a stale IME callback from the OLD instance can never land on it.
+     */
+    val draftGeneration = MutableStateFlow(0)
     private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     private val mode = MutableStateFlow(ComposerMode.CHAT)
     private val attaching = MutableStateFlow(false)
@@ -670,6 +683,7 @@ constructor(
     private suspend fun consumeDraft(c: Conversation, title: String) {
         draftJob?.cancel()
         draft.value = ""
+        draftGeneration.update { it + 1 }
         attachments.value = emptyList()
         dao.save(
             c.copy(
@@ -719,6 +733,7 @@ constructor(
         val c = session.current.value?.let { dao.conversation(it) }
         if (c == null) {
             draft.value = ""
+            draftGeneration.update { it + 1 }
             notices.post("Контекст і так порожній")
             return
         }
@@ -731,6 +746,7 @@ constructor(
         prefs.set("summaryHash.${c.id}", "")
         draftJob?.cancel()
         draft.value = ""
+        draftGeneration.update { it + 1 }
         dao.draft(c.id, "")
         notices.post("Контекст очищено: модель не бачитиме попередніх повідомлень цього чату")
     }

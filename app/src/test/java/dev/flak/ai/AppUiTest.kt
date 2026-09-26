@@ -608,6 +608,37 @@ class AppUiTest {
         shot("34_stopped")
     }
 
+    /**
+     * dev.23 DEVICE FAIL: after Send, already-sent text could remain visibly in the input field.
+     * Root cause: Compose's `BasicTextField` is a controlled component, but Android's IME keeps its
+     * own text/composition buffer — right after the ViewModel clears `draft` to "", a trailing IME
+     * callback (autocorrect finalizing its own composition, predictive text) could still fire
+     * `onValueChange` with the IME's own stale pre-clear buffer, visually reviving the just-sent
+     * text even though the ViewModel's own state was already correctly empty. Fixed by keying the
+     * text field on a `draftGeneration` counter bumped only on a send/clear (never a keystroke), so
+     * Compose fully discards and recreates the field (and its IME connection) on send — a stale
+     * callback from the OLD instance can never reach the new one.
+     */
+    @Test
+    fun sendClearsTheComposerTextFieldExactlyOnceAndItNeverComesBack() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Привіт!"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("Тестове повідомлення")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        // Wait for the user turn to actually be persisted (consumeDraft() runs right after it, in the
+        // same suspend chain) — Compose's own waitForIdle() only settles ITS pending work, not the
+        // ViewModel's async send() coroutine.
+        waitFor { runBlocking { dao.conversations().first().firstOrNull()?.let { dao.history(it.id).any { m -> m.role == "user" } } == true } }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Повідомлення").assertTextEquals("")
+        // A later recomposition (streaming arrives, idle settles) must never bring the sent text back.
+        waitFor { lastAssistant()?.status == "Completed" }
+        repeat(3) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Повідомлення").assertTextEquals("")
+    }
+
     /** TASKS #4: switching the text / image model or a chat setting mid-generation keeps Stop, and Stop still stops. */
     @Test
     fun switchingModelDuringGenerationKeepsStopAndStopStillCancels() {

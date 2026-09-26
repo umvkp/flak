@@ -58,7 +58,7 @@ data class ComposerActions(
 )
 
 @Composable
-fun Composer(state: ChatUiState, draft: String, actions: ComposerActions, modifier: Modifier = Modifier) {
+fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: ComposerActions, modifier: Modifier = Modifier) {
     val motion = LocalMotion.current
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
@@ -92,6 +92,14 @@ fun Composer(state: ChatUiState, draft: String, actions: ComposerActions, modifi
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                // DEVICE FAIL: right after Send clears the draft, a trailing IME callback (autocorrect
+                // finalizing its own composition, predictive text) could still fire onValueChange with
+                // the IME's own STALE pre-clear buffer, visually reviving already-sent text even though
+                // this field's `draft` input had already gone back to "". Keying on draftGeneration (bumped
+                // only on a send/clear, never on a normal keystroke) forces Compose to fully discard and
+                // recreate this text field — and its IME connection — so a stale callback from the OLD
+                // instance can never reach the new one.
+                key(draftGeneration) {
                 BasicTextField(
                     draft,
                     actions.onDraft,
@@ -111,6 +119,7 @@ fun Composer(state: ChatUiState, draft: String, actions: ComposerActions, modifi
                     keyboardOptions = ChatTextKeyboardOptions,
                     maxLines = 10,
                 )
+                }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({
