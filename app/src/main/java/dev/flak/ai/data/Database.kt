@@ -256,6 +256,37 @@ data class GeneratedImage(
     @ColumnInfo(defaultValue = "'[]'") val references: String = "[]",
 )
 
+/**
+ * A general Library entry for content the [GeneratedImage] table doesn't own: today, images the
+ * user imported into a chat (not AI-generated). `kind`/`source` are plain strings, not enums, so a
+ * later migration can add a value without touching the schema. Deliberately excludes attached
+ * documents: [ChatViewModel.attach] only keeps their extracted text on disk, not the original file,
+ * so there is nothing real yet to list under the "Файли" filter — see [LibraryKind.FILE].
+ */
+@Entity(indices = [Index("created")])
+data class LibraryItem(
+    @PrimaryKey val id: String = uid(),
+    val path: String,
+    val mime: String,
+    val kind: String,
+    val source: String,
+    @ColumnInfo(defaultValue = "''") val displayName: String = "",
+    @ColumnInfo(defaultValue = "0") val size: Long = 0,
+    val conversationId: String? = null,
+    val created: Long = System.currentTimeMillis(),
+)
+
+object LibraryKind {
+    const val PHOTO = "photo"
+    const val VIDEO = "video"
+    const val FILE = "file"
+}
+
+object LibrarySource {
+    const val GENERATED = "generated"
+    const val IMPORTED = "imported"
+}
+
 @Dao
 interface LumaDao {
     @Query("SELECT * FROM ProviderEntity") fun providers(): Flow<List<ProviderEntity>>
@@ -481,9 +512,17 @@ interface LumaDao {
     /** The gallery; images made in a temporary chat are not part of it. */
     @Query("SELECT * FROM GeneratedImage WHERE metadata NOT LIKE '%\"incognito\":true%' ORDER BY created DESC")
     fun images(): Flow<List<GeneratedImage>>
+
+    @Insert suspend fun save(value: LibraryItem)
+
+    @Query("SELECT * FROM LibraryItem ORDER BY created DESC") fun libraryItems(): Flow<List<LibraryItem>>
+
+    @Delete suspend fun delete(value: LibraryItem)
+
+    @Query("DELETE FROM LibraryItem WHERE id IN (:ids)") suspend fun deleteLibraryItems(ids: List<String>)
 }
 
-const val LATEST_VERSION = 15
+const val LATEST_VERSION = 16
 
 @Database(
     entities =
@@ -520,6 +559,7 @@ const val LATEST_VERSION = 15
             VisualSnapshot::class,
             GenerationJob::class,
             AgentReference::class,
+            LibraryItem::class,
         ],
     version = LATEST_VERSION,
     exportSchema = true,
@@ -841,4 +881,15 @@ val MIGRATION_14_15 =
         }
     }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+/** v16: general Library (imported images today; see [LibraryItem]). */
+val MIGRATION_15_16 =
+    object : androidx.room.migration.Migration(15, 16) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `LibraryItem` (`id` TEXT NOT NULL, `path` TEXT NOT NULL, `mime` TEXT NOT NULL, `kind` TEXT NOT NULL, `source` TEXT NOT NULL, `displayName` TEXT NOT NULL DEFAULT '', `size` INTEGER NOT NULL DEFAULT 0, `conversationId` TEXT, `created` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_LibraryItem_created` ON `LibraryItem` (`created`)")
+        }
+    }
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)

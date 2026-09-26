@@ -269,9 +269,11 @@ fun UserBubble(
             }
         if (visibleText.isNotBlank())
             Box {
+                val bubble = dev.flak.ai.ui.theme.LocalUserBubbleColors.current
                 Surface(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = bubble.background,
+                    contentColor = bubble.content,
                     modifier =
                         Modifier.widthIn(max = 320.dp)
                             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp))

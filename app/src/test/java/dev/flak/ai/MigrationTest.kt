@@ -240,4 +240,21 @@ class MigrationTest {
             assertEquals("{}", it.getString(1))
         }
     }
+
+    /** v16: the general Library (dev.23 section AD) — a new, empty, usable table; nothing existing changes. */
+    @Test
+    fun migrateFrom15CreatesEmptyLibraryItemTable() {
+        helper.createDatabase("m15", 15).apply { close() }
+        val db = helper.runMigrationsAndValidate("m15", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT COUNT(*) FROM LibraryItem").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+        db.execSQL("INSERT INTO LibraryItem(id,path,mime,kind,source,displayName,size,conversationId,created) VALUES('l1','/x/1.png','image/png','photo','imported','1.png',10,NULL,1)")
+        db.query("SELECT kind, source FROM LibraryItem WHERE id='l1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("photo", it.getString(0))
+            assertEquals("imported", it.getString(1))
+        }
+    }
 }

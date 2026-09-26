@@ -283,6 +283,15 @@ private fun LazyListScope.appearance(settings: Map<String, String>, vm: Settings
         }
     }
     item { SwitchRow("Динамічні кольори", "Кольори з шпалер (Android 12+). Вимкнено — фірмова палітра FlaK.", settings["dynamic"] == "true") { vm.set("dynamic", it.toString()) } }
+    item {
+        Text("Кольорова палітра", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Default" to "Типова", "Mint" to "FlaK Mint").forEach { (v, l) ->
+                FilterChip((settings["palette"] ?: "Default") == v, { vm.set("palette", v) }, { Text(l) })
+            }
+        }
+        if ((settings["palette"] ?: "Default") == "Mint") Hint("FlaK Mint наразі має лише темну палітру — у світлій темі й з увімкненими динамічними кольорами застосовується типова палітра.")
+    }
     item { Hint("Анімації автоматично вимикаються, якщо в системі ввімкнено «Вимкнути анімації» (Спеціальні можливості).") }
 }
 

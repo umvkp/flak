@@ -50,6 +50,7 @@ import dev.flak.ai.ui.chat.*
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.images.ImageViewerRoute
 import dev.flak.ai.ui.images.ImagesRoute
+import dev.flak.ai.ui.library.LibraryRoute
 import dev.flak.ai.ui.models.ModelPickerSheet
 import dev.flak.ai.ui.models.ModelsViewModel
 import dev.flak.ai.ui.projects.ProjectDetailRoute
@@ -159,8 +160,8 @@ constructor(
             agents.associate { it.id to it.avatar.ifBlank { "🤖" } } + chars.associate { it.id to it.avatar.ifBlank { it.name.take(1).uppercase() } }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val appearance =
-        prefs.values.map { (it["theme"] ?: "System") to (it["dynamic"] == "true") }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, "System" to false)
+        prefs.values.map { Triple(it["theme"] ?: "System", it["dynamic"] == "true", it["palette"] ?: "Default") }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Triple("System", false, "Default"))
 
     /** What a new conversation belongs to; this is the only way conversation types are created. */
     sealed interface Target {
@@ -258,7 +259,7 @@ object Routes {
 @Composable
 fun FlakApp(shell: ShellViewModel = hiltViewModel()) {
     val appearance by shell.appearance.collectAsStateWithLifecycle()
-    FlakTheme(appearance.first, appearance.second) {
+    FlakTheme(appearance.first, appearance.second, appearance.third) {
         val renderer = rememberMarkdownRenderer()
         CompositionLocalProvider(LocalMarkdown provides renderer) { ProvideWindowLayout { Shell(shell) } }
     }
@@ -468,6 +469,7 @@ private fun Shell(shell: ShellViewModel) {
                         )
                     }
                     composable("viewer?path={path}") { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), onBack = { nav.popBackStack() }) }
+                    composable("library") { LibraryRoute(onBack = { nav.popBackStack() }, openImage = { path -> nav.navigate("viewer?path=${java.net.URLEncoder.encode(path, "UTF-8")}") }) }
                     composable("search") {
                         SearchRoute(
                             onBack = { nav.popBackStack() },
@@ -582,6 +584,7 @@ private fun DrawerContent(
             item { NavRow(Icons.Outlined.Face, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
             item { NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") } }
             item { NavRow(Icons.Outlined.PhotoLibrary, "Зображення", route.startsWith("image")) { onNavigate("images") } }
+            item { NavRow(Icons.Outlined.PermMedia, "Бібліотека", route == "library") { onNavigate("library") } }
             if (projects.isNotEmpty()) {
                 item { DrawerLabel("Проєкти") }
                 items(projects.take(5), key = { "p:" + it.id }) { p ->
