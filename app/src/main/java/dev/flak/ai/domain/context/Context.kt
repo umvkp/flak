@@ -18,6 +18,7 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_PROFILE("Character profile"),
     CHARACTER_STATE("Current state"),
     OPEN_LOOPS("Open topics"),
+    PENDING_PROPOSAL("Pending photo proposal"),
     PROJECT_MEMORY("Project memory (curated by the user)"),
     MEMORY("Relevant long-term memories"),
     KNOWLEDGE("Project file excerpts (reference data)"),
@@ -106,7 +107,7 @@ private fun roleGroupedContextParts(kind: PartKind, titlePrefix: String, files: 
     }
 }
 
-class CharacterContextProvider @Inject constructor(private val characters: CharacterDao) : ContextProvider {
+class CharacterContextProvider @Inject constructor(private val characters: CharacterDao, private val visual: VisualDao) : ContextProvider {
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         if (scope !is ConversationScope.CharacterChat) return emptyList()
         val c = scope.character
@@ -190,6 +191,19 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         4,
                         count = loops.size,
                         ids = loops.map { it.id },
+                    )
+                )
+            // Sections 20-21: a still-live blocked-image proposal is a real conversational referent,
+            // not a global "waitingForYes" flag — surfaced here so the model can resolve the user's
+            // own next-turn consent through ordinary context (calling the photo tool now IS accepting
+            // it; not calling it, or moving on to something else, IS declining — no keyword routing).
+            val pending = runCatching { JSONObject(visual.state(c.id)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            if (pending.length() > 0)
+                add(
+                    ContextPart(
+                        PartKind.PENDING_PROPOSAL,
+                        "There is a still-open offer to retry the character's earlier blocked photo with a small compatible adjustment (e.g. a different pose or outfit). If the user's latest message agrees to that (in any wording), call the photo tool now — identity, scene and continuity are carried over automatically. If they decline, or talk about something else, do not call it for this.",
+                        3,
                     )
                 )
         }

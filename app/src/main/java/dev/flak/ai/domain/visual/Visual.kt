@@ -195,6 +195,54 @@ constructor(
     }
     private fun meta(m: Message) = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
 
+    /**
+     * Records a blocked-image proposal awaiting the user's consent (section 20-21): the failed
+     * request's own replayable snapshot, keyed to the user turn that triggered it. Live for exactly
+     * the ONE user turn that follows — [expirePendingProposalIfWindowClosed] closes the window every
+     * turn, consumed or not, so a much later, unrelated "давай" can never resurrect it.
+     */
+    suspend fun proposeRetry(conversationId: String, failedMessageId: String, imageRequestId: String, snapshot: JSONObject?, afterUserMessageId: String?) {
+        if (snapshot == null || afterUserMessageId == null) return
+        val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
+        visual.save(
+            state.copy(
+                pendingProposal = JSONObject().put("failedMessageId", failedMessageId).put("imageRequestId", imageRequestId).put("snapshot", snapshot).put("afterUserMessageId", afterUserMessageId).toString(),
+                updated = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /**
+     * Non-consuming read: is there a live proposal for the turn now being answered (i.e. a NEW user
+     * message has arrived since it was made)? Used to surface the offer in context; never mutates.
+     */
+    suspend fun pendingProposal(conversationId: String, currentUserMessageId: String?): JSONObject? {
+        val raw = runCatching { JSONObject(visual.state(conversationId)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        if (raw.length() == 0) return null
+        val after = raw.optString("afterUserMessageId").ifBlank { null }
+        return if (after != null && after != currentUserMessageId) raw else null
+    }
+
+    /** Consuming read: the caller is about to act on it (retry), so it is cleared here and now. */
+    suspend fun consumePendingProposal(conversationId: String, currentUserMessageId: String?): JSONObject? {
+        val found = pendingProposal(conversationId, currentUserMessageId) ?: return null
+        clearPendingProposal(conversationId)
+        return found
+    }
+
+    suspend fun clearPendingProposal(conversationId: String) {
+        val state = visual.state(conversationId) ?: return
+        if (state.pendingProposal == "{}" || state.pendingProposal.isBlank()) return
+        visual.save(state.copy(pendingProposal = "{}", updated = System.currentTimeMillis()))
+    }
+
+    /** Closes the one-turn window regardless of whether it was consumed (called once per completed turn). */
+    suspend fun expirePendingProposalIfWindowClosed(conversationId: String, currentUserMessageId: String?) {
+        val raw = runCatching { JSONObject(visual.state(conversationId)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        if (raw.length() == 0) return
+        if (raw.optString("afterUserMessageId").ifBlank { null } != currentUserMessageId) clearPendingProposal(conversationId)
+    }
+
     private fun imagesOf(m: Message) = runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
 
     private fun exists(value: String) = value.isNotBlank() && File(value.substringAfter('|')).exists()
@@ -269,10 +317,30 @@ constructor(
         val lastSnapshot = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
         val lastBatch = lastSnapshot?.let { s -> JSONArray(s.images).let { a -> (0 until a.length()).mapNotNull { i -> dao.image(a.getString(i))?.let { "${it.mime}|${it.path}" } } } }.orEmpty()
         val referent = ImageReferentResolver.resolve(user?.text.orEmpty(), state.activeImage.takeIf { exists(it) }, lastBatch)
-        val trace = ImageTrace(replay?.optString("imageRequestId")?.takeIf { it.isNotBlank() } ?: dev.flak.ai.data.uid())
+        // Sections 20-21: an explicit replay (Retry button) always wins on its own terms; otherwise,
+        // if the user's own next turn is consenting to a still-live blocked-image proposal, this
+        // model/router-driven call IS that consent — replay the failed request's own snapshot (same
+        // identity/scene/composition, changed only where the accepted proposal's own delta already
+        // asked) and carry real retryOf/derivedFrom lineage, rather than treating it as a fresh request.
+        // Only a call the MODEL itself decided to make (userAction=false — no explicit photo keyword
+        // routed it here directly) can be an implicit acceptance of a pending proposal: an explicit,
+        // self-contained new request (the deterministic router's own direct fast path, userAction=true)
+        // states its own scene and must never silently inherit an old blocked one instead.
+        val consumedProposal = if (replay == null && !userAction && scope is ConversationScope.CharacterChat) consumePendingProposal(scope.conversation.id, user?.id) else null
+        val effectiveReplay = replay ?: consumedProposal?.optJSONObject("snapshot")
+        val trace = ImageTrace(effectiveReplay?.optString("imageRequestId")?.takeIf { it.isNotBlank() } ?: dev.flak.ai.data.uid())
         trace.userRequest = user?.text.orEmpty()
+        // Consenting to a pending proposal IS the user asking again, even without repeating a photo
+        // keyword — the character's own spontaneous-photo policy (which this would otherwise be
+        // subject to, since the model — not the router — is the one deciding to call the tool here)
+        // must not block a retry the user just agreed to.
+        val effectiveUserAction = userAction || consumedProposal != null
+        if (consumedProposal != null) {
+            trace.retryOf = consumedProposal.optString("imageRequestId")
+            trace.derivedFromMessageId = consumedProposal.optString("failedMessageId")
+        }
         return try {
-            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, state, referent, userAction, trace, replay)
+            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, state, referent, effectiveUserAction, trace, effectiveReplay)
             else generic(scope, routed, user, answerId, text, toolArgs, state, referent, trace)).also { trace.log() }
         } catch (e: CancellationException) {
             throw e
@@ -627,7 +695,7 @@ constructor(
         // Ownership-tracing fields only (debug/details, never secrets/keys): which character and
         // conversation this exact request actually resolved to, so a future cross-character device
         // repro can be pinned down from the inspector alone instead of re-auditing the whole pipeline.
-        val requestKind = if (replay != null) "REGENERATION" else if (continueScene) "CONTINUATION" else "NEW"
+        val requestKind = if (trace.retryOf.isNotBlank()) "RETRY_CONSENT" else if (replay != null) "REGENERATION" else if (continueScene) "CONTINUATION" else "NEW"
         val secondaryReferenceIds = trace.faceReferenceIds.filterNot { it == trace.primaryReferenceId }
         val inspector =
             routed.toJson()
@@ -635,6 +703,7 @@ constructor(
                 .put("characterId", character.id)
                 .put("conversationId", scope.conversation.id)
                 .put("messageId", answerId)
+                .apply { if (trace.retryOf.isNotBlank()) put("retryOf", trace.retryOf).put("derivedFromMessageId", trace.derivedFromMessageId) }
                 .put("resolvedSubject", character.name)
                 .put("visualIdentity", "${character.id}@v${character.instructionVersion}")
                 .put("references", JSONArray(outcome.referenceIds))

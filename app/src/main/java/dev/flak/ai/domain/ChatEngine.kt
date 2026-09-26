@@ -521,7 +521,13 @@ constructor(
                     throw e
                 } catch (e: Throwable) {
                     // Shown as one failure card with Retry / Choose image model; never a fake image or text.
-                    meta.put("imageFailure", imageFailureJson(e, scopeNow, routed.intent.name, lastUser?.id, "", routed))
+                    val directFailure = imageFailureJson(e, scopeNow, routed.intent.name, lastUser?.id, "", routed)
+                    meta.put("imageFailure", directFailure)
+                    // Sections 20-21: same proposal wiring as the model-tool-call path — the direct
+                    // router route never generates text (so there is no false claim to correct here),
+                    // but a content-policy block still deserves the same offered-alternative mechanism.
+                    if (scopeNow is ConversationScope.CharacterChat && FailurePresenter.imageKind(imageError(e, scopeNow)) == ImageFailureKind.CONTENT_POLICY)
+                        visual.proposeRetry(conversationId, answer.id, directFailure.optString("imageRequestId"), directFailure.optJSONObject("request"), lastUser?.id)
                 }
                 meta.put("latencyMs", System.currentTimeMillis() - start)
                 answer = answer.copy(status = GenerationState.Completed.name, meta = meta.toString())
@@ -801,7 +807,15 @@ constructor(
                                 // Shown as "image failed" with retry/change model/details; never a fake image.
                                 val intent = if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL) "CHARACTER_PHOTO" else "GENERATE_IMAGE"
                                 val n = imageError(e, scopeNow)
-                                meta.put("imageFailure", imageFailureJson(e, scopeNow, intent, lastUser?.id, call.arguments, null))
+                                val failureJson = imageFailureJson(e, scopeNow, intent, lastUser?.id, call.arguments, null)
+                                meta.put("imageFailure", failureJson)
+                                // Sections 20-21: a content-policy block is the one failure kind where a
+                                // compatible-alternative proposal makes sense — record it as a real,
+                                // conversational referent (never a global "waitingForYes") so the model can
+                                // resolve the user's own next-turn consent through ordinary context, not a
+                                // keyword classifier.
+                                if (scopeNow is ConversationScope.CharacterChat && FailurePresenter.imageKind(n) == ImageFailureKind.CONTENT_POLICY)
+                                    visual.proposeRetry(conversationId, answer.id, failureJson.optString("imageRequestId"), failureJson.optJSONObject("request"), lastUser?.id)
                                 // section 22 runtime hardening: EVERY image failure — including a network/
                                 // timeout one, previously handled by ending the turn immediately
                                 // (`imageUnreachable`) before the model ever got a corrective step — now
@@ -921,6 +935,7 @@ constructor(
                 val config = JSONObject(c.memoryConfig.ifBlank { "{}" })
                 val since = config.optLong("lastExtraction")
                 val userTurns = history.count { it.role == "user" && it.created > since }
+                if (scope is ConversationScope.CharacterChat) visual.expirePendingProposalIfWindowClosed(scope.conversation.id, lastUser?.id)
                 when (scope) {
                     is ConversationScope.CharacterChat -> {
                         continuity.afterAnswer(scope, lastUser?.created ?: System.currentTimeMillis())

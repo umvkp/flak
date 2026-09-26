@@ -49,6 +49,7 @@ class CharacterSuiteTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var continuity: ContinuityEngine
     @Inject lateinit var runtime: GenerationRuntime
+    @Inject lateinit var visual: VisualDao
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -205,6 +206,103 @@ class CharacterSuiteTest {
         val refs = JSONArray(photo.referenceIds)
         for (i in 0 until refs.length()) assertEquals("rb", refs.getString(i))
         assertTrue(runBlocking { characters.recentPhotos("A", 5) }.isEmpty())
+    }
+
+    /**
+     * dev.20 sections 20-21: after a real CONTENT_POLICY block, the character's own reply may offer
+     * a compatible alternative; if the user's NEXT turn agrees — in their own words, never the
+     * literal phrase used here — that acceptance must resolve through ordinary conversational
+     * context (the model deciding to call the photo tool again), not a keyword classifier, and must
+     * produce EXACTLY ONE new provider request with correct retryOf/derivedFrom lineage back to the
+     * failed action, replaying its own scene/identity rather than starting fresh.
+     */
+    @Test
+    fun aBlockedPhotoProposalIsAcceptedThroughOrdinaryConversationWithExactlyOneRetryAndCorrectLineage() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        var imagesCalls = 0
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imagesCalls++
+                    if (imagesCalls == 1) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
+                    else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Ось!")
+                // The FIRST turn's own "Покажи фото на пляжі" is an obvious, direct photo request —
+                // routed straight to the image pipeline without ever involving the text model at all
+                // (see ChatEngine's `imageRequested` fast path), so this branch is only ever hit by
+                // the SECOND turn's ambiguous, conversational acceptance, where the text model itself
+                // decides whether to call the photo tool.
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at the beach","purpose":"user asked","outfit":"summer dress","location":"beach","user_requested":true}""")
+            }
+        }
+        val ref = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/prop.png").apply { parentFile!!.mkdirs(); writeBytes(png()) }
+        val c = runBlocking {
+            characters.save(Character(id = "prop", name = "Yulia", memoryMode = "OFF"))
+            characters.save(CharacterReference(id = "rp", characterId = "prop", path = ref.absolutePath, role = "PRIMARY"))
+            Conversation.character(characters.character("prop")!!).also { dao.save(it) }
+        }
+        chat(c, "Покажи фото на пляжі")
+        val failedAnswer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("[]", failedAnswer.images)
+        val failure = JSONObject(failedAnswer.meta).getJSONObject("imageFailure")
+        assertEquals("CONTENT_POLICY", failure.getString("imageKind"))
+        val failedRequestId = failure.getString("imageRequestId")
+        assertTrue("the failed request must carry its own id forward", failedRequestId.isNotBlank())
+        val pending = runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal) }
+        assertEquals("the proposal must reference the failed message", failedAnswer.id, pending.getString("failedMessageId"))
+        assertEquals(failedRequestId, pending.getString("imageRequestId"))
+
+        // Paraphrased acceptance — not the literal wording anywhere in production routing.
+        chat(c, "ну добре, спробуй ще раз")
+        assertEquals("exactly one NEW request reaches the image provider on consent", 2, imagesCalls)
+        val retried = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals(1, JSONArray(retried.images).length())
+        val outcome = JSONObject(retried.meta).getJSONObject("visual")
+        assertEquals("RETRY_CONSENT", outcome.getString("requestKind"))
+        assertEquals("lineage must point back to the exact failed request", failedRequestId, outcome.getString("retryOf"))
+        assertEquals(failedAnswer.id, outcome.getString("derivedFromMessageId"))
+        // The one-turn window is now closed, consumed or not.
+        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+    }
+
+    /**
+     * The mirror case: the user's next turn declines (again, paraphrased) — the model must not call
+     * the photo tool at all, meaning ZERO new provider calls, and the proposal's one-turn window
+     * still closes so an unrelated later turn can never resurrect it.
+     */
+    @Test
+    fun decliningTheProposalMakesZeroNewProviderCallsAndClosesTheWindow() {
+        var imagesCalls = 0
+        var sawSecondToolCall = false
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imagesCalls++
+                    MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Ой, не вийшло 😅 Може, спробувати трохи інакше?")
+                body.contains("ну добре") -> {
+                    sawSecondToolCall = true
+                    sse("Та добре, іншим разом.")
+                }
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at the beach","purpose":"user asked","outfit":"summer dress","location":"beach","user_requested":true}""")
+            }
+        }
+        val ref = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/decl.png").apply { parentFile!!.mkdirs(); writeBytes(png()) }
+        val c = runBlocking {
+            characters.save(Character(id = "decl", name = "Sasha", memoryMode = "OFF"))
+            characters.save(CharacterReference(id = "rd", characterId = "decl", path = ref.absolutePath, role = "PRIMARY"))
+            Conversation.character(characters.character("decl")!!).also { dao.save(it) }
+        }
+        chat(c, "Покажи фото на пляжі")
+        assertEquals(1, imagesCalls)
+        assertTrue(runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
+
+        chat(c, "ну добре, не треба, іншим разом")
+        assertTrue("the decline turn must actually have been reached", sawSecondToolCall)
+        assertEquals("declining must never spend another provider request", 1, imagesCalls)
+        assertEquals("the window closes whether or not the proposal was used", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
     }
 
     /**

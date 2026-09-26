@@ -177,6 +177,10 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
     var policyErrorSource = ""
     /** Replay data for Retry: photo type, scene, change and scene mode of THIS request. */
     var snapshot: JSONObject? = null
+    /** Lineage (section 23): set when this request is a consent-based retry of a pending proposal —
+     *  the failed action's own imageRequestId and the message it failed on. Empty for an ordinary request. */
+    var retryOf = ""
+    var derivedFromMessageId = ""
 
     fun compiledPromptHash(): String =
         if (finalPrompt.isBlank()) ""
@@ -216,6 +220,7 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("parametersOmitted", droppedParameters)
             .put("compiledPromptHash", compiledPromptHash())
             .put("policyErrorSource", policyErrorSource)
+            .apply { if (retryOf.isNotBlank()) put("retryOf", retryOf).put("derivedFromMessageId", derivedFromMessageId) }
             .put("prepMs", prepMs)
             .put("providerMs", providerMs)
             .put("totalMs", System.currentTimeMillis() - started)
