@@ -18,7 +18,11 @@ val releaseStatus: String = versionProps.getProperty("RELEASE_STATUS").uppercase
 val prerelease: Int = versionProps.getProperty("PRERELEASE", "1").toInt()
 val fullVersion: String = if (releaseStatus == "STABLE") baseVersion else "$baseVersion-${releaseStatus.lowercase()}.$prerelease"
 val statusLabel: String = mapOf("DEV" to "Dev", "BETA" to "Beta", "RC" to "RC", "STABLE" to "")[releaseStatus]!!
-val displayName: String = listOf(appName, baseVersion, statusLabel, if (releaseStatus == "STABLE") "" else prerelease.toString()).filter { it.isNotBlank() }.joinToString(" ")
+// RC spells its display name dashed ("FlaK 0.9.0-RC-1", the naming this status was asked to use
+// consistently everywhere); every other status keeps the established space-joined form unchanged.
+val displayName: String =
+    if (releaseStatus == "RC") "$appName $baseVersion-$statusLabel-$prerelease"
+    else listOf(appName, baseVersion, statusLabel, if (releaseStatus == "STABLE") "" else prerelease.toString()).filter { it.isNotBlank() }.joinToString(" ")
 val gitSha: String =
     runCatching {
         providers.exec { commandLine("git", "rev-parse", "--short", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.get().trim().ifBlank { "unknown" }

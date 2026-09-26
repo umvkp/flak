@@ -259,8 +259,15 @@ class ProductFeaturesTest {
     @Test
     fun everyReleaseHasNotesAndAChangelogEntryForItsVersion() {
         val props = java.util.Properties().apply { java.io.File("../version.properties").inputStream().use { load(it) } }
-        val name = "${props.getProperty("VERSION")}-${props.getProperty("RELEASE_STATUS").lowercase()}.${props.getProperty("PRERELEASE")}"
-        val display = "FlaK ${props.getProperty("VERSION")} Dev ${props.getProperty("PRERELEASE")}"
+        val status = props.getProperty("RELEASE_STATUS")
+        val name = "${props.getProperty("VERSION")}-${status.lowercase()}.${props.getProperty("PRERELEASE")}"
+        // Mirrors build.gradle.kts's own `displayName` exactly (the value the real "Що нового"
+        // feature matches RELEASE_NOTES.md headings against via BuildConfig.DISPLAY_NAME): RC is
+        // dashed ("FlaK X-RC-N"), every other status is the established space-joined form.
+        val statusLabel = mapOf("DEV" to "Dev", "BETA" to "Beta", "RC" to "RC", "STABLE" to "")[status]!!
+        val display =
+            if (status == "RC") "FlaK ${props.getProperty("VERSION")}-$statusLabel-${props.getProperty("PRERELEASE")}"
+            else listOf("FlaK", props.getProperty("VERSION"), statusLabel, if (status == "STABLE") "" else props.getProperty("PRERELEASE")).filter { it.isNotBlank() }.joinToString(" ")
         assertEquals(BuildConfig.VERSION_NAME, name)
         assertNotNull("RELEASE_NOTES.md has \"# $display\"", ReleaseNotes.forVersion(ReleaseNotes.parse(java.io.File("../RELEASE_NOTES.md").readText()), display))
         assertTrue("CHANGELOG.md has \"## [$name]\"", java.io.File("../CHANGELOG.md").readText().contains("## [$name]"))
