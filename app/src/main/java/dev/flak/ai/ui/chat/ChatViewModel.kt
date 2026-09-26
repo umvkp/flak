@@ -760,6 +760,7 @@ constructor(
             dao.save(m.copy(id = uid(), conversationId = fresh.id, status = if (m.status in activeStates) GenerationState.Cancelled.name else m.status))
             if (m.id == message.id) break
         }
+        visual.copyStateForBranch(old.id, fresh.id)
         session.open(fresh.id)
         notices.post("Створено гілку розмови")
     }

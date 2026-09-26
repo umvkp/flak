@@ -243,6 +243,18 @@ constructor(
         if (raw.optString("afterUserMessageId").ifBlank { null } != currentUserMessageId) clearPendingProposal(conversationId)
     }
 
+    /**
+     * Section 46 (Branch into new chat): the new conversation gets its own conversationId, so
+     * per-chat visual continuity (current scene, active image) would otherwise reset to nothing —
+     * carried over here so the branch starts from the same visual state the original had, not a
+     * blank slate. A pending proposal is deliberately NOT carried over: it names a specific failed
+     * action in the ORIGINAL conversation, and resolving it belongs there, not to an independent copy.
+     */
+    suspend fun copyStateForBranch(fromConversationId: String, toConversationId: String) {
+        val source = visual.state(fromConversationId) ?: return
+        visual.save(source.copy(conversationId = toConversationId, pendingProposal = "{}", updated = System.currentTimeMillis()))
+    }
+
     private fun imagesOf(m: Message) = runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
 
     private fun exists(value: String) = value.isNotBlank() && File(value.substringAfter('|')).exists()

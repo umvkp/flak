@@ -100,6 +100,8 @@ data class Message(
     @ColumnInfo(defaultValue = "''") val provider: String = "",
     /** JSON: usage, ttftMs, latencyMs, finishReason, citations, errorKind, reasoning (bool only). */
     @ColumnInfo(defaultValue = "'{}'") val meta: String = "{}",
+    /** User feedback on this (assistant) message: "" (none), "up", or "down". Local UI state only. */
+    @ColumnInfo(defaultValue = "''") val feedback: String = "",
 ) {
     companion object {
         /** Role of the boundary `/clear` leaves: nothing before it is sent to a model again. */
@@ -311,6 +313,8 @@ interface LumaDao {
 
     @Query("SELECT * FROM Message WHERE id=:id") suspend fun message(id: String): Message?
 
+    @Query("UPDATE Message SET feedback=:feedback WHERE id=:id") suspend fun setFeedback(id: String, feedback: String)
+
     @Delete suspend fun delete(value: Message)
 
     @Query("DELETE FROM Message WHERE conversationId=:conversationId AND created>=:from")
@@ -479,7 +483,7 @@ interface LumaDao {
     fun images(): Flow<List<GeneratedImage>>
 }
 
-const val LATEST_VERSION = 14
+const val LATEST_VERSION = 15
 
 @Database(
     entities =
@@ -829,4 +833,12 @@ val MIGRATION_13_14 =
         }
     }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+/** Message quick-action feedback (dev.20 section 44): 👍 / 👎 as real, persisted UI state. */
+val MIGRATION_14_15 =
+    object : androidx.room.migration.Migration(14, 15) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `Message` ADD COLUMN `feedback` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
