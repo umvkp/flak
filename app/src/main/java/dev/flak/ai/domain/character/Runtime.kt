@@ -3,6 +3,8 @@ package dev.flak.ai.domain.character
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.context.ConversationScope
+import dev.flak.ai.domain.visual.MultimodalIntentRouter
+import dev.flak.ai.domain.visual.RouterContext
 import dev.flak.ai.network.ProviderClient
 import dev.flak.ai.network.dialect
 import javax.inject.Inject
@@ -171,8 +173,23 @@ constructor(
         model: ModelEntity,
         withState: Boolean,
     ): Int {
-        val recent = dao.recentHistory(conversation.id, 10).filter {
-            it.text.isNotBlank() && (it.role == "user" || it.role == "assistant" && it.status == "Completed" && !runCatching { JSONObject(it.meta).has("imageFailure") }.getOrDefault(false))
+        val history = dao.recentHistory(conversation.id, 10)
+        val recent = history.filterIndexed { index, message ->
+            if (message.text.isBlank()) false
+            else if (message.role == "user") true
+            else if (message.role != "assistant" || message.status != "Completed" || runCatching { JSONObject(message.meta).has("imageFailure") }.getOrDefault(false)) false
+            else {
+                // A text reply to an image action can contain fictional provider excuses and
+                // incidental stage directions. It is not evidence of the Character's physical
+                // scene, even when an older client misrouted that action into ordinary prose.
+                val before = history.take(index)
+                val priorUser = before.lastOrNull { it.role == "user" }
+                val hasPhoto = before.any { it.role == "assistant" && runCatching { JSONArray(it.images).length() > 0 }.getOrDefault(false) }
+                val answersImage = ownerType == "CHARACTER" && priorUser?.let { user ->
+                    MultimodalIntentRouter.route(user.text, RouterContext(conversation.kind, hasActiveImage = hasPhoto, activeImageIsCharacter = hasPhoto, visualTopic = hasPhoto)).intent.isImage
+                } == true
+                !answersImage
+            }
         }
         if (recent.none { it.role == "user" }) return 0
         val existing = memory.active(ownerType, ownerId)

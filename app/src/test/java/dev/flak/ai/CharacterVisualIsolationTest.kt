@@ -413,11 +413,12 @@ class CharacterVisualIsolationTest {
         // "long dialogue-only conversation, nothing ever captured as structured fields" precondition.
         assertFalse("sanity: first photo's stored scene stays thin, as in the device report", lastImagePrompt.contains("beach"))
 
-        // The photo-delivery turn itself carries no narrated text (the image speaks for itself) — the
-        // scene lives in ordinary between-photo dialogue, exactly like the device report's "long
-        // dialogue-only conversation". This is the character's own immediately preceding line that
-        // `recentScene` must pick up for the next (MODIFY) request below.
-        runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = "Все ще сиджу тут, на пляжі, з книгою.")) }
+        // This is a separate dialogue exchange about the scene. Prose supplied as a reply to the
+        // photo action itself is deliberately excluded, since it could be an invented failure.
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Що ти зараз робиш?"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Все ще сиджу тут, на пляжі, з книгою."))
+        }
         send(c, "Перевдягнись і зроби ще одне селфі")
         assertTrue("MODIFY/CONTINUE must ground a thin stored scene in the character's own current line", lastImagePrompt.contains("beach") && lastImagePrompt.contains("reading a book"))
         assertFalse("must not fall back to the generic default once the character's real scene is known", lastImagePrompt.contains("going about their day"))
@@ -470,6 +471,29 @@ class CharacterVisualIsolationTest {
         val scene = runBlocking { characters.state("decay")!!.visualScene }
         assertFalse("the stale prop must actually be cleared, not kept forever", scene.contains("bread"))
         assertFalse(scene.contains("kitchen"))
+    }
+
+    @Test
+    fun fictionalImageFailureProseIsExcludedFromCharacterSceneExtraction() {
+        var extractionPrompt = ""
+        serve { _, body ->
+            if (body.contains("You maintain long-term memory")) {
+                extractionPrompt = body
+                MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", JSONObject().put("memories", JSONArray()).put("scene", JSONObject()).toString())))).toString())
+            } else sse("ok")
+        }
+        val c = character("failure-scene", "Mira", "", refSeed = 90)
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "assistant", images = JSONArray().put("image/png|/tmp/successful-photo.png").toString()))
+            dao.save(Message(conversationId = c.id, role = "user", text = "Іще зроби"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Фото не пішло, телефон зламався; я лежу під лампою."))
+            dao.save(Message(conversationId = c.id, role = "user", text = "Що ти зараз робиш?"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Я на кухні."))
+            continuity.extract("CHARACTER", "failure-scene", "Mira", dao.conversation(c.id)!!, provider, model, withState = true)
+        }
+        assertFalse(extractionPrompt.contains("телефон зламався"))
+        assertFalse(extractionPrompt.contains("лежу під лампою"))
+        assertTrue(extractionPrompt.contains("Я на кухні"))
     }
 
     /**

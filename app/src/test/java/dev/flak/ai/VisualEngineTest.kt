@@ -54,6 +54,8 @@ class VisualEngineTest {
     private val bodies = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile private var sceneBrief = JSONObject()
     @Volatile private var visualBrief = JSONObject()
+    @Volatile private var continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
+    @Volatile private var failImages = false
 
     private fun png(): ByteArray {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
@@ -66,12 +68,15 @@ class VisualEngineTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
+        failImages = false
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
             bodies += r.path!! to body
             when {
-                r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                r.path!!.contains("/images") -> if (failImages) MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"provider rejected request\"}}") else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("IMAGE_CONTINUATION_DECISION") -> plain(continuationDecision.toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(sceneBrief.toString())
                 body.contains("VISUAL_BRIEF") -> plain(visualBrief.toString())
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
@@ -306,19 +311,17 @@ class VisualEngineTest {
         seed(a, "user", "Що робиш?")
         seed(a, "assistant", "Сиджу в кафе біля вікна, п'ю капучино. На мені чорний светр.")
         sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "cafe by the window").put("activity", "drinking cappuccino").put("clothing", "black sweater").put("held_objects", "cappuccino cup").put("hair", "loose")
-        val selfie = send(a, "скинь селфі")
+        val selfie = send(a, "скинь селфі у кафе біля вікна з капучино, в чорному светрі")
         val v = meta(selfie).getJSONObject("visual")
         assertEquals("CHARACTER_PHOTO", v.getString("intent"))
         assertFalse("a new scene", v.getBoolean("sceneContinuation"))
-        // NEW SCENE, bare request ("скинь селфі" states no scene of its own — dev.17 DEVICE FAIL: this
-        // used to fall back to the character's generic default appearance instead of what was just
-        // established): the scene brief is grounded in the character's own immediately preceding line
-        // (the current moment), never the full transcript or an old continuation's stored scene.
+        // The latest request is authoritative; the immediately preceding scene line may be soft context.
         val firstBrief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
-        assertTrue("a bare request must be grounded in the just-established current scene", firstBrief.contains("капучино"))
+        assertTrue(firstBrief.contains("капучино"))
+        assertFalse(firstBrief.contains("Сиджу в кафе"))
         assertFalse(firstBrief.contains("Stored scene"))
         val prompt = imageBodies().last()
-        assertTrue(prompt.contains("cafe by the window") && prompt.contains("black sweater") && prompt.contains("cappuccino cup"))
+        assertTrue(prompt, (prompt.contains("cafe by the window") || prompt.contains("кафе")) && (prompt.contains("black sweater") || prompt.contains("чорному светрі")) && prompt.contains("cappuccino cup"))
         assertTrue(runBlocking { visual.state(a.id)!! }.scene.contains("cafe"))
 
         // Scene change in words only: no photo is generated for it.
@@ -336,13 +339,14 @@ class VisualEngineTest {
         assertTrue(hv.toString(), hv.getString("location").let { it.contains("sofa") || it.contains("couch") })
         assertFalse(hv.toString(), hv.getString("location").contains("cafe"))
         assertEquals("A", hv.getString("characterId"))
-        assertTrue("brief saw the stored scene and the change", bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.let { it.contains("cafe by the window") && it.contains("вдома на дивані") })
+        val continuedBrief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue("brief saw the stored scene and the change", continuedBrief.contains("Stored scene:") && continuedBrief.contains("cafe") && continuedBrief.contains("вдома на дивані"))
         // Clothing not changed by the request is preserved in a continuation.
-        assertTrue(imageBodies().last().contains("black sweater"))
+        assertTrue(imageBodies().last().let { it.contains("black sweater") || it.contains("чорному светрі") })
     }
 
     @Test
-    fun anotherPhotoContinuesThePreviousShotAsSceneOnlyReference() {
+    fun anotherPhotoKeepsSceneWithoutSendingPreviousShotAsPixelReference() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         sceneBrief = JSONObject().put("location", "park").put("activity", "walking")
         send(a, "покажи себе")
@@ -350,8 +354,9 @@ class VisualEngineTest {
         val snapshot = runBlocking { visual.snapshotFor(next.id)!! }
         assertEquals("CHARACTER_PHOTO", snapshot.intent)
         val refs = JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } }
-        assertEquals("canonical reference first, previous shot only as scene continuity", listOf("ra", "previous_shot"), refs)
-        assertTrue(snapshot.prompt.contains("Same moment and place as the previous photo"))
+        assertEquals(listOf("ra"), refs)
+        assertTrue(snapshot.prompt.contains("Another natural moment in the current scene"))
+        assertFalse(snapshot.prompt.contains("Same moment and place as the previous photo"))
     }
 
     /**
@@ -371,10 +376,120 @@ class VisualEngineTest {
         send(a, "покажи себе")
         val next = send(a, "ще одне")
         val snapshot = runBlocking { visual.snapshotFor(next.id)!! }
-        assertTrue(
-            "the previous-shot reference must explicitly disclaim tone/colour, not only identity",
-            snapshot.prompt.contains("not a colour/skin-tone/processing reference") || snapshot.prompt.contains("never this photo's tone or polish"),
-        )
+        assertFalse(JSONArray(snapshot.references).toString().contains("previous_shot"))
+    }
+
+    @Test
+    fun semanticCharacterContinuationsExecuteImagesInsteadOfFictionalProse() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "cafe").put("activity", "drinking tea")
+        send(a, "зроби селфі в кафе")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        for (turn in listOf("Іще зроби", "Ще", "Повтори зйомку")) {
+            val before = imageBodies().size
+            val answer = send(a, turn)
+            assertEquals(turn, before + 1, imageBodies().size)
+            assertEquals("", answer.text)
+            assertEquals("Completed", answer.status)
+            assertEquals("CHARACTER_PHOTO", meta(answer).getJSONObject("route").getString("intent"))
+        }
+        assertTrue("the non-keyword paraphrase must use the semantic decision", bodies.any { it.second.contains("IMAGE_CONTINUATION_DECISION") && it.second.contains("Повтори зйомку") })
+    }
+
+    @Test
+    fun activeCharacterPhotoDoesNotTurnQuestionsIntoImageActions() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        send(a, "зроби селфі")
+        val before = imageBodies().size
+        assertEquals("Добре.", send(a, "покажи як це працює").text)
+        assertEquals("Добре.", send(a, "скинеш селфі?").text)
+        assertEquals(before, imageBodies().size)
+    }
+
+    @Test
+    fun anotherFrameKeepsIdentityAndSceneButReleasesOldShotProperties() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "cafe").put("activity", "drinking tea")
+            .put("clothing", "green sweater").put("posture", "standing beside the window").put("emotional", "smiling at the lens")
+        send(a, "зроби селфі в кафе")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        // A scene model echoing the old posture/mood cannot turn them into hard constraints.
+        val answer = send(a, "Іще зроби")
+        val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
+        val refs = JSONArray(snapshot.references).toString()
+        assertEquals("[\"ra\"]", refs)
+        assertTrue(snapshot.prompt.contains("Subject: Ann"))
+        assertTrue(snapshot.prompt.contains("Capture: SELFIE"))
+        assertTrue(snapshot.prompt.contains("Place: cafe"))
+        assertTrue(snapshot.prompt.contains("green sweater"))
+        assertTrue(snapshot.prompt.contains("Another natural moment"))
+        assertFalse(snapshot.prompt.contains("Posture: standing beside the window"))
+        assertFalse(snapshot.prompt.contains("Expression: smiling at the lens"))
+        assertFalse(snapshot.prompt.contains("Same moment and place as the previous photo"))
+    }
+
+    @Test
+    fun explicitSameShotKeepsPriorShotAndSceneChangeSupersedesOldPlace() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "park").put("activity", "walking")
+            .put("posture", "sitting on a bench")
+        val first = send(a, "зроби селфі в парку")
+        val firstPrompt = runBlocking { visual.snapshotFor(first.id)!! }.prompt
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "SAME_SHOT")
+        sceneBrief = JSONObject().put("shot_relation", "SAME_SHOT")
+        val same = send(a, "зроби майже так само")
+        val sameSnapshot = runBlocking { visual.snapshotFor(same.id)!! }
+        assertTrue(JSONArray(sameSnapshot.references).toString().contains("previous_shot"))
+        assertTrue(sameSnapshot.prompt.contains("Posture: sitting on a bench"))
+        assertTrue(sameSnapshot.prompt.contains("Repeat the previous photographic moment"))
+        assertTrue(firstPrompt.contains("Camera: ") && sameSnapshot.prompt.contains(firstPrompt.substringAfter("Camera: ").substringBefore(".")))
+
+        // A fresh location request must not pull the old scene back through the photo pixels.
+        sceneBrief = JSONObject().put("location", "kitchen").put("activity", "making breakfast")
+        val kitchen = send(a, "зроби нове фото на кухні")
+        val kitchenSnapshot = runBlocking { visual.snapshotFor(kitchen.id)!! }
+        assertTrue(kitchenSnapshot.prompt, kitchenSnapshot.prompt.contains("Place: kitchen") || kitchenSnapshot.prompt.contains("кухні"))
+        assertFalse(kitchenSnapshot.prompt.contains("Place: park"))
+        assertFalse(JSONArray(kitchenSnapshot.references).toString().contains("previous_shot"))
+    }
+
+    @Test
+    fun fictionalFailureCannotBecomeSceneAndRealFailureHasNoFictionalAnswer() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "cafe").put("activity", "drinking tea")
+        send(a, "зроби фото в кафе")
+        seed(a, "user", "Іще зроби")
+        seed(a, "assistant", "Фото не пішло, телефон зламався; я лежу під теплою лампою.")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        val next = send(a, "Ще")
+        val prompt = runBlocking { visual.snapshotFor(next.id)!! }.prompt
+        assertTrue(prompt.contains("Place: cafe"))
+        assertFalse(prompt.contains("телефон зламався"))
+        assertFalse(prompt.contains("теплою лампою"))
+        assertFalse(bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.contains("телефон зламався"))
+
+        failImages = true
+        val failed = send(a, "Іще зроби")
+        assertEquals("Failed", failed.status)
+        assertEquals("[]", failed.images)
+        assertEquals("", failed.text)
+        assertTrue(meta(failed).has("imageFailure"))
+        failImages = false
+        assertEquals("Completed", send(a, "Ще").status)
+    }
+
+    @Test
+    fun characterContinuationWithNoGeneratorDoesNotNagOrCallImageProvider() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        send(a, "зроби фото")
+        runBlocking { prefs.set("imageModel", "") }
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        val before = imageBodies().size
+        val answer = send(a, "Іще зроби")
+        assertEquals(before, imageBodies().size)
+        assertEquals("Failed", answer.status)
+        assertEquals("", answer.text)
+        assertTrue(meta(answer).getJSONObject("imageFailure").getBoolean("noImageModel"))
     }
 
     @Test

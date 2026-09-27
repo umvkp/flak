@@ -6,6 +6,7 @@ import dev.flak.ai.domain.context.ConversationScope
 import dev.flak.ai.domain.context.ModelResolver
 import dev.flak.ai.domain.visual.maxReferences
 import dev.flak.ai.domain.visual.referenceInput
+import dev.flak.ai.domain.visual.ShotRelation
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import javax.inject.Singleton
@@ -277,7 +278,7 @@ object PhotoDecisionEngine {
 }
 
 object CharacterImagePromptCompiler {
-    const val VERSION = 2
+    const val VERSION = 3
 
     private val cameras =
         mapOf(
@@ -369,6 +370,7 @@ object CharacterImagePromptCompiler {
         styleOverride: String? = null,
         change: String = "",
         continuingShot: Boolean = false,
+        shotRelation: ShotRelation = ShotRelation.UNSPECIFIED,
         lock: dev.flak.ai.domain.visual.AttributeLock? = null,
         fidelity: dev.flak.ai.domain.visual.FidelityMode = dev.flak.ai.domain.visual.FidelityMode.BALANCED,
         legend: String = "",
@@ -381,8 +383,11 @@ object CharacterImagePromptCompiler {
     ): Pair<String, Map<String, String>> {
         // A framing the user or the reference asked for replaces the rotating camera variants.
         val capture = request.capture
-        val camera = lock?.framing?.takeIf { it.isNotBlank() }?.let { "phone photo, $it" } ?: camera(request.type, recent, natural)
-        val gaze = gaze(request.type, state, recent, natural)
+        val camera = lock?.framing?.takeIf { it.isNotBlank() }?.let { "phone photo, $it" }
+            ?: if (shotRelation == ShotRelation.SAME_SHOT) recent.firstOrNull()?.camera?.takeIf { it.isNotBlank() } ?: camera(request.type, recent, natural)
+            else camera(request.type, recent, natural)
+        val gaze = if (shotRelation == ShotRelation.SAME_SHOT) recent.firstOrNull()?.gaze?.takeIf { it.isNotBlank() } ?: gaze(request.type, state, recent, natural)
+            else gaze(request.type, state, recent, natural)
         // DEVICE FAIL ("Перероби" showed generic "Action: going about their day" in the inspector):
         // when NEITHER this request NOR the stored scene says what is happening (a bare first photo
         // with no scene of its own, immediately followed by a bare rework with nothing new to add
@@ -413,7 +418,11 @@ object CharacterImagePromptCompiler {
                 if (legend.isNotBlank()) append(legend).append(' ')
                 if (identity.visualCanon.isNotBlank()) append("Fixed visual traits: ").append(identity.visualCanon).append(". ")
                 if (change.isNotBlank()) append("Requested for this photo: ").append(change).append(". ")
-                if (continuingShot) append("Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise. ")
+                if (continuingShot) when (shotRelation) {
+                    ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity and relevant place, outfit and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally. ")
+                    ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment and preserve the shot properties explicitly requested by the user. ")
+                    else -> append("Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise. ")
+                }
                 if (scene.location.isNotBlank()) append("Place: ").append(scene.location).append(". ")
                 if (action.isNotBlank()) append("Action: ").append(action).append(". ")
                 if (scene.heldObjects.isNotBlank()) append("Holding: ").append(scene.heldObjects).append(". ")
@@ -656,6 +665,7 @@ data class PhotoContext(
      * is NOT carried into the photo — only identity is. CONTINUE SCENE sets this to false.
      */
     val freshScene: Boolean = false,
+    val shotRelation: ShotRelation = ShotRelation.UNSPECIFIED,
     /** Diagnostics / replay snapshot of this request. */
     val trace: dev.flak.ai.domain.visual.ImageTrace? = null,
 )
@@ -770,8 +780,16 @@ constructor(
         val identity = VisualIdentity.parse(character.visualIdentity)
         val now = System.currentTimeMillis()
         // NEW SCENE: identity only — the stored scene (outfit, place, activity of earlier photos) is not carried.
-        var scene = (if (context.freshScene) VisualScene() else context.baseScene ?: scene(character, scope.conversation.id)).next(request.outfit, request.location, request.scene, now, identity)
-        context.update?.let { scene = scene.apply(it).copy(updated = now) }
+        val carried = if (context.freshScene) VisualScene() else context.baseScene ?: scene(character, scope.conversation.id)
+        val frameBase = if (context.shotRelation == ShotRelation.ANOTHER_FRAME) carried.copy(posture = "", emotional = "") else carried
+        var scene = frameBase.next(request.outfit, request.location, request.scene, now, identity)
+        context.update?.let { update ->
+            val frameUpdate = if (context.shotRelation == ShotRelation.ANOTHER_FRAME) update.copy(
+                posture = update.posture.takeUnless { it == carried.posture }.orEmpty(),
+                emotional = update.emotional.takeUnless { it == carried.emotional }.orEmpty(),
+            ) else update
+            scene = scene.apply(frameUpdate).copy(updated = now)
+        }
         context.turnConstraints?.let { scene = it.scene(scene).copy(updated = now) }
         // The latest request and the user's reference photo win over the stored/conversation scene.
         val lock = context.lock?.takeIf { !it.isEmpty }
@@ -869,7 +887,8 @@ constructor(
                 fallbackAppearance = appearanceLines(character),
                 styleOverride = context.style,
                 change = context.change,
-                continuingShot = previous != null,
+                continuingShot = !context.freshScene,
+                shotRelation = context.shotRelation,
                 lock = lock,
                 fidelity = context.fidelity,
                 legend = legend,

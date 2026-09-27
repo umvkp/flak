@@ -325,7 +325,30 @@ constructor(
 
     suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false): Pair<RoutedIntent, RouterContext> {
         val ctx = routerContext(scope, user, force)
-        return MultimodalIntentRouter.route(user?.text.orEmpty(), ctx) to ctx
+        val base = MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
+        // Only an ambiguous, short turn with a successful Character photo can need a semantic
+        // decision. Deterministic cancellation/questions/explicit actions keep their route. This
+        // uses the selected text model's structured decision, not another growing phrase list.
+        if (force || !ctx.hasActiveImage || !ctx.activeImageIsCharacter || user == null || user.text.length > 100 || base.confidence >= RoutedIntent.DIRECT)
+            return base to ctx
+        val target = models.text(scope)?.let { it.provider to it.model } ?: return base to ctx
+        val prompt = buildString {
+            append("IMAGE_CONTINUATION_DECISION. The current conversation has a successfully delivered photo of this Character. Decide what the latest user turn MEANS in this context; do not invent provider/phone/network failures or treat older Character prose as runtime facts. ")
+            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|TEXT_RESPONSE\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\"}. ")
+            append("GENERATE_NEW means a new photo; a request for another naturally distinct frame keeps Character identity and relevant current scene, while SAME_SHOT applies only when the user explicitly wants the same pose/framing. EDIT_EXISTING changes the existing image. TEXT_RESPONSE is ordinary conversation, a question, or an uncertain request. ")
+            append("Latest user turn: ").append(user.text)
+        }
+        val decision = json(complete(target, prompt)) ?: return base to ctx
+        val action = decision.optString("action")
+        val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
+        val continued = decision.optBoolean("scene_continuation", false)
+        val semantic = when (action) {
+            "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image continuation", base.count, base.style, false, relation, continued)
+            "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", base.count, base.style, false, ShotRelation.EDIT, true)
+            "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic ordinary conversation")
+            else -> base
+        }
+        return semantic to ctx
     }
 
     /** Read-only retrieval from successful artifacts in this conversation/Character scope. */
@@ -647,41 +670,27 @@ constructor(
         // NEW SCENE vs CONTINUE SCENE. Identity (references, face, hair, proportions) always carries
         // over; the previous scene (outfit, place, activity — including whatever an earlier roleplay
         // or a refused request put there) only when the user asks to continue it.
-        val continueScene = replay?.optBoolean("sceneContinuation") ?: (selection.explicit || SceneMode.continues(userText, routed.intent))
+        val continueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || SceneMode.continues(userText, routed.intent))
         trace.sceneContinuation = continueScene
         val stored = if (continueScene && selection.explicit && selection.primary?.snapshotId?.isNotBlank() == true)
             VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
         else if (continueScene) VisualScene.parse(state.scene).takeUnless { it.isEmpty } ?: photos.scene(character, scope.conversation.id) else VisualScene()
-        // A bare request with no scene of its own ("фото дай") must ground the photo in what is
-        // ACTUALLY happening right now (the character's own last narration) rather than silently
-        // falling back to the character's generic configured appearance. A self-contained request
-        // (the user states the whole scene themselves, e.g. "фото на кухні з кавою") stays exactly
-        // as before — the immediately preceding turn is NOT used, however recent it is, so an
-        // unrelated old/adult/refused scene never leaks into a request that already says what it
-        // wants (see t6_neutralRequestCarriesIdentityButNoEarlierSceneOrBlockedPrompt).
-        // DEVICE FAIL: a CONTINUE/MODIFY request ("перероби селфі", "вдягнися трошки") kept the
-        // user's own delta but still fell back to "Action: going about their day" — because
-        // `stored` (the character's structured VisualScene) legitimately has no `action`/`location`
-        // recorded yet (a long dialogue-only conversation rarely gets explicitly captured as
-        // structured scene fields), and until now recentScene grounding was skipped outright
-        // whenever continueScene was true, on the assumption the stored scene alone was enough.
-        // recentScene is now available whenever the request doesn't state its own full scene,
-        // continuation or not — compileScene() below only actually uses it as a supplement when the
-        // stored scene itself has nothing to carry forward.
-        // DEVICE FAIL: after a failed/blocked/cancelled photo, the character's own next line is
-        // commentary ABOUT that failure ("може воно вилетіло", "я вдома у нормальному Wi-Fi") — never
-        // an actual physical scene. Grounding a bare follow-up request ("Перероби") in that line let
-        // the invented excuse become the photo's own location/held-object/action, which the provider
-        // then rendered literally (a router, an "Upload Failed" screen). A turn marked with its own
-        // `imageFailure` is therefore never eligible as scene grounding, however recent it is.
-        val recentScene =
-            if (!routed.selfContained)
-                dao.recentHistory(scope.conversation.id, 8)
-                    .filter { it.role == "assistant" && it.status == "Completed" && it.text.isNotBlank() && (user == null || it.created <= user.created) && !hasImageFailure(it) }
-                    .lastOrNull()?.text.orEmpty()
-            else ""
+        val priorPhotoType = if (continueScene) selection.primary?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }?.takeIf { it.isNotBlank() } else null
+        // Recent Character dialogue can be soft scene context when no typed scene exists. Never
+        // promote prose responding to an image request (including a misrouted request with an
+        // invented failure) into physical scene truth; successful visual state remains authoritative.
+        val history = dao.recentHistory(scope.conversation.id, 12)
+        val boundary = user?.let { target -> history.indexOfFirst { it.id == target.id } } ?: -1
+        val before = if (boundary >= 0) history.take(boundary) else history.filter { user == null || it.id != user.id && it.created <= user.created }
+        val lastAssistant = before.lastOrNull { it.role == "assistant" && it.status == "Completed" && it.text.isNotBlank() && !hasImageFailure(it) }
+        val precedingUser = lastAssistant?.let { answer -> before.take(before.indexOfLast { it.id == answer.id }).lastOrNull { it.role == "user" } }
+        val imageReply = precedingUser?.let { previousUser ->
+            MultimodalIntentRouter.route(previousUser.text, RouterContext(scope.conversation.kind, character.name, hasActiveImage = referent != null, activeImageIsCharacter = referent != null, visualTopic = referent != null)).intent.isImage
+        } == true
+        val recentScene = lastAssistant?.takeIf { !routed.selfContained && it.status == "Completed" && it.text.isNotBlank() && !hasImageFailure(it) && !imageReply }?.text.orEmpty()
         var source = "tool"
         var change = ""
+        var shotRelation = routed.shotRelation
         var type = toolArgs?.optString("photo_type")?.uppercase()?.takeIf { it.isNotBlank() }
         var update: VisualScene? = toolArgs?.let { VisualScene.from(it).copy(action = it.optString("scene_intent").ifBlank { it.optString("activity") }) }
         // The user's photo and explicit words (latest request) outrank the stored scene and the
@@ -697,13 +706,14 @@ constructor(
             type = replay.optString("photoType").ifBlank { null }
             update = replay.optJSONObject("scene")?.let { VisualScene.from(it) }
             change = replay.optString("change")
+            shotRelation = runCatching { ShotRelation.valueOf(replay.optString("shotRelation")) }.getOrDefault(shotRelation)
             referenceBrief = replay.optJSONObject("referenceBrief")?.let { ReferenceBrief.from(it) }
         } else {
             // Independent model calls run together (reference description ‖ scene brief).
             val (brief, compiled) =
                 coroutineScope {
                     val b = async { if (attached.isNotEmpty()) describeReference(attached, text) else null }
-                    val c = async { if (toolArgs == null) text?.let { compileScene(character, user, stored, it, continueScene, recentScene) } else null }
+                    val c = async { if (toolArgs == null) text?.let { compileScene(character, user, stored, it, continueScene, priorPhotoType, recentScene) } else null }
                     b.await() to c.await()
                 }
             referenceBrief = brief
@@ -712,22 +722,22 @@ constructor(
                     source = if (continueScene) "stored+request" else "request"
                     update = compiled.scene
                     change = compiled.change
-                    type = compiled.type ?: CharacterImagePromptCompiler.typeFor(userText)
+                    type = compiled.type ?: priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText)
+                    if (shotRelation == ShotRelation.UNSPECIFIED) shotRelation = compiled.shotRelation
                 } else {
                     source = "fallback"
                     update = null
                     change = if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT) userText else ""
-                    type = CharacterImagePromptCompiler.typeFor(userText)
+                    type = priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText)
                 }
             }
         }
+        if (shotRelation == ShotRelation.UNSPECIFIED)
+            shotRelation = if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || selection.explicit) ShotRelation.EDIT else if (continueScene) ShotRelation.ANOTHER_FRAME else ShotRelation.UNSPECIFIED
         trace.sceneSource = source + if (continueScene) ":continue" else ":new"
-        // The scene LLM (if any) saw the stored scene (continuation), the character's own immediately
-        // preceding line for a bare new request (recentScene), and the latest message — never older
-        // history or memory.
-        trace.historyItemsUsed = if (recentScene.isNotBlank()) 1 else 0
+        trace.historyItemsUsed = if (recentScene.isBlank()) 0 else 1
         trace.memoryItemsUsed = 0
-        trace.conversationContext = if (recentScene.isNotBlank()) "the character's immediately preceding line only (bare request, no scene of its own)" else "none (image prompt is built from the latest request only)"
+        trace.conversationContext = if (recentScene.isBlank()) "latest user request and typed successful visual state only" else "latest user request, typed visual state and one recent soft dialogue line"
         trace.snapshot =
             JSONObject()
                 .put("imageRequestId", trace.requestId)
@@ -735,12 +745,20 @@ constructor(
                 .put("scene", (update ?: VisualScene()).toJson())
                 .put("change", change)
                 .put("sceneContinuation", continueScene)
+                .put("shotRelation", shotRelation.name)
                 .apply { referenceBrief?.let { put("referenceBrief", it.toJson()) } }
         val explicit = ExplicitAttributes.extract(userText)
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
         val constraints = TurnConstraints.from(userText)
-        val rawBase = stored.apply(update ?: VisualScene())
+        val frameBase = if (shotRelation == ShotRelation.ANOTHER_FRAME) stored.copy(posture = "", emotional = "") else stored
+        val frameUpdate = update?.let { u ->
+            if (shotRelation == ShotRelation.ANOTHER_FRAME) u.copy(
+                posture = u.posture.takeUnless { it == stored.posture }.orEmpty(),
+                emotional = u.emotional.takeUnless { it == stored.emotional }.orEmpty(),
+            ) else u
+        }
+        val rawBase = frameBase.apply(frameUpdate ?: VisualScene())
         val base = constraints.scene(rawBase)
         type = PhotoCapture.effectiveType(PhotoCapture.resolve(userText, type ?: "SELFIE", base.heldObjects), type ?: "SELFIE")
         val lock =
@@ -765,7 +783,10 @@ constructor(
                 .put("purpose", toolArgs?.optString("purpose")?.ifBlank { null } ?: if (userAction) "user asked" else "character decided to show")
                 .put("user_requested", userAction || toolArgs?.optBoolean("user_requested") == true)
         // Previous character photo in THIS chat: scene continuity for "ще одне / з іншого ракурсу", the edit base for "зміни тільки…".
-        val previous = referent?.takeIf { continueScene && (selection.explicit || ImageIntent.of(state.lastIntent).isCharacter) }
+        // A generic new frame uses canonical face references and typed scene state. Sending the old
+        // pixels as a reference makes providers copy its pose and composition, despite text saying
+        // "another". Explicit historical bases and explicitly repeated shots still receive them.
+        val previous = referent?.takeIf { selection.explicit || continueScene && shotRelation != ShotRelation.ANOTHER_FRAME && ImageIntent.of(state.lastIntent).isCharacter }
         if (supporting.isNotEmpty()) {
             val imageTarget = models.image(scope) ?: throw NoImageModel()
             val limit = repository.info(imageTarget.model).maxReferences()
@@ -782,8 +803,8 @@ constructor(
                 userAction = userAction,
                 context =
                     PhotoContext(
-                        update = update,
-                        baseScene = stored,
+                        update = frameUpdate,
+                        baseScene = frameBase,
                         turnConstraints = constraints,
                         style = style,
                         change = change,
@@ -799,6 +820,7 @@ constructor(
                         adaptation = adaptationMode,
                         signals = signals,
                         freshScene = !continueScene,
+                        shotRelation = shotRelation,
                         trace = trace,
                     ),
             )
@@ -875,17 +897,16 @@ constructor(
                 .put("fidelity", fidelityMode.name)
                 .put("noFaceReference", outcome.noFaceReference)
                 .put("sceneContinuation", continueScene)
-                // previousShot is read from THIS conversation's own VisualState (see `previous` /
-                // ImageReferentResolver above) — its owning ids are always this request's own, never
-                // borrowed from another character/conversation; recorded explicitly so that invariant
-                // is provable from the inspector alone, not just from re-reading the source.
-                .put("previousShotId", if (previous != null) state.activeImageId.ifBlank { null } else null)
-                .put("previousShotConversationId", if (previous != null) scope.conversation.id else null)
-                .put("previousShotCharacterId", if (previous != null) character.id else null)
+                // Record successful visual lineage even when another frame uses typed scene state
+                // without sending the earlier pixels to the provider.
+                .put("previousShotId", if (continueScene && referent != null) state.activeImageId.ifBlank { null } else null)
+                .put("previousShotConversationId", if (continueScene && referent != null) scope.conversation.id else null)
+                .put("previousShotCharacterId", if (continueScene && referent != null) character.id else null)
+                .put("previousShotUsedAsReference", previous != null)
                 // Authoritative status (never the model's own words) of the turn that produced the
                 // photo being continued/modified — the same GenerationState FlaK itself persisted.
                 .apply {
-                    if (previous != null) {
+                    if (continueScene && referent != null) {
                         val previousMessageId = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.messageId
                         put("previousActionStatus", previousMessageId?.let { dao.message(it)?.status } ?: JSONObject.NULL)
                     }
@@ -967,43 +988,36 @@ constructor(
         return VisualContext(subject = (earlier + text).filter { it.isNotBlank() }.joinToString(". ").take(1200))
     }
 
-    data class SceneBrief(val scene: VisualScene, val change: String, val type: String?)
+    data class SceneBrief(val scene: VisualScene, val change: String, val type: String?, val shotRelation: ShotRelation)
 
     /**
      * The scene of THIS photo, from the latest request only. The chat transcript is NOT given to
      * this model (earlier roleplay, memory and refused requests never leak into a new photo); for a
-     * continuation it also gets the stored scene to keep. [recentScene], when non-blank, is the
-     * character's own immediately preceding line — not "history", the CURRENT moment — passed only
-     * for a bare new request that states no scene of its own (see the call site: a self-contained
-     * request that already describes its own scene never receives this, so an explicit new scene
-     * still fully overrides whatever just happened).
+     * continuation it also gets the typed successful visual scene to keep.
      */
-    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, recentScene: String = ""): SceneBrief? {
-        // Whether there is anything in the stored scene worth "continuing" at all — a stale/thin
-        // stored scene (long dialogue-only chat, nothing ever explicitly captured as a structured
-        // field) must not silently win over the character's own actual last line just because
-        // continueScene happened to be true.
+    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, recentScene: String): SceneBrief? {
         val storedIsThin = stored.location.isBlank() && stored.action.isBlank()
         val prompt =
             buildString {
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
-                if (continueScene && !storedIsThin) append("Rules: the user continues the previous photo — start from the stored scene and change a field only if the latest message changes it; ")
-                else if (recentScene.isNotBlank())
-                    append(
-                        if (continueScene) "Rules: the user continues the previous photo, but the stored scene below has no recorded place/activity to continue — ground location/activity in the character's own current line below instead (what is actually happening right now), and still apply whatever the latest message changes; "
-                        else "Rules: this is a NEW photo and the latest message states no scene of its own — ground it in the character's current scene below (what is actually happening right now), changed only where the latest message says otherwise; do not use any older, unrelated history; "
-                    )
+                if (continueScene && !storedIsThin) append("Rules: the user continues the previous successful photo — start from the typed stored scene and change a field only if the latest message changes it; ")
+                else if (continueScene && recentScene.isNotBlank()) append("Rules: the user continues the previous photo, but the stored scene has no recorded place/activity to continue — use the character's own current line below only as soft scene context, subordinate to the latest user request and successful visual state; ")
+                else if (recentScene.isNotBlank()) append("Rules: this is a new photo; the character's own immediately preceding line below is soft current-scene context only, subordinate to the latest user request; ")
                 else append("Rules: this is a NEW photo — use only what the latest message asks for; anything it does not state stays empty or plain and everyday (no details from elsewhere); ")
                 append("never describe the face or body (identity comes from references); write values in English.\n")
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie.\n")
-                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
-                if (continueScene) append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
-                if (recentScene.isNotBlank() && (!continueScene || storedIsThin)) append("Character's current scene right now (its own immediately preceding message, not older history): ").append(recentScene.take(600)).append('\n')
+                append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. EDIT means modify the existing image. Do not use older model-authored prose as scene truth.\n")
+                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
+                if (continueScene) {
+                    append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
+                    if (!priorPhotoType.isNullOrBlank()) append("Previous successful photo capture type: ").append(priorPhotoType).append("; keep it unless the latest user message changes it.\n")
+                }
+                if (recentScene.isNotBlank() && (!continueScene || storedIsThin)) append("Character's own current line (soft context, not an authoritative runtime fact): ").append(recentScene.take(600)).append('\n')
                 append("Latest user message: ").append(user?.text.orEmpty())
             }
         val o = json(complete(target, prompt)) ?: return null
         val scene = VisualScene.from(o)
-        return SceneBrief(scene, o.optString("change"), o.optString("photo_type").uppercase().takeIf { it in setOf("SELFIE", "PORTRAIT", "FULL_BODY", "MIRROR", "CANDID", "ENVIRONMENT", "OUTFIT", "ACTIVITY") })
+        return SceneBrief(scene, o.optString("change"), o.optString("photo_type").uppercase().takeIf { it in setOf("SELFIE", "PORTRAIT", "FULL_BODY", "MIRROR", "CANDID", "ENVIRONMENT", "OUTFIT", "ACTIVITY") }, runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED))
     }
 }
 
