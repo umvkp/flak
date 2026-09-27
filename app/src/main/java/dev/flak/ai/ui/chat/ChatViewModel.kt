@@ -414,6 +414,7 @@ constructor(
     fun attach(uri: Uri) = launch {
         attaching.value = true
         try {
+            val conversation = ensureConversation()
             val item =
                 withContext(Dispatchers.IO) {
                     var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
@@ -442,7 +443,7 @@ constructor(
                             // The file is real and durable the moment it's written here, independent of
                             // whether this draft is ever sent — so it belongs in the Library now, not
                             // only once (if ever) the message is persisted.
-                            dao.save(LibraryItem(path = file.absolutePath, mime = sniffed, kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED, displayName = name, size = bytes.size.toLong(), conversationId = session.current.value))
+                            dao.save(LibraryItem(path = file.absolutePath, mime = sniffed, kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED, displayName = name, size = bytes.size.toLong(), conversationId = conversation.id))
                             Attachment(name, "$sniffed|${file.absolutePath}", bytes.size.toLong(), sniffed)
                         }
                         declared.startsWith("image/") -> throw IllegalArgumentException("«$name» не схоже на зображення підтримуваного формату (PNG, JPEG, WebP, HEIC, GIF)")
@@ -459,7 +460,7 @@ constructor(
                                 parentFile!!.mkdirs()
                                 writeBytes(bytes)
                             }
-                            dao.save(LibraryItem(path = original.absolutePath, mime = declared, kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, displayName = name, size = bytes.size.toLong(), conversationId = session.current.value))
+                            dao.save(LibraryItem(path = original.absolutePath, mime = declared, kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, displayName = name, size = bytes.size.toLong(), conversationId = conversation.id))
                             Attachment(name, "text/plain|${file.absolutePath}", bytes.size.toLong(), declared)
                         }
                     }

@@ -154,6 +154,37 @@ class BackupTest {
     }
 
     @Test
+    fun backupContainsOnlyMediaReferencedByExportedRows() = runBlocking {
+        val normal = Conversation(title = "Normal")
+        val temporary = Conversation(title = "Private", incognito = true)
+        dao.save(normal)
+        dao.save(temporary)
+        fun media(name: String) = File(context.filesDir, "media/$name").apply { parentFile!!.mkdirs(); writeText(name) }
+        val normalFile = media("normal-${System.nanoTime()}.txt")
+        val normalDraft = media("normal-draft-${System.nanoTime()}.txt")
+        val privateFile = media("private-${System.nanoTime()}.txt")
+        val privateDraft = media("private-draft-${System.nanoTime()}.txt")
+        val orphan = media("orphan-${System.nanoTime()}.txt")
+        fun draft(file: File) = JSONArray().put(JSONObject().put("name", file.name).put("value", "text/plain|${file.path}")).toString()
+        dao.draftAttachments(normal.id, draft(normalDraft))
+        dao.draftAttachments(temporary.id, draft(privateDraft))
+        dao.save(LibraryItem(path = normalFile.path, mime = "text/plain", kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, conversationId = normal.id))
+        dao.save(LibraryItem(path = privateFile.path, mime = "text/plain", kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, conversationId = temporary.id))
+        val archive = File(context.cacheDir, "private-media.zip")
+        backup.export(Uri.fromFile(archive))
+        ZipFile(archive).use { zip ->
+            val names = zip.entries().toList().map { it.name }
+            assertTrue(names.contains("media/${normalFile.name}"))
+            assertTrue(names.contains("media/${normalDraft.name}"))
+            assertFalse(names.contains("media/${privateFile.name}"))
+            assertFalse(names.contains("media/${privateDraft.name}"))
+            assertFalse(names.contains("media/${orphan.name}"))
+            val data = JSONObject(zip.getInputStream(zip.getEntry("data.json")).bufferedReader().readText())
+            assertEquals(1, data.getJSONArray("LibraryItem").length())
+        }
+    }
+
+    @Test
     fun legacySchema4BackupIsConvertedToTypedConversations() = runBlocking {
         val data =
             JSONObject()

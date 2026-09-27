@@ -7,6 +7,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.domain.IncognitoChats
 import dev.flak.ai.ui.library.LibraryEntry
 import dev.flak.ai.ui.library.LibraryFilter
 import dev.flak.ai.ui.library.LibrarySort
@@ -46,6 +47,7 @@ class LibraryTest {
 
     @Inject lateinit var dao: LumaDao
     @Inject lateinit var session: Session
+    @Inject lateinit var incognito: IncognitoChats
 
     private lateinit var vm: LibraryViewModel
     private lateinit var dir: File
@@ -55,7 +57,7 @@ class LibraryTest {
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
         hilt.inject()
-        vm = LibraryViewModel(dao, Notices(), session)
+        vm = LibraryViewModel(ApplicationProvider.getApplicationContext(), dao, Notices(), session)
         dir = File.createTempFile("lib", "").apply {
             delete()
             mkdirs()
@@ -178,6 +180,55 @@ class LibraryTest {
             val fresh = dao.conversation(c.id)!!
             val attachments = org.json.JSONArray(fresh.draftAttachments)
             assertEquals(1, attachments.length())
-            assertTrue(attachments.getJSONObject(0).getString("value").endsWith(f.absolutePath))
+            val copied = File(attachments.getJSONObject(0).getString("value").substringAfter('|'))
+            assertNotEquals(f.absolutePath, copied.absolutePath)
+            assertArrayEquals(f.readBytes(), copied.readBytes())
         }
+
+    @Test
+    fun temporaryChatLibraryFilesStayPrivateAndArePurgedWithoutDeletingTheSource() = runBlocking {
+        val normal = Conversation(title = "Normal")
+        val temporary = Conversation(title = "Private", incognito = true)
+        dao.save(normal)
+        dao.save(temporary)
+        val source = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/shared-${System.nanoTime()}.png").apply {
+            parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3))
+        }
+        dao.save(LibraryItem(id = "normal-file", path = source.absolutePath, mime = "image/png", kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED, conversationId = normal.id))
+        val privateOriginal = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/private-original.pdf").apply {
+            parentFile!!.mkdirs(); writeText("private original")
+        }
+        dao.save(LibraryItem(id = "private-file", path = privateOriginal.absolutePath, mime = "application/pdf", kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, conversationId = temporary.id))
+        assertEquals(listOf("normal-file"), vm.entries.first { it.isNotEmpty() }.map { it.id })
+
+        session.opened(temporary)
+        vm.attachToChat(LibraryEntry.of(dao.libraryItems().first().single())).join()
+        val reused = org.json.JSONArray(dao.conversation(temporary.id)!!.draftAttachments).getJSONObject(0).getString("value").substringAfter('|')
+        assertNotEquals(source.absolutePath, reused)
+        assertTrue(File(reused).exists())
+        incognito.purge(temporary.id)
+        assertTrue(source.exists())
+        assertFalse(File(reused).exists())
+        assertFalse(privateOriginal.exists())
+        assertTrue(dao.libraryItemsForConversation(temporary.id).isEmpty())
+    }
+
+    @Test
+    fun reusingDocumentExtractsTextIntoADraftFile() = runBlocking {
+        val chat = Conversation(title = "Documents")
+        dao.save(chat)
+        session.open(chat.id)
+        val source = File(dir, "notes.docx")
+        java.util.zip.ZipOutputStream(source.outputStream()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("word/document.xml"))
+            zip.write("<document><p>Readable document</p></document>".toByteArray())
+            zip.closeEntry()
+        }
+        dao.save(LibraryItem(id = "notes", path = source.absolutePath, mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document", kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, displayName = "notes.docx", conversationId = chat.id))
+        vm.attachToChat(LibraryEntry.of(dao.libraryItems().first().single())).join()
+        val value = org.json.JSONArray(dao.conversation(chat.id)!!.draftAttachments).getJSONObject(0).getString("value")
+        assertTrue(value.startsWith("text/plain|"))
+        assertNotEquals(source.absolutePath, value.substringAfter('|'))
+        assertTrue(File(value.substringAfter('|')).readText().contains("Readable document"))
+    }
 }

@@ -34,16 +34,6 @@ constructor(
             val db = database.openHelper.readableDatabase
             // Temporary (incognito) chats and everything they produced are never backed up.
             val temporary = db.query("SELECT id FROM Conversation WHERE incognito = 1").use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-            val skippedFiles = mutableSetOf<String>()
-            if (temporary.isNotEmpty()) {
-                val marks = temporary.joinToString(",") { "?" }
-                db.query("SELECT images, meta FROM Message WHERE conversationId IN ($marks)", temporary.toTypedArray()).use { c ->
-                    while (c.moveToNext()) {
-                        runCatching { JSONArray(c.getString(0)).let { a -> (0 until a.length()).forEach { i -> skippedFiles += java.io.File(a.getString(i).substringAfter('|')).name } } }
-                        runCatching { JSONObject(c.getString(1)).optJSONArray("files")?.let { a -> (0 until a.length()).forEach { i -> skippedFiles += java.io.File(a.getJSONObject(i).optString("path")).name } } }
-                    }
-                }
-            }
             fun filter(table: String): String {
                 if (temporary.isEmpty()) return ""
                 val list = temporary.joinToString(",") { "'" + it.replace("'", "''") + "'" }
@@ -78,6 +68,38 @@ constructor(
                 }
             }
             bundle.put("settings", JSONObject(preferences.values.first().filterKeys { key -> temporary.none { key.endsWith(it) } }))
+            // Include only files referenced by exported rows. A sweep of files/media also picks up
+            // unsent temporary drafts, original documents and files left by interrupted imports.
+            val mediaDir = File(context.filesDir, "media").canonicalFile
+            val allowedFiles = mutableSetOf<String>()
+            fun allow(path: String) {
+                val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return
+                if (file.parentFile == mediaDir && file.isFile) allowedFiles += file.name
+            }
+            fun allowAttachment(value: String) {
+                if (!value.startsWith("data:") && value.contains('|')) allow(value.substringAfter('|'))
+            }
+            fun rows(table: String) = bundle.optJSONArray(table) ?: JSONArray()
+            fun each(table: String, visit: (JSONObject) -> Unit) {
+                val records = rows(table)
+                for (i in 0 until records.length()) visit(records.getJSONObject(i))
+            }
+            listOf("GeneratedImage", "LibraryItem", "CharacterReference", "AgentReference").forEach { table ->
+                each(table) { allow(it.optString("path")) }
+            }
+            each("Project") { allow(it.optString("icon")) }
+            listOf("Agent", "Character").forEach { table -> each(table) { allow(it.optString("avatar")) } }
+            each("Conversation") { row ->
+                val drafts = runCatching { JSONArray(row.optString("draftAttachments", "[]")) }.getOrNull() ?: JSONArray()
+                for (i in 0 until drafts.length()) drafts.optJSONObject(i)?.let { allowAttachment(it.optString("value")) }
+            }
+            each("Message") { row ->
+                val images = runCatching { JSONArray(row.optString("images", "[]")) }.getOrNull() ?: JSONArray()
+                for (i in 0 until images.length()) allowAttachment(images.optString(i))
+                val files = runCatching { JSONObject(row.optString("meta", "{}")).optJSONArray("files") }.getOrNull()
+                if (files != null) for (i in 0 until files.length()) files.optJSONObject(i)?.let { allow(it.optString("path")) }
+            }
+            each("VisualState") { allowAttachment(it.optString("activeImage")) }
             val stream =
                 context.contentResolver.openOutputStream(uri)
                     ?: error("Cannot open backup destination")
@@ -87,7 +109,7 @@ constructor(
                 zip.closeEntry()
                 File(context.filesDir, "media")
                     .listFiles()
-                    ?.filter { it.isFile && it.name !in skippedFiles }
+                    ?.filter { it.isFile && it.name in allowedFiles }
                     ?.forEach { file ->
                         zip.putNextEntry(ZipEntry("media/${file.name}"))
                         file.inputStream().use { it.copyTo(zip) }

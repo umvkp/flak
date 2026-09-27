@@ -515,7 +515,14 @@ interface LumaDao {
 
     @Insert suspend fun save(value: LibraryItem)
 
-    @Query("SELECT * FROM LibraryItem ORDER BY created DESC") fun libraryItems(): Flow<List<LibraryItem>>
+    @Query("SELECT * FROM LibraryItem WHERE conversationId IS NULL OR conversationId NOT IN (SELECT id FROM Conversation WHERE incognito = 1) ORDER BY created DESC")
+    fun libraryItems(): Flow<List<LibraryItem>>
+
+    @Query("SELECT * FROM LibraryItem WHERE conversationId = :conversationId")
+    suspend fun libraryItemsForConversation(conversationId: String): List<LibraryItem>
+
+    @Query("DELETE FROM LibraryItem WHERE conversationId = :conversationId")
+    suspend fun deleteLibraryItemsForConversation(conversationId: String)
 
     @Delete suspend fun delete(value: LibraryItem)
 

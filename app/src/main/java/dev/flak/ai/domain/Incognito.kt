@@ -7,6 +7,7 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,11 +36,13 @@ constructor(
         cancel(c.id)
         withContext(Dispatchers.IO) {
             val history = dao.history(c.id)
-            val files = (history.flatMap { filesOf(it) } + attachmentPaths(c.draftAttachments)).distinct()
+            val libraryItems = dao.libraryItemsForConversation(c.id)
+            val files = (history.flatMap { filesOf(it) } + attachmentPaths(c.draftAttachments) + libraryItems.map { it.path }).distinct()
             // Never delete a character's own reference file, even if the chat pointed at it.
-            val protectedPaths = characters.allReferencePaths().toSet()
+            val protectedPaths = characters.allReferencePaths().toSet() + dao.libraryItems().first().map { it.path }
             val owned = files.filter { it !in protectedPaths && isAppMedia(it) }
             if (owned.isNotEmpty()) dao.deleteImagesAt(owned)
+            dao.deleteLibraryItemsForConversation(c.id)
             dao.deleteUsageFor(c.id)
             dao.deleteResearchFor(c.id)
             characters.deletePhotosFor(c.id)
@@ -73,5 +76,5 @@ constructor(
     private fun attachmentPaths(json: String): List<String> =
         runCatching { JSONArray(json).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("value")?.substringAfter('|')?.takeIf(String::isNotBlank) } } }.getOrDefault(emptyList())
 
-    private fun isAppMedia(path: String) = runCatching { File(path).canonicalPath.startsWith(File(context.filesDir, "media").canonicalPath) }.getOrDefault(false)
+    private fun isAppMedia(path: String) = runCatching { File(path).canonicalFile.parentFile == File(context.filesDir, "media").canonicalFile }.getOrDefault(false)
 }

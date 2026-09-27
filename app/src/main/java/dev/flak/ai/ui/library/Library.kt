@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.library
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -45,7 +46,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.*
+import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
+import dev.flak.ai.domain.OfficeDocumentParser
+import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.components.ConfirmDialog
 import dev.flak.ai.ui.components.EmptyState
 import dev.flak.ai.ui.components.ScreenTopBar
@@ -115,7 +120,7 @@ private fun LibraryEntry.matches(filter: LibraryFilter) =
 @HiltViewModel
 class LibraryViewModel
 @Inject
-constructor(private val dao: LumaDao, private val notices: Notices, private val session: Session) : ViewModel() {
+constructor(@ApplicationContext private val context: Context, private val dao: LumaDao, private val notices: Notices, private val session: Session) : ViewModel() {
     private val raw =
         combine(dao.images(), dao.libraryItems()) { generated, imported -> generated.map(LibraryEntry::of) + imported.map(LibraryEntry::of) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -161,10 +166,31 @@ constructor(private val dao: LumaDao, private val notices: Notices, private val 
      * can be reused/attached again without leaving the app's one attachment contract. */
     fun attachToChat(entry: LibraryEntry) =
         viewModelScope.launch {
-            val id = session.current.value ?: Conversation().also { dao.save(it); session.open(it.id) }.id
+            val id = session.current.value ?: Conversation(incognito = session.pending.value.incognito).also { dao.save(it); session.opened(it) }.id
             val c = dao.conversation(id) ?: return@launch
+            val value = try {
+                withContext(Dispatchers.IO) {
+                    val source = File(entry.path)
+                    require(source.isFile) { "Файл більше не доступний" }
+                    val media = File(context.filesDir, "media").apply { mkdirs() }
+                    if (entry.kind == LibraryKind.FILE) {
+                        val name = entry.displayName.ifBlank { source.name }
+                        val text = OfficeDocumentParser(context).parse(name, source.inputStream().use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) })
+                        val target = File(media, "${uid()}.txt")
+                        target.writeText(text)
+                        "text/plain|${target.absolutePath}"
+                    } else {
+                        val target = File(media, "${uid()}-${source.name.takeLast(40)}")
+                        source.copyTo(target)
+                        "${entry.mime}|${target.absolutePath}"
+                    }
+                }
+            } catch (e: Exception) {
+                notices.post(e.message ?: "Не вдалося додати файл")
+                return@launch
+            }
             val arr = JSONArray(c.draftAttachments)
-            arr.put(JSONObject().put("name", File(entry.path).name).put("value", "${entry.mime}|${entry.path}"))
+            arr.put(JSONObject().put("name", entry.displayName.ifBlank { File(entry.path).name }).put("value", value))
             dao.draftAttachments(id, arr.toString())
             notices.post("Додано до чернетки чату")
         }
@@ -227,7 +253,11 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
                                 entry,
                                 selecting,
                                 entry.id in selection,
-                                onClick = { if (selecting) vm.toggle(entry.id) else openImage(entry.path) },
+                                onClick = {
+                                    if (selecting) vm.toggle(entry.id)
+                                    else if (entry.kind == LibraryKind.FILE) scope.launch { shareFile(context, File(entry.path), entry.mime) }
+                                    else openImage(entry.path)
+                                },
                                 onLongClick = { vm.toggle(entry.id) },
                                 onDetails = { details = entry },
                             )
