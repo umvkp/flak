@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -357,13 +358,13 @@ fun AssistantMessage(
     }
     Column(modifier.fillMaxWidth().entrance(message.created).testTag("assistant-message").semantics(mergeDescendants = false) {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            FlakMark(size = 26.dp, active = active)
+            FlakMark(size = 26.dp)
             Spacer(Modifier.width(10.dp))
             when (status) {
-                GenerationState.Connecting -> ShimmerText(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.PREPARING.label } else message.diagnostics.ifBlank { "Підключення…" })
-                GenerationState.Preparing -> ShimmerText(message.diagnostics.ifBlank { "Готую контекст…" })
-                GenerationState.Thinking -> ShimmerText("Міркую…")
-                GenerationState.ToolCall -> ShimmerText(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.GENERATING.label } else "Працюю з інструментами…")
+                GenerationState.Connecting -> Text(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.CONNECTING.label } else message.diagnostics.ifBlank { "Підключення…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                GenerationState.Preparing -> Text(message.diagnostics.ifBlank { "Готую контекст…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                GenerationState.Thinking -> Text("Міркую…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                GenerationState.ToolCall -> Text(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.GENERATING.label } else "Працюю з інструментами…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 else ->
                     // Display name from the catalog (the exact id otherwise), up to two lines; a tap
                     // shows the full identity (provider, name, exact id) with a copy action.
@@ -432,9 +433,9 @@ fun AssistantMessage(
                             Column {
                                 GenerationCanvas(
                                     when {
-                                        message.diagnostics.isNotBlank() -> GenerationPhase.WAITING_NETWORK
+                                        status == GenerationState.Connecting -> GenerationPhase.CONNECTING
                                         status == GenerationState.ToolCall -> GenerationPhase.GENERATING
-                                        else -> GenerationPhase.PREPARING
+                                        else -> GenerationPhase.START
                                     },
                                     side,
                                     settling = settling,
@@ -443,7 +444,34 @@ fun AssistantMessage(
                                 if (caption.isNotBlank()) Text(caption, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                    is ImageArea.Result -> Box(Modifier.padding(top = 10.dp)) { GeneratedGrid(target.images, onOpenImage) }
+                    is ImageArea.Result -> {
+                        var loaded by remember(target.images) { mutableStateOf(false) }
+                        var ready by remember(target.images) { mutableStateOf(false) }
+                        LaunchedEffect(loaded, motion.reduced) {
+                            if (loaded) {
+                                if (!motion.reduced) kotlinx.coroutines.delay(350)
+                                ready = true
+                            }
+                        }
+                        val imageBlur by animateDpAsState(
+                            if (ready || motion.reduced) 0.dp else 22.dp,
+                            animationSpec = motion.quick(650),
+                            label = "result-focus",
+                        )
+                        val canvasAlpha by animateFloatAsState(
+                            if (loaded) 0f else 1f,
+                            animationSpec = motion.quick(350),
+                            label = "canvas-reveal",
+                        )
+                        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                            val side = rememberImagePanelSide(maxWidth)
+                            Box(Modifier.size(side)) {
+                                GeneratedGrid(target.images, onOpenImage, imageBlur) { loaded = true }
+                                if (canvasAlpha > 0f)
+                                    GenerationCanvas(GenerationPhase.FINISHING, side, Modifier.graphicsLayer { alpha = canvasAlpha }, settling = true)
+                            }
+                        }
+                    }
                     ImageArea.None -> Spacer(Modifier.height(0.dp))
                 }
             }
@@ -486,19 +514,15 @@ fun AssistantMessage(
                 TextButton(onContinue) { Text("Продовжити") }
             }
         }
-        if (meta.citations.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            SourcesRow(meta.citations) { sources = true }
-        }
-        // Actions belong to this message: a fixed 40 dp row under the content (reserved while the
+        // Actions belong to this message: a fixed compact row under the content (reserved while the
         // answer is being generated, so nothing below shifts when the icons appear). Quick row
-        // (section 43): Copy, 👍, 👎, Share, More — everything else lives in the overflow menu so
-        // this row never crowds or grows as more actions are added.
+        // follows the supplied reference: Copy, Speak, Share, More, Sources. Feedback and
+        // secondary actions stay reachable in the overflow menu.
         if (shown.isNotBlank() || images.isNotEmpty() || active)
-            Row(Modifier.height(40.dp).offset(x = (-10).dp).graphicsLayer { alpha = if (active) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.height(36.dp).graphicsLayer { alpha = if (active) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
                 @Composable
                 fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
-                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(40.dp)) { Icon(icon, label, Modifier.size(18.dp), tint = tint) }
+                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = tint) }
                 // A pure photo message (no visible text) has nothing to copy, no branch target of its
                 // own, and nothing to read aloud — those belong to the text turn, not the image it made.
                 val imageOnly = shown.isBlank() && images.isNotEmpty()
@@ -507,33 +531,33 @@ fun AssistantMessage(
                 val reading = LocalReadingMessageId.current == message.id
                 var menu by remember { mutableStateOf(false) }
                 if (!imageOnly) Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
-                if (feedbackAction != null) {
-                    Action(if (message.feedback == "up") Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Гарна відповідь", tint = if (message.feedback == "up") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) {
-                        feedbackAction(message, "up")
-                    }
-                    Action(if (message.feedback == "down") Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Погана відповідь", tint = if (message.feedback == "down") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) {
-                        feedbackAction(message, "down")
-                    }
-                }
+                if (!imageOnly && readAloud != null) Action(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
                 Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
                 Box {
                     Action(Icons.Outlined.MoreVert, "Більше дій") { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         if (item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
+                        if (feedbackAction != null) {
+                            DropdownMenuItem({ Text("Гарна відповідь") }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
+                            DropdownMenuItem({ Text("Погана відповідь") }, { menu = false; feedbackAction(message, "down") }, leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) })
+                        }
                         if (!imageOnly) DropdownMenuItem({ Text("Гілка з цієї відповіді") }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
                         LocalRememberMessage.current?.let { remember ->
                             DropdownMenuItem({ Text("Запам’ятати") }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
                         }
-                        if (!imageOnly && readAloud != null)
-                            DropdownMenuItem(
-                                { Text(if (reading) "Зупинити читання" else "Читати вголос") },
-                                { menu = false; readAloud(message, shown) },
-                                leadingIcon = { Icon(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, null) },
-                            )
                         DropdownMenuItem({ Text("Деталі відповіді") }, { menu = false; info = true }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
                         DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                     }
                 }
+                if (meta.citations.isNotEmpty())
+                    Row(
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Джерела") { sources = true }.padding(horizontal = 5.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(dev.flak.ai.ui.components.ReferenceGlyphs.sources, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Джерела", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }
             }
         else if (inspection != null && !active) Row(Modifier.offset(x = (-10).dp)) { PromptDisclosure(promptOpen) { promptOpen = !promptOpen } }
@@ -563,7 +587,7 @@ private sealed interface ImageArea {
 }
 
 @Composable
-fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit) {
+fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: androidx.compose.ui.unit.Dp = 0.dp, onFirstLoaded: () -> Unit = {}) {
     val single = images.size == 1
     val save = LocalSaveImage.current
     val useAsReference = LocalUseAsReference.current
@@ -571,26 +595,21 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val side = rememberImagePanelSide(maxWidth)
-    // Wide enough that ordinary aspect ratios (down to ~9:19, the tallest realistic generated
-    // image) never force width below `side` — the loading canvas's own width — so the
-    // generating -> result transition never jumps sideways. Only pathological ratios past that
-    // still fall back to the flatter 0.55 cap.
-    val maxHeight = kotlin.math.max(LocalConfiguration.current.screenHeightDp * 0.55f, side.value / 0.42f).dp
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        images.forEach { value ->
+    // The picture is fitted inside the exact canvas bounds; its aspect ratio never changes the
+    // message height at reveal time. Opening it still shows the full original resolution.
+    Row(Modifier.size(side).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        images.forEachIndexed { index, value ->
             var menu by remember { mutableStateOf(false) }
             val path = value.substringAfter('|')
-            // The box has the image's own aspect ratio (read from the file header), so nothing is
-            // cropped and the box does not change when the pixels arrive.
-            val ratio = remember(path) { ImageBounds.ratio(path) }
-            val (w, h) = if (single) fitBox(ratio, side, maxHeight) else fitBox(ratio, side * 0.62f, 200.dp)
+            val w = if (single) side else side * 0.72f
             Box {
                 AsyncImage(
                     File(path),
                     "Згенероване зображення",
-                    Modifier.size(w, h)
+                    Modifier.size(w, side)
                         .clip(RoundedCornerShape(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .blur(imageBlur)
                         .combinedClickable(
                             onClickLabel = "Відкрити зображення",
                             onLongClickLabel = "Дії із зображенням",
@@ -600,6 +619,7 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit) {
                             },
                         ) { onOpen(value) },
                     contentScale = ContentScale.Fit,
+                    onSuccess = { if (index == 0) onFirstLoaded() },
                 )
                 DropdownMenu(menu, { menu = false }) {
                     if (save != null) DropdownMenuItem({ Text("Зберегти в галерею") }, { menu = false; save(value) }, leadingIcon = { Icon(Icons.Outlined.Download, null) })

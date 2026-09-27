@@ -55,6 +55,7 @@ import dev.flak.ai.ui.components.ConfirmDialog
 import dev.flak.ai.ui.components.EmptyState
 import dev.flak.ai.ui.components.ScreenTopBar
 import dev.flak.ai.ui.components.shareFile
+import dev.flak.ai.ui.components.tabSwipe
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,7 +93,7 @@ data class LibraryEntry(
     val displayName: String,
     val size: Long,
     val created: Long,
-    /** Only ever set for an [LibrarySource.IMPORTED] entry — [GeneratedImage] does not track it yet. */
+    /** Source chat when this item was imported or successfully generated there. */
     val conversationId: String? = null,
     /** The model that made it, for a [LibrarySource.GENERATED] entry's own details view. */
     val model: String = "",
@@ -120,9 +121,17 @@ private fun LibraryEntry.matches(filter: LibraryFilter) =
 @HiltViewModel
 class LibraryViewModel
 @Inject
-constructor(@ApplicationContext private val context: Context, private val dao: LumaDao, private val notices: Notices, private val session: Session) : ViewModel() {
+constructor(@ApplicationContext private val context: Context, private val dao: LumaDao, private val visual: VisualDao, private val notices: Notices, private val session: Session) : ViewModel() {
     private val raw =
-        combine(dao.images(), dao.libraryItems()) { generated, imported -> generated.map(LibraryEntry::of) + imported.map(LibraryEntry::of) }
+        combine(dao.images(), dao.libraryItems(), visual.deliveredSnapshots()) { generated, imported, snapshots ->
+            val owners = buildMap {
+                snapshots.forEach { snapshot ->
+                    val ids = runCatching { JSONArray(snapshot.images) }.getOrDefault(JSONArray())
+                    repeat(ids.length()) { index -> putIfAbsent(ids.optString(index), snapshot.conversationId) }
+                }
+            }
+            generated.map { LibraryEntry.of(it).copy(conversationId = owners[it.id]) } + imported.map(LibraryEntry::of)
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filter = MutableStateFlow(LibraryFilter.ALL)
@@ -231,7 +240,9 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LibraryFilter.entries.forEach { f -> FilterChip(filter == f, { vm.setFilter(f) }, label = { Text(f.label) }) }
             }
-            Box(Modifier.weight(1f)) {
+            // Swipe is on the content only; the horizontally scrollable filter chips and the
+            // full-screen media viewer keep ownership of their own horizontal gestures.
+            Box(Modifier.weight(1f).tabSwipe(filter.ordinal, LibraryFilter.entries.size) { vm.setFilter(LibraryFilter.entries[it]) }) {
                 if (shown.isEmpty()) EmptyState("Бібліотека порожня", emptyHint(filter), Modifier.align(Alignment.Center))
                 else if (filter == LibraryFilter.FILES)
                     LazyColumn {

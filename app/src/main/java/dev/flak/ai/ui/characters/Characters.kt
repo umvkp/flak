@@ -281,21 +281,21 @@ constructor(
         viewModelScope.launch { photos.value = characters.recentPhotos(id, 30) }
     }
 
-    fun save(edited: Character, done: () -> Unit = {}) =
+    fun save(edited: Character, done: (Character) -> Unit = {}) =
         viewModelScope.launch {
             val old = characters.character(id) ?: return@launch
             val instructionsChanged = old.instructions != edited.instructions || old.instructionSections != edited.instructionSections || old.instructionMode != edited.instructionMode
             val now = System.currentTimeMillis()
-            characters.save(
+            val persisted =
                 edited.copy(
                     name = edited.name.trim().ifBlank { old.name },
                     instructionVersion = if (instructionsChanged) old.instructionVersion + 1 else old.instructionVersion,
                     instructionsUpdated = if (instructionsChanged) now else old.instructionsUpdated,
                     updated = now,
                 )
-            )
+            characters.save(persisted)
             notices.post(if (instructionsChanged) "Збережено · інструкції v${old.instructionVersion + 1} діють з наступної відповіді" else "Збережено")
-            done()
+            done(persisted)
         }
 
     fun addMemory(content: String, type: String, certainty: String) =
@@ -431,6 +431,8 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     // `Character` has no SavedStateHandle-compatible Saver today) — out of scope here per "no
     // elaborate new persistence subsystem for this task alone"; flagged so it is not claimed fixed.
     var edit by remember(c0.id) { mutableStateOf(c0) }
+    var savedBaseline by remember(c0.id) { mutableStateOf(c0) }
+    LaunchedEffect(c0) { if (c0.updated >= savedBaseline.updated) savedBaseline = c0 }
     // Swipeable tabs, same pattern as the project detail screen (ProjectDetailRoute): the pager is
     // the single source of truth for which tab is active, so tapping a tab and swiping the content
     // both move it and stay in sync; edited fields live in `edit` above the pager, so a swipe never
@@ -440,7 +442,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    val dirty = edit.copy(updated = c0.updated) != c0
+    val dirty = edit.copy(updated = savedBaseline.updated) != savedBaseline
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
     // Unsaved edits must never disappear silently: system/gesture back and the top-bar back arrow
     // both ask first when there is something Save would still apply.
@@ -454,7 +456,13 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                 ScreenTopBar(edit.name.ifBlank { "Персонаж" }, requestBack, subtitle = "Персонаж · інструкції v${c0.instructionVersion}", actions = {
                     TextButton({
                         dismissKeyboard()
-                        vm.save(edit)
+                        val submitted = edit
+                        vm.save(submitted) { saved ->
+                            savedBaseline = saved
+                            // A save that finishes after another edit must not erase that newer
+                            // draft. Otherwise adopt the exact normalized row just persisted.
+                            if (edit == submitted) edit = saved
+                        }
                     }, enabled = dirty) { Text("Зберегти") }
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }

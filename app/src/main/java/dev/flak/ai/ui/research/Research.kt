@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -487,7 +489,8 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
     val r = research ?: return
     val sources by remember(id) { vm.sources(id) }.collectAsStateWithLifecycle(emptyList())
     val layout = LocalWindowLayout.current
-    var pane by rememberSaveable { mutableStateOf(Pane.REPORT) }
+    val pager = rememberPagerState(pageCount = { Pane.entries.size })
+    val tabScope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var addingSource by remember { mutableStateOf(false) }
@@ -515,7 +518,7 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
                     }
                 })
                 if (!layout.twoPane && (status == ResearchStatus.COMPLETED || r.report.isNotBlank() || sources.isNotEmpty()))
-                    PrimaryTabRow(pane.ordinal) { Pane.entries.forEach { p -> Tab(pane == p, { pane = p }, text = { Text(p.label) }) } }
+                    PrimaryTabRow(pager.currentPage) { Pane.entries.forEachIndexed { index, p -> Tab(pager.currentPage == index, { tabScope.launch { pager.animateScrollToPage(index) } }, text = { Text(p.label) }) } }
             }
         }
     ) { padding ->
@@ -537,8 +540,8 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
                 Box(Modifier.width(ContentWidth.ListPane)) { SourcesPane(r, sources, vm, legacy) { citation = it } }
             }
         } else
-            Box(Modifier.padding(padding)) {
-                when (pane) {
+            HorizontalPager(pager, Modifier.padding(padding).fillMaxSize()) { page ->
+                when (Pane.entries[page]) {
                     Pane.REPORT -> ReportPane(r, sources, vm, legacy) { citation = it }
                     Pane.SOURCES -> SourcesPane(r, sources, vm, legacy) { citation = it }
                     Pane.PROCESS -> ProcessPane(r, vm)

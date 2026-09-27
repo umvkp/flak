@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,6 +82,7 @@ constructor(
     private val appInfo: dev.flak.ai.domain.AppInfo,
     private val incognitoChats: dev.flak.ai.domain.IncognitoChats,
     private val updates: dev.flak.ai.domain.UpdateChecker,
+    private val visibility: dev.flak.ai.domain.background.AppVisibility,
 ) : ViewModel() {
     val confirmation = gate.pending
 
@@ -153,6 +155,8 @@ constructor(
     val chatRequest = session.chatRequest
 
     fun consumeChatRequest() = session.consumeChatRequest()
+
+    fun visibleChat(id: String?) = visibility.showingChat(id)
 
     /** ownerId → avatar glyph for agent/character chats in the drawer. */
     val ownerGlyphs =
@@ -291,6 +295,10 @@ private fun Shell(shell: ShellViewModel) {
     }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: Routes.CHAT
+    val visibleConversation by shell.current.collectAsStateWithLifecycle()
+    LaunchedEffect(route, visibleConversation) {
+        shell.visibleChat(visibleConversation.takeIf { route == Routes.CHAT })
+    }
     fun go(target: String) {
         scope.launch { drawer.close() }
         if (target == Routes.CHAT) nav.popBackStack(Routes.CHAT, inclusive = false)
@@ -563,22 +571,25 @@ private fun DrawerContent(
     val chats by shell.conversations.collectAsStateWithLifecycle()
     val projects by shell.projects.collectAsStateWithLifecycle()
     val current by shell.current.collectAsStateWithLifecycle()
-    val owners by shell.ownerGlyphs.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
+    var moreExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(route) {
+        if (route.startsWith("research") || route.startsWith("image") || route == "library") moreExpanded = true
+    }
     DrawerSheet {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             item {
-                Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FlakMark(size = 30.dp)
+                Row(Modifier.padding(start = 8.dp, top = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlakMark(size = 28.dp)
                     Spacer(Modifier.width(10.dp))
                     Text("FlaK", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     IconButton({ onNavigate("search") }) { Icon(Icons.Default.Search, "Пошук") }
                 }
             }
             item {
-                Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(onClick = onNewChat, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.EditNote, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                             Spacer(Modifier.width(10.dp))
                             Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -591,19 +602,24 @@ private fun DrawerContent(
             item { NavRow(Icons.Outlined.Folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
             item { NavRow(Icons.Outlined.SmartToy, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
             item { NavRow(Icons.Outlined.Face, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
-            item { NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") } }
-            item { NavRow(Icons.Outlined.PhotoLibrary, "Зображення", route.startsWith("image")) { onNavigate("images") } }
-            item { NavRow(Icons.Outlined.PermMedia, "Бібліотека", route == "library") { onNavigate("library") } }
-            if (projects.isNotEmpty()) {
-                item { DrawerLabel("Проєкти") }
-                items(projects.take(5), key = { "p:" + it.id }) { p ->
-                    NavigationDrawerItem(
-                        { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        route == "project/{id}" && false,
-                        { onNavigate("project/${p.id}") },
-                        icon = { ProjectGlyph(p) },
-                        modifier = Modifier.height(44.dp),
-                    )
+            item(key = "secondary-navigation") {
+                Column(Modifier.animateContentSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().height(34.dp).testTag("drawer-more").combinedClickable(onClick = { moreExpanded = !moreExpanded }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.width(12.dp))
+                        Icon(if (moreExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Інше", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    AnimatedVisibility(moreExpanded) {
+                        Column {
+                            NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") }
+                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.images, "Зображення", route.startsWith("image")) { onNavigate("images") }
+                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
+                        }
+                    }
                 }
             }
             // Temporary chats never appear in history.
@@ -627,10 +643,10 @@ private fun DrawerContent(
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     Surface(
-                        shape = CircleShape,
-                        color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
                         modifier =
-                            Modifier.fillMaxWidth().height(44.dp).testTag("drawer-chat").combinedClickable(
+                            Modifier.fillMaxWidth().height(40.dp).testTag("drawer-chat").combinedClickable(
                                 onClick = { onOpenChat(c) },
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -639,14 +655,18 @@ private fun DrawerContent(
                                 onLongClickLabel = "Дії з чатом",
                             ),
                     ) {
-                        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (c.pinned) {
-                                Icon(Icons.Filled.PushPin, "Закріплено", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(8.dp))
+                        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val chatIcon = when (c.kind) {
+                                ConversationType.AGENT -> Icons.Outlined.SmartToy
+                                ConversationType.CHARACTER -> Icons.Outlined.Face
+                                ConversationType.PROJECT -> Icons.Outlined.Folder
+                                else -> Icons.Outlined.ChatBubbleOutline
                             }
-                            owners[c.ownerId]?.takeIf { c.kind == ConversationType.AGENT || c.kind == ConversationType.CHARACTER }?.let { glyph ->
-                                Text(glyph, style = MaterialTheme.typography.labelLarge)
-                                Spacer(Modifier.width(8.dp))
+                            Icon(chatIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(10.dp))
+                            if (c.pinned) {
+                                Icon(Icons.Outlined.PushPin, "Закріплено", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(6.dp))
                             }
                             Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                         }
@@ -659,6 +679,12 @@ private fun DrawerContent(
                     }
                 }
             }
+            }
+            if (projects.isNotEmpty()) {
+                item { DrawerLabel("Проєкти · швидкий доступ") }
+                items(projects.take(3), key = { "p:" + it.id }) { p ->
+                    NavRow(Icons.Outlined.Folder, p.name, route == "project/${p.id}") { onNavigate("project/${p.id}") }
+                }
             }
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -703,17 +729,16 @@ fun ProjectGlyph(p: Project, size: androidx.compose.ui.unit.Dp = 22.dp) {
 
 @Composable
 private fun DrawerLabel(text: String) {
-    Text(text, Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    NavigationDrawerItem(
-        { Text(label) },
-        selected,
-        onClick,
-        modifier = modifier.height(48.dp),
-        icon = { Icon(icon, null) },
-        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
-    )
+    Surface(onClick = onClick, modifier = modifier.height(42.dp), shape = RoundedCornerShape(12.dp), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }

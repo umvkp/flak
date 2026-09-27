@@ -22,9 +22,11 @@ import kotlin.math.min
 
 /** Real phases only (no invented percentages): what the request is actually doing. */
 enum class GenerationPhase(val label: String) {
-    PREPARING("Готую запит…"),
+    START("Готую запит…"),
+    CONNECTING("Підключення…"),
     GENERATING("Генерую зображення…"),
-    WAITING_NETWORK("Очікую з’єднання…"),
+    FINISHING("Завершую…"),
+    READY("Готово"),
 }
 
 /**
@@ -49,13 +51,27 @@ private val forms = arrayOf(
     floatArrayOf(0.14f, 0.86f, 0.09f, 0.06f, 0.07f, 0.21f, 5.1f),
 )
 
-/** A fixed-size quiet surface with slow diagonal drift. No rings, centre flare or opacity pulse. */
+/** A fixed-size quiet surface with independent organic drift. No rings or shared centre. */
 @Composable
 fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modifier, settling: Boolean = false) {
     val reduced = LocalMotion.current.reduced
     val time = remember { mutableFloatStateOf(0f) }
     val quiet = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(settling) { quiet.animateTo(if (settling) 1f else 0f, androidx.compose.animation.core.tween(500)) }
+    LaunchedEffect(settling, reduced) {
+        val target = if (settling) 1f else 0f
+        if (reduced) quiet.snapTo(target) else quiet.animateTo(target, androidx.compose.animation.core.tween(500))
+    }
+    val richness by androidx.compose.animation.core.animateFloatAsState(
+        when (phase) {
+            GenerationPhase.START -> 0.12f
+            GenerationPhase.CONNECTING -> 0.55f
+            GenerationPhase.GENERATING -> 1f
+            GenerationPhase.FINISHING -> 0.7f
+            GenerationPhase.READY -> 0f
+        },
+        animationSpec = if (reduced) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(700),
+        label = "organic-richness",
+    )
     if (!reduced)
         LaunchedEffect(Unit) {
             val start = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it }
@@ -79,10 +95,20 @@ fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modi
             val radius = kotlin.math.min(w, h) * f[2]
             val color = if (i % 2 == 0) Mint else Color(0xFF4AA68F)
             drawCircle(
-                Brush.radialGradient(listOf(color.copy(alpha = 0.20f), color.copy(alpha = 0.08f), Color.Transparent), center = Offset(x, y), radius = radius),
+                Brush.radialGradient(listOf(color.copy(alpha = 0.20f * richness), color.copy(alpha = 0.08f * richness), Color.Transparent), center = Offset(x, y), radius = radius),
                 radius = radius,
                 center = Offset(x, y),
             )
+        }
+        // Small, independently drifting motes, dispersed across the field rather than emitted
+        // from a centre. Fixed seeds keep their positions continuous across request phases.
+        repeat(42) { i ->
+            val seedX = ((i * 73 + 19) % 101) / 101f
+            val seedY = ((i * 47 + 37) % 103) / 103f
+            val speed = 0.11f + (i % 7) * 0.017f
+            val x = w * (seedX + 0.026f * kotlin.math.sin(t * speed + i * 1.7f)).coerceIn(0.03f, 0.97f)
+            val y = h * (seedY + 0.023f * kotlin.math.sin(t * speed * 0.8f + i * 2.3f)).coerceIn(0.03f, 0.97f)
+            drawCircle(Mint.copy(alpha = richness * (0.10f + (i % 4) * 0.025f)), radius = (0.5f + (i % 3) * 0.25f).dp.toPx(), center = Offset(x, y))
         }
         val stroke = 1.dp.toPx()
         drawRoundRect(

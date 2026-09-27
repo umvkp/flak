@@ -22,6 +22,10 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import okhttp3.mockwebserver.MockResponse
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,6 +58,7 @@ class AppUiTest {
     @Inject lateinit var jobDao: GenerationJobDao
     @Inject lateinit var referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore
     private val posted = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val noticeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -66,7 +71,7 @@ class AppUiTest {
         )
         TestServer.reset()
         engine.networkRetryDelays = emptyList()
-        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { notices.events.collect { posted += it.text + " | " + it.details.take(300) } }
+        noticeScope.launch { notices.events.collect { posted += it.text + " | " + it.details.take(300) } }
         runBlocking {
             listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft").forEach { prefs.set(it, "") }
             prefs.set("theme", "Light")
@@ -78,6 +83,7 @@ class AppUiTest {
     @After
     fun tearDown() {
         scenario?.close()
+        noticeScope.cancel()
     }
 
     private fun launch() {
@@ -119,7 +125,10 @@ class AppUiTest {
     // so the semantics tree's own child order no longer matches chronological order.
     private fun lastAssistantBottom() = compose.onAllNodesWithTag("assistant-message").fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom }
 
-    private fun lastAssistant() = runBlocking { dao.conversations().first().firstOrNull()?.let { c -> dao.history(c.id).lastOrNull { it.role == "assistant" } } }
+    private fun lastAssistant() = runBlocking {
+        dao.conversations().first().flatMap { dao.history(it.id) }
+            .filter { it.role == "assistant" }.maxByOrNull { it.created }
+    }
 
     @Test
     fun landingWithoutProviderGuidesSetup() {
@@ -145,6 +154,23 @@ class AppUiTest {
         seen("Порівняння API для стрімінгу")
         seen("Дипломна робота")
         shot("03_drawer")
+    }
+
+    @Test
+    fun drawerKeepsPrimaryDestinationsVisibleAndSecondaryDestinationsCollapsed() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        launch()
+        openDrawer()
+        seen("Проєкти")
+        seen("Агенти")
+        seen("Персонажі")
+        assertTrue(compose.onAllNodesWithText("Бібліотека").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("drawer-more").performClick()
+        seen("Deep Research")
+        seen("Зображення")
+        seen("Бібліотека")
+        compose.onNodeWithTag("drawer-more").performClick()
+        assertTrue(compose.onAllNodesWithText("Бібліотека").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -228,10 +254,10 @@ class AppUiTest {
             session.open(c.id)
         }
         launch()
-        seen("Джерела · 2")
+        seen("Джерела")
         seen("Шукаю: e-bike market 2026")
         shot("06_chat_rich")
-        compose.onNodeWithText("Джерела · 2").performClick()
+        compose.onNodeWithText("Джерела").performClick()
         seen("E-bike market report 2026")
         shot("07_sources_sheet")
     }
@@ -289,6 +315,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
         compose.onNodeWithText("Агенти").performClick()
         compose.onNodeWithText("Новий агент", useUnmergedTree = true).performClick()
+        waitFor { compose.onAllNodesWithText("Назва").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Назва").performTextInput("Аналітик")
         compose.onNodeWithText("Системна інструкція").performTextInput("Відповідай коротко з цифрами.")
         shot("11_agent_editor")
@@ -342,6 +369,24 @@ class AppUiTest {
         shot("21_character_chat")
     }
 
+    @Test
+    fun characterSaveResetsDirtyBaselineAndLaterEditsWarnOnBack() {
+        runBlocking { characterDao.save(dev.flak.ai.data.Character(id = "dirty-char", name = "Міра")) }
+        launch()
+        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        compose.onNodeWithText("Персонажі").performClick()
+        compose.onNodeWithText("Міра").performClick()
+        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Міра нова")
+        compose.onNodeWithText("Зберегти").performClick()
+        waitFor { runBlocking { characterDao.character("dirty-char")?.name == "Міра нова" } }
+        compose.onNodeWithContentDescription("Назад").performClick()
+        assertTrue("saved character can be left without false dirty warning", compose.onAllNodesWithText("Вийти без збереження?").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Міра нова").performClick()
+        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Ще одна зміна")
+        compose.onNodeWithContentDescription("Назад").performClick()
+        seen("Вийти без збереження?")
+    }
+
     private fun characters() = runBlocking { characterDao.characters().first() }
 
     @Inject lateinit var characterDao: CharacterDao
@@ -351,6 +396,7 @@ class AppUiTest {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        compose.onNodeWithTag("drawer-more").performClick()
         compose.onNodeWithText("Зображення").performClick()
         seen("Формат")
         shot("13_images")
@@ -370,6 +416,7 @@ class AppUiTest {
         }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        compose.onNodeWithTag("drawer-more").performClick()
         compose.onNodeWithText("Зображення").performClick()
         compose.onNodeWithContentDescription("Запит зображення").performTextInput("Маяк на світанку, акварель")
         waitFor { runBlocking { prefs.values.first()["imageDraft"].orEmpty().contains("Маяк") } }
@@ -1033,6 +1080,7 @@ class AppUiTest {
         }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        compose.onNodeWithTag("drawer-more").performClick()
         compose.onAllNodesWithText("Deep Research").onLast().performClick()
         seen("Досліджень ще немає")
         assertTrue("no search-key error", compose.onAllNodesWithTag("search-config-error").fetchSemanticsNodes().isEmpty())
@@ -1102,7 +1150,8 @@ class AppUiTest {
         waitFor { compose.onAllNodesWithContentDescription("Згенероване зображення").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithTag("generation-canvas").fetchSemanticsNodes().isEmpty())
         val image = compose.onNodeWithContentDescription("Згенероване зображення").fetchSemanticsNode().boundsInRoot
-        assertEquals("aspect ratio kept (12:8), nothing cropped", 1.5f, image.width / image.height, 0.02f)
+        assertEquals("result card keeps the generation canvas bounds", 1f, image.width / image.height, 0.02f)
+        assertEquals("the original remains 12:8 and is fitted inside the card", 1.5f, dev.flak.ai.ui.chat.ImageBounds.ratio(lastAssistant()!!.images.let { JSONArray(it).getString(0).substringAfter('|') }) ?: 0f, 0.02f)
         assertTrue("result fully above the composer", image.bottom <= composerTop())
         shot("36_notification_opened_result")
     }
@@ -1175,6 +1224,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
+        waitFor { compose.onAllNodesWithContentDescription("Читати вголос").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         assertFalse("copy stays on a text answer", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
         compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
@@ -1195,13 +1245,16 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
         compose.waitForIdle()
-        compose.onAllNodesWithContentDescription("Гарна відповідь").onLast().performClick()
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        compose.onNodeWithText("Гарна відповідь").performClick()
         waitFor { lastAssistant()?.feedback == "up" }
         assertEquals("up", lastAssistant()!!.feedback)
-        compose.onAllNodesWithContentDescription("Погана відповідь").onLast().performClick()
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        compose.onNodeWithText("Погана відповідь").performClick()
         waitFor { lastAssistant()?.feedback == "down" }
         assertEquals("switching to the opposite value replaces it, never both at once", "down", lastAssistant()!!.feedback)
-        compose.onAllNodesWithContentDescription("Погана відповідь").onLast().performClick()
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        compose.onNodeWithText("Погана відповідь").performClick()
         waitFor { lastAssistant()?.feedback == "" }
         assertEquals("tapping the already-selected value again clears it", "", lastAssistant()!!.feedback)
     }
@@ -1219,17 +1272,12 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
         compose.waitForIdle()
-        // Opening the menu closes it again (it self-dismisses on the tapped item), so each state
-        // check reopens it fresh rather than assuming the popup from the previous click is still up.
-        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
-        compose.onNodeWithText("Читати вголос").performClick()
+        compose.onAllNodesWithContentDescription("Читати вголос").onLast().performClick()
         compose.waitForIdle()
-        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
-        assertFalse("the overflow now offers to stop the message that is reading", compose.onAllNodesWithText("Зупинити читання").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("Зупинити читання").performClick()
+        assertFalse("the inline action now offers to stop the message that is reading", compose.onAllNodesWithContentDescription("Зупинити читання").fetchSemanticsNodes().isEmpty())
+        compose.onAllNodesWithContentDescription("Зупинити читання").onLast().performClick()
         compose.waitForIdle()
-        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
-        assertFalse("stopping returns the menu to its 'start reading' label", compose.onAllNodesWithText("Читати вголос").fetchSemanticsNodes().isEmpty())
+        assertFalse("stopping returns the inline start action", compose.onAllNodesWithContentDescription("Читати вголос").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -1415,7 +1463,7 @@ class AppUiTest {
         compose.onNodeWithText("Точно").performClick()
         waitFor { runBlocking { prefs.values.first().let { it["promptAdaptation"] == "OFF" && it["imageFidelity"] == "STRICT" } } }
         compose.onNodeWithContentDescription("Що це: Адаптація запиту").performClick()
-        seen("Обходом правил провайдера це не є", substring = true)
+        seen("Одна дія надсилає щонайбільше один запит", substring = true)
         shot("45_adaptation_info")
     }
 

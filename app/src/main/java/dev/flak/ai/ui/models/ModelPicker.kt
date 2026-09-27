@@ -182,6 +182,7 @@ fun ModelPickerSheet(
     val providers by vm.providers.collectAsStateWithLifecycle()
     val catalogVersion by vm.catalogVersion.collectAsStateWithLifecycle()
     var slot by remember { mutableStateOf(initial) }
+    val tabCount = if (onPicked == null) ModelSlot.entries.size else 1
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(PickerFilter.ALL) }
     var details by remember { mutableStateOf<CatalogEntry?>(null) }
@@ -256,14 +257,14 @@ fun ModelPickerSheet(
                 PickerFilter.entries.forEach { f -> FilterChip(f == filter, { filter = f }, label = { Text(f.label) }) }
             }
             when {
-                !loaded -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) { LinearProgressIndicator(Modifier.padding(top = 24.dp).width(120.dp)) }
+                !loaded -> Box(Modifier.weight(1f).fillMaxWidth().tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }, contentAlignment = Alignment.TopCenter) { LinearProgressIndicator(Modifier.padding(top = 24.dp).width(120.dp)) }
                 catalog!!.isEmpty() ->
-                    Box(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f).tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }) {
                         EmptyState("Моделей ще немає", "Додайте провайдера й ключ. Каталог моделей завантажується з API провайдера та кешується на пристрої.", action = { Button(onManageProviders) { Text("Провайдери") } })
                     }
-                snapshot == null || snapshot.isEmpty -> Box(Modifier.weight(1f)) { EmptyState("Нічого не знайдено", "Змініть запит або фільтр.") }
+                snapshot == null || snapshot.isEmpty -> Box(Modifier.weight(1f).tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }) { EmptyState("Нічого не знайдено", "Змініть запит або фільтр.") }
                 else ->
-                    LazyColumn(Modifier.weight(1f).nestedScroll(keepInList).testTag("model-list"), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                    LazyColumn(Modifier.weight(1f).tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }.nestedScroll(keepInList).testTag("model-list"), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
                         // Explicit "unselected" is its own row with its own checkmark (not just the
                         // header's reset button), so the invariant "exactly one active selection, ✓
                         // shown on whichever it is" holds even when nothing is chosen. Only for the

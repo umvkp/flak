@@ -46,6 +46,7 @@ class LibraryTest {
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
 
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var visual: VisualDao
     @Inject lateinit var session: Session
     @Inject lateinit var incognito: IncognitoChats
 
@@ -57,7 +58,7 @@ class LibraryTest {
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
         hilt.inject()
-        vm = LibraryViewModel(ApplicationProvider.getApplicationContext(), dao, Notices(), session)
+        vm = LibraryViewModel(ApplicationProvider.getApplicationContext(), dao, visual, Notices(), session)
         dir = File.createTempFile("lib", "").apply {
             delete()
             mkdirs()
@@ -211,6 +212,21 @@ class LibraryTest {
         assertFalse(File(reused).exists())
         assertFalse(privateOriginal.exists())
         assertTrue(dao.libraryItemsForConversation(temporary.id).isEmpty())
+    }
+
+    @Test
+    fun generatedLibraryItemLinksOnlyToItsSuccessfulSourceChat() = runBlocking {
+        val source = Conversation(title = "Source")
+        val failed = Conversation(title = "Failed")
+        dao.save(source); dao.save(failed)
+        val image = GeneratedImage(id = "linked-image", path = file("linked.png").absolutePath, prompt = "a room", model = "m", metadata = "{}")
+        dao.save(image)
+        val delivered = Message(conversationId = source.id, role = "assistant", status = "Completed", images = org.json.JSONArray().put("image/png|${image.path}").toString())
+        val undelivered = Message(conversationId = failed.id, role = "assistant", status = "Failed", images = "[]")
+        dao.save(delivered); dao.save(undelivered)
+        visual.save(VisualSnapshot(conversationId = failed.id, messageId = undelivered.id, intent = "GENERATE_IMAGE", images = org.json.JSONArray().put(image.id).toString()))
+        visual.save(VisualSnapshot(conversationId = source.id, messageId = delivered.id, intent = "GENERATE_IMAGE", images = org.json.JSONArray().put(image.id).toString()))
+        assertEquals(source.id, vm.entries.first { list -> list.any { it.id == image.id && it.conversationId == source.id } }.first { it.id == image.id }.conversationId)
     }
 
     @Test
