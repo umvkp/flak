@@ -408,9 +408,9 @@ fun AssistantMessage(
             androidx.compose.animation.AnimatedContent(
                 area,
                 transitionSpec = {
-                    (androidx.compose.animation.fadeIn(motion.quick(320)) + androidx.compose.animation.scaleIn(motion.quick(320), initialScale = 0.97f))
-                        .togetherWith(androidx.compose.animation.fadeOut(motion.quick(220)))
-                        .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> motion.quick(320) })
+                    androidx.compose.animation.fadeIn(motion.quick(420))
+                        .togetherWith(androidx.compose.animation.fadeOut(motion.quick(420)))
+                        .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> motion.quick(420) })
                 },
                 contentKey = { it.key },
                 label = "image-area",
