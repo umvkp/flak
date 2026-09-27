@@ -125,19 +125,6 @@ object ImagePromptCompiler {
         }.trim()
 }
 
-/** "this / the second one / that logo" → which image a follow-up works on. */
-object ImageReferentResolver {
-    private val ordinals = listOf("перш|first|1-" to 0, "друг|second|2-" to 1, "трет|third|3-" to 2, "четверт|fourth|4-" to 3)
-
-    fun resolve(text: String, active: String?, lastBatch: List<String>): String? {
-        if (lastBatch.size > 1) {
-            val t = text.lowercase()
-            ordinals.forEach { (pattern, index) -> if (Regex("($pattern)").containsMatchIn(t)) return lastBatch.getOrNull(index) ?: active }
-        }
-        return active
-    }
-}
-
 /** Result of one visual turn, stored on the assistant message. */
 data class VisualOutcome(val images: List<String>, val inspector: JSONObject, val modelResult: String)
 
@@ -158,6 +145,7 @@ constructor(
     private val repository: ModelRepository,
     private val client: ProviderClient,
     private val photos: CharacterPhotos,
+    private val referenceHistory: VisualReferenceHistory,
     private val preferences: Preferences,
 ) {
     /** This chat's setting wins over the global default (Settings → Зображення). */
@@ -320,6 +308,12 @@ constructor(
         visual.save(state.copy(activeImage = image, activeImageId = "", updated = System.currentTimeMillis()))
     }
 
+    /** `/clear` starts a new conversational context while keeping old images in the visible chat. */
+    suspend fun resetConversation(conversationId: String) {
+        val state = visual.state(conversationId) ?: return
+        visual.save(state.copy(context = "{}", scene = "{}", activeImage = "", activeImageId = "", activeSnapshotId = "", lastIntent = "", pendingProposal = "{}", updated = System.currentTimeMillis()))
+    }
+
     /**
      * One visual turn. [toolArgs] are set when the text model called generate_image /
      * generate_character_image itself (it has already composed the brief from the conversation).
@@ -347,17 +341,14 @@ constructor(
         if (!dev.flak.ai.domain.ToolRegistry.imageAllowed(scope)) throw dev.flak.ai.domain.ImageGenerationDisabled()
         val intent = routed.intent
         val state = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id)
-        val lastSnapshot = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
-        val lastBatch = lastSnapshot?.let { s -> JSONArray(s.images).let { a -> (0 until a.length()).mapNotNull { i -> dao.image(a.getString(i))?.let { "${it.mime}|${it.path}" } } } }.orEmpty()
-        val referent = ImageReferentResolver.resolve(user?.text.orEmpty(), state.activeImage.takeIf { exists(it) }, lastBatch)
+        val selection = referenceHistory.resolve(scope.conversation, user?.text.orEmpty(), characterOnly = intent.isCharacter)
+        val referent = selection.primary?.image
+        val workingState = if (selection.primary?.snapshotId?.isNotBlank() == true && selection.primary.snapshotId != state.activeSnapshotId)
+            state.copy(context = selection.primary.context, activeImage = referent.orEmpty(), activeSnapshotId = selection.primary.snapshotId)
+        else state
         // Section 49: which resolution path actually produced [referent], for the debug inspector —
         // never re-derived from the model's own words, always this same lookup the request itself used.
-        val referentResolutionSource =
-            when {
-                referent == null -> "NONE"
-                lastBatch.size > 1 && referent in lastBatch && referent != state.activeImage.takeIf { exists(it) } -> "MULTI_IMAGE_ORDINAL"
-                else -> "ACTIVE_IMAGE"
-            }
+        val referentResolutionSource = if (referent == null) "NONE" else selection.source
         // Sections 20-21: an explicit replay (Retry button) always wins on its own terms; otherwise,
         // if the user's own next turn is consenting to a still-live blocked-image proposal, this
         // model/router-driven call IS that consent — replay the failed request's own snapshot (same
@@ -383,14 +374,14 @@ constructor(
             trace.derivedFromMessageId = consumedProposal.optString("failedMessageId")
         }
         return try {
-            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, state, referent, effectiveUserAction, trace, effectiveReplay)
-            else generic(scope, routed, user, answerId, text, toolArgs, state, referent, trace)).also { trace.log() }
+            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, workingState, selection, effectiveUserAction, trace, effectiveReplay)
+            else generic(scope, routed, user, answerId, text, toolArgs, workingState, selection, trace)).also { if (!scope.conversation.incognito) trace.log() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ImageRequestFailed) {
             throw e
         } catch (e: Throwable) {
-            trace.log()
+            if (!scope.conversation.incognito) trace.log()
             // The failure keeps what THIS request was (diagnostics + replay snapshot for Retry).
             throw ImageRequestFailed(trace, e)
         }
@@ -408,9 +399,10 @@ constructor(
         text: Pair<ProviderEntity, ModelEntity>?,
         toolArgs: JSONObject?,
         state: VisualState,
-        referent: String?,
+        selection: VisualSelection,
         trace: ImageTrace,
     ): VisualOutcome {
+        val referent = selection.primary?.image
         val intent = routed.intent
         val target = models.image(scope) ?: throw NoImageModel()
         val info = repository.info(target.model)
@@ -454,18 +446,25 @@ constructor(
         val attached = user?.let { imagesOf(it) }.orEmpty()
         // Whether this route can take an input image, from the model's published reference support.
         val acceptsImages = info.referenceInput() != dev.flak.ai.domain.Support.UNSUPPORTED
+        if (selection.explicit && !acceptsImages) throw ReferenceNotSupported(target.model.id, photos.compatibleImageModel(target.provider.id), ReferenceNotSupported.PREVIOUS)
         // "Цю саму дівчину, але…": the subject must come from the previous picture itself. Words
         // ("same girl") cannot keep a face, so without the image as input nothing is generated.
         // An edit ("зміни тільки волосся") is a change OF the previous picture, so it needs it just as much.
         val keepSubject = intent.isFollowUp && attached.isEmpty() && (intent == ImageIntent.EDIT_IMAGE || MultimodalIntentRouter.sameSubject(userText))
         if (keepSubject && (referent == null || !acceptsImages))
             throw ReferenceNotSupported(target.model.id, photos.compatibleImageModel(target.provider.id), if (referent == null) ReferenceNotSupported.NO_PREVIOUS else ReferenceNotSupported.PREVIOUS)
+        val selectedRefs =
+            if (selection.explicit && referent != null)
+                (listOf(referent to "PRIMARY_BASE") + selection.sources.filter { it.candidate.image != referent }.map { it.candidate.image to "SUPPORT_${it.field}" }).distinctBy { it.first }
+            else emptyList()
         val refs =
             when {
+                selectedRefs.isNotEmpty() -> selectedRefs + attached.filter { it !in selectedRefs.map { r -> r.first } }.map { it to "attached" }
                 attached.isNotEmpty() -> attached.map { it to "attached" }
                 intent.isFollowUp && referent != null && acceptsImages -> listOf(referent to "previous")
                 else -> emptyList()
             }
+        info.maxReferences()?.let { limit -> if (refs.size > limit) throw ImageReferentMissing("Модель приймає лише $limit референсів; виберіть менше зображень або іншу модель") }
         val params = JSONObject()
         val aspect = styled.aspect.ifBlank { toolArgs?.optString("aspect_ratio").orEmpty() }
         (info.param("aspect_ratio") as? ParamSpec.Choice)?.values?.let { v -> if (aspect in v) params.put("aspect_ratio", aspect) }
@@ -481,20 +480,27 @@ constructor(
         val lock =
             if (attached.isEmpty()) null
             else AttributeLock.build(ExplicitAttributes.extract(userText), referenceBrief, roles, StoredScene(styled.clothing, styled.environment, styled.lighting, styled.time), "", strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.STRONG)
+        val sourceGuide = if (selection.explicit && referent != null) selection.sources.joinToString(" ", prefix = " Reference image 1 is the primary edit base. ") { source ->
+            val index = refs.indexOfFirst { it.first == source.candidate.image } + 1
+            "Take ${source.field.lowercase()} only from reference image $index; keep other features from the primary base."
+        } else ""
         val base =
             if (keepSubject) "${prompt.trimEnd()}\nKeep the same person as in the reference image (face, identity, build); change only what this request asks.".trim()
             else prompt
         val locked =
-            if (lock == null || lock.isEmpty) base
+            if (lock == null || lock.isEmpty) base + sourceGuide
             else
                 buildString {
                     append(base.trimEnd())
                     append("\nMatch the attached reference: ").append(lock.preserveList().joinToString("; ")).append('.')
                     if (lock.avoid.isNotEmpty()) append(" Do not show: ").append(lock.avoid.joinToString(", ")).append('.')
                     if (fidelityMode == FidelityMode.STRICT) append(" Follow the request and the reference literally.")
+                    append(sourceGuide)
                 }
-        ImageDebug.line("RAW USER IMAGE REQUEST", userText)
-        ImageDebug.line("REFERENCE MODE", roles.joinToString("+") { it.name }.ifBlank { "none" })
+        if (!scope.conversation.incognito) {
+            ImageDebug.line("RAW USER IMAGE REQUEST", userText)
+            ImageDebug.line("REFERENCE MODE", roles.joinToString("+") { it.name }.ifBlank { "none" })
+        }
         var adaptationUsed: Adaptation? = null
         val generated = buildList {
             repeat(if (nativeCount) 1 else wanted) {
@@ -518,7 +524,7 @@ constructor(
                 intent = intent.name,
                 subject = styled.subject.take(500),
                 context = styled.toJson().toString(),
-                prompt = prompt,
+                prompt = locked,
                 references = JSONArray(refs.map { it.second }).toString(),
                 images = JSONArray(generated.map { it.id }).toString(),
                 provider = target.provider.name,
@@ -541,7 +547,7 @@ constructor(
                 .put("provider", target.provider.name)
                 .put("modelSource", target.source)
                 .put("promptVersion", ImagePromptCompiler.VERSION)
-                .put("prompt", adaptationUsed?.adapted ?: prompt)
+                .put("prompt", adaptationUsed?.adapted ?: locked)
                 .put("snapshotId", snapshot.id)
                 .put("rawRequest", userText.take(500))
                 .put("referenceImages", attached.size)
@@ -565,12 +571,13 @@ constructor(
         text: Pair<ProviderEntity, ModelEntity>?,
         toolArgs: JSONObject?,
         state: VisualState,
-        referent: String?,
+        selection: VisualSelection,
         userAction: Boolean,
         trace: ImageTrace,
         replay: JSONObject?,
     ): VisualOutcome {
         val character = characters.character(scope.character.id) ?: error("Character missing")
+        val referent = selection.primary?.image
         val userText = user?.text.orEmpty()
         // Identity routing first: with a canonical face and a model that cannot take references,
         // nothing is compiled or sent at all (no LLM brief, no provider request).
@@ -578,9 +585,11 @@ constructor(
         // NEW SCENE vs CONTINUE SCENE. Identity (references, face, hair, proportions) always carries
         // over; the previous scene (outfit, place, activity — including whatever an earlier roleplay
         // or a refused request put there) only when the user asks to continue it.
-        val continueScene = replay?.optBoolean("sceneContinuation") ?: SceneMode.continues(userText, routed.intent)
+        val continueScene = replay?.optBoolean("sceneContinuation") ?: (selection.explicit || SceneMode.continues(userText, routed.intent))
         trace.sceneContinuation = continueScene
-        val stored = if (continueScene) photos.scene(character, scope.conversation.id) else VisualScene()
+        val stored = if (continueScene && selection.explicit && selection.primary?.snapshotId?.isNotBlank() == true)
+            VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
+        else if (continueScene) photos.scene(character, scope.conversation.id) else VisualScene()
         // A bare request with no scene of its own ("фото дай") must ground the photo in what is
         // ACTUALLY happening right now (the character's own last narration) rather than silently
         // falling back to the character's generic configured appearance. A self-contained request
@@ -606,7 +615,7 @@ constructor(
         val recentScene =
             if (!routed.selfContained)
                 dao.recentHistory(scope.conversation.id, 8)
-                    .filter { it.role == "assistant" && (user == null || it.created <= user.created) && !hasImageFailure(it) }
+                    .filter { it.role == "assistant" && it.status == "Completed" && it.text.isNotBlank() && (user == null || it.created <= user.created) && !hasImageFailure(it) }
                     .lastOrNull()?.text.orEmpty()
             else ""
         var source = "tool"
@@ -616,6 +625,7 @@ constructor(
         // The user's photo and explicit words (latest request) outrank the stored scene and the
         // conversation's flavour; the character's mood may only colour the expression.
         val attached = user?.let { imagesOf(it) }.orEmpty().filter { exists(it) }
+        val supporting = selection.sources.map { it.candidate.image }.filter { it != referent }.distinct()
         val canonical = characters.references(character.id).filter { !it.isDocument }
         val roles = if (attached.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = canonical.isNotEmpty()) else emptyList()
         var referenceBrief: ReferenceBrief? = null
@@ -675,12 +685,14 @@ constructor(
         // Who is depicted, as stated by the user or the character's own description (never assumed).
         val signals = Signals.of(userText, character.canon, character.description, character.profile, character.visualIdentity)
         val instructions = CharacterInstructions.sections(character).values.filter { it.isNotBlank() }.joinToString(" ")
-        ImageDebug.line("RAW USER IMAGE REQUEST", userText)
-        ImageDebug.line("SCENE MODE", if (continueScene) "CONTINUE" else "NEW")
-        ImageDebug.line("REFERENCE IMAGES COUNT", attached.size.toString())
-        ImageDebug.line("REFERENCE MODE", roles.joinToString("+") { it.name }.ifBlank { "none" })
-        ImageDebug.line("CHARACTER INSTRUCTIONS SUMMARY", "${character.name}: ${instructions.take(160)}${if (instructions.length > 160) "…" else ""} (${instructions.length} chars)")
-        lock?.let { ImageDebug.line("LOCKED ATTRIBUTES", it.toJson().toString()) }
+        if (!scope.conversation.incognito) {
+            ImageDebug.line("RAW USER IMAGE REQUEST", userText)
+            ImageDebug.line("SCENE MODE", if (continueScene) "CONTINUE" else "NEW")
+            ImageDebug.line("REFERENCE IMAGES COUNT", attached.size.toString())
+            ImageDebug.line("REFERENCE MODE", roles.joinToString("+") { it.name }.ifBlank { "none" })
+            ImageDebug.line("CHARACTER INSTRUCTIONS SUMMARY", "${character.name}: ${instructions.take(160)}${if (instructions.length > 160) "…" else ""} (${instructions.length} chars)")
+            lock?.let { ImageDebug.line("LOCKED ATTRIBUTES", it.toJson().toString()) }
+        }
         val args =
             (toolArgs?.let { JSONObject(it.toString()) } ?: JSONObject())
                 .put("photo_type", type ?: "SELFIE")
@@ -688,7 +700,14 @@ constructor(
                 .put("purpose", toolArgs?.optString("purpose")?.ifBlank { null } ?: if (userAction) "user asked" else "character decided to show")
                 .put("user_requested", userAction || toolArgs?.optBoolean("user_requested") == true)
         // Previous character photo in THIS chat: scene continuity for "ще одне / з іншого ракурсу", the edit base for "зміни тільки…".
-        val previous = referent?.takeIf { continueScene && ImageIntent.of(state.lastIntent).isCharacter }
+        val previous = referent?.takeIf { continueScene && (selection.explicit || ImageIntent.of(state.lastIntent).isCharacter) }
+        if (supporting.isNotEmpty()) {
+            val imageTarget = models.image(scope) ?: throw NoImageModel()
+            val limit = repository.info(imageTarget.model).maxReferences()
+            val identityCount = characters.references(character.id).count { !it.isDocument && it.role == "PRIMARY" }.coerceAtLeast(1)
+            if (limit != null && 1 + supporting.size + identityCount + attached.size > limit)
+                throw ImageReferentMissing("Модель не вміщує базове фото, допоміжні зображення й референс персонажа; виберіть іншу модель або менше джерел")
+        }
         val style = routed.style ?: VisualContext.parse(state.context).style.takeIf { it in setOf("RAW_PHONE", "CINEMATIC", "EDITORIAL") && previous != null }
         val outcome =
             photos.handle(
@@ -702,9 +721,12 @@ constructor(
                         style = style,
                         change = change,
                         previousShot = previous,
-                        edit = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT,
+                        edit = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || selection.explicit,
                         lock = lock,
-                        userReferences = attached,
+                        userReferences = attached + supporting,
+                        promotableReferences = attached,
+                        requiredPrevious = selection.explicit,
+                        sourceAssignments = selection.sources.map { it.candidate.image to it.field },
                         referenceRoles = roles,
                         fidelity = fidelityMode,
                         adaptation = adaptationMode,

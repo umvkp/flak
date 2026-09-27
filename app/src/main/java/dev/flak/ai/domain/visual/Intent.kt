@@ -142,6 +142,10 @@ object MultimodalIntentRouter {
         if (!create.containsMatchIn(t) || visualNoun.containsMatchIn(t) || self.containsMatchIn(t) || look.containsMatchIn(t)) return false
         return howTo.containsMatchIn(t) || infoWord.containsMatchIn(t) || textVerb.containsMatchIn(t)
     }
+    fun asksWhetherToShareImage(text: String): Boolean {
+        val t = text.trim()
+        return t.endsWith('?') && visualNoun.containsMatchIn(t) && !create.containsMatchIn(t) && !drawVerb.containsMatchIn(t)
+    }
     /**
      * "The same one as in the previous picture": цю саму / ту саму / того самого / цього ж / її ж /
      * його ж / те саме, але… The subject (a person above all) must be carried over by the previous
@@ -295,7 +299,8 @@ object MultimodalIntentRouter {
         val isEdit = hasImage && edit.containsMatchIn(t)
         val same = sameSubjectRx.containsMatchIn(t)
         val isContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || continuation.containsMatchIn(t))
-        val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || strongContinuation.containsMatchIn(t))
+        val previousImage = (ctx.hasActiveImage || ctx.lastTurnWasImage) && Regex("(?iu)(попередн[\\p{L}]*|минул[\\p{L}]*|previous|prior)\\s*(фото|зображенн[\\p{L}]*|кадр|варіант)?").containsMatchIn(t) && Regex("(?iu)(поверни|візьми|використай|зроби|редагуй|редагувати|return|use|edit|back)").containsMatchIn(t)
+        val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || strongContinuation.containsMatchIn(t) || previousImage)
         val generic = genericSubject.containsMatchIn(t)
         val imperative = create.containsMatchIn(t)
         val noun = visualNoun.containsMatchIn(t)
@@ -319,8 +324,18 @@ object MultimodalIntentRouter {
         val startsAsQuestion = question.containsMatchIn(t) && !create.containsMatchIn(t.substringBefore(' '))
         // "How do I make a logo?", "What is a selfie?" — talking about images, not asking for one.
         if (asksHow) return r(ImageIntent.TEXT_RESPONSE, 0.8, "how-to / definition question")
+        // A request phrased as a question asks the assistant whether/how to share a picture;
+        // the user has not yet issued an image action. An explicit image imperative still acts.
+        if (asksWhetherToShareImage(t))
+            return r(ImageIntent.TEXT_RESPONSE, 0.9, "question about sharing an image")
         if (startsAsQuestion && !(imperative && noun) && !look.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.8, "question about the topic")
         if (textVerb.containsMatchIn(t) && !noun) return r(ImageIntent.TEXT_RESPONSE, 0.8, "asks for text")
+
+        // A targeted successful image is an edit base. The shared history resolver will verify the
+        // target and fail explicitly if it cannot resolve it; routing never substitutes the latest.
+        if (ctx.hasActiveImage && ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) &&
+            Regex("(?iu)(візьми|використай|зміни|редагуй|перероби|поверни|зроби|як на|use|take|edit|change|make|back)").containsMatchIn(t))
+            return r(if (character && !generic) ImageIntent.CHARACTER_IMAGE_EDIT else ImageIntent.EDIT_IMAGE, 0.95, "explicit successful-image reference")
 
         // "Оце твоє фото. Люблю його" + an attached photo: a statement that the photo IS the
         // character (it becomes a canonical reference), not a request to generate a new one.
@@ -353,6 +368,7 @@ object MultimodalIntentRouter {
                 return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.9, "outfit/appearance change to the character's active photo")
         }
         if (isEdit) return r(ImageIntent.EDIT_IMAGE, 0.85, "change to the current image")
+        if (previousImage) return r(ImageIntent.CONTINUE_IMAGE, 0.9, "returns to an earlier successful image")
         if (fromAttachment && likeThis.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.85, "picture from the attached reference")
         // In a character chat "тепер ти вдома" is a scene statement, not a new picture.
         val continues = if (character) isStrongContinue else isContinue

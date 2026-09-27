@@ -111,6 +111,21 @@ class ContextIsolationTest {
     }
 
     @Test
+    fun failedImageNarrativeAndLegacyPrivateStateNeverBecomeFutureContext() {
+        val c = Conversation.main()
+        runBlocking {
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "намалюй кімнату", created = 1000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Планую намалювати кімнату з роутером", status = "Failed", meta = org.json.JSONObject().put("imageFailure", org.json.JSONObject().put("imageKind", "PROVIDER_ERROR")).toString(), created = 2000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "<internal_state>SECRET_PLAN_987</internal_state>\n\nОкей", status = "Completed", created = 3000))
+        }
+        val body = send(c, "перероби")
+        assertFalse(body.contains("кімнату з роутером"))
+        assertFalse(body.contains("SECRET_PLAN_987"))
+        assertTrue(body.contains("No photo was actually sent"))
+    }
+
+    @Test
     fun criticalIsolationAcrossAllConversationTypes() {
         assertOnly(send(Conversation.project("pa")), setOf("SECRET_PROJECT_A_123"))
         assertOnly(send(Conversation.project("pb")), setOf("SECRET_PROJECT_B_456", "SECRET_KNOWLEDGE_B_444"))

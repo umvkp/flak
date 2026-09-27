@@ -32,7 +32,7 @@ suspend fun generateAdapted(
     trace: ImageTrace? = null,
 ): AdaptedResult {
     val first = PromptAdapter.adapt(prompt, mode, signals, lock)
-    ImageDebug.log(first, references.size)
+    if (!ephemeral) ImageDebug.log(first, references.size)
     trace?.let {
         it.finalPrompt = first.adapted
         it.referenceLabels = labels

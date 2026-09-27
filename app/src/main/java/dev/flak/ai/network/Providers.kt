@@ -611,6 +611,24 @@ object ImageInput {
     private val urls = LinkedHashMap<String, String>(16, 0.75f, true)
     private var urlChars = 0L
 
+    /** Removes both prepared bytes on disk and encoded data URLs when a temporary chat ends. */
+    fun evict(file: java.io.File) {
+        val version = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        val hash = Integer.toHexString(version.hashCode())
+        val dir = java.io.File(System.getProperty("java.io.tmpdir") ?: ".", "flak-prepared")
+        dir.listFiles { f -> f.name.startsWith("$hash.") }?.forEach { runCatching { it.delete() } }
+        synchronized(urls) {
+            val iterator = urls.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.key.startsWith("${file.absolutePath}:")) {
+                    urlChars -= entry.value.length
+                    iterator.remove()
+                }
+            }
+        }
+    }
+
     fun dataUrl(value: String): String {
         if (value.startsWith("data:") || value.startsWith("https://")) return value
         val file = java.io.File(value.substringAfter('|'))

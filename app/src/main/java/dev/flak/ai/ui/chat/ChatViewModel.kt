@@ -14,6 +14,8 @@ import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -520,7 +522,7 @@ constructor(
     fun chooseModel(entry: CatalogEntry) = launch {
         val c = session.current.value?.let { dao.conversation(it) }
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
-        if (c != null) dao.save(c.copy(modelOverride = entry.ref)) else session.updatePending { it.copy(model = entry.ref) }
+        if (c != null) dao.modelOverride(c.id, entry.ref) else session.updatePending { it.copy(model = entry.ref) }
     }
 
     /** Image model for this chat only. */
@@ -574,7 +576,7 @@ constructor(
         notices.post("Наступні зміни стосуватимуться цього зображення")
     }
 
-    fun clearModelOverride() = launch { session.current.value?.let { dao.conversation(it) }?.let { dao.save(it.copy(modelOverride = "")) } }
+    fun clearModelOverride() = launch { session.current.value?.let { dao.modelOverride(it, "") } }
 
     /** Explicit "remember this" from the message menu (works in MANUAL and AUTOMATIC modes). */
     fun remember(message: Message) = launch {
@@ -680,39 +682,37 @@ constructor(
         if (!granted) notices.post("Сповіщення вимкнено: генерація працюватиме й у фоні, але про готовий результат FlaK не повідомить. Увімкнути можна в налаштуваннях Android.")
     }
 
-    fun send() = launch {
+    private val sendMutex = Mutex()
+
+    fun send() = launch { sendMutex.withLock {
         tappedAt = System.currentTimeMillis()
         val text = draft.value
         val files = attachments.value
-        if (text.isBlank() && files.isEmpty()) return@launch
+        if (text.isBlank() && files.isEmpty()) return@withLock
         if (mode.value != ComposerMode.RESEARCH) offerNotifications()
         when (mode.value) {
             ComposerMode.CHAT -> sendChat(text, files)
             ComposerMode.IMAGE -> sendImage(text, files)
             ComposerMode.RESEARCH -> sendResearch(text)
         }
-    }
+    } }
 
     private suspend fun consumeDraft(c: Conversation, title: String) {
         draftJob?.cancel()
         draft.value = ""
         draftGeneration.update { it + 1 }
         attachments.value = emptyList()
-        dao.save(
-            c.copy(
-                title = if (c.title == "Новий чат") title.take(60).ifBlank { "Вкладення" } else c.title,
-                draft = "",
-                draftAttachments = "[]",
-                updated = System.currentTimeMillis(),
-            )
-        )
+        dao.consumeDraft(c.id, title.take(60).ifBlank { "Вкладення" }, System.currentTimeMillis())
     }
 
     private suspend fun sendChat(text: String, files: List<Attachment>) {
         if (files.isEmpty() && isClearCommand(text)) return clearContext()
         val (provider, model) = textModel()
         val c = ensureConversation()
-        if (c.id in engine.active.value) return
+        if (c.id in engine.active.value) {
+            engine.cancelAndJoin(c.id)
+            notices.post("Попередній запит зупинено; надсилаю новий")
+        }
         val imagesOut = files.filter { it.isImage }
         if (imagesOut.isNotEmpty() && !models.info(model).capabilities.vision) {
             // Never send an image as text: say why and offer a vision model instead.
@@ -755,6 +755,7 @@ constructor(
             return
         }
         dao.save(Message(conversationId = c.id, role = Message.CONTEXT_RESET, text = "Контекст очищено"))
+        visual.resetConversation(c.id)
         prefs.set("summary.${c.id}", "")
         prefs.set("summaryHash.${c.id}", "")
         draftJob?.cancel()
@@ -772,7 +773,10 @@ constructor(
         require(prompt.isNotBlank()) { "Опишіть зображення" }
         val (provider, model) = textModel()
         val c = ensureConversation()
-        if (c.id in engine.active.value) return
+        if (c.id in engine.active.value) {
+            engine.cancelAndJoin(c.id)
+            notices.post("Попередній запит зупинено; надсилаю новий")
+        }
         val refs = files.filter { it.isImage }
         dao.save(Message(conversationId = c.id, role = "user", text = prompt, images = JSONArray(refs.map { it.value }).toString(), meta = JSONObject().put("mode", "image").toString()))
         consumeDraft(c, prompt)

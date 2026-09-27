@@ -8,6 +8,8 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.visual.ImageReferentMissing
+import dev.flak.ai.domain.visual.VisualReferenceHistory
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -44,6 +46,7 @@ class VisualEngineTest {
     @Inject lateinit var visual: VisualDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var referenceHistory: VisualReferenceHistory
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -102,6 +105,74 @@ class VisualEngineTest {
     private fun meta(m: Message) = JSONObject(m.meta)
 
     private fun imageBodies() = bodies.filter { it.first.contains("/images") }.map { it.second }
+
+    private fun historyImage(c: Conversation, label: String, index: Int, status: String = "Completed"): String = runBlocking {
+        val file = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/${c.id}-$index.png").apply {
+            parentFile?.mkdirs(); writeBytes(png())
+        }
+        val image = GeneratedImage(path = file.absolutePath, prompt = label, model = model.id, metadata = "{}", created = index.toLong())
+        dao.save(image)
+        val ask = Message(conversationId = c.id, role = "user", text = label, created = index.toLong() * 10)
+        val answer = Message(conversationId = c.id, role = "assistant", images = JSONArray().put("image/png|${file.absolutePath}").toString(), status = status, created = index.toLong() * 10 + 1)
+        dao.save(ask); dao.save(answer)
+        visual.save(VisualSnapshot(conversationId = c.id, messageId = answer.id, requestMessageId = ask.id, intent = "GENERATE_IMAGE", characterId = c.characterId,
+            subject = label, context = JSONObject().put("subject", label).toString(), images = JSONArray().put(image.id).toString(), created = index.toLong()))
+        "image/png|${file.absolutePath}"
+    }
+
+    @Test
+    fun successfulImageHistorySupportsOlderSemanticAndMultipleSourcesWithoutScopeLeakage() { runBlocking {
+        val ordinary = chat(Conversation())
+        val labels = listOf("kitchen photo blue dress", "selfie from bed", "portrait in robe with phone", "beach sunset", "latest selfie outdoors")
+        val images = labels.mapIndexed { i, label -> historyImage(ordinary, label, i + 1) }
+        historyImage(ordinary, "failed studio photo", 6, "Failed")
+        val state = VisualState(conversationId = ordinary.id, activeImage = images.last())
+        visual.save(state)
+        suspend fun selected(text: String) = referenceHistory.resolve(ordinary, text)
+        assertEquals(images[3], selected("передостаннє").primary?.image)
+        assertEquals(images[2], selected("два фото тому").primary?.image)
+        assertEquals(images[1], selected("фото 2").primary?.image)
+        assertEquals(images[2], selected("фото 3").primary?.image)
+        assertEquals(images[4], selected("фото 5").primary?.image)
+        assertEquals(images[0], selected("the kitchen photo").primary?.image)
+        assertEquals(images[1], selected("selfie from bed").primary?.image)
+        assertEquals(images[4], selected("останнє селфі").primary?.image)
+        assertEquals(images[2], selected("візьми фото 3 як базу, фон з фото 5").primary?.image)
+        assertEquals(images[4], selected("візьми фото 3 як базу, фон з фото 5").sources.single().candidate.image)
+        assertEquals(5, selected("останнє фото").history.size)
+        assertThrows(ImageReferentMissing::class.java) { runBlocking { selected("фото 6") } }
+        val other = chat(Conversation())
+        historyImage(other, "secret kitchen photo", 1)
+        assertThrows(ImageReferentMissing::class.java) { runBlocking { referenceHistory.resolve(other, "фото 2") } }
+        val charA = chat(Conversation.character(characters.character("A")!!))
+        val charB = chat(Conversation.character(characters.character("B")!!))
+        val aFirst = historyImage(charA, "selfie from bed", 1)
+        val aSecond = historyImage(charA, "portrait in robe", 2)
+        historyImage(charB, "secret kitchen photo", 1)
+        assertEquals(aFirst, referenceHistory.resolve(charA, "перше селфі", characterOnly = true).primary?.image)
+        assertEquals(aSecond, referenceHistory.resolve(charA, "фото 2", characterOnly = true).primary?.image)
+        assertThrows(ImageReferentMissing::class.java) { runBlocking { referenceHistory.resolve(charA, "the kitchen photo", characterOnly = true) } }
+        assertThrows(ImageReferentMissing::class.java) { runBlocking { referenceHistory.resolve(charB, "фото 2", characterOnly = true) } }
+    } }
+
+    @Test
+    fun explicitOlderBaseAndSupportingPhotoReachBothImagePipelinesInOrder() {
+        val ordinary = chat(Conversation())
+        repeat(5) { i -> historyImage(ordinary, "scene ${i + 1}", i + 1) }
+        val ordinaryResult = send(ordinary, "візьми фото 3 як базу, фон з фото 5")
+        val ordinarySnapshot = runBlocking { visual.snapshotFor(ordinaryResult.id)!! }
+        assertEquals(listOf("PRIMARY_BASE", "SUPPORT_BACKGROUND"), JSONArray(ordinarySnapshot.references).let { array -> (0 until array.length()).map { array.getString(it) } })
+        assertTrue(ordinarySnapshot.prompt.contains("Reference image 1 is the primary edit base"))
+        assertTrue(ordinarySnapshot.prompt.contains("background only from reference image 2"))
+
+        val character = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        repeat(5) { i -> historyImage(character, "Ann scene ${i + 1}", i + 1) }
+        val characterResult = send(character, "візьми фото 3 як базу, фон з фото 5")
+        val characterSnapshot = runBlocking { visual.snapshotFor(characterResult.id)!! }
+        assertEquals(listOf("previous_shot", "ra", "user_reference"), JSONArray(characterSnapshot.references).let { array -> (0 until array.length()).map { array.getString(it) } })
+        assertTrue(characterSnapshot.prompt.contains("Image 1 is the primary edit base"))
+        assertTrue(characterSnapshot.prompt.contains("BACKGROUND only from reference image 3"))
+    }
 
     @Test
     fun rawPhotoIsTheCurrentCharacterWithOnlyItsOwnReferences() {
@@ -238,6 +309,20 @@ class VisualEngineTest {
         val editPrompt = imageBodies().last()
         assertTrue("subject preserved", editPrompt.contains("AIHub") && editPrompt.contains("dark rounded square"))
         assertTrue(editPrompt.contains("change only: lighter background"))
+    }
+
+    @Test
+    fun returnToPreviousUsesSuccessfulSnapshotAndItsScene() {
+        val c = chat(Conversation())
+        val sea = send(c, "намалюй синє море")
+        send(c, "намалюй червону машину")
+        visualBrief = JSONObject().put("change", "more daylight")
+        val returned = send(c, "поверни попередній варіант")
+        val info = meta(returned).getJSONObject("visual")
+        assertEquals("PREVIOUS", info.getString("referentResolutionSource"))
+        assertTrue(imageBodies().last().contains("синє море"))
+        assertFalse(imageBodies().last().contains("червону машину"))
+        assertNotEquals(sea.id, returned.id)
     }
 
     @Test

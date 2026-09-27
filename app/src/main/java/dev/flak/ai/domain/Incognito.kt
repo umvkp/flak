@@ -51,7 +51,11 @@ constructor(
             prefs.removeWithPrefix("summary.${c.id}")
             // Messages, visual state, snapshots and jobs go with the conversation (cascade).
             dao.delete(c)
-            owned.forEach { runCatching { File(it).delete() } }
+            owned.forEach { path ->
+                val file = File(path)
+                dev.flak.ai.network.ImageInput.evict(file)
+                runCatching { file.delete() }
+            }
         }
     }
 

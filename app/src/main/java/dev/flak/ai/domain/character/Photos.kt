@@ -601,6 +601,11 @@ data class PhotoContext(
     val lock: dev.flak.ai.domain.visual.AttributeLock? = null,
     /** Photos the user attached to this request ("mime|path") and what they are used for. */
     val userReferences: List<String> = emptyList(),
+    /** Only an attachment from this user turn can be promoted into a durable face reference. */
+    val promotableReferences: List<String> = emptyList(),
+    /** Explicit historical base and field sources may never be silently dropped by model limits. */
+    val requiredPrevious: Boolean = false,
+    val sourceAssignments: List<Pair<String, String>> = emptyList(),
     val referenceRoles: List<dev.flak.ai.domain.visual.ReferenceRole> = emptyList(),
     val fidelity: dev.flak.ai.domain.visual.FidelityMode = dev.flak.ai.domain.visual.FidelityMode.BALANCED,
     val adaptation: dev.flak.ai.domain.visual.AdaptationMode = dev.flak.ai.domain.visual.AdaptationMode.SAFE,
@@ -746,8 +751,8 @@ constructor(
         // the default role fallback (which would also mark an unrelated attached photo as identity
         // for this one turn): only that explicit statement promotes an attachment to a durable
         // reference. A photo attached for some other reason never silently becomes the character's face.
-        val promotedAttachment = context.userReferences.firstOrNull()?.takeIf { dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(latestUserText) }
-        promotedAttachment?.let { promoteIdentityReference(character, it) }
+        val promotedAttachment = context.promotableReferences.firstOrNull()?.takeIf { dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(latestUserText) }
+        if (!scope.conversation.incognito) promotedAttachment?.let { promoteIdentityReference(character, it) }
         // Reference support from the model's published metadata (see referenceInput); UNKNOWN still
         // sends the references — a provider that cannot use them fails loudly, never silently.
         val support = info.referenceInput()
@@ -776,7 +781,7 @@ constructor(
                 context.userReferences.filter { it != promotedAttachment && java.io.File(it.substringAfter('|')).exists() }.take(3)
             else emptyList()
         // The user's own reference sets the scene now; the previous shot would pull the old one back.
-        var previous = context.previousShot?.takeIf { acceptsRefs && userRefs.isEmpty() && java.io.File(it.substringAfter('|')).exists() }
+        var previous = context.previousShot?.takeIf { acceptsRefs && (context.edit || userRefs.isEmpty()) && java.io.File(it.substringAfter('|')).exists() }
         // Within the model's declared reference limit, identity first (primary face, other faces,
         // body), then the user's photos, then the previous shot — never the other way round.
         if (maxRefs != null) {
@@ -791,6 +796,10 @@ constructor(
             room -= userRefs.size
             if (previous != null && !context.edit && room < 1) previous = null
         }
+        if (context.requiredPrevious && previous == null)
+            throw dev.flak.ai.domain.visual.ImageReferentMissing("Обране базове фото не можна передати цій моделі")
+        if (context.sourceAssignments.any { (image, _) -> image != previous && image !in userRefs })
+            throw dev.flak.ai.domain.visual.ImageReferentMissing("Деякі обрані допоміжні фото не вміщуються в референси цієї моделі")
         val identityRefs = refs.filter { it in identitySet.faces || it in identitySet.body }
         val roles = context.referenceRoles
         // Every image is labelled by what it is for: the face comes only from the identity references.
@@ -828,17 +837,23 @@ constructor(
         // canonical description is all there is and nothing claims the identity is guaranteed.
         val controls = if (acceptsRefs) CharacterImagePromptCompiler.identityControls(info, character.id, identityRefs.any { it in identitySet.faces }) else JSONObject()
         val identityMode = CharacterImagePromptCompiler.identityMode(identityRefs.count { it in identitySet.faces }, controls, acceptsRefs)
-        dev.flak.ai.domain.visual.ImageDebug.line("CHARACTER ID", character.id)
-        dev.flak.ai.domain.visual.ImageDebug.line("IDENTITY REFERENCES USED", identityRefs.joinToString { "${it.id}:${it.tagList.joinToString("+") { t -> t.name }}" }.ifBlank { "none" })
-        dev.flak.ai.domain.visual.ImageDebug.line("PROVIDER", target.provider.name)
-        dev.flak.ai.domain.visual.ImageDebug.line("MODEL", target.model.id)
-        dev.flak.ai.domain.visual.ImageDebug.line("IDENTITY MODE", identityMode + (if (identitySet.assumed) " (untagged photo used as face)" else ""))
+        if (!scope.conversation.incognito) {
+            dev.flak.ai.domain.visual.ImageDebug.line("CHARACTER ID", character.id)
+            dev.flak.ai.domain.visual.ImageDebug.line("IDENTITY REFERENCES USED", identityRefs.joinToString { "${it.id}:${it.tagList.joinToString("+") { t -> t.name }}" }.ifBlank { "none" })
+            dev.flak.ai.domain.visual.ImageDebug.line("PROVIDER", target.provider.name)
+            dev.flak.ai.domain.visual.ImageDebug.line("MODEL", target.model.id)
+            dev.flak.ai.domain.visual.ImageDebug.line("IDENTITY MODE", identityMode + (if (identitySet.assumed) " (untagged photo used as face)" else ""))
+        }
         val sent = buildList {
             if (previous != null && context.edit) add(previous to "PREVIOUS_SHOT_TO_EDIT")
             refs.forEach { add("${it.mime}|${it.path}" to if (it == identitySet.primaryFace) "IDENTITY_PRIMARY_FACE" else if (it in identitySet.faces) "IDENTITY_FACE" else if (it in identitySet.body) "IDENTITY_BODY" else CharacterImagePromptCompiler.label(it)) }
             userRefs.forEach { add(it to "USER_REFERENCE:" + roles.joinToString("+") { r -> r.name }) }
             if (previous != null && !context.edit) add(previous to "PREVIOUS_SHOT_SCENE_ONLY")
         }
+        val sourceGuide = if (context.requiredPrevious) context.sourceAssignments.joinToString(" ", prefix = " Image 1 is the primary edit base. ") { (image, field) ->
+            val index = sent.indexOfFirst { it.first == image } + 1
+            "Use $field only from reference image $index; preserve the base for other features."
+        } else ""
         context.trace?.let { t ->
             t.referenceIds = sent.map { (value, label) -> refs.firstOrNull { "${it.mime}|${it.path}" == value }?.id ?: if (label.startsWith("USER_REFERENCE")) "user_reference" else "previous_shot" }
             t.identityContext =
@@ -853,7 +868,7 @@ constructor(
         val result =
             dev.flak.ai.domain.visual.generateAdapted(
                 images,
-                prompt,
+                prompt + sourceGuide,
                 sent.map { it.first },
                 CharacterImagePromptCompiler.parameters(character.photoQuality, request.type, info).also { p -> controls.keys().forEach { k -> p.put(k, controls.get(k)) } },
                 sent.map { it.second },
@@ -902,7 +917,7 @@ constructor(
             JSONObject().put("status", "sent").put("count", generated.size).put("shown", "${request.type.lowercase()}: ${request.scene}").put("note", note).toString(),
             imageIds = generated.map { it.id },
             prompt = result.finalPrompt,
-            referenceIds = refs.map { it.id } + userRefs.map { "user_reference" } + listOfNotNull(previous?.let { "previous_shot" }),
+            referenceIds = sent.map { (value, label) -> refs.firstOrNull { "${it.mime}|${it.path}" == value }?.id ?: if (label.startsWith("USER_REFERENCE")) "user_reference" else "previous_shot" },
             scene = scene,
             provider = target.provider.name,
             model = target.model.id,

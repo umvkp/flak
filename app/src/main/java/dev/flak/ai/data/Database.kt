@@ -306,6 +306,12 @@ interface LumaDao {
 
     @Upsert suspend fun save(value: Conversation)
 
+    @Query("UPDATE Conversation SET modelOverride=:modelRef WHERE id=:id")
+    suspend fun modelOverride(id: String, modelRef: String)
+
+    @Query("UPDATE Conversation SET title=CASE WHEN title='Новий чат' THEN :title ELSE title END, draft='', draftAttachments='[]', updated=:updated WHERE id=:id")
+    suspend fun consumeDraft(id: String, title: String, updated: Long)
+
     @Query("UPDATE Conversation SET draft=:draft WHERE id=:id")
     suspend fun draft(id: String, draft: String)
 

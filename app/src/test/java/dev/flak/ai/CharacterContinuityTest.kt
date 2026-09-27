@@ -154,8 +154,9 @@ class CharacterContinuityTest {
         assertTrue(extraction.contains("whichever way that went, not what the user wanted from them"))
         assertTrue(extraction.contains("Never turn a preference into a boundary or a boundary into a preference"))
         assertTrue(extraction.contains("PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY"))
-        // The character's own hidden state block (never shown to the user) is part of what is read.
-        assertTrue(extraction.contains("prefers: tea, not coffee"))
+        // Private protocol blocks are never promoted to durable state; the visible reply remains evidence.
+        assertFalse(extraction.contains("prefers: tea, not coffee"))
+        assertTrue(extraction.contains("Tea for me, honestly."))
         val first = runBlocking { characters.state("ola")!!.snapshot().stances }.single()
         assertEquals(StanceKind.PREFERENCE, first.kind)
         assertEquals("prefers tea to coffee", first.position)

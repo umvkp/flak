@@ -158,6 +158,18 @@ class ChatLifecycleTest {
     }
 
     @Test
+    fun temporaryIdentityAttachmentNeverBecomesADurableCharacterReference() = runBlocking {
+        val c = Conversation.character(characters.character("mira")!!).copy(incognito = true)
+        dao.save(c)
+        val attached = File(media, "temporary-identity.png").apply { writeBytes(png()) }
+        val before = characters.references("mira").map { it.id }.toSet()
+        send(c, "Це ти на фото", images = JSONArray().put("image/png|${attached.absolutePath}").toString())
+        assertEquals(before, characters.references("mira").map { it.id }.toSet())
+        incognito.purge(c.id)
+        assertFalse(attached.exists())
+    }
+
+    @Test
     fun temporaryChatsOfAnEndedSessionAreDeletedAtStartButNormalChatsStay() = runBlocking {
         val old = Conversation(title = "Тимчасовий", incognito = true)
         val normal = Conversation(title = "Звичайний")

@@ -78,6 +78,9 @@ interface VisualDao {
     @Query("SELECT * FROM VisualSnapshot WHERE conversationId=:conversationId ORDER BY created DESC LIMIT :limit")
     suspend fun snapshots(conversationId: String, limit: Int = 20): List<VisualSnapshot>
 
+    @Query("SELECT * FROM VisualSnapshot WHERE conversationId=:conversationId ORDER BY created ASC, rowid ASC")
+    suspend fun allSnapshots(conversationId: String): List<VisualSnapshot>
+
     @Query("DELETE FROM VisualState") suspend fun clearStates()
 
     @Query("DELETE FROM VisualSnapshot") suspend fun clearSnapshots()

@@ -438,7 +438,8 @@ constructor(
         fun applyRaw(complete: Boolean) {
             val split = HiddenBlocks.split(raw.toString(), complete)
             answer = answer.copy(text = split.visible)
-            if (split.hidden.isNotEmpty()) meta.put("hidden", HiddenBlocks.toJson(split.hidden)) else meta.remove("hidden")
+            // Private model blocks are transient protocol output, never durable chat state.
+            meta.remove("hidden")
         }
         val citations = linkedMapOf<String, Citation>()
         var cancelled = false
@@ -503,7 +504,7 @@ constructor(
             track(jobId) { it.copy(requestMessageId = lastUser?.id.orEmpty(), prompt = lastUser?.text.orEmpty().take(500), attachments = lastUser?.images ?: "[]", characterId = (scopeNow as? ConversationScope.CharacterChat)?.character?.id.orEmpty()) }
             // "Це ти" / "оце твоє фото" + an attached photo: the photo becomes this character's
             // canonical face reference now, whether or not this turn also generates a photo.
-            if (scopeNow is ConversationScope.CharacterChat && lastUser != null && dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(lastUser.text))
+            if (scopeNow is ConversationScope.CharacterChat && !scopeNow.conversation.incognito && lastUser != null && dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(lastUser.text))
                 runCatching { JSONArray(lastUser.images) }.getOrNull()?.let { a -> (0 until a.length()).firstNotNullOfOrNull { i -> a.optString(i).takeIf { it.startsWith("image/") } } }?.let { photos.promoteIdentityReference(scopeNow.character, it) }
             val routed = if (lastUser != null) visual.route(scopeNow, lastUser, settings.forceImage).first else null
             val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
@@ -548,11 +549,11 @@ constructor(
                         visual.proposeRetry(conversationId, answer.id, directFailure.optString("imageRequestId"), directFailure.optJSONObject("request"), lastUser?.id)
                 }
                 meta.put("latencyMs", System.currentTimeMillis() - start)
-                answer = answer.copy(status = GenerationState.Completed.name, meta = meta.toString())
+                answer = answer.copy(status = if (meta.has("imageFailure")) GenerationState.Failed.name else GenerationState.Completed.name, meta = meta.toString())
                 // This branch returns before the ordinary end-of-function continuity call below, so a
                 // direct image turn must trigger it here — otherwise a character's state/memory/last-
                 // interaction time never advances on any turn that produces a photo instead of text.
-                scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }
+                if (answer.status == GenerationState.Completed.name) scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }
                 return
             }
             val summary = summarize(scopeNow, provider, model, settings).also { if (it.isNotBlank()) meta.put("summaryUsed", true) }
@@ -712,14 +713,17 @@ constructor(
                                 }
                                 if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
                                 text.append(event.value)
-                                raw.append(event.value)
-                                applyRaw(complete = false)
-                                // Only a service block so far (e.g. <internal_state>): still "thinking" for the user.
-                                val status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name
-                                val first = answer.status != status
-                                answer = answer.copy(status = status, diagnostics = "")
-                                // The first token is written immediately (Thinking → Streaming), then throttled with a trailing write.
-                                if (first) persist() else persistSoon()
+                                // With tools offered, the provider may append a structured tool call
+                                // after this prose. Until the step ends, the prose is provisional and
+                                // may be private tool planning. Never stream or persist it as a reply.
+                                if (tools.isEmpty()) {
+                                    raw.append(event.value)
+                                    applyRaw(complete = false)
+                                    val status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name
+                                    val first = answer.status != status
+                                    answer = answer.copy(status = status, diagnostics = "")
+                                    if (first) persist() else persistSoon()
+                                }
                             }
                             is StreamEvent.Reasoning -> {
                                 trace.mark(RequestTrace.FIRST_REASONING)
@@ -743,6 +747,11 @@ constructor(
                             StreamEvent.Done -> Unit
                         }
                     }
+                if (calls.isEmpty() && tools.isNotEmpty()) {
+                    raw.append(text)
+                    applyRaw(complete = true)
+                    answer = answer.copy(status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name, diagnostics = "")
+                }
                 persist()
                 modelStep?.let { runs.save(it.copy(status = "DONE", output = if (calls.isEmpty()) "${text.length} chars" else calls.joinToString { c -> c.name }, finished = System.currentTimeMillis())) }
                 if (calls.isNotEmpty()) anyToolCalls = true
@@ -750,7 +759,7 @@ constructor(
                     done = true
                     break
                 }
-                messages.put(assistantToolTurn(dialect, text.toString(), calls, opaque))
+                messages.put(assistantToolTurn(dialect, "", calls, opaque))
                 val results = mutableListOf<Pair<ToolCall, String>>()
                 for (call in calls) {
                     currentCoroutineContext().ensureActive()
@@ -784,6 +793,8 @@ constructor(
                             // words, with no visual noun/self-reference/look-cue anywhere.
                             else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(lastUserText))
                                 "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
+                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
+                                "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
                             else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
                                 // One execution state in place: this message shows "Створюю зображення…".
                                 val imageTarget = runCatching { models.image(scopeNow) }.getOrNull()

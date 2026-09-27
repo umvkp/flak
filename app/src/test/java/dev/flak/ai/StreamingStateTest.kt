@@ -160,7 +160,7 @@ class StreamingStateTest {
         val head = "data: ${Fixtures.chunk("Перша частина. ")}\n\ndata: ${Fixtures.chunk("ДРУГА ЧАСТИНА. ")}\n\n"
         val body = head + "data: ${Fixtures.chunk("Третя.")}\n\ndata: ${Fixtures.finish()}\n\ndata: [DONE]\n\n"
         respond(body) { throttleBody(head.toByteArray().size.toLong(), 2000, TimeUnit.MILLISECONDS) }
-        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val c = Conversation(chatConfig = ChatConfig(tools = false).toJson()).also { runBlocking { dao.save(it) } }
         var visibleDuringPause = false
         runBlocking {
             dao.save(Message(conversationId = c.id, role = "user", text = "Привіт"))
@@ -183,7 +183,7 @@ class StreamingStateTest {
         val words = (1..24).map { "слово$it " }.toTypedArray()
         val body = sse(*words)
         respond(body) { setBodyDelay(300, TimeUnit.MILLISECONDS).throttleBody(160, 40, TimeUnit.MILLISECONDS) }
-        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val c = Conversation(chatConfig = ChatConfig(tools = false).toJson()).also { runBlocking { dao.save(it) } }
         repeat(10) { run ->
             val o = send(c, "Однаковий запит")
             assertEquals("run ${run + 1}", expected, states(o.answer))

@@ -4,6 +4,8 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.agent.AgentInstructions
 import dev.flak.ai.domain.character.*
+import dev.flak.ai.domain.visual.VisualReferenceHistory
+import dev.flak.ai.domain.visual.ImageReferentMissing
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.json.JSONArray
@@ -17,6 +19,8 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_CANON("Character canon (fixed facts)"),
     CHARACTER_PROFILE("Character profile"),
     CHARACTER_STATE("Current state"),
+    VISUAL_STATE("Last successfully delivered visual state"),
+    VISUAL_HISTORY("Successful image history in this chat"),
     OPEN_LOOPS("Open topics"),
     PENDING_PROPOSAL("Pending photo proposal"),
     PROJECT_MEMORY("Project memory (curated by the user)"),
@@ -307,7 +311,8 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
         }
     }
     if (meta.has("imageFailure")) {
-        val prefix = if (forModel.isNotBlank()) "$forModel " else ""
+        // Earlier streamed prose may have claimed that a photo was sent before the provider
+        // failed. Keep it visible in the transcript, but never promote it into future context.
         val failure = meta.optJSONObject("imageFailure")
         // DEVICE FAIL (section 28, re-verified dev.23): after ANY image failure — not only a
         // content-block — the character could invent a false physical/technical cause ("щось з
@@ -321,8 +326,7 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
         // has, so none may be asserted — matching what the same-turn corrective tool message already
         // tells the model in the turn where the failure actually happened.
         val never = " Do not say you pressed send, that it uploaded, sent or arrived, or ask whether the user received it — none of that is known to be true. Do not say you will try again or are about to; you cannot start another attempt yourself."
-        return prefix +
-            when {
+        return when {
                 failure?.optString("imageKind") == "CONTENT_POLICY" ->
                     "[No photo was actually sent in this turn: the request was declined by content moderation — this is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. React naturally without exposing technical/provider terms; do not retry or generate another image on your own without the user asking again.$never]"
                 failure?.optString("kind").let { it == "NetworkError" || it == "Timeout" } ->
@@ -493,6 +497,7 @@ constructor(
     memory: MemoryContextProvider,
     knowledge: KnowledgeContextProvider,
     private val characters: CharacterDao,
+    private val visualHistory: VisualReferenceHistory,
 ) {
     private val providers: List<ContextProvider> = listOf(project, agent, character, memory, knowledge)
 
@@ -522,11 +527,13 @@ constructor(
             }
         var history =
             dao.recentHistory(c.id, fetch).filter {
-                it.id != o.excludeMessageId && it.role in setOf("user", "assistant") && it.status != GenerationState.Failed.name &&
+                val imageFailure = runCatching { JSONObject(it.meta.ifBlank { "{}" }).has("imageFailure") }.getOrDefault(false)
+                it.id != o.excludeMessageId && it.role in setOf("user", "assistant") &&
+                    (it.role == "user" || it.status !in setOf(GenerationState.Failed.name, GenerationState.Cancelled.name) || imageFailure) &&
                     // A failed/cancelled photo request has no text and no image of its own, but must
                     // still surface as the authoritative "no photo was sent" turn (imageEventNote)
                     // instead of vanishing as if the request had never happened.
-                    (it.text.isNotBlank() || JSONArray(it.images).length() > 0 || runCatching { JSONObject(it.meta.ifBlank { "{}" }) }.getOrNull()?.has("imageFailure") == true)
+                    (it.text.isNotBlank() || JSONArray(it.images).length() > 0 || imageFailure)
             }
         if (o.regenerate) {
             val lastUser = history.indexOfLast { it.role == "user" }
@@ -562,11 +569,11 @@ constructor(
                                 null
                             }
                         }
-                // The model sees its own earlier service blocks (e.g. <internal_state>) again; the user never does.
                 val text =
                     if (m.role == "assistant") {
                         val turnMeta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-                        val forModel = dev.flak.ai.domain.HiddenBlocks.forModel(m.text, dev.flak.ai.domain.HiddenBlocks.fromJson(turnMeta.optJSONArray("hidden")))
+                        // Older backups may still contain meta.hidden; never replay private blocks.
+                        val forModel = HiddenBlocks.visible(m.text)
                         // Authoritative photo-event grounding (see imageEventNote): a direct photo
                         // request never asks the model for text, so a sent photo's own turn can be
                         // blank (BUG8); a failed/cancelled photo request must not silently look the
@@ -587,6 +594,27 @@ constructor(
         val request = ContextRequest(current.text, o.now)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val parts = providers.flatMap { it.provide(scope, request) }.toMutableList()
+        // The successful image snapshot is shared with the image pipeline. A failed attempt may
+        // have produced a prompt or provisional scene, but it never becomes conversational truth.
+        val selected = runCatching { visualHistory.resolve(c, current.text) }
+        selected.onSuccess { choice ->
+            choice.primary?.let { primary ->
+                parts += ContextPart(
+                    PartKind.VISUAL_STATE,
+                    "Resolved image base for this turn (${choice.source}): ${primary.context.take(1800)}. Supporting sources: " + choice.sources.joinToString { "${it.field} from ${it.candidate.context.take(300)}" } + ". Only successful delivered images are valid; failed or cancelled attempts showed nothing.",
+                    1, required = true, title = "Resolved successful image",
+                )
+            }
+            if (choice.history.isNotEmpty()) parts += ContextPart(
+                PartKind.VISUAL_HISTORY,
+                choice.history.takeLast(10).mapIndexed { index, candidate -> "Image ${choice.history.size - minOf(10, choice.history.size) + index + 1}: ${candidate.context.take(300)}" }.joinToString("\n"),
+                2, title = "Recent successful images",
+            )
+        }
+        selected.exceptionOrNull()?.let { error ->
+            if (error is ImageReferentMissing) parts += ContextPart(PartKind.VISUAL_STATE, "The user's image reference is unresolved: ${error.message}. Ask which image they mean; do not use the latest image as a substitute.", 1, required = true)
+            else throw error
+        }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.
         if (chat.memory == false) parts.removeAll { it.kind == PartKind.MEMORY }
         // The chat's own instructions follow the owner's (character/agent/project) instructions.

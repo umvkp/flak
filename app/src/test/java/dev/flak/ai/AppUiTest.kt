@@ -583,7 +583,7 @@ class AppUiTest {
         launch()
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("намалюй кота на даху")
         compose.onNodeWithContentDescription("Надіслати").performClick()
-        waitFor { lastAssistant()?.let { it.status == "Completed" && it.meta.contains("imageFailure") } == true }
+        waitFor { lastAssistant()?.let { it.status == "Failed" && it.meta.contains("imageFailure") } == true }
         seen("Немає з’єднання з OpenRouter")
         // One cause → one compact card; no separate "image failed" card, no raw exception as text.
         assertEquals(1, compose.onAllNodesWithTag("failure-card").fetchSemanticsNodes().size)
@@ -613,7 +613,10 @@ class AppUiTest {
 
     @Test
     fun waitingAndStreamingStayAboveTheComposerAndStopReturnsToSend() {
-        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            Conversation(chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) }
+        }
         val release = java.util.concurrent.CountDownLatch(1)
         TestServer.handler = { r ->
             if (r.path!!.endsWith("/chat/completions")) {
@@ -680,7 +683,10 @@ class AppUiTest {
     /** TASKS #4: switching the text / image model or a chat setting mid-generation keeps Stop, and Stop still stops. */
     @Test
     fun switchingModelDuringGenerationKeepsStopAndStopStillCancels() {
-        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            Conversation(chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) }
+        }
         val release = java.util.concurrent.CountDownLatch(1)
         TestServer.handler = { r ->
             if (r.path!!.endsWith("/chat/completions")) {
@@ -696,7 +702,7 @@ class AppUiTest {
         val other = runBlocking { dao.catalog("or").first { !it.image && it.id != "anthropic/claude-opus-5.5" } }
         // The same writes as ChatViewModel.chooseModel / chooseImageModel / updateConfig.
         runBlocking {
-            val c = dao.conversations().first().single()
+            val c = dao.conversation(session.current.value!!)!!
             dao.touchModel(other.providerId, other.id, System.currentTimeMillis())
             dao.save(c.copy(modelOverride = "${other.providerId}|${other.id}"))
             val fresh = dao.conversation(c.id)!!
@@ -712,7 +718,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
         waitFor { lastAssistant()?.status == "Cancelled" }
         waitFor { compose.onAllNodesWithContentDescription("Зупинити генерацію").fetchSemanticsNodes().isEmpty() }
-        assertTrue(runBlocking { dao.conversations().first().single() }.id !in engine.active.value)
+        assertTrue(session.current.value!! !in engine.active.value)
         // The answer that was running keeps the model it started with; the new model is for the next turn.
         assertEquals("anthropic/claude-opus-5.5", lastAssistant()!!.model)
         shot("35_stop_after_model_switch")
@@ -1284,7 +1290,7 @@ class AppUiTest {
     fun withTheKeyboardOpenWaitingAndStreamingStayAboveTheComposerAndClosingItDoesNotJump() {
         runBlocking {
             Fixtures.seedProvider(dao, prefs)
-            val c = Conversation(title = "Довга розмова")
+            val c = Conversation(title = "Довга розмова", chatConfig = ChatConfig(tools = false).toJson())
             dao.save(c)
             repeat(4) { i ->
                 dao.save(Message(conversationId = c.id, role = "user", text = "Питання $i", created = 1000L + i * 2))
@@ -1544,18 +1550,18 @@ class AppUiTest {
         assertTrue("no service block in the UI", markdownTexts().none { it.contains("internal_state") || it.contains("mood:") })
         val answer = lastAssistant()!!
         assertEquals("Привіт! Я тут.", answer.text)
-        assertTrue("kept as metadata", org.json.JSONObject(answer.meta).getJSONArray("hidden").getJSONObject(0).getString("text").contains("mood: втомлена"))
+        assertFalse("private state is never persisted", org.json.JSONObject(answer.meta).has("hidden"))
         shot("50_hidden_state")
-        // The model still sees its own earlier state on the next turn (not the user).
+        // Old stored private blocks must not reach the model either.
         val sent = TestServer.requests.last { it.path!!.endsWith("/chat/completions") }.body.clone().readUtf8()
-        assertTrue(sent.contains("mood: сонна"))
+        assertFalse(sent.contains("mood: сонна"))
     }
 
     @Test
     fun acceptanceLongChatKeyboardStreamingGrowingComposerAndNoHiddenState() {
         runBlocking {
             Fixtures.seedProvider(dao, prefs)
-            val c = Conversation(title = "Довга розмова")
+            val c = Conversation(title = "Довга розмова", chatConfig = ChatConfig(tools = false).toJson())
             dao.save(c)
             repeat(6) { i ->
                 dao.save(Message(conversationId = c.id, role = "user", text = "Питання $i", created = 1000L + i * 2))

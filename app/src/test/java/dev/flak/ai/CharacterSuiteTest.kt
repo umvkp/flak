@@ -782,7 +782,7 @@ class CharacterSuiteTest {
      * rather than erasing it.
      */
     @Test
-    fun textStreamedAlongsideAFailingImageToolCallSurvivesAlongsideTheCorrection() {
+    fun provisionalToolPlanningNeverLeaksAlongsideTheCorrection() {
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         var step = 0
         serve { r, body ->
@@ -829,7 +829,7 @@ class CharacterSuiteTest {
         }
         chat(c, "як справи?")
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
-        assertTrue("real, already-streamed reply text must never silently disappear", answer.text.contains("Let me call the image tool"))
+        assertFalse("tool planning must never become a visible reply", answer.text.contains("Let me call the image tool"))
         assertTrue("the later, genuine reactive reply must still be appended, not replace the earlier text", answer.text.contains("Ой, не вийшло."))
         assertTrue(JSONObject(answer.meta).has("imageFailure"))
     }

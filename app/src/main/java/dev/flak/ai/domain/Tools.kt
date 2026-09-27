@@ -332,7 +332,7 @@ constructor(
             it.droppedParameters = normalized.dropped
             it.transport = client.transport(provider, info, references.size)
         }
-        if (normalized.dropped.length() > 0) dev.flak.ai.domain.visual.ImageDebug.line("PARAMETERS OMITTED", normalized.dropped.toString())
+        if (!ephemeral && normalized.dropped.length() > 0) dev.flak.ai.domain.visual.ImageDebug.line("PARAMETERS OMITTED", normalized.dropped.toString())
         val started = System.currentTimeMillis()
         // Each reference is read and encoded once (cached per file version), all of them in parallel.
         val encoded = withContext(Dispatchers.IO) { references.map { async { dev.flak.ai.network.encodeAttachment(it) } }.awaitAll() }

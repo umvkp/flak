@@ -439,7 +439,7 @@ class NetworkFailureTest {
     }
 
     @Test
-    fun stopMidStreamNeverThrowsAndKeepsThePartialTextCancelled() {
+    fun stopMidToolEnabledStreamNeverLeaksProvisionalText() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
         val head = "data: ${Fixtures.chunk("Перша частина. ")}\n\n"
@@ -449,14 +449,15 @@ class NetworkFailureTest {
         runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "hi")) }
         val job = engine.generate(c, provider, model, ChatSettings())!!
         runBlocking {
-            withTimeout(10_000) { while (dao.history(c.id).lastOrNull { it.role == "assistant" }?.text?.contains("Перша") != true) kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { while (TestServer.requests.isEmpty()) kotlinx.coroutines.delay(10) }
+            kotlinx.coroutines.delay(100)
             withTimeout(10_000) { engine.cancelAndJoin(c.id) }
         }
         assertTrue(job.isCancelled)
         assertTrue(c.id !in engine.active.value)
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("Cancelled", answer.status)
-        assertTrue("partial text before the stop is kept, not discarded", answer.text.contains("Перша"))
+        assertFalse("provisional text is not persisted before tool-call decision", answer.text.contains("Перша"))
         assertFalse("text after the stop point never arrives", answer.text.contains("Друга"))
     }
 

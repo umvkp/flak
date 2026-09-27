@@ -32,6 +32,10 @@ class VisualRouterTest {
             assertEquals(it, ImageIntent.TEXT_RESPONSE, intent(it, main))
         }
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("що таке селфі?", character))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("скинеш селфі?", character))
+        assertTrue(MultimodalIntentRouter.asksWhetherToShareImage("скинеш селфі?"))
+        assertFalse(MultimodalIntentRouter.asksWhetherToShareImage("скинь селфі"))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("покажи як це працює", character))
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("привіт, як справи?", characterAfterPhoto))
     }
 
@@ -49,6 +53,8 @@ class VisualRouterTest {
         listOf("зроби фон трохи світлішим, більше нічого не змінюй", "прибери це", "залиш все, тільки вечір", "зроби його квадратним", "а тепер без тексту").forEach { assertEquals(it, ImageIntent.EDIT_IMAGE, intent(it, mainAfterImage)) }
         // No image in this chat: nothing to continue (no cross-chat inheritance).
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("ще одне", main))
+        assertEquals(ImageIntent.EDIT_IMAGE, intent("поверни попередній варіант", mainAfterImage))
+        assertEquals(ImageIntent.GENERATE_IMAGE, intent("зроби фото з котом", mainAfterImage))
     }
 
     // Device FAIL (dev.10): "згенеруй цю саму дівчину але світле волосся на кухні" made a new person.

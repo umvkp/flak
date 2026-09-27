@@ -6,8 +6,7 @@ import org.json.JSONObject
 /**
  * Service blocks some models (or a character's own instructions) put into the answer text —
  * `<internal_state>…</internal_state>`, `<thinking>…</thinking>`, runtime metadata — are not part of
- * the reply. They are split off before anything is shown or stored as message text, and kept as
- * message metadata (so the model can still see its own state on the next turn). Blocks inside
+ * the reply. They are split off before anything is shown or stored as message text. Blocks inside
  * code fences are content and stay.
  */
 object HiddenBlocks {
@@ -109,7 +108,4 @@ object HiddenBlocks {
 
     fun fromJson(a: JSONArray?): List<Block> = a?.let { (0 until it.length()).mapNotNull { i -> it.optJSONObject(i)?.let { o -> Block(o.optString("tag"), o.optString("text")) } } }.orEmpty()
 
-    /** What the model itself wrote (its hidden blocks first), for the next turn's history. */
-    fun forModel(visible: String, blocks: List<Block>): String =
-        if (blocks.isEmpty()) visible else blocks.joinToString("\n") { "<${it.tag}>\n${it.text}\n</${it.tag}>" } + "\n\n" + visible
 }
