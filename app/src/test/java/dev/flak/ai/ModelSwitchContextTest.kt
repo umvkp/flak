@@ -8,10 +8,15 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.context.ContextAssembler
+import dev.flak.ai.domain.context.ConversationResolver
+import dev.flak.ai.domain.visual.VisualEngine
+import dev.flak.ai.domain.character.VisualScene
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import javax.inject.Inject
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,6 +50,49 @@ class ModelSwitchContextTest {
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var visual: VisualDao
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var assembler: ContextAssembler
+    @Inject lateinit var resolver: ConversationResolver
+    @Inject lateinit var visualEngine: VisualEngine
+
+    @Test
+    fun modelSwitchRetainsFilesPendingSceneVisualStateAndMemoryAfterCorrection() = runBlocking {
+        val character = Character(id = "continuity", name = "Rita", canon = "Never change the canonical face", memoryMode = "MANUAL")
+        characters.save(character)
+        val chat = Conversation.character(character)
+        dao.save(chat)
+        val root = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "switch-context").apply { mkdirs() }
+        val imageFile = File(root, "photo.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val document = File(root, "note.txt").apply { writeText("FILE_FACT_423") }
+        val image = GeneratedImage(path = imageFile.absolutePath, prompt = "Rita in bedroom wearing sweater", model = "old", metadata = "{}")
+        dao.save(image)
+        val ask = Message(conversationId = chat.id, role = "user", text = "Покажи фото", created = 10)
+        val answer = Message(conversationId = chat.id, role = "assistant", images = JSONArray().put("image/png|${imageFile.absolutePath}").toString(), created = 11)
+        dao.save(ask); dao.save(answer)
+        val snapshot = VisualSnapshot(conversationId = chat.id, messageId = answer.id, requestMessageId = ask.id, intent = "CHARACTER_PHOTO", characterId = character.id,
+            context = VisualScene(location = "bedroom", clothing = "wool sweater").toJson().toString(), images = JSONArray().put(image.id).toString())
+        visual.save(snapshot)
+        visual.save(VisualState(conversationId = chat.id, characterId = character.id, activeImage = "image/png|${imageFile.absolutePath}", activeSnapshotId = snapshot.id,
+            scene = VisualScene(location = "bedroom", clothing = "wool sweater").toJson().toString(), pendingProposal = JSONObject().put("failedMessageId", "pending").toString()))
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = character.id, content = "MEMORY_FACT_731", pinned = true, importance = 5))
+        val current = Message(conversationId = chat.id, role = "user", text = "Ні, на кухні, у синій сорочці замість светра",
+            meta = JSONObject().put("files", JSONArray().put(JSONObject().put("name", "note.txt").put("path", document.absolutePath))).toString(), created = 20)
+        dao.save(current)
+        visualEngine.reconcileCorrection(resolver.resolve(chat.id), current)
+        assertTrue(visual.state(chat.id)!!.pendingProposal.contains("pending"))
+        val first = assembler.assemble(chat.id, ContextAssembler.Options(model = "old", vision = false))
+        dao.modelOverride(chat.id, "next|new-model")
+        val second = assembler.assemble(chat.id, ContextAssembler.Options(model = "new-model", vision = false))
+        assertEquals(first.system, second.system)
+        assertEquals(first.turns, second.turns)
+        assertTrue(second.system.contains("MEMORY_FACT_731"))
+        assertTrue(second.system.contains("Pending photo proposal"))
+        assertTrue(second.system.contains("kitchen") && second.system.contains("shirt"))
+        assertFalse(second.system.substringBefore("## Recent successful images").contains("wool sweater"))
+        assertTrue(second.turns.last().documents.any { it.second.contains("FILE_FACT_423") })
+        assertEquals("next|new-model", dao.conversation(chat.id)!!.modelOverride)
+    }
 
     @Before
     fun setUp() {

@@ -183,7 +183,7 @@ object ExplicitAttributes {
             Term(Regex("$F${B}(футболк|t-?shirt|tee$B)"), "t-shirt", "top", listOf("sweater", "hoodie")),
             Term(Regex("$F${B}(светр|свитер|sweater|jumper)"), "sweater", "top"),
             Term(Regex("$F${B}(худі|худи|hoodie)"), "hoodie", "top"),
-            Term(Regex("$F${B}(сорочк|рубашк|(?<![tT]-)(?<![tT])shirt|blouse|блуз)"), "shirt", "top"),
+            Term(Regex("$F${B}(сорочк|сорочц|рубашк|(?<![tT]-)(?<![tT])shirt|blouse|блуз)"), "shirt", "top"),
             Term(Regex("$F${B}(сукн|сукен|платт|плать|dress(es)?$B)"), "dress", "outfit"),
             Term(Regex("$F${B}(шорт|shorts)"), "shorts", "bottom", listOf("trousers", "long pants")),
             Term(Regex("$F${B}(джинс|jeans)"), "jeans", "bottom"),
@@ -231,10 +231,11 @@ object ExplicitAttributes {
             Term(Regex("$F${B}(чашк|кружк|горнят|mugs?$B|cups?$B)"), "a mug in hands", "props"),
             Term(Regex("$F${B}(книг|books?$B)"), "a book", "props"),
             Term(Regex("$F${B}(келих|бокал|wine glass)"), "a wine glass", "props"),
+            Term(Regex("$F${B}(телефон|смартфон|phone|smartphone)"), "phone", "props"),
         )
 
     data class Found(val outfit: List<String>, val scene: String, val lighting: String, val framing: String, val props: List<String>, val avoid: List<String>) {
-        val isEmpty get() = outfit.isEmpty() && scene.isBlank() && lighting.isBlank() && framing.isBlank() && props.isEmpty()
+        val isEmpty get() = outfit.isEmpty() && scene.isBlank() && lighting.isBlank() && framing.isBlank() && props.isEmpty() && avoid.isEmpty()
     }
 
     fun extract(text: String): Found {
@@ -257,7 +258,13 @@ object ExplicitAttributes {
         val s = first(scenes)?.also { avoid += it.avoid }
         val l = first(light)?.also { avoid += it.avoid }
         val f = first(framing)?.also { avoid += it.avoid }
-        val p = props.filter { it.pattern.containsMatchIn(text) }.map { it.value }
+        val p = props.mapNotNull { term ->
+            val match = term.pattern.find(text) ?: return@mapNotNull null
+            if (negation.containsMatchIn(text.substring(0, match.range.first).takeLast(18))) {
+                avoid += term.value
+                null
+            } else term.value
+        }
         // Never "avoid" something the user asked for.
         val wanted = (outfit + listOfNotNull(s?.value, l?.value, f?.value) + p).joinToString(" ").lowercase()
         return Found(outfit, s?.value.orEmpty(), l?.value.orEmpty(), f?.value.orEmpty(), p, avoid.filterNot { a -> wanted.contains(a.substringBefore(' ')) })
@@ -287,7 +294,7 @@ data class AttributeLock(
     val sources: Map<String, String> = emptyMap(),
     val referenceRoles: List<ReferenceRole> = emptyList(),
 ) {
-    val isEmpty get() = listOf(outfit, scene, lighting, framing, pose, props).all { it.isBlank() }
+    val isEmpty get() = listOf(outfit, scene, lighting, framing, pose, props).all { it.isBlank() } && avoid.isEmpty()
 
     fun toJson(): JSONObject =
         JSONObject()

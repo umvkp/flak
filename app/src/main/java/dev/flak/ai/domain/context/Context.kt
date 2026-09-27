@@ -210,7 +210,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // not a global "waitingForYes" flag — surfaced here so the model can resolve the user's
             // own next-turn consent through ordinary context (calling the photo tool now IS accepting
             // it; not calling it, or moving on to something else, IS declining — no keyword routing).
-            val pending = runCatching { JSONObject(visual.state(c.id)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            val pending = runCatching { JSONObject(visual.state(scope.conversation.id)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
             if (pending.length() > 0)
                 add(
                     ContextPart(

@@ -47,6 +47,7 @@ class NetworkFailureTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var jobs: GenerationJobDao
     @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var visual: VisualDao
     @Inject lateinit var runtime: dev.flak.ai.domain.background.GenerationRuntime
 
     private val b64 by lazy {
@@ -536,6 +537,31 @@ class NetworkFailureTest {
         assertEquals(1, JSONArray(done.images).length())
         assertEquals("Completed", done.status)
         assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
+    }
+
+    @Test
+    fun emptyImageRetryIsTerminalFailureWithNoRuntimeOrSceneLeak() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        TestServer.networkDown = true
+        val failed = send(c, provider, model, "намалюй кота на даху", force = true)
+        TestServer.networkDown = false
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) MockResponse().setBody("{\"data\":[]}")
+            else TestServer.sse(Fixtures.chunk("Наступна відповідь"), Fixtures.finish(), "[DONE]")
+        }
+        runBlocking { withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id) {}!!.join() } }
+        val terminal = runBlocking { dao.message(failed.id)!! }
+        assertEquals("Failed", terminal.status)
+        assertEquals("[]", terminal.images)
+        assertTrue(JSONObject(terminal.meta).has("imageFailure"))
+        assertTrue(c.id !in engine.active.value)
+        assertTrue(runtime.running.value.isEmpty())
+        val next = send(c, provider, model, "Що далі?", force = false)
+        assertEquals("Completed", next.status)
+        assertTrue(runBlocking { visual.state(c.id)?.activeImage }.isNullOrBlank())
+        assertTrue(runBlocking { visual.allSnapshots(c.id) }.isEmpty())
     }
 
     /**

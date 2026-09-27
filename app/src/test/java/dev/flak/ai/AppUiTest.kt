@@ -721,6 +721,11 @@ class AppUiTest {
         assertTrue(session.current.value!! !in engine.active.value)
         // The answer that was running keeps the model it started with; the new model is for the next turn.
         assertEquals("anthropic/claude-opus-5.5", lastAssistant()!!.model)
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Наступна відповідь"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput("Наступний хід")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.contains("Наступна відповідь") == true }
+        assertEquals("new model applies only to the next turn", other.id, lastAssistant()!!.model)
         shot("35_stop_after_model_switch")
     }
 

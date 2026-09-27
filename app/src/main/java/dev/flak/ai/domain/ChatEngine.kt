@@ -329,8 +329,7 @@ constructor(
                 val reason = runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrNull()?.ifBlank { null } ?: "Зображення не створено"
                 val err = NormalizedError(ErrorKind.ProviderError, reason, raw = outcome.modelResult)
                 meta.put("imageFailure", failureJson(err, intent.name, user?.id, failure.optString("arguments"), routed))
-                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Completed.name, diagnostics = "")) }
-                text?.let { afterAnswer(scope, it.first, it.second) }
+                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Failed.name, diagnostics = reason)) }
                 return reason
             }
             meta.remove("imageFailure")
@@ -350,12 +349,10 @@ constructor(
             }
             throw e
         } catch (e: Throwable) {
-            // Same as the empty-images branch above: the turn still ends Completed (an explicit
-            // failure card, not a stuck run), so it still counts as a finished interaction.
+            // A failed retry is terminal failure, never a successful scene or memory source.
             val err = imageError(e, scope)
             meta.put("imageFailure", imageFailureJson(e, scope, intent.name, user?.id, failure.optString("arguments"), routed))
-            dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Completed.name, diagnostics = "")) }
-            runCatching { models.text(scope) }.getOrNull()?.let { afterAnswer(scope, it.provider, it.model) }
+            dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Failed.name, diagnostics = err.message)) }
             err.message
         } finally {
             withContext(NonCancellable) {
@@ -507,6 +504,7 @@ constructor(
             if (scopeNow is ConversationScope.CharacterChat && !scopeNow.conversation.incognito && lastUser != null && dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(lastUser.text))
                 runCatching { JSONArray(lastUser.images) }.getOrNull()?.let { a -> (0 until a.length()).firstNotNullOfOrNull { i -> a.optString(i).takeIf { it.startsWith("image/") } } }?.let { photos.promoteIdentityReference(scopeNow.character, it) }
             val routed = if (lastUser != null) visual.route(scopeNow, lastUser, settings.forceImage).first else null
+            visual.reconcileCorrection(scopeNow, lastUser)
             val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
             if (imageRequested && !ToolRegistry.imageAllowed(scopeNow)) {
                 // The router (or an explicit "create image" UI action) would have jumped straight

@@ -157,6 +157,7 @@ data class PhotoRequest(
     val outfit: String?,
     val location: String?,
     val userRequested: Boolean,
+    val capture: PhotoCapture = if (type == "SELFIE") PhotoCapture.SELFIE else if (type == "ENVIRONMENT") PhotoCapture.ENVIRONMENT else PhotoCapture.PHOTO_OF_CHARACTER,
 ) {
     companion object {
         fun from(arguments: String): PhotoRequest {
@@ -169,6 +170,34 @@ data class PhotoRequest(
                 a.optString("location").takeIf { it.isNotBlank() },
                 a.optBoolean("user_requested"),
             )
+        }
+    }
+}
+
+/** Capture geometry is independent of whether a phone happens to be visible in the scene. */
+enum class PhotoCapture {
+    SELFIE, PHOTO_OF_CHARACTER, CHARACTER_HOLDING_PHONE, ENVIRONMENT;
+
+    companion object {
+        private val selfie = Regex("(?iu)(селфі|селфи|selfie|self[ -]?portrait)")
+        private val photo = Regex("(?iu)(фото|знімок|світлин|photo|picture|portrait|портрет|покажи себе|show me yourself)")
+        private val phone = Regex("(?iu)(телефон|смартфон|phone|smartphone)")
+        private val holding = Regex("(?iu)(трима[єютин]|у руках|в руці|з телефоном|holding|in (her|his|their) hand|with a phone)")
+
+        fun resolve(userText: String, providerType: String, heldObjects: String = ""): PhotoCapture = when {
+            selfie.containsMatchIn(userText) -> SELFIE
+            photo.containsMatchIn(userText) && phone.containsMatchIn(userText) && (holding.containsMatchIn(userText) || heldObjects.contains("phone", true)) -> CHARACTER_HOLDING_PHONE
+            photo.containsMatchIn(userText) -> PHOTO_OF_CHARACTER
+            providerType == "ENVIRONMENT" -> ENVIRONMENT
+            providerType == "SELFIE" -> SELFIE
+            else -> PHOTO_OF_CHARACTER
+        }
+
+        fun effectiveType(capture: PhotoCapture, providerType: String): String = when (capture) {
+            SELFIE -> "SELFIE"
+            CHARACTER_HOLDING_PHONE -> "PORTRAIT"
+            PHOTO_OF_CHARACTER -> if (providerType == "SELFIE") "PORTRAIT" else providerType
+            ENVIRONMENT -> "ENVIRONMENT"
         }
     }
 }
@@ -351,6 +380,7 @@ object CharacterImagePromptCompiler {
         natural: Boolean = false,
     ): Pair<String, Map<String, String>> {
         // A framing the user or the reference asked for replaces the rotating camera variants.
+        val capture = request.capture
         val camera = lock?.framing?.takeIf { it.isNotBlank() }?.let { "phone photo, $it" } ?: camera(request.type, recent, natural)
         val gaze = gaze(request.type, state, recent, natural)
         // DEVICE FAIL ("Перероби" showed generic "Action: going about their day" in the inspector):
@@ -400,7 +430,14 @@ object CharacterImagePromptCompiler {
                 val clothing = scene.clothing.ifBlank { identity.defaultAppearance }
                 if (clothing.isNotBlank() && request.type != "ENVIRONMENT") append("Clothing: ").append(clothing).append(". ")
                 if (scene.accessories.isNotBlank()) append("Accessories: ").append(scene.accessories).append(". ")
+                append("Capture: ").append(capture.name).append(". ")
                 append("Camera: ").append(camera).append(". ")
+                when (capture) {
+                    PhotoCapture.SELFIE -> append("The subject takes this image with the front camera: plausible arm's-length perspective, hand and arm placement consistent with holding the capture phone; no separate photographer or external view of a person merely holding a phone. ")
+                    PhotoCapture.CHARACTER_HOLDING_PHONE -> append("A separate camera photographs the character holding a phone as a scene object; this is not a selfie or a front-camera image. ")
+                    PhotoCapture.PHOTO_OF_CHARACTER -> append("The camera photographs the character from outside the scene; do not turn this into a selfie or add a phone unless requested. ")
+                    PhotoCapture.ENVIRONMENT -> Unit
+                }
                 if (scene.lighting.isNotBlank()) append("Light: ").append(scene.lighting).append(". ") else append("Light: whatever light the place naturally has. ")
                 if (scene.time.isNotBlank()) append("Time: ").append(scene.time).append(". ")
                 if (customVisual.isNotBlank()) append(customVisual.trim()).append(" ")
@@ -425,6 +462,8 @@ object CharacterImagePromptCompiler {
             Regex("(де ти|що навколо|місце|краєвид|вид з|where you are|the view|surroundings)").containsMatchIn(t) -> "ENVIRONMENT"
             Regex("(портрет|portrait)").containsMatchIn(t) -> "PORTRAIT"
             Regex("(збоку|зі сторони|хтось сфотографував|candid)").containsMatchIn(t) -> "CANDID"
+            Regex("(селфі|селфи|selfie)").containsMatchIn(t) -> "SELFIE"
+            Regex("(фото|знімок|світлин|photo|picture|покажи себе)").containsMatchIn(t) -> "PORTRAIT"
             else -> "SELFIE"
         }
     }
@@ -592,6 +631,8 @@ enum class SceneContinuity {
 /** Extra inputs from the multimodal pipeline (resolved scene, requested style, previous shot). */
 data class PhotoContext(
     val update: VisualScene? = null,
+    val baseScene: VisualScene? = null,
+    val turnConstraints: dev.flak.ai.domain.visual.TurnConstraints? = null,
     val style: String? = null,
     val change: String = "",
     /** "mime|path" of this chat's previous character photo — scene continuity only, never identity. */
@@ -703,7 +744,9 @@ constructor(
 
     suspend fun handle(scope: ConversationScope.CharacterChat, call: ToolCall, latestUserText: String, userAction: Boolean = false, context: PhotoContext = PhotoContext()): PhotoOutcome {
         val character = characters.character(scope.character.id) ?: error("Character missing")
-        val request = PhotoRequest.from(call.arguments)
+        val offered = PhotoRequest.from(call.arguments)
+        val capture = PhotoCapture.resolve(latestUserText, offered.type, context.update?.heldObjects.orEmpty())
+        val request = offered.copy(type = PhotoCapture.effectiveType(capture, offered.type), capture = capture)
         val recent = characters.recentPhotos(character.id, 6)
         val decision = PhotoDecisionEngine.decide(character, request, latestUserText, recent, characters.photoCount(character.id, scope.conversation.id), userAction = userAction)
         if (decision is PhotoDecision.NoPhoto)
@@ -727,8 +770,9 @@ constructor(
         val identity = VisualIdentity.parse(character.visualIdentity)
         val now = System.currentTimeMillis()
         // NEW SCENE: identity only — the stored scene (outfit, place, activity of earlier photos) is not carried.
-        var scene = (if (context.freshScene) VisualScene() else scene(character, scope.conversation.id)).next(request.outfit, request.location, request.scene, now, identity)
+        var scene = (if (context.freshScene) VisualScene() else context.baseScene ?: scene(character, scope.conversation.id)).next(request.outfit, request.location, request.scene, now, identity)
         context.update?.let { scene = scene.apply(it).copy(updated = now) }
+        context.turnConstraints?.let { scene = it.scene(scene).copy(updated = now) }
         // The latest request and the user's reference photo win over the stored/conversation scene.
         val lock = context.lock?.takeIf { !it.isEmpty }
         var photoRequest = request

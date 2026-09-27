@@ -6,12 +6,42 @@ import dev.flak.ai.domain.character.*
 import dev.flak.ai.domain.context.ContextPart
 import dev.flak.ai.domain.context.PartKind
 import dev.flak.ai.domain.context.TokenBudget
+import dev.flak.ai.domain.visual.TurnConstraints
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class CharacterEngineTest {
     private val hour = 3_600_000L
+
+    @Test
+    fun selfieCaptureIsDistinctFromAnOrdinaryPhotoAndAPhoneProp() {
+        assertEquals(PhotoCapture.SELFIE, PhotoCapture.resolve("скинь селфі", "PORTRAIT"))
+        assertEquals(PhotoCapture.PHOTO_OF_CHARACTER, PhotoCapture.resolve("скинь фото", "SELFIE"))
+        assertEquals(PhotoCapture.CHARACTER_HOLDING_PHONE, PhotoCapture.resolve("фото, де ти тримаєш телефон", "SELFIE"))
+        assertEquals("PORTRAIT", PhotoCapture.effectiveType(PhotoCapture.PHOTO_OF_CHARACTER, "SELFIE"))
+        assertEquals("SELFIE", CharacterImagePromptCompiler.typeFor("скинь селфі"))
+        assertEquals("PORTRAIT", CharacterImagePromptCompiler.typeFor("скинь фото"))
+        val identity = VisualIdentity(face = "freckles")
+        val scene = VisualScene(heldObjects = "phone")
+        val selfie = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), PhotoRequest("SELFIE", "", "", null, null, true), emptyList(), "").first
+        val held = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), PhotoRequest("PORTRAIT", "", "", null, null, true, PhotoCapture.CHARACTER_HOLDING_PHONE), emptyList(), "").first
+        assertTrue(selfie.contains("front camera") && selfie.contains("arm's-length"))
+        assertTrue(held.contains("separate camera") && held.contains("not a selfie"))
+    }
+
+    @Test
+    fun currentFieldCorrectionsSupersedeSoftSceneFactsAcrossTurns() {
+        val first = VisualScene(location = "bedroom", clothing = "wool sweater", heldObjects = "phone", action = "sitting in bed")
+        val second = TurnConstraints.from("Ні, на кухні, у синій сорочці замість светра").scene(first)
+        assertTrue(second.location.contains("kitchen"))
+        assertTrue(second.clothing.contains("shirt"))
+        assertFalse(second.clothing.contains("sweater"))
+        assertTrue(second.action.isBlank())
+        val third = TurnConstraints.from("без телефону").scene(second)
+        assertTrue(third.heldObjects.isBlank())
+        assertTrue(third.clothing.contains("shirt"))
+    }
 
     @Test
     fun stateChangesGraduallyAndDecaysTowardBaseline() {

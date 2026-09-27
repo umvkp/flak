@@ -4,12 +4,13 @@ import dev.flak.ai.data.Conversation
 import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.VisualDao
+import dev.flak.ai.domain.character.VisualScene
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.json.JSONArray
 
 /** Successful images in one conversation, oldest first. Tags come from delivered snapshots. */
-data class VisualCandidate(val image: String, val snapshotId: String, val context: String, val tags: String)
+data class VisualCandidate(val image: String, val snapshotId: String, val context: String, val tags: String, val characterId: String? = null)
 
 data class VisualSource(val field: String, val candidate: VisualCandidate)
 
@@ -153,7 +154,7 @@ class VisualReferenceHistory @Inject constructor(private val dao: LumaDao, priva
                 repeat(ids.length()) { i ->
                     val image = dao.image(ids.optString(i)) ?: return@repeat
                     if (!java.io.File(image.path).isFile) return@repeat
-                    add(VisualCandidate("${image.mime}|${image.path}", snapshot.id, snapshot.context, listOf(snapshot.subject, snapshot.context, request).joinToString(" ")))
+                    add(VisualCandidate("${image.mime}|${image.path}", snapshot.id, snapshot.context, listOf(snapshot.subject, snapshot.context, request).joinToString(" "), snapshot.characterId))
                 }
             }
         }
@@ -161,6 +162,20 @@ class VisualReferenceHistory @Inject constructor(private val dao: LumaDao, priva
             val ids = runCatching { JSONArray(snapshot.images) }.getOrDefault(JSONArray())
             (0 until ids.length()).mapNotNull { i -> dao.image(ids.optString(i))?.let { "${it.mime}|${it.path}" } }
         }.orEmpty()
-        return ImageReferentResolver.select(text, state?.activeImage?.takeIf { java.io.File(it.substringAfter('|')).isFile }, batch, history).copy(history = history)
+        val choice = ImageReferentResolver.select(text, state?.activeImage?.takeIf { java.io.File(it.substringAfter('|')).isFile }, batch, history)
+        val delta = TurnConstraints.from(text).takeIf { TurnConstraints.isCorrection(text) }
+        val primary = choice.primary?.let { candidate ->
+            val active = candidate.snapshotId == state?.activeSnapshotId
+            val context = if (conversation.kind == ConversationType.CHARACTER && candidate.characterId != null) {
+                val original = runCatching { org.json.JSONObject(candidate.context) }.getOrDefault(org.json.JSONObject())
+                val scene = VisualScene.parse(if (active && !state?.scene.isNullOrBlank()) state!!.scene else candidate.context)
+                (delta?.scene(scene) ?: scene).toJson().put("photoType", original.optString("photoType")).put("style", original.optString("style")).toString()
+            } else {
+                val base = if (active && !state?.context.isNullOrBlank()) state!!.context else candidate.context
+                (delta?.visual(VisualContext.parse(base)) ?: VisualContext.parse(base)).toJson().toString()
+            }
+            candidate.copy(context = context)
+        }
+        return choice.copy(primary = primary, history = history)
     }
 }

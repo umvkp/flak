@@ -1,0 +1,42 @@
+package dev.flak.ai.domain.visual
+
+import dev.flak.ai.domain.character.VisualScene
+
+/** Field-level facts from the current user turn. These supersede soft scene facts, never canon. */
+data class TurnConstraints(private val explicit: ExplicitAttributes.Found) {
+    val isEmpty: Boolean get() = explicit.isEmpty
+
+    private fun rejected(value: String): Boolean = value.isNotBlank() && explicit.avoid.any { value.contains(it, ignoreCase = true) }
+
+    fun visual(old: VisualContext): VisualContext {
+        val placeChanged = explicit.scene.isNotBlank() && !old.environment.contains(explicit.scene, ignoreCase = true)
+        return old.copy(
+            environment = explicit.scene.ifBlank { old.environment.takeUnless(::rejected).orEmpty() },
+            clothing = explicit.outfit.joinToString(", ").ifBlank { old.clothing.takeUnless(::rejected).orEmpty() },
+            lighting = explicit.lighting.ifBlank { old.lighting.takeUnless(::rejected).orEmpty() },
+            objects = explicit.props.joinToString(", ").ifBlank { old.objects.takeUnless(::rejected).orEmpty() },
+            action = if (placeChanged) "" else old.action,
+            avoid = (old.avoid.split(',').map { it.trim() } + explicit.avoid).filter { it.isNotBlank() }.distinct().joinToString(", "),
+        )
+    }
+
+    fun scene(old: VisualScene): VisualScene {
+        val placeChanged = explicit.scene.isNotBlank() && !old.location.contains(explicit.scene, ignoreCase = true)
+        return old.copy(
+            location = explicit.scene.ifBlank { old.location.takeUnless(::rejected).orEmpty() },
+            clothing = explicit.outfit.joinToString(", ").ifBlank { old.clothing.takeUnless(::rejected).orEmpty() },
+            lighting = explicit.lighting.ifBlank { old.lighting.takeUnless(::rejected).orEmpty() },
+            heldObjects = explicit.props.joinToString(", ").ifBlank { old.heldObjects.takeUnless(::rejected).orEmpty() },
+            action = if (placeChanged) "" else old.action,
+        )
+    }
+
+    companion object {
+        private val correction = Regex("(?iu)(?<![\\p{L}])(ні|насправді|замість|без|виправ|зміни|прибери|перероби|actually|instead|without|change|replace|remove)(?![\\p{L}])")
+
+        fun from(text: String): TurnConstraints = TurnConstraints(ExplicitAttributes.extract(text))
+
+        /** Text-only corrections are retained in the conversation's visual runtime state. */
+        fun isCorrection(text: String): Boolean = correction.containsMatchIn(text)
+    }
+}

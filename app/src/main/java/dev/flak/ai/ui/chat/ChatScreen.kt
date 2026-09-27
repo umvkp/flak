@@ -557,17 +557,8 @@ private fun MessageList(
             onFocused(target)
         }
     }
-    // A steady, cheap safety net while a message streams in: re-assert (0, 0) on a real beat rather
-    // than trusting a single scroll to hold through the whole reply. Unlike the old forward-laid
-    // version, the target here never moves and is never stale, so this is idempotent and inexpensive
-    // even if layout is already exactly there.
-    LaunchedEffect(state.running) {
-        while (state.running) {
-            delay(150)
-            if (follow) list.scrollToItem(0, 0)
-        }
-        if (follow) list.scrollToItem(0, 0)
-    }
+    // Reverse layout anchors the growing newest item at index 0. Repeated timed scrolls compete
+    // with IME and image-card remeasurement, so only actual insertion/viewport changes repin it.
     // Full-width list (scrollable everywhere) whose content sits in a readable centered column.
     BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { viewportHeight = it.height }) {
     val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) 14.dp else 20.dp)

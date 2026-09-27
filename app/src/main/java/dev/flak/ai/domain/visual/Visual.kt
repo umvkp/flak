@@ -302,6 +302,20 @@ constructor(
         return MultimodalIntentRouter.route(user?.text.orEmpty(), ctx) to ctx
     }
 
+    /** Keep a text-only correction in this chat's runtime state for later text and image turns. */
+    suspend fun reconcileCorrection(scope: ConversationScope, user: Message?) {
+        val text = user?.text.orEmpty()
+        if (!TurnConstraints.isCorrection(text)) return
+        val delta = TurnConstraints.from(text)
+        if (delta.isEmpty) return
+        val state = visual.state(scope.conversation.id) ?: return
+        if (state.activeSnapshotId.isBlank()) return
+        val updated = if (scope is ConversationScope.CharacterChat)
+            state.copy(scene = delta.scene(VisualScene.parse(state.scene)).toJson().toString())
+        else state.copy(context = delta.visual(VisualContext.parse(state.context)).toJson().toString())
+        if (updated != state) visual.save(updated.copy(updated = System.currentTimeMillis()))
+    }
+
     /** The user picked an image ("use as reference" / tapped one of several): follow-ups now refer to it. */
     suspend fun selectReferent(conversationId: String, image: String) {
         val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
@@ -441,7 +455,8 @@ constructor(
             }
         // Follow-ups preserve the current task and change only what was asked; a new request starts a new task.
         val next = if (intent.isFollowUp) current.merge(brief) else brief
-        val styled = routed.style?.let { next.copy(style = styleText(it)) } ?: next
+        val constrained = TurnConstraints.from(userText).visual(next)
+        val styled = routed.style?.let { constrained.copy(style = styleText(it)) } ?: constrained
         val prompt = literal ?: ImagePromptCompiler.compile(styled, intent, change).ifBlank { toolArgs?.optString("prompt").orEmpty().ifBlank { userText } }
         val attached = user?.let { imagesOf(it) }.orEmpty()
         // Whether this route can take an input image, from the model's published reference support.
@@ -589,7 +604,7 @@ constructor(
         trace.sceneContinuation = continueScene
         val stored = if (continueScene && selection.explicit && selection.primary?.snapshotId?.isNotBlank() == true)
             VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
-        else if (continueScene) photos.scene(character, scope.conversation.id) else VisualScene()
+        else if (continueScene) VisualScene.parse(state.scene).takeUnless { it.isEmpty } ?: photos.scene(character, scope.conversation.id) else VisualScene()
         // A bare request with no scene of its own ("фото дай") must ground the photo in what is
         // ACTUALLY happening right now (the character's own last narration) rather than silently
         // falling back to the character's generic configured appearance. A self-contained request
@@ -677,10 +692,13 @@ constructor(
         val explicit = ExplicitAttributes.extract(userText)
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
-        val base = stored.apply(update ?: VisualScene())
+        val constraints = TurnConstraints.from(userText)
+        val rawBase = stored.apply(update ?: VisualScene())
+        val base = constraints.scene(rawBase)
+        type = PhotoCapture.effectiveType(PhotoCapture.resolve(userText, type ?: "SELFIE", base.heldObjects), type ?: "SELFIE")
         val lock =
             if (attached.isEmpty() && explicit.isEmpty) null
-            else AttributeLock.build(explicit, referenceBrief, roles, StoredScene(base.clothing, base.location, base.lighting, base.time, base.posture, base.heldObjects), mood = base.emotional, strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.STRONG)
+            else AttributeLock.build(explicit, referenceBrief, roles, StoredScene(rawBase.clothing, rawBase.location, rawBase.lighting, rawBase.time, rawBase.posture, rawBase.heldObjects), mood = base.emotional, strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.STRONG)
         lock?.framing?.let { framingType(it) }?.let { type = it }
         // Who is depicted, as stated by the user or the character's own description (never assumed).
         val signals = Signals.of(userText, character.canon, character.description, character.profile, character.visualIdentity)
@@ -718,6 +736,8 @@ constructor(
                 context =
                     PhotoContext(
                         update = update,
+                        baseScene = stored,
+                        turnConstraints = constraints,
                         style = style,
                         change = change,
                         previousShot = previous,
@@ -927,6 +947,7 @@ constructor(
                     )
                 else append("Rules: this is a NEW photo — use only what the latest message asks for; anything it does not state stays empty or plain and everyday (no details from elsewhere); ")
                 append("never describe the face or body (identity comes from references); write values in English.\n")
+                append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie.\n")
                 append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 if (continueScene) append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
                 if (recentScene.isNotBlank() && (!continueScene || storedIsThin)) append("Character's current scene right now (its own immediately preceding message, not older history): ").append(recentScene.take(600)).append('\n')
