@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,7 +53,6 @@ import dev.flak.ai.ui.components.shareFile
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -268,7 +268,7 @@ private fun LibraryDetailsSheet(entry: LibraryEntry, dismiss: () -> Unit, onOpen
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                listOf(SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(entry.created)), sizeLabel(entry.size).takeIf { it.isNotBlank() }, entry.mime.ifBlank { null }).filterNotNull().joinToString(" · "),
+                listOf(SimpleDateFormat("dd.MM.yyyy HH:mm", LocalLocale.current.platformLocale).format(Date(entry.created)), sizeLabel(entry.size).takeIf { it.isNotBlank() }, entry.mime.ifBlank { null }).filterNotNull().joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

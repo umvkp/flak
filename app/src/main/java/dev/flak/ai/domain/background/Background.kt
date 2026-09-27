@@ -338,6 +338,7 @@ object Notifications {
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setStyle(style)
                 .build()
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         runCatching { NotificationManagerCompat.from(context).notify(SUMMARY_ID, summary) }
     }
 }

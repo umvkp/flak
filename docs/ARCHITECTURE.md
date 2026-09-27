@@ -1,12 +1,12 @@
 # FlaK — архітектура
 
-Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (схема v9), DataStore, WorkManager, OkHttp.
+Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (схема v16), DataStore, WorkManager, OkHttp.
 
 ## Шари
 
 | Пакет | Відповідальність |
 |---|---|
-| `data/` | Room-сутності й DAO (`LumaDao`, `CharacterDao`, `MemoryDao`, `RunDao`, `VisualDao`, `ResearchDao`), міграції 1→9, DataStore `Preferences`, Keystore `Credentials`, резервні копії (`Backup`, `BackupRestore`). |
+| `data/` | Room-сутності й DAO (`LumaDao`, `CharacterDao`, `MemoryDao`, `RunDao`, `VisualDao`, `ResearchDao`), міграції 1→16, DataStore `Preferences`, Keystore `Credentials`, резервні копії (`Backup`, `BackupRestore`). |
 | `network/` | `ProviderClient`: нормалізація OpenAI-сумісних, Anthropic і OpenRouter API, SSE, генерація/редагування зображень, маскування секретів у діагностиці. |
 | `domain/context/` | `ConversationResolver` → `ConversationScope` (Main / Project / Agent / Character / Orphaned) за типом і власником чату; `ContextAssembler` будує запит лише з даних цього scope; `ModelResolver`: чат → власник → проєкт → глобально. |
 | `domain/ChatEngine` | Одна відповідь: scope → мультимодальна маршрутизація → контекст → стрім провайдера → цикл інструментів → збереження → фонова безперервність. `RequestTrace` — таймінги етапів і переходи станів однієї відповіді. |

@@ -101,6 +101,59 @@ class BackupTest {
     }
 
     @Test
+    fun roundTripPreservesLibraryAgentFilesAndResearchOwnership() = runBlocking {
+        val agent = Agent(id = "backup-agent", name = "Agent", instruction = "", model = "")
+        dao.save(agent)
+        val chat = Conversation.agent(agent)
+        dao.save(chat)
+        val document = File(context.filesDir, "media/agent-context.txt").apply {
+            parentFile!!.mkdirs(); writeText("Agent context survives restore")
+        }
+        val photo = File(context.filesDir, "media/library-photo.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        db.agentReferences().save(AgentReference(id = "agent-file", agentId = agent.id, path = document.path, name = "context.txt", docRole = "INSTRUCTIONS"))
+        dao.save(LibraryItem(id = "library-photo", path = photo.path, mime = "image/png", kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED, conversationId = chat.id))
+        dao.save(Research(id = "agent-research", question = "Question", providerId = "", model = "", agentId = agent.id, conversationId = chat.id))
+        val archive = File(context.cacheDir, "files-roundtrip.zip")
+        backup.export(Uri.fromFile(archive))
+        restore.restore(Uri.fromFile(archive))
+        val restoredChat = dao.conversations().first().single { it.id != chat.id }
+        val restoredAgent = restoredChat.ownerId!!
+        val reference = db.agentReferences().references(restoredAgent).single()
+        assertNotEquals("agent-file", reference.id)
+        assertNotEquals(document.path, reference.path)
+        assertEquals(document.readText(), File(reference.path).readText())
+        assertEquals("INSTRUCTIONS", reference.docRole)
+        val item = dao.libraryItems().first().single { it.id != "library-photo" }
+        assertEquals(restoredChat.id, item.conversationId)
+        assertNotEquals(photo.path, item.path)
+        assertArrayEquals(photo.readBytes(), File(item.path).readBytes())
+        db.openHelper.readableDatabase.query("SELECT agentId, conversationId FROM Research WHERE id != 'agent-research'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(restoredAgent, it.getString(0))
+            assertEquals(restoredChat.id, it.getString(1))
+        }
+    }
+
+    @Test
+    fun restoredMessageDocumentsUseRestoredFilesAfterOriginalsAreRemoved() = runBlocking {
+        val chat = Conversation(title = "Document chat")
+        dao.save(chat)
+        val document = File(context.filesDir, "media/message-document.txt").apply {
+            parentFile!!.mkdirs(); writeText("The document body")
+        }
+        val meta = JSONObject().put("files", JSONArray().put(JSONObject().put("name", "notes.txt").put("path", document.path).put("mime", "text/plain")))
+        dao.save(Message(conversationId = chat.id, role = "user", text = "Read this", meta = meta.toString()))
+        val archive = File(context.cacheDir, "message-documents.zip")
+        backup.export(Uri.fromFile(archive))
+        restore.restore(Uri.fromFile(archive))
+        document.delete()
+        val restored = dao.conversations().first().single { it.id != chat.id }
+        val path = JSONObject(dao.history(restored.id).single().meta).getJSONArray("files").getJSONObject(0).getString("path")
+        assertNotEquals(document.path, path)
+        assertEquals("The document body", File(path).readText())
+    }
+
+    @Test
     fun legacySchema4BackupIsConvertedToTypedConversations() = runBlocking {
         val data =
             JSONObject()

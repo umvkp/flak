@@ -137,7 +137,7 @@ Android 10 (API 29) або новіше. compileSdk/targetSdk 37. Читання
 
 ## Збірка з вихідного коду
 
-JDK 17, Android SDK Platform 37, Build-Tools 35.0.0. Шлях до SDK — через Android Studio або `local.properties` (`sdk.dir=/path/to/Android/sdk`).
+JDK 21 для повного набору тестів (Robolectric API 36 вимагає Java 21); ціль компіляції застосунку — Java 17. Android SDK Platform 37, Build-Tools 35.0.0. Шлях до SDK — через Android Studio або `local.properties` (`sdk.dir=/path/to/Android/sdk`).
 
 ```sh
 ./gradlew :app:testDebugUnitTest                  # JVM + Robolectric: Room, Compose UI, HTTPS MockWebServer

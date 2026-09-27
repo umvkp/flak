@@ -14,7 +14,7 @@ import org.json.JSONObject
 /**
  * Additive restore: imported IDs never collide with existing rows or credential identifiers.
  *
- * Accepts backups written by schema 4, 5 and 6. Legacy conversations are converted to the typed
+ * Accepts backups written by schema 4 through the current schema. Legacy conversations are converted to the typed
  * (type + ownerId) representation; columns missing from older backups take neutral defaults.
  * Dangling rows whose owner no longer exists in the archive (e.g. a photo record of a deleted
  * image) are dropped instead of being attached to the wrong entity.
@@ -125,6 +125,15 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 val images = JSONArray(row.getString("images"))
                                 for (i in 0 until images.length()) images.put(i, attachment(images.getString(i)))
                                 row.put("images", images.toString())
+                                val meta = JSONObject(row.optString("meta", "{}").ifBlank { "{}" })
+                                meta.optJSONArray("files")?.let { files ->
+                                    for (i in 0 until files.length()) {
+                                        val file = files.getJSONObject(i)
+                                        file.put("path", mediaPath(file.getString("path")))
+                                    }
+                                }
+                                optionalText(meta, "researchId", "Research")
+                                if (row.has("meta")) row.put("meta", meta.toString())
                                 if (row.getString("status") in setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking"))
                                     row.put("status", "Cancelled")
                                 required(row, "conversationId", "Conversation")
@@ -132,6 +141,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                             "ModelEntity" -> required(row, "providerId", "ProviderEntity")
                             "Document" -> required(row, "projectId", "Project")
                             "Research" -> {
+                                optional(row, "agentId", "Agent")
                                 optionalText(row, "providerId", "ProviderEntity")
                                 optional(row, "projectId", "Project")
                                 optional(row, "conversationId", "Conversation")
@@ -163,6 +173,17 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 row.put("path", mediaPath(row.getString("path")))
                                 optionalText(row, "providerId", "ProviderEntity")
                                 true
+                            }
+                            "LibraryItem" -> {
+                                row.put("path", mediaPath(row.getString("path")))
+                                optional(row, "conversationId", "Conversation")
+                                true
+                            }
+                            "AgentReference" -> {
+                                if (required(row, "agentId", "Agent")) {
+                                    row.put("path", mediaPath(row.getString("path")))
+                                    true
+                                } else false
                             }
                             "CharacterState" -> required(row, "characterId", "Character")
                             "MemoryRecord" -> {
@@ -347,6 +368,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                 "OpenLoop", "CharacterReference", "CharacterPhoto", "AgentRun", "AgentRunStep",
                 "ResearchQuery", "ResearchSource", "ResearchChunk", "ResearchClaim", "ResearchEvidence",
                 "ResearchContradiction", "ResearchCitation", "VisualSnapshot", "VisualState",
+                "LibraryItem", "AgentReference",
             )
 
         /** v4/v5 stored identity as nullable agentId/projectId; derive the typed form. */

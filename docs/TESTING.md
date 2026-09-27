@@ -1,5 +1,7 @@
 # Тестування
 
+Запускайте Gradle з JDK 21: Robolectric для API 36 не запускається на JDK 17. Ціль Java/Kotlin застосунку залишається 17.
+
 ```
 ./gradlew :app:testDebugUnitTest          # JVM + Robolectric (Room, Compose UI, HTTPS MockWebServer)
 ./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true   # + скріншоти в app/build/screens
