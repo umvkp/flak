@@ -28,18 +28,22 @@ enum class FidelityMode(val title: String, val hint: String) {
  * Prompt adaptation for image generation (chat messages are always sent verbatim).
  * OFF: wording kept as written (only technical formatting).
  * SAFE: ambiguous/colloquial style words are made precise; every explicit attribute is kept.
- * STRONG: SAFE + a structured prompt with explicit "preserve" / "avoid" constraints.
- * No mode is a way around a provider's rules: see [PromptAdapter.afterBlock].
+ * ENHANCED: preserve the requested composition while clarifying a problematic phrase before
+ * the single provider call. A refusal is terminal until the user explicitly agrees to retry.
  */
 enum class AdaptationMode(val title: String, val hint: String) {
+    INHERIT_GLOBAL("Глобально", "Динамічно використовувати глобальний режим"),
     OFF("Вимкнено", "Передавати запит майже без змін"),
     SAFE("Безпечно", "Уточнювати формулювання, не змінюючи задум"),
-    STRONG("Посилено", "Активно оптимізувати запит для кращого виконання");
+    ENHANCED("Посилено", "Зберігати задум і уточнювати лише проблемні частини до генерації");
 
     companion object {
         const val KEY = "promptAdaptation"
 
-        fun of(name: String?) = entries.find { it.name == name } ?: SAFE
+        fun of(name: String?) = if (name == "STRONG") ENHANCED else entries.find { it.name == name && it != INHERIT_GLOBAL } ?: SAFE
+
+        fun effective(chat: String?, global: String?): AdaptationMode =
+            of(if (chat.isNullOrBlank() || chat == INHERIT_GLOBAL.name) global else chat)
     }
 }
 

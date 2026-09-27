@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
+import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.network.dialect
 import java.io.File
 import javax.inject.Inject
@@ -689,6 +690,15 @@ constructor(
         val text = draft.value
         val files = attachments.value
         if (text.isBlank() && files.isEmpty()) return@withLock
+        val activeConversation = session.current.value?.takeIf { it in engine.active.value }
+        if (activeConversation != null && files.isEmpty() && MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true)) {
+            engine.cancelAndJoin(activeConversation)
+            val conversation = dao.conversation(activeConversation) ?: return@withLock
+            dao.save(Message(conversationId = activeConversation, role = "user", text = text))
+            visual.dismissPendingImage(activeConversation)
+            consumeDraft(conversation, text)
+            return@withLock
+        }
         if (mode.value != ComposerMode.RESEARCH) offerNotifications()
         when (mode.value) {
             ComposerMode.CHAT -> sendChat(text, files)

@@ -32,8 +32,8 @@ import org.robolectric.annotation.Config
  *
  * Fix: a durable, tool-independent grounding sentence in the character's own CHARACTER_INSTRUCTIONS
  * (always present, never conditional on tool availability), plus [dev.flak.ai.domain.context.imageEventNote]
- * giving every historical turn authoritative DB-truth about whether a photo really went out, what it
- * showed, and whether the user rejected it — never a phrase blacklist/regex over the model's own text.
+ * giving every historical turn authoritative DB-truth about whether a photo really went out and
+ * whether the user rejected it — never promoting compiler-invented image details into lived state.
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -101,7 +101,7 @@ class PhotoClaimContextTest {
     }
 
     @Test
-    fun successfulImageGenerationEstablishesImageSentContextWithItsScene() {
+    fun successfulImageGenerationEstablishesDeliveryWithoutInventedScene() {
         val meta = JSONObject().put("visual", JSONObject().put("photoType", "SELFIE").put("activity", "drinking coffee").put("location", "the kitchen"))
         runBlocking {
             dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
@@ -120,7 +120,10 @@ class PhotoClaimContextTest {
         }
         val text = assemble().turns.joinToString("\n") { it.text }
         assertTrue("a real sent photo must be established as fact", text.contains("You sent a photo in this turn"))
-        assertTrue("the scene it showed must reach later turns", text.contains("selfie") && text.contains("drinking coffee") && text.contains("the kitchen"))
+        assertFalse("compiler photo type is not lived state", text.contains("selfie"))
+        assertFalse("compiler activity is not lived state", text.contains("drinking coffee"))
+        assertFalse("compiler location is not lived state", text.contains("the kitchen"))
+        assertFalse("generic compliment must not receive incidental image details", assemble().system.contains("drinking coffee"))
     }
 
     @Test

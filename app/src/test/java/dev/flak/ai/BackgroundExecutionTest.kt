@@ -99,6 +99,7 @@ class BackgroundExecutionTest {
     @After
     fun tearDown() {
         // Leave the app "in background" for the next test.
+        visibility.showingChat(null)
         while (visibility.visible.value) visibility.stopped()
     }
 
@@ -226,6 +227,7 @@ class BackgroundExecutionTest {
     fun completionInForegroundStaysInTheChatWithoutASystemNotification() {
         visibility.started()
         val c = chat()
+        visibility.showingChat(c.id)
         finish(generate(c, "намалюй кота на даху"))
         assertEquals(1, JSONArray(answer(c).images).length())
         assertTrue(results().isEmpty())
@@ -236,7 +238,7 @@ class BackgroundExecutionTest {
      * visible screen was a *different* conversation — a slow image job in chat A that finished while
      * the user had navigated to chat B produced no notification at all in either chat, silently
      * losing the result. Foreground now only excuses the notification when the visible conversation
-     * is this job's own (or nothing else is known to be open).
+     * is this job's own.
      */
     @Test
     fun foregroundInADifferentChatStillGetsANotificationForTheOtherConversationsResult() {
@@ -244,9 +246,20 @@ class BackgroundExecutionTest {
         val c1 = chat()
         val c2 = chat()
         session.open(c2.id)
+        visibility.showingChat(c2.id)
         finish(generate(c1, "намалюй кота на даху"))
         assertEquals(1, JSONArray(answer(c1).images).length())
         assertEquals("one notification for the conversation the user isn't looking at", 1, results().size)
+    }
+
+    @Test
+    fun foregroundInLibraryStillNotifiesEvenWhenSessionRemembersTheOriginChat() {
+        visibility.started()
+        val c = chat()
+        session.open(c.id)
+        visibility.showingChat(null) // Library, model picker, settings, or another non-chat route.
+        finish(generate(c, "намалюй кота на даху"))
+        assertEquals(1, results().size)
     }
 
     @Test

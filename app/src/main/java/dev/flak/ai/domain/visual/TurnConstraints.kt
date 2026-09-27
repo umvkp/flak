@@ -5,6 +5,7 @@ import dev.flak.ai.domain.character.VisualScene
 /** Field-level facts from the current user turn. These supersede soft scene facts, never canon. */
 data class TurnConstraints(private val explicit: ExplicitAttributes.Found) {
     val isEmpty: Boolean get() = explicit.isEmpty
+    val hasSceneChange: Boolean get() = explicit.scene.isNotBlank()
 
     private fun rejected(value: String): Boolean = value.isNotBlank() && explicit.avoid.any { value.contains(it, ignoreCase = true) }
 

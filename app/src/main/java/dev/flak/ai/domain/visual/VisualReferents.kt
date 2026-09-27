@@ -45,7 +45,10 @@ object ImageReferentResolver {
 
     /** Creating a new scene with a descriptive noun is not a pointer into image history. */
     fun isFreshDescription(text: String): Boolean =
-        Regex("(?iu)^\\s*(?:а\\s+)?(?:тепер\\s+)?(зроби|створи|намалюй|згенеруй|покажи|скинь|скидай|зніми|сфоткай|make|create|draw|generate|show|send|take)(?![\\p{L}\\p{N}])").containsMatchIn(text) &&
+        (Regex("(?iu)^\\s*(?:а\\s+)?(?:тепер\\s+)?(?:фото|зображення|photo|image)\\s+(?:з|із|у|в|на|from|in|at)(?![\\p{L}])").containsMatchIn(text) &&
+            TurnConstraints.from(text).hasSceneChange &&
+            !Regex("(?iu)(?<![\\p{L}])(той|те|ту|цей|це|that|this|the one)(?![\\p{L}])").containsMatchIn(text)) ||
+        Regex("(?iu)^\\s*(?:а\\s+)?(?:тепер\\s+)?(зроби|зробити|створи|створити|намалюй|намалювати|згенеруй|згенерувати|покажи|показати|скинь|скидай|зніми|сфоткай|сфотографувати|make|create|draw|generate|show|send|take)(?![\\p{L}\\p{N}])").containsMatchIn(text) &&
             !Regex("(?iu)(?<![\\p{L}])(цей|ця|це|цю|той|та|те|ту|that|this|the one|як на|like the)(?![\\p{L}])").containsMatchIn(text) &&
             !fieldSource.containsMatchIn(text) && !absoluteAfter.containsMatchIn(text) && !absoluteBefore.containsMatchIn(text) &&
             !latest.containsMatchIn(text) && !previous.containsMatchIn(text) && !penultimate.containsMatchIn(text) && !ago.containsMatchIn(text)

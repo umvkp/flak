@@ -24,6 +24,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import org.json.JSONArray
+import okhttp3.mockwebserver.MockResponse
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -81,6 +84,38 @@ class ChatBranchTest {
 
     private fun chatViewModel() =
         ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, ApplicationProvider.getApplicationContext())
+
+    @Test
+    fun aTypedCancellationStopsTheActiveImageBeforeItCanRevealAndAllowsTheNextTurn() = runBlocking {
+        val provider = Fixtures.seedProvider(dao, prefs)
+        credentials.put(provider.id, "sk-test")
+        val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        TestServer.handler = { request ->
+            val body = request.body.clone().readUtf8()
+            when {
+                request.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray()).toString()).setBodyDelay(12, TimeUnit.SECONDS)
+                body.contains("VISUAL_BRIEF") -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", "{}")))).toString())
+                else -> TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")
+            }
+        }
+        val chat = Conversation().also { dao.save(it) }
+        session.open(chat.id)
+        dao.save(Message(conversationId = chat.id, role = "user", text = "намалюй кота"))
+        engine.generate(chat, provider, model, dev.flak.ai.domain.ChatSettings())!!
+        withTimeout(8_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(20) }
+        val vm = chatViewModel()
+        vm.updateDraft("Забудь про фото")
+        vm.send()
+        withTimeout(8_000) { while (chat.id in engine.active.value || vm.draft.value.isNotEmpty()) kotlinx.coroutines.delay(20) }
+        val history = dao.history(chat.id)
+        assertTrue(history.any { it.role == "assistant" && it.status == GenerationState.Cancelled.name })
+        assertTrue(history.any { it.role == "user" && it.text == "Забудь про фото" })
+        assertTrue(visualDao.snapshots(chat.id, 10).isEmpty())
+        vm.updateDraft("Привіт")
+        vm.send()
+        withTimeout(8_000) { while (vm.draft.value.isNotEmpty() || chat.id in engine.active.value) kotlinx.coroutines.delay(20) }
+        assertEquals("Completed", dao.history(chat.id).last { it.role == "assistant" }.status)
+    }
 
     @Test
     fun branchingCopiesHistoryOnlyUpToTheBranchPointPreservesIdentityCancelsInFlightJobsAndCarriesVisualStateButNotThePendingProposal() = runBlocking {

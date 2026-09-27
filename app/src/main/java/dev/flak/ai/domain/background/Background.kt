@@ -78,6 +78,11 @@ class AppVisibility @Inject constructor() {
     private val started = AtomicInteger(0)
     private val _visible = MutableStateFlow(false)
     val visible: StateFlow<Boolean> = _visible.asStateFlow()
+    private val _visibleChat = MutableStateFlow<String?>(null)
+    /** Actual chat destination on screen, not the last conversation stored by Session. */
+    val visibleChat: StateFlow<String?> = _visibleChat.asStateFlow()
+
+    fun showingChat(id: String?) { _visibleChat.value = id }
 
     fun started() {
         if (started.incrementAndGet() == 1) {
@@ -166,8 +171,7 @@ constructor(
         // notification while the visible screen is (or defaults to) this same conversation. If the
         // user is foregrounded but knowably looking at a *different* chat, this job's result is just
         // as invisible to them as if the app were backgrounded, and must still be announced.
-        val viewingElsewhere = session.current.value != null && session.current.value != job.conversationId
-        if (job.notified || (visibility.visible.value && !viewingElsewhere)) return
+        if (job.notified || !shouldNotifyResult(visibility.visible.value, visibility.visibleChat.value, job.conversationId)) return
         if (!notificationsAllowed()) {
             JobLog.event("NOTIFICATION_SKIPPED", job.id, "permission")
             return
@@ -177,6 +181,10 @@ constructor(
         JobLog.event("NOTIFICATION_POSTED", job.id, "state=${state.name}")
     }
 }
+
+/** The originating chat itself must be on screen to replace a system result notification. */
+fun shouldNotifyResult(appVisible: Boolean, visibleChat: String?, jobChat: String): Boolean =
+    !appVisible || visibleChat != jobChat
 
 object Notifications {
     /** Ongoing progress of AI tasks (quiet). Research uses it too. */
@@ -231,7 +239,7 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    fun ongoing(context: Context, jobs: Collection<RunningJob>): Notification {
+    fun ongoing(context: Context, jobs: Collection<RunningJob>, deferForVisibleChat: Boolean = false): Notification {
         channels(context)
         val first = jobs.firstOrNull()
         val image = jobs.any { it.kind == GenerationJob.KIND_IMAGE }
@@ -253,7 +261,7 @@ object Notifications {
             .setProgress(0, 0, true)
             // Default behaviour: Android shows a dataSync service notification only after ~10 s, so
             // quick answers in the foreground never flash a system notification; long ones do.
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
+            .setForegroundServiceBehavior(if (deferForVisibleChat) NotificationCompat.FOREGROUND_SERVICE_DEFERRED else NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
             .apply {
                 if (first != null) {
                     setContentIntent(openChat(context, first.conversationId, "", first.conversationId.hashCode()))
@@ -348,6 +356,8 @@ object Notifications {
 interface BackgroundDependencies {
     fun runtime(): GenerationRuntime
 
+    fun visibility(): AppVisibility
+
     fun engine(): ChatEngine
 }
 
@@ -383,7 +393,7 @@ class GenerationService : Service() {
         if (observer == null)
             observer =
                 scope.launch {
-                    deps.runtime().running.collect { jobs ->
+                    kotlinx.coroutines.flow.combine(deps.runtime().running, deps.visibility().visible, deps.visibility().visibleChat) { jobs, _, _ -> jobs }.collect { jobs ->
                         try {
                             if (jobs.isEmpty()) stop() else promote(jobs.values)
                         } catch (e: Exception) {
@@ -396,7 +406,9 @@ class GenerationService : Service() {
 
     private fun promote(jobs: Collection<RunningJob>) {
         try {
-            val notification = Notifications.ongoing(this, jobs)
+            val visibility = deps.visibility()
+            val defer = visibility.visible.value && jobs.isNotEmpty() && jobs.all { it.conversationId == visibility.visibleChat.value }
+            val notification = Notifications.ongoing(this, jobs, defer)
             ServiceCompat.startForeground(this, Notifications.ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             foreground = true
         } catch (e: Exception) {

@@ -9,6 +9,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.visual.ImageReferentMissing
+import dev.flak.ai.domain.visual.VisualContext
 import dev.flak.ai.domain.visual.VisualReferenceHistory
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
@@ -106,6 +107,33 @@ class VisualEngineTest {
 
     private fun imageBodies() = bodies.filter { it.first.contains("/images") }.map { it.second }
 
+    @Test
+    fun oneUserActionMakesOnlyOnePaidImageRequestEvenForSeveralVariants() {
+        val c = chat(Conversation())
+        send(c, "зроби три варіанти логотипу")
+        assertEquals(1, imageBodies().size)
+    }
+
+    @Test
+    fun globalInheritanceAndChatOverrideReachTheActualImagePrompt() = runBlocking {
+        val inherited = chat(Conversation(chatConfig = ChatConfig(adaptation = "INHERIT_GLOBAL").toJson()))
+        prefs.set("promptAdaptation", "SAFE")
+        val safe = send(inherited, "зроби фото дорослої жінки на кухні, сексуально", force = true)
+        assertEquals("SAFE", meta(safe).getJSONObject("visual").getJSONObject("adaptation").getString("mode"))
+        assertTrue(imageBodies().last().contains("subtly sensual"))
+
+        prefs.set("promptAdaptation", "OFF")
+        val off = send(inherited, "зроби фото дорослої жінки на кухні, сексуально", force = true)
+        assertEquals("OFF", meta(off).getJSONObject("visual").getJSONObject("adaptation").getString("mode"))
+        assertTrue(imageBodies().last().contains("сексуально"))
+
+        val character = chat(Conversation.character(characters.character("A")!!).copy(chatConfig = ChatConfig(adaptation = "ENHANCED").toJson()))
+        val enhanced = send(character, "зроби сексуальне селфі дорослої жінки на кухні", force = true)
+        assertEquals("ENHANCED", meta(enhanced).getJSONObject("visual").getJSONObject("adaptation").getString("mode"))
+        assertTrue(imageBodies().last().contains("Keep the requested subject, identity, scene, pose"))
+        assertEquals("ENHANCED", dao.conversation(character.id)!!.config.adaptation)
+    }
+
     private fun historyImage(c: Conversation, label: String, index: Int, status: String = "Completed"): String = runBlocking {
         val file = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/${c.id}-$index.png").apply {
             parentFile?.mkdirs(); writeBytes(png())
@@ -156,6 +184,47 @@ class VisualEngineTest {
     } }
 
     @Test
+    fun lookupReturnsOnlyTheSelectedSuccessfulArtifactWithoutCallingImageProvider() = runBlocking {
+        val c = chat(Conversation())
+        historyImage(c, "kitchen", 1)
+        val second = historyImage(c, "bedroom", 2)
+        historyImage(c, "failed", 3, "Failed")
+        val answer = send(c, "покажи фото 2")
+        assertEquals("Completed", answer.status)
+        assertEquals(second, JSONArray(answer.images).getString(0))
+        assertEquals(second, visual.state(c.id)!!.activeImage)
+        assertNull("a lookup is not a generated image", visual.snapshotFor(answer.id))
+        assertTrue("no paid image request", imageBodies().isEmpty())
+        assertEquals(0, JSONArray(send(c, "покажи фото 3").images).length())
+        assertTrue(imageBodies().isEmpty())
+    }
+
+    @Test
+    fun cancellingAPendingCharacterPhotoBlocksEvenAModelToolCallAndClearsTheProposal() = runBlocking {
+        val c = chat(Conversation.character(characters.character("A")!!))
+        dao.save(Message(conversationId = c.id, role = "user", text = "зроби фото"))
+        dao.save(Message(conversationId = c.id, role = "assistant", status = "Failed", meta = JSONObject().put("route", JSONObject().put("intent", "CHARACTER_PHOTO")).toString()))
+        visual.save(VisualState(conversationId = c.id, pendingProposal = JSONObject().put("failedMessageId", "old").toString()))
+        TestServer.handler = { request ->
+            val body = request.body.clone().readUtf8()
+            bodies += request.path!! to body
+            when {
+                request.path!!.contains("/images") -> MockResponse().setResponseCode(500)
+                body.contains("\"role\":\"tool\"") -> TestServer.sse(Fixtures.chunk("Зрозуміло."), Fixtures.finish(), "[DONE]")
+                else -> TestServer.sse(
+                    JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                        JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_character_image").put("arguments", "{}"))))))).toString(),
+                    Fixtures.finish("tool_calls"), "[DONE]")
+            }
+        }
+        val answer = send(c, "Забудь про фото")
+        assertEquals("[]", answer.images)
+        assertTrue(imageBodies().isEmpty())
+        assertEquals("{}", visual.state(c.id)!!.pendingProposal)
+        assertFalse("a declined action must not be recorded as a successful photo", visual.snapshots(c.id, 10).any { it.messageId == answer.id })
+    }
+
+    @Test
     fun explicitOlderBaseAndSupportingPhotoReachBothImagePipelinesInOrder() {
         val ordinary = chat(Conversation())
         repeat(5) { i -> historyImage(ordinary, "scene ${i + 1}", i + 1) }
@@ -164,6 +233,8 @@ class VisualEngineTest {
         assertEquals(listOf("PRIMARY_BASE", "SUPPORT_BACKGROUND"), JSONArray(ordinarySnapshot.references).let { array -> (0 until array.length()).map { array.getString(it) } })
         assertTrue(ordinarySnapshot.prompt.contains("Reference image 1 is the primary edit base"))
         assertTrue(ordinarySnapshot.prompt.contains("background only from reference image 2"))
+        assertTrue("the older primary image, not latest, seeds the text brief", ordinarySnapshot.context.contains("scene 3"))
+        assertFalse("latest image's context must not become the edit base", ordinarySnapshot.context.contains("scene 5"))
 
         val character = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         repeat(5) { i -> historyImage(character, "Ann scene ${i + 1}", i + 1) }
@@ -172,6 +243,28 @@ class VisualEngineTest {
         assertEquals(listOf("previous_shot", "ra", "user_reference"), JSONArray(characterSnapshot.references).let { array -> (0 until array.length()).map { array.getString(it) } })
         assertTrue(characterSnapshot.prompt.contains("Image 1 is the primary edit base"))
         assertTrue(characterSnapshot.prompt.contains("BACKGROUND only from reference image 3"))
+    }
+
+    @Test
+    fun ordinaryObjectEditsKeepTheSuccessfulBaseAndInheritOnlyTheMoveParameters() {
+        val c = chat(Conversation())
+        val original = historyImage(c, "keys, car fob and purple bunny keychain", 1)
+        runBlocking { visual.save(VisualState(conversationId = c.id, activeImage = original, context = VisualContext(objects = "keys, car fob, purple bunny keychain").toJson().toString())) }
+        visualBrief = JSONObject().put("edit_target", "keys").put("edit_operation", "move").put("edit_destination", "centre")
+        val movedKeys = send(c, "перемісти ключі на центр")
+        val keysSnapshot = runBlocking { visual.snapshotFor(movedKeys.id)!! }
+        assertTrue(keysSnapshot.prompt.contains("Target object only: keys"))
+        assertEquals(listOf("previous"), JSONArray(keysSnapshot.references).let { a -> (0 until a.length()).map(a::getString) })
+
+        visualBrief = JSONObject().put("edit_target", "purple bunny keychain")
+        val movedBunny = send(c, "брелок від ключів так само перемісти")
+        val bunnySnapshot = runBlocking { visual.snapshotFor(movedBunny.id)!! }
+        assertTrue(bunnySnapshot.prompt.contains("Target object only: purple bunny keychain"))
+        assertTrue(bunnySnapshot.prompt.contains("Operation: move"))
+        assertTrue(bunnySnapshot.prompt.contains("Destination: centre"))
+        assertFalse("old target is no longer the edit target", bunnySnapshot.prompt.contains("Target object only: keys"))
+        assertEquals(listOf("previous"), JSONArray(bunnySnapshot.references).let { a -> (0 until a.length()).map(a::getString) })
+        assertEquals(JSONArray(movedBunny.images).getString(0), runBlocking { visual.state(c.id)!!.activeImage })
     }
 
     @Test

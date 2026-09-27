@@ -82,6 +82,9 @@ constructor(
                     "prompt":{"type":"string","description":"complete self-contained description of the picture"},
                     "subject":{"type":"string"},"scene":{"type":"string"},"style":{"type":"string"},
                     "requested_changes":{"type":"string","description":"for edit/continue: only what changes"},
+                    "edit_target":{"type":"string","description":"for local edits: the exact object to change, distinct from nearby objects"},
+                    "edit_operation":{"type":"string","description":"for local edits: move, recolor, remove, add, etc.; inherit the last successful operation only when user says same way"},
+                    "edit_destination":{"type":"string","description":"for local moves: position or destination; inherit only when user asks for the same move"},
                     "aspect_ratio":{"type":"string"},"count":{"type":"integer","minimum":1,"maximum":4}},
                     "required":["prompt"]}"""
                 ),

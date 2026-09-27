@@ -909,10 +909,15 @@ constructor(
             t.sceneContext = scene.toJson().apply { remove("updated") }.toString()
             t.negativePrompt = lock?.avoid?.joinToString(", ").orEmpty()
         }
+        // The structured scene is authoritative, but the current user's explicit styling and
+        // emphasis must also reach the provider. A scene-brief model may omit those soft details.
+        val providerPrompt = prompt + sourceGuide + if (userAction && latestUserText.isNotBlank())
+            "\nLatest user request (apply its explicit details without replacing the character identity or selected image base): ${latestUserText.take(350)}"
+        else ""
         val result =
             dev.flak.ai.domain.visual.generateAdapted(
                 images,
-                prompt + sourceGuide,
+                providerPrompt,
                 sent.map { it.first },
                 CharacterImagePromptCompiler.parameters(character.photoQuality, request.type, info).also { p -> controls.keys().forEach { k -> p.put(k, controls.get(k)) } },
                 sent.map { it.second },

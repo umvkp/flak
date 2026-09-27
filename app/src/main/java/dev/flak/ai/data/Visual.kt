@@ -81,6 +81,10 @@ interface VisualDao {
     @Query("SELECT * FROM VisualSnapshot WHERE conversationId=:conversationId ORDER BY created ASC, rowid ASC")
     suspend fun allSnapshots(conversationId: String): List<VisualSnapshot>
 
+    /** Library links only images actually delivered by a successful non-temporary chat turn. */
+    @Query("SELECT VisualSnapshot.* FROM VisualSnapshot JOIN Message ON Message.id=VisualSnapshot.messageId JOIN Conversation ON Conversation.id=VisualSnapshot.conversationId WHERE Message.status='Completed' AND Message.images!='[]' AND Conversation.incognito=0 ORDER BY VisualSnapshot.created DESC")
+    fun deliveredSnapshots(): kotlinx.coroutines.flow.Flow<List<VisualSnapshot>>
+
     @Query("DELETE FROM VisualState") suspend fun clearStates()
 
     @Query("DELETE FROM VisualSnapshot") suspend fun clearSnapshots()

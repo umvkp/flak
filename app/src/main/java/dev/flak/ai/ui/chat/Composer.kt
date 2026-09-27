@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import dev.flak.ai.ui.components.ChatTextKeyboardOptions
+import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.ui.theme.LocalMotion
 import java.io.File
 
@@ -63,7 +64,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
     var toolsSheet by remember { mutableStateOf(false) }
-    val canSend = !state.running && (draft.isNotBlank() || state.attachments.isNotEmpty())
+    val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
+    val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
         modifier.fillMaxWidth().animateContentSize(motion.spring()),
         shape = RoundedCornerShape(28.dp),
@@ -109,7 +111,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                         .onPreviewKeyEvent { e ->
                             // Hardware keyboard: Enter sends, Shift+Enter inserts a newline.
                             if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && !e.isShiftPressed && e.nativeKeyEvent.device?.isVirtual == false) {
-                                if (!state.running && canSend) actions.onSend()
+                                if (canSend) actions.onSend()
                                 true
                             } else false
                         }
@@ -146,9 +148,9 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 AnimatedVisibility(draft.isEmpty() && !state.running && actions.onVoice != null && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
                     IconButton({ actions.onVoice?.invoke() }) { Icon(Icons.Outlined.Mic, "Голосовий ввід") }
                 }
-                SendButton(state.running, canSend, state.mode) {
+                SendButton(state.running && !sendsCancellation, canSend, state.mode) {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    if (state.running) actions.onStop() else actions.onSend()
+                    if (state.running && !sendsCancellation) actions.onStop() else actions.onSend()
                 }
             }
         }

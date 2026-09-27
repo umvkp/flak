@@ -110,12 +110,14 @@ class PromptFidelityTest {
     }
 
     @Test
-    fun strongReinforcesTheLockedAttributes() {
+    fun enhancedChangesOnlyAmbiguousWordingAndPreservesTheLockedAttributes() {
         val lock = AttributeLock.build(ExplicitAttributes.extract("у білій майці на кухні вдень"), null, emptyList(), StoredScene(clothing = "sweater"), "", strict = true)
-        val a = PromptAdapter.adapt("Adult woman at home, candid photo", AdaptationMode.STRONG, adult, lock)
+        val a = PromptAdapter.adapt("Adult woman at home, sexy candid photo", AdaptationMode.ENHANCED, adult, lock)
         assertTrue(a.adapted.contains("Preserve exactly: white sleeveless tank top, bare arms; home kitchen; natural daylight."))
         assertTrue(a.adapted.contains("Avoid: sweater"))
         assertTrue(a.adapted.contains("long sleeves"))
+        assertTrue(a.adapted.contains("Keep the requested subject, identity, scene, pose"))
+        assertEquals("Adult woman at home, candid photo", PromptAdapter.adapt("Adult woman at home, candid photo", AdaptationMode.ENHANCED, adult, lock).adapted)
     }
 
     @Test
@@ -124,6 +126,10 @@ class PromptFidelityTest {
         assertEquals(FidelityMode.BALANCED, FidelityMode.BALANCED.forReferences(false))
         assertEquals(FidelityMode.CREATIVE, FidelityMode.CREATIVE.forReferences(true))
         assertEquals(AdaptationMode.SAFE, AdaptationMode.of(null))
+        assertEquals(AdaptationMode.ENHANCED, AdaptationMode.of("STRONG"))
+        assertEquals(AdaptationMode.OFF, AdaptationMode.effective("OFF", "SAFE"))
+        assertEquals(AdaptationMode.ENHANCED, AdaptationMode.effective(null, "ENHANCED"))
+        assertEquals(AdaptationMode.ENHANCED, AdaptationMode.effective("INHERIT_GLOBAL", "ENHANCED"))
         assertEquals(FidelityMode.BALANCED, FidelityMode.of(null))
     }
 }

@@ -102,14 +102,15 @@ object PromptAdapter {
                 reasons += r.reason
             }
         }
-        if (mode == AdaptationMode.STRONG && lock != null && !lock.isEmpty) {
-            val preserve = lock.preserveList()
+        if (mode == AdaptationMode.ENHANCED && out != prompt) {
+            val preserve = lock?.preserveList().orEmpty()
             out = buildString {
                 append(out.trimEnd())
+                append("\nKeep the requested subject, identity, scene, pose, action, framing, mood, clothing, style and visual emphasis; clarify only the ambiguous wording above.")
                 if (preserve.isNotEmpty()) append("\nPreserve exactly: ").append(preserve.joinToString("; ")).append('.')
-                if (lock.avoid.isNotEmpty()) append("\nAvoid: ").append(lock.avoid.joinToString(", ")).append('.')
+                if (lock?.avoid?.isNotEmpty() == true) append("\nAvoid: ").append(lock.avoid.joinToString(", ")).append('.')
             }
-            reasons += "explicit attributes reinforced"
+            reasons += "original composition preserved"
         }
         return Adaptation(prompt, out, mode, reasons.toList())
     }

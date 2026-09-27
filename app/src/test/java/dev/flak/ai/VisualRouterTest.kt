@@ -48,6 +48,46 @@ class VisualRouterTest {
     }
 
     @Test
+    fun typedSceneUpdatesCompleteOnlyAPendingCharacterPhotoAction() {
+        val pending = character.copy(pendingCharacterPhoto = true)
+        listOf("Та роби з балкону кажу", "З кухні", "Зробити фото з балкону").forEach {
+            assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, pending))
+            assertTrue(it, direct(it, pending))
+        }
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("З кухні", character))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("поясни, як це працює", pending))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("Забудь про фото", pending))
+        listOf("з кухні", "з балкону", "тепер з балкону", "ще одне з кухні").forEach {
+            assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, characterAfterPhoto))
+        }
+        assertEquals(ImageIntent.GENERATE_IMAGE, intent("тепер з балкону", mainAfterImage))
+        assertTrue(ImageReferentResolver.isFreshDescription("Зробити фото з балкону"))
+        assertTrue(ImageReferentResolver.isFreshDescription("фото з кухні"))
+        assertFalse(ImageReferentResolver.isFreshDescription("те фото з кухні"))
+    }
+
+    @Test
+    fun existingImageLookupDoesNotGenerateOrReplaceAnEditAction() {
+        assertEquals(ImageIntent.IMAGE_LOOKUP, intent("покажи фото 2", mainAfterImage))
+        assertEquals(ImageIntent.IMAGE_LOOKUP, intent("покажи те фото з кухні", characterAfterPhoto))
+        assertFalse(direct("покажи фото 2", mainAfterImage))
+        assertEquals(ImageIntent.EDIT_IMAGE, intent("візьми фото 2 як базу й зміни фон", mainAfterImage))
+        assertEquals(ImageIntent.GENERATE_IMAGE, intent("зроби фото з кухні", mainAfterImage))
+    }
+
+    @Test
+    fun imageCancellationNeedsItsOwnActiveOrPendingContext() {
+        val pending = character.copy(pendingCharacterPhoto = true)
+        listOf("Забудь про фото", "Не треба фото", "скасуй", "передумав").forEach {
+            assertEquals(it, ImageIntent.TEXT_RESPONSE, intent(it, pending))
+            assertTrue(it, MultimodalIntentRouter.cancelsImageAction(it, hasPendingAction = true))
+        }
+        assertFalse(MultimodalIntentRouter.cancelsImageAction("передумав"))
+        assertEquals(ImageIntent.TEXT_RESPONSE, intent("передумав", character))
+        assertFalse(MultimodalIntentRouter.cancelsImageAction("скасуй поїздку", hasPendingAction = true))
+    }
+
+    @Test
     fun followUpsContinueOrEditTheCurrentImage() {
         listOf("ще одне", "ще", "з іншого ракурсу", "таке саме", "тепер ввечері").forEach { assertEquals(it, ImageIntent.CONTINUE_IMAGE, intent(it, mainAfterImage)) }
         listOf("зроби фон трохи світлішим, більше нічого не змінюй", "прибери це", "залиш все, тільки вечір", "зроби його квадратним", "а тепер без тексту").forEach { assertEquals(it, ImageIntent.EDIT_IMAGE, intent(it, mainAfterImage)) }
@@ -209,6 +249,21 @@ class VisualRouterTest {
         assertEquals("daylight", next.lighting)
         val prompt = ImagePromptCompiler.compile(next, ImageIntent.CONTINUE_IMAGE, "gaze out of the window")
         assertTrue(prompt.contains("change only: gaze out of the window"))
+    }
+
+    @Test
+    fun objectEditPlanKeepsOperationAndDestinationWhileChangingTheExactTarget() {
+        val keys = VisualContext(objects = "keys, car fob, purple bunny keychain", editTarget = "keys", editOperation = "move", editDestination = "centre")
+        val bunny = keys.merge(VisualContext(editTarget = "purple bunny keychain"))
+        assertEquals("purple bunny keychain", bunny.editTarget)
+        assertEquals("move", bunny.editOperation)
+        assertEquals("centre", bunny.editDestination)
+        val prompt = ImagePromptCompiler.compile(bunny, ImageIntent.EDIT_IMAGE, "move the keychain the same way")
+        assertTrue(prompt.contains("Target object only: purple bunny keychain"))
+        assertTrue(prompt.contains("Destination: centre"))
+        assertTrue(prompt.contains("Preserve every unrelated object"))
+        assertEquals(ImageIntent.EDIT_IMAGE, intent("перемісти ключі на центр", mainAfterImage))
+        assertEquals(ImageIntent.EDIT_IMAGE, intent("брелок від ключів так само перемісти", mainAfterImage))
     }
 
     @Test

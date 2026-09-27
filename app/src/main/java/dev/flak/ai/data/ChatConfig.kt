@@ -17,7 +17,7 @@ data class ChatConfig(
     val temperature: Double? = null,
     /** Extra instructions for this chat only (added to the system context, never replacing owner instructions). */
     val system: String? = null,
-    /** Prompt adaptation for image prompts: OFF | SAFE | STRONG. */
+    /** Prompt adaptation for image prompts: null/INHERIT_GLOBAL | OFF | SAFE | ENHANCED. */
     val adaptation: String? = null,
     /** Image generation fidelity: STRICT | BALANCED | CREATIVE. */
     val fidelity: String? = null,

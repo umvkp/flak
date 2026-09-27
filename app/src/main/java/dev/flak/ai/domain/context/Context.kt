@@ -6,6 +6,8 @@ import dev.flak.ai.domain.agent.AgentInstructions
 import dev.flak.ai.domain.character.*
 import dev.flak.ai.domain.visual.VisualReferenceHistory
 import dev.flak.ai.domain.visual.ImageReferentMissing
+import dev.flak.ai.domain.visual.VisualContext
+import dev.flak.ai.domain.visual.TurnConstraints
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.json.JSONArray
@@ -21,6 +23,7 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_STATE("Current state"),
     VISUAL_STATE("Last successfully delivered visual state"),
     VISUAL_HISTORY("Successful image history in this chat"),
+    ACTIVE_EDIT("Active successful image edit"),
     OPEN_LOOPS("Open topics"),
     PENDING_PROPOSAL("Pending photo proposal"),
     PROJECT_MEMORY("Project memory (curated by the user)"),
@@ -295,18 +298,11 @@ fun ftsTerms(text: String): String = Regex("[\\p{L}\\p{N}]{3,}").findAll(text).t
  */
 fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next: Message?): String {
     if (imgs.isNotEmpty()) {
-        val shown =
-            meta.optJSONObject("visual")?.let { v ->
-                listOfNotNull(
-                    v.optString("photoType").takeIf { it.isNotBlank() }?.lowercase(),
-                    v.optString("activity").takeIf { it.isNotBlank() },
-                    v.optString("location").takeIf { it.isNotBlank() }?.let { "at $it" },
-                ).joinToString(", ").takeIf { it.isNotBlank() }
-            }
         val rejected = next?.takeIf { it.role == "user" }?.let { dev.flak.ai.domain.visual.MultimodalIntentRouter.rejectsLastPhoto(it.text) } == true
         return buildString {
             append(forModel.ifBlank { "[You sent a photo in this turn. Do not say you did not send one.]" })
-            if (shown != null) append(" [Photo shown: $shown.]")
+            // A compiler-produced visual brief describes an artifact, never the character's lived
+            // surroundings. Referent resolution supplies it separately when the user asks for it.
             if (rejected) append(" [The user asked to redo or rejected this photo.]")
         }
     }
@@ -498,6 +494,7 @@ constructor(
     knowledge: KnowledgeContextProvider,
     private val characters: CharacterDao,
     private val visualHistory: VisualReferenceHistory,
+    private val visual: VisualDao,
 ) {
     private val providers: List<ContextProvider> = listOf(project, agent, character, memory, knowledge)
 
@@ -594,26 +591,47 @@ constructor(
         val request = ContextRequest(current.text, o.now)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val parts = providers.flatMap { it.provide(scope, request) }.toMutableList()
+        // A user-confirmed correction to the current Character scene is runtime state, unlike
+        // compiler-invented visual details. Keep it above older image metadata on this turn.
+        if (scope is ConversationScope.CharacterChat && TurnConstraints.isCorrection(current.text) && !TurnConstraints.from(current.text).isEmpty)
+            visual.state(c.id)?.scene?.takeIf { it.isNotBlank() && it != "{}" }?.let { scene ->
+                parts += ContextPart(PartKind.VISUAL_STATE, "Current user correction to the Character scene: $scene. This supersedes conflicting older visual descriptions.", 1, required = true, title = "Confirmed scene correction")
+            }
         // The successful image snapshot is shared with the image pipeline. A failed attempt may
         // have produced a prompt or provisional scene, but it never becomes conversational truth.
         val selected = runCatching { visualHistory.resolve(c, current.text) }
         selected.onSuccess { choice ->
-            choice.primary?.let { primary ->
+            choice.primary?.takeIf { choice.explicit }?.let { primary ->
                 parts += ContextPart(
                     PartKind.VISUAL_STATE,
-                    "Resolved image base for this turn (${choice.source}): ${primary.context.take(1800)}. Supporting sources: " + choice.sources.joinToString { "${it.field} from ${it.candidate.context.take(300)}" } + ". Only successful delivered images are valid; failed or cancelled attempts showed nothing.",
+                    "Resolved visual artifact for this explicit reference (${choice.source}): ${primary.context.take(1800)}. Supporting sources: " + choice.sources.joinToString { "${it.field} from ${it.candidate.context.take(300)}" } + ". These are image details, not verified events in the character's lived scene. Only successful delivered images are valid; failed or cancelled attempts showed nothing.",
                     1, required = true, title = "Resolved successful image",
                 )
             }
-            if (choice.history.isNotEmpty()) parts += ContextPart(
+            if (choice.explicit && choice.history.isNotEmpty()) parts += ContextPart(
                 PartKind.VISUAL_HISTORY,
-                choice.history.takeLast(10).mapIndexed { index, candidate -> "Image ${choice.history.size - minOf(10, choice.history.size) + index + 1}: ${candidate.context.take(300)}" }.joinToString("\n"),
+                choice.history.takeLast(10).mapIndexed { index, candidate -> "Image artifact ${choice.history.size - minOf(10, choice.history.size) + index + 1}: ${candidate.context.take(300)}" }.joinToString("\n"),
                 2, title = "Recent successful images",
             )
         }
         selected.exceptionOrNull()?.let { error ->
             if (error is ImageReferentMissing) parts += ContextPart(PartKind.VISUAL_STATE, "The user's image reference is unresolved: ${error.message}. Ask which image they mean; do not use the latest image as a substitute.", 1, required = true)
             else throw error
+        }
+        // An elliptical correction after a successful local edit (e.g. naming the intended
+        // object) needs the real edit target and operation even across a model switch. This is
+        // bounded, typed runtime state, not the compiler prompt or a Character memory.
+        if (scope is ConversationScope.Main || scope is ConversationScope.ProjectChat || scope is ConversationScope.AgentChat) {
+            visual.state(c.id)?.takeIf { state ->
+                state.lastIntent == "EDIT_IMAGE" && state.activeSnapshotId.isNotBlank() &&
+                    visual.snapshot(state.activeSnapshotId)?.let { snapshot -> dao.message(snapshot.messageId)?.let { it.status == "Completed" && it.images != "[]" } } == true
+            }?.let { state ->
+                val edit = VisualContext.parse(state.context)
+                if (edit.editTarget.isNotBlank() || edit.editOperation.isNotBlank())
+                    parts += ContextPart(PartKind.ACTIVE_EDIT,
+                        "Last delivered image edit in this conversation: target=${edit.editTarget}; operation=${edit.editOperation}; destination=${edit.editDestination}. If the user corrects the target, keep the successful image as base and carry only the still-relevant operation/destination. Interpret this turn before acting; ordinary conversation does not imply an edit.",
+                        3, title = "Active image edit")
+            }
         }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.
         if (chat.memory == false) parts.removeAll { it.kind == PartKind.MEMORY }

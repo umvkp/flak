@@ -11,6 +11,7 @@ import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.domain.context.ConversationResolver
 import dev.flak.ai.domain.visual.VisualEngine
+import dev.flak.ai.domain.visual.VisualContext
 import dev.flak.ai.domain.character.VisualScene
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
@@ -55,6 +56,30 @@ class ModelSwitchContextTest {
     @Inject lateinit var assembler: ContextAssembler
     @Inject lateinit var resolver: ConversationResolver
     @Inject lateinit var visualEngine: VisualEngine
+
+    @Test
+    fun anEllipticalObjectCorrectionRetainsTheSuccessfulEditStateAcrossModelSwitch() = runBlocking {
+        val chat = Conversation()
+        dao.save(chat)
+        val file = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "edit.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val image = GeneratedImage(path = file.absolutePath, prompt = "", model = "old", metadata = "{}")
+        dao.save(image)
+        val request = Message(conversationId = chat.id, role = "user", text = "перемісти брелок на центр")
+        val delivered = Message(conversationId = chat.id, role = "assistant", images = JSONArray().put("image/png|${file.absolutePath}").toString(), status = "Completed")
+        dao.save(request); dao.save(delivered)
+        val snapshot = VisualSnapshot(conversationId = chat.id, messageId = delivered.id, requestMessageId = request.id, intent = "EDIT_IMAGE", images = JSONArray().put(image.id).toString())
+        visual.save(snapshot)
+        visual.save(VisualState(conversationId = chat.id, activeImage = "image/png|${file.absolutePath}", activeSnapshotId = snapshot.id, lastIntent = "EDIT_IMAGE",
+            context = VisualContext(objects = "keys, fob, purple bunny", editTarget = "fob", editOperation = "move", editDestination = "centre").toJson().toString()))
+        dao.save(Message(conversationId = chat.id, role = "user", text = "Зайчик"))
+        val first = assembler.assemble(chat.id, ContextAssembler.Options(model = "old", vision = false))
+        dao.modelOverride(chat.id, "next|new-model")
+        val second = assembler.assemble(chat.id, ContextAssembler.Options(model = "new-model", vision = false))
+        assertEquals(first.system, second.system)
+        assertTrue(second.system.contains("target=fob; operation=move; destination=centre"))
+        assertTrue(second.system.contains("If the user corrects the target"))
+        assertEquals("Зайчик", second.turns.last().text)
+    }
 
     @Test
     fun modelSwitchRetainsFilesPendingSceneVisualStateAndMemoryAfterCorrection() = runBlocking {

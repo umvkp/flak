@@ -503,8 +503,25 @@ constructor(
             // canonical face reference now, whether or not this turn also generates a photo.
             if (scopeNow is ConversationScope.CharacterChat && !scopeNow.conversation.incognito && lastUser != null && dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(lastUser.text))
                 runCatching { JSONArray(lastUser.images) }.getOrNull()?.let { a -> (0 until a.length()).firstNotNullOfOrNull { i -> a.optString(i).takeIf { it.startsWith("image/") } } }?.let { photos.promoteIdentityReference(scopeNow.character, it) }
-            val routed = if (lastUser != null) visual.route(scopeNow, lastUser, settings.forceImage).first else null
+            val routeAndContext = if (lastUser != null) visual.route(scopeNow, lastUser, settings.forceImage) else null
+            val routed = routeAndContext?.first
+            val cancelsImage = lastUser != null && dev.flak.ai.domain.visual.MultimodalIntentRouter.cancelsImageAction(
+                lastUser.text, routeAndContext?.second?.let { it.pendingCharacterPhoto || it.pendingImageCorrection } == true
+            )
+            if (cancelsImage) visual.dismissPendingImage(conversationId)
             visual.reconcileCorrection(scopeNow, lastUser)
+            if (routed?.intent == dev.flak.ai.domain.visual.ImageIntent.IMAGE_LOOKUP) {
+                // Retrieval is a local artifact action. It neither calls an image provider nor
+                // fabricates a new successful generation/snapshot in visual history.
+                answer = try {
+                    val image = visual.lookup(scopeNow, lastUser!!.text)
+                    answer.copy(text = "Ось зображення з цього чату.", images = JSONArray().put(image).toString(), status = GenerationState.Completed.name)
+                } catch (missing: dev.flak.ai.domain.visual.ImageReferentMissing) {
+                    answer.copy(text = missing.message.orEmpty(), status = GenerationState.Completed.name)
+                }
+                persist()
+                return
+            }
             val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
             if (imageRequested && !ToolRegistry.imageAllowed(scopeNow)) {
                 // The router (or an explicit "create image" UI action) would have jumped straight
@@ -776,7 +793,7 @@ constructor(
                             // result in ZERO provider call, even if the model decided to call the tool anyway
                             // (e.g. a stale/planned action from earlier in its own reasoning). Checked here, at
                             // the actual execution boundary, not only at the router (dev.18 device fail).
-                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.negatesPhoto(lastUserText))
+                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && cancelsImage)
                                 "Tool failed: the user's latest message explicitly asked not to take/send a photo. No image was generated. Do not call an image tool again in this turn; acknowledge in your own words instead."
                             // DEVICE FAIL: "покажи" (show) is a real photo-request verb ("покажи своє
                             // фото") but the same verb also appears in purely informational messages

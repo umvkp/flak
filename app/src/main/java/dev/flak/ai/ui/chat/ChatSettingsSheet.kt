@@ -53,7 +53,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             Choice(
                 "Адаптація запиту на зображення",
                 "Глобально (${AdaptationMode.of(global.adaptation).title})",
-                AdaptationMode.entries.map { it.name to it.title },
+                AdaptationMode.entries.filter { it != AdaptationMode.INHERIT_GLOBAL }.map { it.name to it.title },
                 config.adaptation,
             ) { v -> update { it.copy(adaptation = v) } }
             Choice("Веб-пошук", "Глобально (${onOff(global.web)})", listOf("true" to "Увімкнено", "false" to "Вимкнено"), config.web?.toString()) { v -> update { it.copy(web = v?.toBooleanStrict()) } }
@@ -205,4 +205,3 @@ private fun ReferencePicker(all: List<CharacterReference>, selected: List<String
         }
     }
 }
-

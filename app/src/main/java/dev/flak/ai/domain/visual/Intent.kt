@@ -6,6 +6,7 @@ import org.json.JSONObject
 /** What the user wants from this turn. Only the image intents leave the text model path. */
 enum class ImageIntent {
     TEXT_RESPONSE,
+    IMAGE_LOOKUP,
     GENERATE_IMAGE,
     EDIT_IMAGE,
     CONTINUE_IMAGE,
@@ -13,7 +14,7 @@ enum class ImageIntent {
     CHARACTER_IMAGE_EDIT;
 
     val isImage
-        get() = this != TEXT_RESPONSE
+        get() = this != TEXT_RESPONSE && this != IMAGE_LOOKUP
 
     val isCharacter
         get() = this == CHARACTER_PHOTO || this == CHARACTER_IMAGE_EDIT
@@ -49,6 +50,8 @@ data class RouterContext(
      * with the text model.
      */
     val pendingImageCorrection: Boolean = false,
+    /** The preceding character photo action did not deliver an image; a scene update can finish it. */
+    val pendingCharacterPhoto: Boolean = false,
 )
 
 data class RoutedIntent(
@@ -91,7 +94,7 @@ object MultimodalIntentRouter {
     /** Portable word boundary: a letter/digit/underscore on exactly one side. */
     private const val B = "(?:(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_]))"
 
-    private val create = Regex("$F${B}(зроби|зробіть|зробиш|створи|створіть|намалюй|намалюйте|згенеруй|згенеруйте|генеруй|покажи|покажіть|скинь|скиньте|скидай|скидайте|надішли|надішліть|кинь|сфоткай|сфотографуй|сфоткайся|сфотографуйся|візуалізуй|зобрази|draw|generate|create|make|render|paint|design|show|send|visuali[sz]e|sketch|imagine|snap|take)${B}")
+    private val create = Regex("$F${B}(зроби|зробіть|зробиш|роби|робіть|створи|створіть|намалюй|намалюйте|згенеруй|згенеруйте|генеруй|покажи|покажіть|скинь|скиньте|скидай|скидайте|надішли|надішліть|кинь|сфоткай|сфотографуй|сфоткайся|сфотографуйся|візуалізуй|зобрази|draw|generate|create|make|render|paint|design|show|send|visuali[sz]e|sketch|imagine|snap|take)${B}")
     /** Verbs that only ever mean "make a picture". */
     private val drawVerb = Regex("$F${B}(намалюй|намалюйте|згенеруй|згенеруйте|візуалізуй|зобрази|draw|paint|sketch|render|illustrate|visuali[sz]e)${B}")
     private val visualNoun =
@@ -114,9 +117,23 @@ object MultimodalIntentRouter {
     private const val NEG_WORD = "(${B}не${B}|${B}ні${B}|${B}без${B}|${B}not${B}|don.t|${B}no${B})"
     private const val PHOTO_WORD = "(фот\\w*|селфі\\w*|селфи\\w*|знімо?к\\w*|photo\\w*|pics?${B}|selfie\\w*)"
     private val negation = Regex("$F($NEG_WORD\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(\\S+\\W+){0,3}?$NEG_WORD)")
+    private val abandon = Regex("$F(${B}(забудь|скасуй|відміни|облиш|не потрібно|не треба|forget|cancel|drop|never mind)${B}\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(\\S+\\W+){0,3}?${B}(скасуй|відміни|cancel|drop)${B})")
 
     /** An explicit negative instruction about a photo/image ("не роби фото", "без фото", "no photo"). */
-    fun negatesPhoto(text: String) = negation.containsMatchIn(text)
+    fun negatesPhoto(text: String) = negation.containsMatchIn(text) || abandon.containsMatchIn(text)
+    /** Cancellation of the current image action, including a short answer to a pending proposal.
+     * The action context is required for bare corrections such as "передумав"; a different chat
+     * without an image action must keep those words as ordinary conversation. */
+    fun cancelsImageAction(text: String, hasPendingAction: Boolean = false): Boolean {
+        if (negatesPhoto(text)) return true
+        if (!hasPendingAction) return false
+        val tokens = Regex("[\\p{L}]+").findAll(text.lowercase()).map { it.value }.toList()
+        if (tokens.isEmpty() || tokens.size > 3) return false
+        val cancelRoot = Regex("^(скас|відмін|передума|облиш|забуд|cancel|stop|forget|never|changed)")
+        val filler = setOf("не", "треба", "потрібно", "my", "mind")
+        return tokens.all { cancelRoot.containsMatchIn(it) || it in filler } &&
+            (tokens.any { cancelRoot.containsMatchIn(it) } || "не" in tokens && ("треба" in tokens || "потрібно" in tokens))
+    }
     private val look = Regex("$F(як (це |він |вона |воно |вони |ти |все )?(виглядатиме|виглядатимуть|буде виглядати|виглядає|виглядаєш|виглядала б|виглядав би)|how (it|this|that|you|they) (would|will|might)? ?looks?|what (it|this|you) looks? like)")
     private val question = Regex("$F^\\s*(як|що|чому|навіщо|нащо|де|коли|скільки|чи|який|яка|яке|які|розкажи|поясни|опиши|порадь|підкажи|how|what|why|where|when|which|who|explain|tell me|describe|is|are|can you explain|should)${B}")
     private val howTo = Regex("$F(як (зробити|створити|намалювати|згенерувати|сфотографувати|зробиш|правильно)|how (to|do i|do you|can i|should)|що таке|what is|what's a|tips for|поради)")
@@ -184,9 +201,10 @@ object MultimodalIntentRouter {
     private val textVerb = Regex("$F${B}(розкажи|поясни|напиши|переклади|перекажи|порахуй|порівняй|опиши словами|tell|explain|write|translate|summari[sz]e|compare|calculate)${B}")
     private val edit =
         Regex(
-            "$F(${B}(зміни|змініть|поміняй|поміняйте|заміни|замініть|прибери|приберіть|видали|видаліть|додай|додайте|перефарбуй|обріж|розшир|виправ|change|replace|remove|add|recolou?r|crop|extend|fix|erase)${B}|без (тексту|напису|фону|чашки)|залиш (все|усе|решту)|більше нічого не змінюй|тільки (фон|колір|светр|одяг|волосся|освітлення)|зроби (фон|його|її|їх|це|цей|цю|картинку|фото|зображення|логотип)\\s+\\S*(світліш|темніш|більш|менш|яскравіш|квадратн|ширш|вужч|блідіш|контрастн|чорно-біл|менш|більш)|make (it|the background|the image) \\w+er|keep everything)"
+            "$F(${B}(зміни|змініть|поміняй|поміняйте|заміни|замініть|прибери|приберіть|видали|видаліть|додай|додайте|перемісти|посунь|пересунь|перефарбуй|обріж|розшир|виправ|change|replace|remove|add|move|shift|reposition|recolou?r|crop|extend|fix|erase)${B}|без (тексту|напису|фону|чашки)|залиш (все|усе|решту)|більше нічого не змінюй|тільки (фон|колір|светр|одяг|волосся|освітлення)|зроби (фон|його|її|їх|це|цей|цю|картинку|фото|зображення|логотип)\\s+\\S*(світліш|темніш|більш|менш|яскравіш|квадратн|ширш|вужч|блідіш|контрастн|чорно-біл|менш|більш)|make (it|the background|the image) \\w+er|keep everything)"
         )
     private val doIt = Regex("$F^\\s*(так,?\\s*)?(зроби|зробиш|зробимо|давай|згенеруй|створи|намалюй|покажи|візуалізуй|do it|make it|go ahead|generate it|draw it|show me|let'?s do it|yes,? do it)(\\s+(його|її|це|їх|цей|цю|це все|таку|такий|it|this|that|one))?[.!\\s]*$")
+    private val showExisting = Regex("$F^\\s*(покажи|знайди|відкрий|show|find|open)${B}")
     private val self = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}ти${B}|${B}yourself${B}|${B}you${B}|${B}your${B}|селфі|selfie)")
     private val characterPhotoNoun = Regex("$F(фот|світлин|знімок|знімк|селфі|портрет|${B}photo|${B}pic${B}|selfie|portrait|${B}snap)")
     /**
@@ -251,6 +269,16 @@ object MultimodalIntentRouter {
      */
     private val correctionRetry = Regex("$F${B}(давай|спробуй|скидай|скинь|ще( ж| раз)?|іще( раз)?)${B}")
 
+    /** Elliptical scene delta immediately after a delivered photo or pending photo action. */
+    private fun sceneOnlyFollowUp(text: String): Boolean {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size !in 1..6 || !TurnConstraints.from(text).hasSceneChange || outfitModifier.containsMatchIn(text)) return false
+        // A full statement about the character's present location updates conversation state;
+        // an elliptical location fragment after a delivered photo requests another frame.
+        if (Regex("$F${B}(ти|вона|він|you|she|he)${B}").containsMatchIn(text)) return false
+        return Regex("$F^\\s*(а\\s+)?(тепер|ще|з|із|у|в|на|from|in|at)${B}").containsMatchIn(text)
+    }
+
     /** The message states that the previous character photo was wrong. */
     fun rejectsLastPhoto(text: String) = rejectionStatement.containsMatchIn(text)
 
@@ -291,7 +319,7 @@ object MultimodalIntentRouter {
         // Deterministic safety net, checked before any positive rule: an explicit negative photo/
         // image instruction must never route direct into image generation, and must never be left to
         // an ambiguous confidence score the text model could override either way (see negatesPhoto).
-        if (negatesPhoto(t)) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "explicit negative photo/image instruction")
+        if (cancelsImageAction(t, ctx.pendingCharacterPhoto || ctx.pendingImageCorrection)) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "cancels current image action")
         val style = style(t)
         val n = count(t)
         val character = ctx.type == ConversationType.CHARACTER
@@ -310,6 +338,12 @@ object MultimodalIntentRouter {
         val wantsCharacter = character && !generic && (self.containsMatchIn(t) || characterPhotoNoun.containsMatchIn(t) || discretionary)
         val contained = selfContained(t)
         fun r(i: ImageIntent, c: Double, why: String) = RoutedIntent(i, c, why, n, style, contained && !i.isFollowUp)
+
+        // A read-only request for a specific successful artifact is resolved by FlaK's scoped
+        // history, with no paid image call. Edit/generation language below remains separate.
+        if (ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) && showExisting.containsMatchIn(t) &&
+            !edit.containsMatchIn(t) && !drawVerb.containsMatchIn(t))
+            return r(ImageIntent.IMAGE_LOOKUP, 1.0, "shows an existing successful image")
 
         if (ctx.forceImage)
             return when {
@@ -347,6 +381,13 @@ object MultimodalIntentRouter {
         // An attached photo + "зроби так / як на фото": a picture from that reference.
         val fromAttachment = ctx.attachedImages > 0 && !generic && (likeThis.containsMatchIn(t) || (imperative && (noun || self.containsMatchIn(t))))
         if (character) {
+            // A short location/outfit correction after a *recorded* undelivered photo action is
+            // still an image action. The pending operation comes from persisted route metadata;
+            // the current turn contributes typed attributes rather than a phrase-specific retry.
+            if (!generic && ctx.pendingCharacterPhoto && (imperative || !TurnConstraints.from(t).isEmpty) && !textVerb.containsMatchIn(t))
+                return r(ImageIntent.CHARACTER_PHOTO, 0.9, "updates an undelivered character photo request")
+            if (!generic && ctx.lastTurnWasImage && sceneOnlyFollowUp(t))
+                return r(ImageIntent.CHARACTER_PHOTO, 0.9, "new character frame with a scene delta")
             // Rejection/regeneration continuation: the previous turn already said the last photo was
             // wrong (or this message says so and asks to redo it directly) — route straight back to a
             // fresh character photo instead of letting an ambiguous "давай"/"скидай" fall to the text
@@ -368,6 +409,7 @@ object MultimodalIntentRouter {
                 return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.9, "outfit/appearance change to the character's active photo")
         }
         if (isEdit) return r(ImageIntent.EDIT_IMAGE, 0.85, "change to the current image")
+        if (!character && ctx.lastTurnWasImage && sceneOnlyFollowUp(t)) return r(ImageIntent.GENERATE_IMAGE, 0.85, "new frame with a scene delta")
         if (previousImage) return r(ImageIntent.CONTINUE_IMAGE, 0.9, "returns to an earlier successful image")
         if (fromAttachment && likeThis.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.85, "picture from the attached reference")
         // In a character chat "тепер ти вдома" is a scene statement, not a new picture.
