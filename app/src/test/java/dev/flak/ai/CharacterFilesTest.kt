@@ -58,6 +58,7 @@ class CharacterFilesTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
             bodies += body
@@ -110,7 +111,7 @@ class CharacterFilesTest {
     }
 
     @Test
-    fun textFilesReachTheModelAsReferenceTextAndPhotosAsImagesWhileInstructionsStayFirst() {
+    fun textFilesReachContextWhileInternalPhotosStayOutOfUserMessage() {
         runBlocking {
             store.add("C", "biography.txt", "Mira was born in Lviv. LORE_TXT_42".toByteArray(), "text/plain")
             store.add("C", "face.png", png(), "image/png")
@@ -133,12 +134,8 @@ class CharacterFilesTest {
         assertTrue("reference file text is context", systemText.contains("[Файл: biography.txt]") && systemText.contains("LORE_TXT_42"))
         assertTrue("instructions come before reference files", systemText.indexOf("INSTRUCTION: відповідай коротко.") in 0 until systemText.indexOf("LORE_TXT_42"))
         val last = messages.getJSONObject(messages.length() - 1)
-        val parts = last.getJSONArray("content")
-        val types = (0 until parts.length()).map { parts.getJSONObject(it).getString("type") }
-        assertEquals("photo reference is a real image part, then the user's words", listOf("image_url", "text"), types)
-        assertEquals("Розкажи про себе", parts.getJSONObject(1).getString("text"))
-        assertTrue(parts.getJSONObject(0).getJSONObject("image_url").getString("url").startsWith("data:image/png;base64,"))
-        assertFalse("file text never inside the user's message", parts.getJSONObject(1).getString("text").contains("LORE_TXT_42"))
+        assertEquals("internal face references belong to image execution, not a fresh user upload", "Розкажи про себе", last.getString("content"))
+        assertFalse("file text never inside the user's message", last.getString("content").contains("LORE_TXT_42"))
     }
 
     @Test

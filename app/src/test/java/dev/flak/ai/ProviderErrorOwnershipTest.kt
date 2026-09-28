@@ -73,6 +73,7 @@ class ProviderErrorOwnershipTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         runBlocking {
             openRouter = Fixtures.seedProvider(dao, prefs)
             openRouterModel = dao.catalog(openRouter.id).first { it.id == "anthropic/claude-opus-5.5" }

@@ -47,6 +47,8 @@ data class ChatUiState(
     val running: Boolean = false,
     val model: CatalogEntry? = null,
     val imageModel: CatalogEntry? = null,
+    val imageRoutingMode: ImageRoutingMode = ImageRoutingMode.PRIMARY_MODEL,
+    val imageAvailability: dev.flak.ai.domain.context.ModelResolver.ImageAvailability = dev.flak.ai.domain.context.ModelResolver.ImageAvailability.NO_MODEL,
     val researchModel: CatalogEntry? = null,
     val attachments: List<Attachment> = emptyList(),
     val mode: ComposerMode = ComposerMode.CHAT,
@@ -201,7 +203,14 @@ constructor(
                     ?: (if (slot == ModelSlot.IMAGE) config.imageModel?.let { ref -> catalog.find { it.ref == ref } } else null)
                     ?: (override[slot]?.let { ref -> catalog.find { it.ref == ref } })
                     ?: settings[slot.key]?.let { ref -> catalog.find { it.ref == ref } }
-            Triple(pick(ModelSlot.TEXT), pick(ModelSlot.IMAGE), pick(ModelSlot.RESEARCH)) to settings
+            val text = pick(ModelSlot.TEXT)
+            val routing = ImageRoutingMode.effective(config, override[ModelSlot.IMAGE], settings)
+            val image = when (routing) {
+                ImageRoutingMode.PRIMARY_MODEL -> text
+                ImageRoutingMode.SEPARATE_GENERATOR -> pick(ModelSlot.IMAGE)
+                ImageRoutingMode.NONE -> null
+            }
+            Triple(Triple(text, image, pick(ModelSlot.RESEARCH)), settings, routing)
         }
 
     val state: StateFlow<ChatUiState> =
@@ -213,7 +222,8 @@ constructor(
                 combine(session.current, engine.active) { id, active -> id != null && id in active }.distinctUntilChanged(),
                 selections,
                 combine(combine(attachments, mode, attaching, ::Triple), searchConfigured, dao.providers(), session.pending) { (a, m, at), search, providers, pending -> ComposerExtras(a, m, at, search, providers, pending) },
-            ) { c, msgs, running, (selected, settings), extras ->
+            ) { c, msgs, running, selectedSettings, extras ->
+                val (selected, settings, imageRouting) = selectedSettings
                 val (text, image, research) = selected
                 val info = text?.info
                 val config = c?.config ?: extras.pending.config
@@ -228,6 +238,12 @@ constructor(
                     running = running,
                     model = text,
                     imageModel = image,
+                    imageRoutingMode = imageRouting,
+                    imageAvailability = when {
+                        imageRouting == ImageRoutingMode.NONE -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED
+                        image == null -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.NO_MODEL
+                        else -> dev.flak.ai.domain.context.ModelResolver.imageCapability(image.info, imageRouting)
+                    },
                     researchModel = research,
                     attachments = extras.attachments,
                     mode = extras.mode,
@@ -363,7 +379,7 @@ constructor(
     fun selectReferences(ids: List<String>?) = updateConfig { it.copy(references = ids) }
 
     /** The global values a chat follows while its own setting is "Глобально". */
-    data class GlobalDefaults(val adaptation: String? = null, val fidelity: String? = null, val web: Boolean = false, val reasoning: String? = null, val temperature: Double? = null)
+    data class GlobalDefaults(val adaptation: String? = null, val fidelity: String? = null, val web: Boolean = false, val reasoning: String? = null, val temperature: Double? = null, val imageRoutingMode: String? = null, val legacyImageModel: String? = null)
 
     val globalDefaults: StateFlow<GlobalDefaults> =
         prefs.values
@@ -374,6 +390,8 @@ constructor(
                     web = s["web"] == "true",
                     reasoning = s["reasoning"],
                     temperature = GenerationOptions.fromJson(s["generation"]).temperature,
+                    imageRoutingMode = s[ImageRoutingMode.KEY],
+                    legacyImageModel = s[ModelSlot.IMAGE.key],
                 )
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GlobalDefaults())
@@ -529,9 +547,11 @@ constructor(
     /** Image model for this chat only. */
     fun chooseImageModel(entry: CatalogEntry) = launch {
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
-        updateConfig { it.copy(imageModel = entry.ref) }.join()
+        updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
         notices.post("Модель зображень ${entry.info.name} — для цього чату")
     }
+
+    fun chooseImageRoutingMode(value: ImageRoutingMode?) = updateConfig { it.copy(imageRoutingMode = value?.name) }
 
     /** Saves the original bytes via MediaStore; success is reported only after the item is finalized. */
     fun saveImage(value: String): Unit {
@@ -574,7 +594,7 @@ constructor(
     fun useSuggestedImageModel(ref: String, message: Message) = launch {
         val entry = models.catalog.first().find { it.ref == ref } ?: return@launch notices.post("Модель більше недоступна. Оберіть іншу.")
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
-        updateConfig { it.copy(imageModel = entry.ref) }.join()
+        updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
         notices.post("Модель зображень ${entry.info.name.ifBlank { entry.entity.id }} — для цього чату")
         engine.retryImageAsync(message.id, message.conversationId) {}
     }
@@ -777,6 +797,7 @@ constructor(
         visual.resetConversation(c.id)
         prefs.set("summary.${c.id}", "")
         prefs.set("summaryHash.${c.id}", "")
+        prefs.set("summaryFormat.${c.id}", "")
         draftJob?.cancel()
         draft.value = ""
         draftGeneration.update { it + 1 }

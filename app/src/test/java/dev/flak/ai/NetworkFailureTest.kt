@@ -507,6 +507,33 @@ class NetworkFailureTest {
     }
 
     @Test
+    fun sendImmediatelyAfterStopQueuesBehindCancelledTurnWithoutReusingItsResult() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        var request = 0
+        TestServer.handler = { _ ->
+            request++
+            if (request == 1) TestServer.sse(Fixtures.chunk("old late answer"), Fixtures.finish(), "[DONE]").setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS)
+            else TestServer.sse(Fixtures.chunk("new answer"), Fixtures.finish(), "[DONE]")
+        }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "first")) }
+        val first = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking { withTimeout(10_000) { while (TestServer.requests.isEmpty()) kotlinx.coroutines.delay(10) } }
+        engine.cancel(c.id)
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "second")) }
+        val second = engine.generate(c, provider, model, ChatSettings())
+        assertNotNull("new Send is accepted while old turn is cancelling", second)
+        runBlocking { withTimeout(10_000) { second!!.join() } }
+        assertTrue(first.isCancelled)
+        val answers = runBlocking { dao.history(c.id) }.filter { it.role == "assistant" }
+        assertEquals(listOf("Cancelled", "Completed"), answers.map { it.status })
+        assertEquals("new answer", answers.last().text)
+        assertTrue(c.id !in engine.active.value)
+        assertTrue(runtime.running.value.isEmpty())
+    }
+
+    @Test
     fun stopDuringImageRetryEndsInACancelledStateThatCanBeRetriedAgain() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
@@ -667,7 +694,7 @@ class NetworkFailureTest {
      * loop) is still in flight when Stop is pressed.
      */
     @Test
-    fun stopWhileACharacterIsGeneratingTextAndAPhotoTogetherNeverThrows() {
+    fun stopWhileACharacterSemanticPhotoRequestIsGeneratingNeverThrows() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
         val character = Character(id = "yulia", name = "Юля", memoryMode = "OFF")
@@ -678,6 +705,7 @@ class NetworkFailureTest {
             val body = r.body.clone().readUtf8()
             when {
                 r.path!!.contains("/images") -> MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+                body.contains("CHARACTER_TURN_DECISION") -> MockResponse().setHeader("Content-Type", "application/json").setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", false).toString())))).toString())
                 body.contains("\"role\":\"tool\"") -> TestServer.sse(Fixtures.chunk("Ось!"), Fixtures.finish(), "[DONE]")
                 else ->
                     TestServer.sse(

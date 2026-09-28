@@ -383,6 +383,11 @@ interface LumaDao {
 
     @Query("SELECT * FROM GeneratedImage WHERE id=:id") suspend fun image(id: String): GeneratedImage?
 
+    @Query("SELECT * FROM GeneratedImage WHERE path IN (:paths)") suspend fun imagesAtPaths(paths: List<String>): List<GeneratedImage>
+
+    @Query("SELECT * FROM GeneratedImage WHERE metadata LIKE '%' || '\"turnId\":\"' || :turnId || '\"' || '%' ")
+    suspend fun imagesForTurn(turnId: String): List<GeneratedImage>
+
     @Query("SELECT * FROM Conversation WHERE projectId=:id AND incognito = 0 ORDER BY pinned DESC, pinnedAt DESC, updated DESC")
     fun projectChats(id: String): Flow<List<Conversation>>
 
@@ -435,6 +440,12 @@ interface LumaDao {
             "ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq"
     )
     suspend fun recentHistory(id: String, limit: Int): List<Message>
+
+    @Query("SELECT * FROM Message WHERE conversationId=:id AND role='assistant' AND status='Completed' AND images!='[]' AND rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY created DESC, rowid DESC LIMIT 1")
+    suspend fun latestDeliveredImage(id: String): Message?
+
+    @Query("SELECT (SELECT rowid FROM Message WHERE id=:messageId AND conversationId=:conversationId) > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:conversationId AND role='context_reset'), 0)")
+    suspend fun deliveredAfterContextReset(conversationId: String, messageId: String): Boolean
 
     @Query("SELECT COUNT(*) FROM Message WHERE conversationId=:id") suspend fun count(id: String): Int
 
@@ -535,7 +546,7 @@ interface LumaDao {
     @Query("DELETE FROM LibraryItem WHERE id IN (:ids)") suspend fun deleteLibraryItems(ids: List<String>)
 }
 
-const val LATEST_VERSION = 16
+const val LATEST_VERSION = 18
 
 @Database(
     entities =
@@ -905,4 +916,20 @@ val MIGRATION_15_16 =
         }
     }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+/** v17: conversation-owned explicit world facts, separate from generated visual scenes. */
+val MIGRATION_16_17 = object : androidx.room.migration.Migration(16, 17) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `VisualState` ADD COLUMN `world` TEXT NOT NULL DEFAULT '{}'")
+    }
+}
+
+/** v18: immutable execution and retry lineage for text-routed image work. */
+val MIGRATION_17_18 = object : androidx.room.migration.Migration(17, 18) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        listOf("semanticRequestKind", "parentJobId", "childJobId", "retryOfJobId", "imageRequestId", "sourceLineage")
+            .forEach { db.execSQL("ALTER TABLE `GenerationJob` ADD COLUMN `$it` TEXT NOT NULL DEFAULT ''") }
+        db.execSQL("ALTER TABLE `GenerationJob` ADD COLUMN `adaptationRevision` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)

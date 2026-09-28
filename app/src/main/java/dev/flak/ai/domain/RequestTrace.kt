@@ -66,6 +66,7 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
 
     companion object {
         const val USER_ACTION = "user_action"
+        const val SEMANTIC_READY = "semantic_ready"
         const val CONTEXT_READY = "context_ready"
         const val CREATED = "request_created"
         const val STARTED = "request_started"
@@ -83,6 +84,7 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
         val TTFT_STAGES =
             listOf(
                 CREATED to "T1 ui_to_engine",
+                SEMANTIC_READY to "T2a semantic_action",
                 CONTEXT_READY to "T2 context",
                 STARTED to "T3 dispatch",
                 CONNECTED to "T4 connect",
@@ -97,6 +99,7 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
             listOf(
                 USER_ACTION to "tap",
                 CREATED to "request created",
+                SEMANTIC_READY to "semantic ready",
                 CONTEXT_READY to "context ready",
                 STARTED to "request start",
                 DNS_FINISHED to "dns",

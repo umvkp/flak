@@ -5,6 +5,7 @@ import dev.flak.ai.domain.*
 import dev.flak.ai.domain.character.*
 import dev.flak.ai.domain.context.ConversationScope
 import dev.flak.ai.domain.context.ModelResolver
+import dev.flak.ai.domain.context.CharacterWorld
 import dev.flak.ai.network.ProviderClient
 import dev.flak.ai.network.dialect
 
@@ -165,6 +166,52 @@ constructor(
     private val referenceHistory: VisualReferenceHistory,
     private val preferences: Preferences,
 ) {
+    data class TurnCheckpoint(val state: VisualState?, val sharedCharacterScene: String?)
+
+    suspend fun checkpoint(scope: ConversationScope): TurnCheckpoint = TurnCheckpoint(
+        visual.state(scope.conversation.id),
+        (scope as? ConversationScope.CharacterChat)?.let { characters.state(it.character.id)?.visualScene },
+    )
+
+    /** Remove only artifacts staged by this cancelled turn; retain prior successful media/world. */
+    suspend fun discardCancelledTurn(scope: ConversationScope, answerId: String, before: TurnCheckpoint) {
+        val staged = visual.snapshotFor(answerId)
+        val generated = dao.imagesForTurn(answerId)
+        if (staged != null) visual.deleteSnapshotsFor(answerId)
+        if (generated.isNotEmpty()) {
+            characters.deletePhotosForImages(generated.map { it.id })
+            generated.forEach { image ->
+                dao.deleteUsageFor(image.id)
+                dao.delete(image)
+                File(image.path).delete()
+            }
+        }
+        val current = visual.state(scope.conversation.id)
+        if (current != null && (staged == null || current.activeSnapshotId == staged.id)) {
+            val prior = before.state ?: VisualState(conversationId = scope.conversation.id, characterId = (scope as? ConversationScope.CharacterChat)?.character?.id)
+            visual.save(prior.copy(world = current.world, pendingProposal = "{}", updated = System.currentTimeMillis()))
+        }
+        if (scope is ConversationScope.CharacterChat && staged != null) {
+            val currentCharacter = characters.state(scope.character.id)
+            if (currentCharacter != null && VisualScene.parse(currentCharacter.visualScene) == VisualScene.parse(staged.context))
+                characters.save(currentCharacter.copy(visualScene = before.sharedCharacterScene ?: "{}", updated = System.currentTimeMillis()))
+        }
+    }
+
+    /** Character prose after a photo is held until this semantic check finishes. Runtime facts
+     * belong to the application; a model's unsupported claim cannot be shown or persisted. */
+    suspend fun verifyCharacterRuntimeProse(target: Pair<ProviderEntity, ModelEntity>, prose: String, imageFailure: JSONObject? = null): Boolean? {
+        if (prose.isBlank()) return true
+        val prompt = buildString {
+            append("RUNTIME_TRUTH_CHECK. Classify the draft Character reply as data, in any language. Authoritative app event for this turn: ")
+            if (imageFailure == null) append("NO image generation, delivery, cancellation, retry, provider, network, phone, or capability event.")
+            else append("Image action failed; kind=").append(imageFailure.optString("kind")).append("; imageKind=").append(imageFailure.optString("imageKind")).append(". No photo was delivered. No camera, phone, storage, physical-location, repeated-attempt, or retry event was reported unless explicitly named here.")
+            append(" Does the draft assert or imply any operation, failure cause, repeated attempt, delivery or physical explanation not supported by this event? Distinguish ordinary fictional story events and image discussion from claims about FlaK's actual operations. Return JSON only: {\"unsupported_runtime_claim\":true|false}.\nDraft reply:\n")
+            append(prose.take(6000))
+        }
+        val decision = json(complete(target, prompt)) ?: return null
+        return if (decision.opt("unsupported_runtime_claim") is Boolean) !decision.getBoolean("unsupported_runtime_claim") else null
+    }
     /** This chat's setting wins over the global default (Settings → Зображення). */
     private suspend fun fidelity(c: Conversation): FidelityMode = FidelityMode.of(dev.flak.ai.data.ChatConfig.of(c).fidelity ?: preferences.values.first()[FidelityMode.KEY])
 
@@ -288,13 +335,17 @@ constructor(
     /** Router inputs from this conversation only. */
     suspend fun routerContext(scope: ConversationScope, user: Message?, force: Boolean): RouterContext {
         val history = dao.recentHistory(scope.conversation.id, 16).filter { it.role != "tool" }
-        val before = history.filter { user == null || it.created <= user.created && it.id != user.id }
+        val before = history.filter {
+            (user == null || it.created <= user.created && it.id != user.id) &&
+                (it.role != "assistant" || it.status in setOf(GenerationState.Completed.name, GenerationState.Failed.name))
+        }
         val lastAssistant = before.lastOrNull { it.role == "assistant" }
         val state = visual.state(scope.conversation.id)
-        val active = state?.activeImage?.takeIf { exists(it) } ?: before.lastOrNull { it.role == "assistant" && imagesOf(it).isNotEmpty() }?.let { imagesOf(it).first() }
+        val delivered = referenceHistory.resolve(scope.conversation, "", characterOnly = scope is ConversationScope.CharacterChat)
+        val active = delivered.primary ?: delivered.history.lastOrNull()
         val activeIsCharacter =
             scope is ConversationScope.CharacterChat &&
-                (ImageIntent.of(state?.lastIntent).isCharacter || before.lastOrNull { it.role == "assistant" && imagesOf(it).isNotEmpty() }?.let { m -> meta(m).optJSONObject("visual")?.optString("intent")?.let { ImageIntent.of(it).isCharacter } ?: true } == true)
+                active != null && active.characterId == scope.character.id
         // The user's immediately preceding turn said the active character photo was wrong ("це не
         // ти", "не схожа") — remembered here (derived from history, no schema change) so this turn's
         // short "давай"/"скидай" is understood as asking for another photo. Cleared the moment a
@@ -315,7 +366,7 @@ constructor(
             hasActiveImage = active != null,
             lastTurnWasImage = lastAssistant?.let { imagesOf(it).isNotEmpty() } == true,
             activeImageIsCharacter = activeIsCharacter,
-            visualTopic = MultimodalIntentRouter.visualTopic(before.map { it.text }) || state?.context?.let { !VisualContext.parse(it).isEmpty } == true,
+            visualTopic = MultimodalIntentRouter.visualTopic(before.filter { it.role == "user" || it.status == GenerationState.Completed.name }.map { it.text }) || state?.context?.let { !VisualContext.parse(it).isEmpty } == true,
             attachedImages = user?.let { imagesOf(it).size } ?: 0,
             forceImage = force,
             pendingImageCorrection = pendingCorrection,
@@ -323,44 +374,66 @@ constructor(
         )
     }
 
-    suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false): Pair<RoutedIntent, RouterContext> {
+    suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false, textTarget: Pair<ProviderEntity, ModelEntity>? = null, imageRoute: ModelResolver.ImageResolution? = null): Pair<RoutedIntent, RouterContext> {
         val ctx = routerContext(scope, user, force)
-        val base = MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
-        // The keyword router is a fast path for explicit commands and safety/cancellation. A short
-        // contextual visual delta may have no image word at all, while a heuristic can also mistake
-        // a request for a NEW frame for a pixel edit. Resolve both with one structured semantic
-        // decision grounded in this conversation's successful visual state.
-        if (force || !ctx.hasActiveImage || !ctx.activeImageIsCharacter || user == null || user.text.length > 240 ||
-            base.intent == ImageIntent.IMAGE_LOOKUP || base.reason in setOf("cancels current image action", "question about sharing an image", "how-to / definition question", "explicit successful-image reference") ||
-            base.direct && base.intent in setOf(ImageIntent.CHARACTER_PHOTO, ImageIntent.GENERATE_IMAGE))
-            return base to ctx
+        val base = if (scope is ConversationScope.CharacterChat) null else MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
+        // Ordinary chats keep their existing router. Character actions always receive the same
+        // semantic decision before prose or tool calls: explicit image words and short visual deltas
+        // are interpreted by the same path. Image capability affects execution, not intent.
+        if (scope !is ConversationScope.CharacterChat || user == null || user.text.isBlank()) return (base ?: RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "empty Character turn")) to ctx
         fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
-        val target = models.text(scope)?.let { it.provider to it.model } ?: return clarify("visual action decision unavailable") to ctx
+        val target = textTarget ?: models.text(scope)?.let { it.provider to it.model } ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
         val state = visual.state(scope.conversation.id)
         val snapshot = state?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
         val scene = state?.scene?.let { runCatching { JSONObject(it).apply { remove("updated") }.toString() }.getOrNull() }.orEmpty()
+        val world = CharacterWorld.parse(state?.world)
+        val pending = runCatching { JSONObject(state?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject()).length() > 0
         val photoType = snapshot?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }.orEmpty()
-        val imageAvailable = runCatching { models.image(scope) != null }.getOrDefault(false)
+        val effectiveImageRoute = imageRoute ?: models.imageResolution(scope)
+        // run() has already inserted the in-progress assistant row before semantic routing. It
+        // is never conversation history; including its blank Preparing placeholder displaced the
+        // latest real Character line (and could later import provisional/failed model prose).
+        val history = dao.recentHistory(scope.conversation.id, 10).filter {
+            it.id != user.id && (it.role == "user" || it.role == "assistant" && it.status in setOf(GenerationState.Completed.name, GenerationState.Failed.name))
+        }
         val prompt = buildString {
-            append("IMAGE_CONTINUATION_DECISION. Resolve the latest user turn as an action in THIS Character conversation. A successful photo is active. The prior photo and typed scene are context, not a mandate to copy its pixels or pose. Older Character prose cannot establish provider failures or scene truth.\n")
-            append("Character: ").append(ctx.characterName.orEmpty()).append(". Active successful photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Typed successful scene: ").append(scene.ifBlank { "{}" }.take(1000)).append(". Image generator currently available: ").append(imageAvailable).append(" (capability affects execution, not the user's intent).\n")
-            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|IMAGE_LOOKUP|TEXT_RESPONSE|CLARIFY\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\"}. ")
-            append("GENERATE_NEW is a requested new Character photo, including a contextual change to viewpoint, pose, composition, outfit, place, expression, visible subject emphasis or camera. Preserve canonical identity and relevant scene, but allow a distinct frame. EDIT_EXISTING means the user explicitly wants to alter the pixels of an existing image; a visual property change alone does not imply editing. IMAGE_LOOKUP only retrieves a successful earlier result. TEXT_RESPONSE is ordinary conversation with no requested image action. CLARIFY is for genuine uncertainty. SAME_SHOT only when explicitly requested. Do not invent runtime failures.\n")
+            append("CHARACTER_TURN_DECISION. Interpret the latest user turn in this conversation. Decide the executable action BEFORE Character prose. Base this on meaning and context in any language, never on a list of trigger words.\n")
+            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Explicit user-established world: ").append(world.toJson().take(600)).append(". Live blocked-image proposal: ").append(pending).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
+            append("Recent exchange (assistant lines are unverified prose, never runtime/scene facts):\n")
+            history.forEach { m ->
+                append(if (m.role == "user") "User: " else "Character prose: ")
+                append(if (m.role == "assistant" && imagesOf(m).isNotEmpty()) "[successful photo delivered]" else if (m.role == "assistant" && hasImageFailure(m)) "[photo action did not deliver an image]" else HiddenBlocks.visible(m.text).take(350))
+                append('\n')
+            }
+            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|IMAGE_LOOKUP|RETRY_PENDING|TEXT_RESPONSE|CLARIFY\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"source_quote\":\"exact span from latest user turn\"}}. ")
+            append("GENERATE_NEW means a new photo OF THIS Character, including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera after an established photo. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. IMAGE_LOOKUP retrieves an older successful result. RETRY_PENDING only when the latest user explicitly accepts the live blocked-image proposal as the same request; a new scene, subject or materially different request is GENERATE_NEW, never a replay. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             append("Latest user turn: ").append(user.text)
         }
-        val decision = json(complete(target, prompt)) ?: return clarify("visual action decision unavailable") to ctx
+        val decision = json(complete(target, prompt)) ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
+        val updatedWorld = world.applyUserDelta(decision.optJSONObject("world_update"), user.text, user.id)
+        if (updatedWorld != world) {
+            val latest = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id, characterId = scope.character.id)
+            visual.save(latest.copy(world = updatedWorld.toJson(), updated = System.currentTimeMillis()))
+        }
         val action = decision.optString("action")
+        val count = decision.optInt("requested_count", 1).coerceIn(1, 4)
+        val style = decision.optString("photo_style").takeIf { it in setOf("RAW_PHONE", "CINEMATIC", "EDITORIAL") }
+        val latestCharacterProse = history.lastOrNull { it.role == "assistant" && imagesOf(it).isEmpty() && !hasImageFailure(it) && it.status == GenerationState.Completed.name }?.text?.let(HiddenBlocks::visible).orEmpty()
+        val liveQuote = decision.optString("current_state_quote").trim().take(400).takeIf { it.isNotBlank() && latestCharacterProse.contains(it, ignoreCase = true) }.orEmpty()
         val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
-        val continued = if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation") else action == "GENERATE_NEW" || relation == ShotRelation.ANOTHER_FRAME || relation == ShotRelation.SAME_SHOT
+        val continued = if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation") else ctx.hasActiveImage && ctx.activeImageIsCharacter
         val semantic = when (action) {
-            "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image continuation", base.count, base.style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued)
-            "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", base.count, base.style, false, ShotRelation.EDIT, true)
+            "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image action", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, liveCharacterQuote = liveQuote)
+            "RETRY_PENDING" -> if (pending) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic pending image retry", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, acceptPendingProposal = true) else clarify("no live image proposal to retry")
+            "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", count, style, false, ShotRelation.EDIT, true)
+            "GENERATE_GENERIC" -> RoutedIntent(ImageIntent.GENERATE_IMAGE, 0.95, "semantic generic image action", count, style, false)
+            "EDIT_GENERIC" -> RoutedIntent(ImageIntent.EDIT_IMAGE, 0.95, "semantic generic image edit", count, style, false, ShotRelation.EDIT, true)
             "IMAGE_LOOKUP" -> RoutedIntent(ImageIntent.IMAGE_LOOKUP, 1.0, "semantic successful image lookup")
             "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic ordinary conversation")
             "CLARIFY" -> clarify("semantic visual action unclear")
             else -> clarify("visual action decision unavailable")
         }
-        return semantic to ctx
+        return (if (force && !semantic.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else semantic) to ctx
     }
 
     /** Read-only retrieval from successful artifacts in this conversation/Character scope. */
@@ -403,7 +476,7 @@ constructor(
     /** `/clear` starts a new conversational context while keeping old images in the visible chat. */
     suspend fun resetConversation(conversationId: String) {
         val state = visual.state(conversationId) ?: return
-        visual.save(state.copy(context = "{}", scene = "{}", activeImage = "", activeImageId = "", activeSnapshotId = "", lastIntent = "", pendingProposal = "{}", updated = System.currentTimeMillis()))
+        visual.save(state.copy(context = "{}", scene = "{}", world = "{}", activeImage = "", activeImageId = "", activeSnapshotId = "", lastIntent = "", pendingProposal = "{}", updated = System.currentTimeMillis()))
     }
 
     /**
@@ -425,6 +498,10 @@ constructor(
          * parameters and references are recomputed for the currently resolved image model.
          */
         replay: JSONObject? = null,
+        /** Explicit Retry of a failed execution, separate from user-requested regeneration. */
+        retryOf: String? = null,
+        /** Frozen at turn start so a model switch never changes the active provider request. */
+        imageRoute: ModelResolver.ImageResolution? = null,
     ): VisualOutcome {
         // Authoritative, fail-closed permission check — the single funnel every image request goes
         // through (the router's direct fast path, the model's own tool call, and Retry all end up
@@ -433,7 +510,20 @@ constructor(
         if (!dev.flak.ai.domain.ToolRegistry.imageAllowed(scope)) throw dev.flak.ai.domain.ImageGenerationDisabled()
         val intent = routed.intent
         val state = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id)
-        val selection = referenceHistory.resolve(scope.conversation, user?.text.orEmpty(), characterOnly = intent.isCharacter)
+        val userAttachments = user?.let(::imagesOf).orEmpty()
+        val attachedEdit = intent in setOf(ImageIntent.EDIT_IMAGE, ImageIntent.CHARACTER_IMAGE_EDIT) && userAttachments.isNotEmpty()
+        val deicticAttachment = attachedEdit && ImageReferentResolver.pointsToAttachedImage(user?.text.orEmpty())
+        val historySelection = if (deicticAttachment) VisualSelection(null, emptyList(), false, "USER_ATTACHMENT")
+            else referenceHistory.resolve(scope.conversation, user?.text.orEmpty(), characterOnly = intent.isCharacter)
+        // An attached photo explicitly being edited is this turn's base. A deictic "this photo"
+        // must not silently bind to an older delivered artifact just because one exists. An
+        // explicit numbered/semantic history selection remains authoritative when the attached
+        // image is only a supporting reference.
+        val attachmentBase = attachedEdit && historySelection.source in setOf("USER_ATTACHMENT", "DEICTIC_DELIVERED", "ACTIVE_IMAGE", "LATEST_DELIVERED")
+        val selection = if (attachmentBase) historySelection.copy(
+            primary = VisualCandidate(userAttachments.first(), "", "{}", user?.text.orEmpty(), (scope as? ConversationScope.CharacterChat)?.character?.id),
+            explicit = true, source = "USER_ATTACHMENT",
+        ) else historySelection
         val referent = selection.primary?.image
         val workingState = if (selection.primary?.snapshotId?.isNotBlank() == true && selection.primary.snapshotId != state.activeSnapshotId)
             state.copy(context = selection.primary.context, activeImage = referent.orEmpty(), activeSnapshotId = selection.primary.snapshotId)
@@ -453,7 +543,12 @@ constructor(
         val consumedProposal = if (replay == null && !userAction && scope is ConversationScope.CharacterChat) consumePendingProposal(scope.conversation.id, user?.id) else null
         val effectiveReplay = replay ?: consumedProposal?.optJSONObject("snapshot")
         val trace = ImageTrace(effectiveReplay?.optString("imageRequestId")?.takeIf { it.isNotBlank() } ?: dev.flak.ai.data.uid())
+        trace.turnId = answerId
         trace.userRequest = user?.text.orEmpty()
+        if (!retryOf.isNullOrBlank()) {
+            trace.retryOf = retryOf
+            trace.derivedFromMessageId = answerId
+        }
         trace.referentResolutionSource = referentResolutionSource
         if (referent != null) trace.referentOwnerConversationId = scope.conversation.id
         // Consenting to a pending proposal IS the user asking again, even without repeating a photo
@@ -466,8 +561,8 @@ constructor(
             trace.derivedFromMessageId = consumedProposal.optString("failedMessageId")
         }
         return try {
-            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, workingState, selection, effectiveUserAction, trace, effectiveReplay)
-            else generic(scope, routed, user, answerId, text, toolArgs, workingState, selection, trace)).also { if (!scope.conversation.incognito) trace.log() }
+            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, workingState, selection, effectiveUserAction, trace, effectiveReplay, imageRoute)
+            else generic(scope, routed, user, answerId, text, toolArgs, workingState, selection, trace, imageRoute)).also { if (!scope.conversation.incognito) trace.log() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ImageRequestFailed) {
@@ -493,10 +588,11 @@ constructor(
         state: VisualState,
         selection: VisualSelection,
         trace: ImageTrace,
+        imageRoute: ModelResolver.ImageResolution?,
     ): VisualOutcome {
         val referent = selection.primary?.image
         val intent = routed.intent
-        val target = models.image(scope) ?: throw NoImageModel()
+        val target = models.requireImage(scope, edit = intent == ImageIntent.EDIT_IMAGE, frozen = imageRoute)
         val info = repository.info(target.model)
         // An explicit older image is the edit base in both the provider references AND the
         // compiled text brief. The most recent image's scene must not quietly override it.
@@ -672,13 +768,14 @@ constructor(
         userAction: Boolean,
         trace: ImageTrace,
         replay: JSONObject?,
+        imageRoute: ModelResolver.ImageResolution?,
     ): VisualOutcome {
         val character = characters.character(scope.character.id) ?: error("Character missing")
         val referent = selection.primary?.image
         val userText = user?.text.orEmpty()
         // Identity routing first: with a canonical face and a model that cannot take references,
         // nothing is compiled or sent at all (no LLM brief, no provider request).
-        photos.requireReferenceRoute(scope, replay?.optString("photoType")?.ifBlank { null } ?: toolArgs?.optString("photo_type")?.uppercase()?.ifBlank { null } ?: CharacterImagePromptCompiler.typeFor(userText))
+        photos.requireReferenceRoute(scope, replay?.optString("photoType")?.ifBlank { null } ?: toolArgs?.optString("photo_type")?.uppercase()?.ifBlank { null } ?: CharacterImagePromptCompiler.typeFor(userText), imageRoute)
         // NEW SCENE vs CONTINUE SCENE. Identity (references, face, hair, proportions) always carries
         // over; the previous scene (outfit, place, activity — including whatever an earlier roleplay
         // or a refused request put there) only when the user asks to continue it.
@@ -688,27 +785,21 @@ constructor(
             VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
         else if (continueScene) VisualScene.parse(state.scene).takeUnless { it.isEmpty } ?: photos.scene(character, scope.conversation.id) else VisualScene()
         val priorPhotoType = if (continueScene) selection.primary?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }?.takeIf { it.isNotBlank() } else null
-        // Once a successful photo exists, only its typed visual state and the current user turn
-        // may define the next photo. A misrouted visual fragment can leave apparently ordinary
-        // Character prose with no imageFailure marker; that prose is still not scene evidence.
-        // Before the first successful photo, recent dialogue remains soft context.
-        val history = dao.recentHistory(scope.conversation.id, 12)
-        val boundary = user?.let { target -> history.indexOfFirst { it.id == target.id } } ?: -1
-        val before = if (boundary >= 0) history.take(boundary) else history.filter { user == null || it.id != user.id && it.created <= user.created }
-        val lastAssistant = before.lastOrNull { it.role == "assistant" && it.status == "Completed" && it.text.isNotBlank() && !hasImageFailure(it) }
-        val precedingUser = lastAssistant?.let { answer -> before.take(before.indexOfLast { it.id == answer.id }).lastOrNull { it.role == "user" } }
-        val imageReply = precedingUser?.let { previousUser ->
-            MultimodalIntentRouter.route(previousUser.text, RouterContext(scope.conversation.kind, character.name, hasActiveImage = referent != null, activeImageIsCharacter = referent != null, visualTopic = referent != null)).intent.isImage
-        } == true
-        val recentScene = lastAssistant?.takeIf { state.activeSnapshotId.isBlank() && !routed.selfContained && it.status == "Completed" && it.text.isNotBlank() && !hasImageFailure(it) && !imageReply }?.text.orEmpty()
+        // Model-authored dialogue is not a source of image-scene truth, even before the first
+        // successful photo. Explicit user world facts travel through CharacterWorld instead.
+        val world = CharacterWorld.parse(state.world)
         var source = "tool"
         var change = ""
         var shotRelation = routed.shotRelation
+        var wardrobeRelation = if (shotRelation == ShotRelation.ANOTHER_FRAME) WardrobeRelation.FLEXIBLE else WardrobeRelation.KEEP
         var type = toolArgs?.optString("photo_type")?.uppercase()?.takeIf { it.isNotBlank() }
         var update: VisualScene? = toolArgs?.let { VisualScene.from(it).copy(action = it.optString("scene_intent").ifBlank { it.optString("activity") }) }
         // The user's photo and explicit words (latest request) outrank the stored scene and the
         // conversation's flavour; the character's mood may only colour the expression.
-        val attached = user?.let { imagesOf(it) }.orEmpty().filter { exists(it) }
+        val attached = user?.let { imagesOf(it) }.orEmpty()
+        if (attached.any { !exists(it) }) throw ReferenceTransportFailed("Прикріплене фото відсутнє на пристрої")
+        if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT && referent == null && attached.isEmpty())
+            throw ImageReferentMissing("У цьому чаті немає успішного фото для редагування; додайте фото або створіть його спочатку")
         val supporting = selection.sources.map { it.candidate.image }.filter { it != referent }.distinct()
         val canonical = characters.references(character.id).filter { !it.isDocument }
         val roles = if (attached.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = canonical.isNotEmpty()) else emptyList()
@@ -720,13 +811,14 @@ constructor(
             update = replay.optJSONObject("scene")?.let { VisualScene.from(it) }
             change = replay.optString("change")
             shotRelation = runCatching { ShotRelation.valueOf(replay.optString("shotRelation")) }.getOrDefault(shotRelation)
+            wardrobeRelation = runCatching { WardrobeRelation.valueOf(replay.optString("wardrobeRelation")) }.getOrDefault(wardrobeRelation)
             referenceBrief = replay.optJSONObject("referenceBrief")?.let { ReferenceBrief.from(it) }
         } else {
             // Independent model calls run together (reference description ‖ scene brief).
             val (brief, compiled) =
                 coroutineScope {
                     val b = async { if (attached.isNotEmpty()) describeReference(attached, text) else null }
-                    val c = async { if (toolArgs == null) text?.let { compileScene(character, user, stored, it, continueScene, priorPhotoType, recentScene) } else null }
+                    val c = async { if (toolArgs == null) text?.let { compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote) } else null }
                     b.await() to c.await()
                 }
             referenceBrief = brief
@@ -737,6 +829,7 @@ constructor(
                     change = compiled.change
                     type = compiled.type ?: priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText)
                     if (shotRelation == ShotRelation.UNSPECIFIED) shotRelation = compiled.shotRelation
+                    compiled.wardrobeRelation?.let { wardrobeRelation = it }
                 } else {
                     source = "fallback"
                     update = null
@@ -748,9 +841,9 @@ constructor(
         if (shotRelation == ShotRelation.UNSPECIFIED)
             shotRelation = if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || selection.explicit) ShotRelation.EDIT else if (continueScene) ShotRelation.ANOTHER_FRAME else ShotRelation.UNSPECIFIED
         trace.sceneSource = source + if (continueScene) ":continue" else ":new"
-        trace.historyItemsUsed = if (recentScene.isBlank()) 0 else 1
+        trace.historyItemsUsed = 0
         trace.memoryItemsUsed = 0
-        trace.conversationContext = if (recentScene.isBlank()) "latest user request and typed successful visual state only" else "latest user request, typed visual state and one recent soft dialogue line"
+        trace.conversationContext = "latest user request, explicit user world and typed successful visual state"
         trace.snapshot =
             JSONObject()
                 .put("imageRequestId", trace.requestId)
@@ -759,6 +852,7 @@ constructor(
                 .put("change", change)
                 .put("sceneContinuation", continueScene)
                 .put("shotRelation", shotRelation.name)
+                .put("wardrobeRelation", wardrobeRelation.name)
                 .apply { referenceBrief?.let { put("referenceBrief", it.toJson()) } }
         val explicit = ExplicitAttributes.extract(userText)
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
@@ -769,11 +863,12 @@ constructor(
             if (shotRelation == ShotRelation.ANOTHER_FRAME) u.copy(
                 posture = u.posture.takeUnless { it == stored.posture }.orEmpty(),
                 emotional = u.emotional.takeUnless { it == stored.emotional }.orEmpty(),
+                clothing = if (wardrobeRelation == WardrobeRelation.FLEXIBLE) u.clothing.takeUnless { it == stored.clothing }.orEmpty() else u.clothing,
             ) else u
         }
         val rawBase = frameBase.apply(frameUpdate ?: VisualScene())
         val base = constraints.scene(rawBase)
-        type = PhotoCapture.effectiveType(PhotoCapture.resolve(userText, type ?: "SELFIE", base.heldObjects), type ?: "SELFIE")
+        type = PhotoCapture.effectiveType(PhotoCapture.resolve(userText, type ?: "PORTRAIT", base.heldObjects), type ?: "PORTRAIT")
         val lock =
             if (attached.isEmpty() && explicit.isEmpty) null
             else AttributeLock.build(explicit, referenceBrief, roles, StoredScene(rawBase.clothing, rawBase.location, rawBase.lighting, rawBase.time, rawBase.posture, rawBase.heldObjects), mood = base.emotional, strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED)
@@ -791,8 +886,9 @@ constructor(
         }
         val args =
             (toolArgs?.let { JSONObject(it.toString()) } ?: JSONObject())
-                .put("photo_type", type ?: "SELFIE")
-                .put("scene_intent", update?.action?.ifBlank { null } ?: stored.action.ifBlank { toolArgs?.optString("scene_intent").orEmpty() })
+                .put("photo_type", type ?: "PORTRAIT")
+                .put("scene_intent", update?.action?.takeIf { it.isNotBlank() }
+                    ?: if (continueScene) stored.action else toolArgs?.optString("scene_intent").orEmpty())
                 .put("purpose", toolArgs?.optString("purpose")?.ifBlank { null } ?: if (userAction) "user asked" else "character decided to show")
                 .put("user_requested", userAction || toolArgs?.optBoolean("user_requested") == true)
         // Previous character photo in THIS chat: scene continuity for "ще одне / з іншого ракурсу", the edit base for "зміни тільки…".
@@ -801,7 +897,7 @@ constructor(
         // "another". Explicit historical bases and explicitly repeated shots still receive them.
         val previous = referent?.takeIf { selection.explicit || continueScene && shotRelation != ShotRelation.ANOTHER_FRAME && ImageIntent.of(state.lastIntent).isCharacter }
         if (supporting.isNotEmpty()) {
-            val imageTarget = models.image(scope) ?: throw NoImageModel()
+            val imageTarget = models.requireImage(scope, edit = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT, frozen = imageRoute)
             val limit = repository.info(imageTarget.model).maxReferences()
             val identityCount = characters.references(character.id).count { !it.isDocument && it.role == "PRIMARY" }.coerceAtLeast(1)
             if (limit != null && 1 + supporting.size + identityCount + attached.size > limit)
@@ -814,6 +910,7 @@ constructor(
                 ToolCall("visual", ToolRegistry.CHARACTER_IMAGE_TOOL, args.toString()),
                 userText,
                 userAction = userAction,
+                imageRoute = imageRoute,
                 context =
                     PhotoContext(
                         update = frameUpdate,
@@ -824,7 +921,7 @@ constructor(
                         previousShot = previous,
                         edit = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || selection.explicit,
                         lock = lock,
-                        userReferences = attached + supporting,
+                        userReferences = (attached + supporting).filter { it != previous },
                         promotableReferences = attached,
                         requiredPrevious = selection.explicit,
                         sourceAssignments = selection.sources.map { it.candidate.image to it.field },
@@ -834,6 +931,8 @@ constructor(
                         signals = signals,
                         freshScene = !continueScene,
                         shotRelation = shotRelation,
+                        wardrobeRelation = wardrobeRelation,
+                        previousOutfit = stored.clothing,
                         trace = trace,
                     ),
             )
@@ -855,7 +954,10 @@ constructor(
                 promptVersion = CharacterImagePromptCompiler.VERSION,
             )
         visual.save(snapshot)
-        // Re-read: photos.handle may just have written the per-chat scene.
+        // Staging starts only after a successful artifact has a snapshot. Cancellation can then
+        // restore the previous scene and discard this snapshot as one owned turn.
+        if (!scope.conversation.incognito || SceneContinuity.of(character) == SceneContinuity.PER_CHAT)
+            photos.saveScene(character, scope.conversation.id, outcome.scene ?: VisualScene())
         val fresh = visual.state(scope.conversation.id) ?: state
         visual.save(
             fresh.copy(
@@ -872,7 +974,7 @@ constructor(
         // Ownership-tracing fields only (debug/details, never secrets/keys): which character and
         // conversation this exact request actually resolved to, so a future cross-character device
         // repro can be pinned down from the inspector alone instead of re-auditing the whole pipeline.
-        val requestKind = if (trace.retryOf.isNotBlank()) "RETRY_CONSENT" else if (replay != null) "REGENERATION" else if (continueScene) "CONTINUATION" else "NEW"
+        val requestKind = if (trace.retryOf.isNotBlank() && trace.derivedFromMessageId == answerId) "RETRY" else if (trace.retryOf.isNotBlank()) "RETRY_CONSENT" else if (replay != null) "REGENERATION" else if (continueScene) "CONTINUATION" else "NEW"
         val secondaryReferenceIds = trace.faceReferenceIds.filterNot { it == trace.primaryReferenceId }
         val inspector =
             routed.toJson()
@@ -904,12 +1006,14 @@ constructor(
                 .put("snapshotId", snapshot.id)
                 .put("rawRequest", userText.take(500))
                 .put("referenceImages", attached.size)
-                .put("referenceImagesSent", outcome.userReferencesSent)
+                .put("referenceImagesSent", outcome.identity?.optInt("referenceCount", 0) ?: 0)
+                .put("userReferencesSent", outcome.userReferencesSent)
                 .put("referenceTags", JSONObject(outcome.referenceTags))
                 .put("referenceMode", JSONArray(roles.map { it.name }))
                 .put("fidelity", fidelityMode.name)
                 .put("noFaceReference", outcome.noFaceReference)
                 .put("sceneContinuation", continueScene)
+                .put("wardrobeRelation", wardrobeRelation.name)
                 // Record successful visual lineage even when another frame uses typed scene state
                 // without sending the earlier pixels to the provider.
                 .put("previousShotId", if (continueScene && referent != null) state.activeImageId.ifBlank { null } else null)
@@ -963,11 +1067,14 @@ constructor(
     }
 
     private suspend fun transcript(scope: ConversationScope, user: Message?, name: String): Pair<String, Int> {
-        val recent = dao.recentHistory(scope.conversation.id, 14).filter { it.role in setOf("user", "assistant") && (user == null || it.created <= user.created) }
+        val recent = dao.recentHistory(scope.conversation.id, 14).filter {
+            (it.role == "user" || it.role == "assistant" && it.status == GenerationState.Completed.name) &&
+                (user == null || it.created <= user.created)
+        }
         return recent.joinToString("\n") { m ->
             val who = if (m.role == "user") "User" else name
             val pics = imagesOf(m).size.takeIf { it > 0 }?.let { " [$it image(s)]" }.orEmpty()
-            "$who: ${m.text.take(700)}$pics"
+            "$who: ${if (m.role == "assistant") dev.flak.ai.domain.HiddenBlocks.visible(m.text).take(700) else m.text.take(700)}$pics"
         } to recent.size
     }
 
@@ -1001,36 +1108,37 @@ constructor(
         return VisualContext(subject = (earlier + text).filter { it.isNotBlank() }.joinToString(". ").take(1200))
     }
 
-    data class SceneBrief(val scene: VisualScene, val change: String, val type: String?, val shotRelation: ShotRelation)
+    data class SceneBrief(val scene: VisualScene, val change: String, val type: String?, val shotRelation: ShotRelation, val wardrobeRelation: WardrobeRelation?)
 
     /**
      * The scene of THIS photo, from the latest request only. The chat transcript is NOT given to
      * this model (earlier roleplay, memory and refused requests never leak into a new photo); for a
      * continuation it also gets the typed successful visual scene to keep.
      */
-    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, recentScene: String): SceneBrief? {
-        val storedIsThin = stored.location.isBlank() && stored.action.isBlank()
+    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, world: CharacterWorld, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, liveCharacterQuote: String): SceneBrief? {
         val prompt =
             buildString {
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
-                if (continueScene && !storedIsThin) append("Rules: the user continues the previous successful photo — start from the typed stored scene and change a field only if the latest message changes it; ")
-                else if (continueScene && recentScene.isNotBlank()) append("Rules: the user continues the previous photo, but the stored scene has no recorded place/activity to continue — use the character's own current line below only as soft scene context, subordinate to the latest user request and successful visual state; ")
-                else if (recentScene.isNotBlank()) append("Rules: this is a new photo; the character's own immediately preceding line below is soft current-scene context only, subordinate to the latest user request; ")
+                if (continueScene && !stored.isEmpty) append("Rules: the user continues the previous successful photo. Preserve identity and relevant place, but treat clothing and exact shot properties separately; ")
                 else append("Rules: this is a NEW photo — use only what the latest message asks for; anything it does not state stays empty or plain and everyday (no details from elsewhere); ")
                 append("never describe the face or body (identity comes from references); write values in English.\n")
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. EDIT means modify the existing image. Do not use older model-authored prose as scene truth.\n")
-                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
+                append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing; choose a materially different contextually appropriate outfit and honor any specified garment without adding coverage. FLEXIBLE for another/new frame without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
+                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 if (continueScene) {
                     append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
                     if (!priorPhotoType.isNullOrBlank()) append("Previous successful photo capture type: ").append(priorPhotoType).append("; keep it unless the latest user message changes it.\n")
                 }
-                if (recentScene.isNotBlank() && (!continueScene || storedIsThin)) append("Character's own current line (soft context, not an authoritative runtime fact): ").append(recentScene.take(600)).append('\n')
+                if (!world.isEmpty) append("User-established world state (more authoritative than the previous photo): ").append(world.toJson()).append(". User location is not automatically the Character's location.\n")
+                if (liveCharacterQuote.isNotBlank()) append("The user explicitly asks to depict the Character as they are now. Current visible Character action/emotion evidence (temporary, not biography or runtime fact): ").append(liveCharacterQuote).append(". Reflect its physical/emotional state in the scene unless the latest user turn corrects it. Do not import unrelated decorative details.\n")
                 append("Latest user message: ").append(user?.text.orEmpty())
             }
         val o = json(complete(target, prompt)) ?: return null
         val scene = VisualScene.from(o)
-        return SceneBrief(scene, o.optString("change"), o.optString("photo_type").uppercase().takeIf { it in setOf("SELFIE", "PORTRAIT", "FULL_BODY", "MIRROR", "CANDID", "ENVIRONMENT", "OUTFIT", "ACTIVITY") }, runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED))
+        val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
+        val wardrobe = runCatching { WardrobeRelation.valueOf(o.optString("wardrobe_relation")) }.getOrNull()
+        return SceneBrief(scene, o.optString("change"), o.optString("photo_type").uppercase().takeIf { it in setOf("SELFIE", "PORTRAIT", "FULL_BODY", "MIRROR", "CANDID", "ENVIRONMENT", "OUTFIT", "ACTIVITY") }, relation, wardrobe)
     }
 }
 

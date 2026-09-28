@@ -230,7 +230,27 @@ class StreamParser(private val dialect: Dialect) {
                 errorKindFromStreamError(event),
                 event.toString(),
             )
-        return if (dialect == Dialect.ANTHROPIC) anthropic(event, out) else openAi(event, out)
+        return if (dialect == Dialect.ANTHROPIC) {
+            if (event.optJSONArray("content") != null && event.optString("type") !in setOf("content_block_start", "content_block_delta")) anthropicMessage(event, out)
+            else anthropic(event, out)
+        } else openAi(event, out)
+    }
+
+    /** Anthropic's non-streaming /messages response is a message, not an SSE delta. */
+    private fun anthropicMessage(event: JSONObject, out: MutableList<StreamEvent>): List<StreamEvent> {
+        event.optJSONObject("usage")?.let { out += StreamEvent.Usage(it.toString()) }
+        val content = event.optJSONArray("content") ?: JSONArray()
+        for (i in 0 until content.length()) {
+            val block = content.optJSONObject(i) ?: continue
+            when (block.optString("type")) {
+                "text" -> block.optString("text").takeIf { it.isNotEmpty() }?.let { out += StreamEvent.Text(it) }
+                "tool_use" -> calls[i] = Triple(block.optString("id"), block.optString("name"), StringBuilder(block.optJSONObject("input")?.toString() ?: "{}"))
+                "thinking", "redacted_thinking" -> out += StreamEvent.Reasoning(0)
+            }
+        }
+        event.optString("stop_reason").takeIf { it.isNotBlank() }?.let { finishReason = it; out += StreamEvent.Finish(it) }
+        finished = true
+        return out
     }
 
     private fun errorKindFromStreamError(event: JSONObject): String {

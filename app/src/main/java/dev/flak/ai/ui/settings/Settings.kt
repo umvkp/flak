@@ -75,7 +75,6 @@ private val sections =
         Section("models", "Моделі", "Текст, зображення, дослідження, embeddings", Icons.Outlined.SmartToy, Color(0xFF3F51B5), "Штучний інтелект"),
         Section("chat", "Чат", "Контекст, streaming, параметри генерації", Icons.Outlined.ChatBubbleOutline, Color(0xFF2196F3), "Штучний інтелект"),
         Section("images", "Зображення", "Модель і параметри за замовчуванням", Icons.Outlined.Image, Color(0xFF9C27B0), "Штучний інтелект"),
-        Section("agents", "Агенти", "Створення й керування агентами", Icons.Outlined.Build, Color(0xFF009688), "Штучний інтелект"),
         Section("research", "Дослідження", "Пошуковий backend, джерела, бюджет", Icons.Outlined.TravelExplore, Color(0xFF00ACC1), "Штучний інтелект"),
         Section("storage", "Сховище", "Резервні копії, місце, кеш", Icons.Outlined.Storage, Color(0xFF8D6E63), "Дані"),
         Section("privacy", "Приватність", "Куди йдуть дані", Icons.Outlined.Shield, Color(0xFF26A69A), "Дані"),
@@ -155,8 +154,17 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                 "models" -> models(settings, vm, pickModel, onManual = { manualModel = true })
                 "chat" -> chat(settings, vm)
                 "images" -> {
-                    item { ModelSlotRow(vm, ModelSlot.IMAGE, settings, pickModel) }
-                    item { OutlinedButton({ imageParams = true }) { Text("Параметри за замовчуванням") } }
+                    val imageRouting = dev.flak.ai.data.ImageRoutingMode.effective(null, null, settings)
+                    item {
+                        ChoiceGroup(
+                            "Генерація зображень",
+                            "Основна модель використовує поточну розмовну модель лише за підтвердженої підтримки генерації. Окремий генератор — явний вибір. Вимкнення не заважає звичайній розмові.",
+                            dev.flak.ai.data.ImageRoutingMode.entries.map { Triple(it.name, it.label, "") },
+                            imageRouting.name,
+                        ) { vm.set(dev.flak.ai.data.ImageRoutingMode.KEY, it) }
+                    }
+                    if (imageRouting == dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR) item { ModelSlotRow(vm, ModelSlot.IMAGE, settings, pickModel) }
+                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }) { Text("Параметри за замовчуванням") } }
                     item { Hint("Параметри будуються зі схеми, яку публікує провайдер для вибраної моделі; непідтримувані не показуються. Ці ж значення використовує режим «Зображення» в чаті.") }
                     item {
                         ChoiceGroup(
@@ -312,7 +320,7 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
 }
 
 private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit, onManual: () -> Unit) {
-    ModelSlot.entries.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
+    ModelSlot.entries.filter { it != ModelSlot.IMAGE }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
     item { Hint("Embeddings необов’язкові: без них пошук у файлах проєктів працює повнотекстово (FTS).") }
     item { SwitchRow("Автооновлення каталогів", "Раз на добу через Wi-Fi; каталог кешується на пристрої", settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
     item { OutlinedButton(onManual) { Text("Додати модель вручну / задати можливості") } }

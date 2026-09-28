@@ -569,7 +569,6 @@ private fun DrawerContent(
     onDelete: (Conversation) -> Unit,
 ) {
     val chats by shell.conversations.collectAsStateWithLifecycle()
-    val projects by shell.projects.collectAsStateWithLifecycle()
     val current by shell.current.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
@@ -579,24 +578,13 @@ private fun DrawerContent(
     DrawerSheet {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             item {
-                Row(Modifier.padding(start = 8.dp, top = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FlakMark(size = 28.dp)
+                Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlakMark(size = 26.dp)
                     Spacer(Modifier.width(10.dp))
                     Text("FlaK", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton({ onNavigate("search") }) { Icon(Icons.Default.Search, "Пошук") }
-                }
-            }
-            item {
-                Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(onClick = onNewChat, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.EditNote, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        }
+                    Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, "Пошук", Modifier.size(22.dp)) }
                     }
-                    Spacer(Modifier.width(4.dp))
-                    IconButton(onNewIncognito) { Icon(Icons.Outlined.VisibilityOff, "Новий тимчасовий чат", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
             item { NavRow(Icons.Outlined.Folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
@@ -622,6 +610,7 @@ private fun DrawerContent(
                     }
                 }
             }
+            item(key = "chat-divider") { HorizontalDivider(Modifier.padding(top = 10.dp, bottom = 2.dp)) }
             // Temporary chats never appear in history.
             val visible = chats.filter { !it.incognito && (it.title != "Новий чат" || it.draft.isNotBlank() || it.id == current) }
             val pinned = visible.filter { it.pinned }.sortedByDescending { it.pinnedAt }
@@ -680,16 +669,18 @@ private fun DrawerContent(
                 }
             }
             }
-            if (projects.isNotEmpty()) {
-                item { DrawerLabel("Проєкти · швидкий доступ") }
-                items(projects.take(3), key = { "p:" + it.id }) { p ->
-                    NavRow(Icons.Outlined.Folder, p.name, route == "project/${p.id}") { onNavigate("project/${p.id}") }
-                }
-            }
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.padding(12.dp)) {
-            NavRow(Icons.Outlined.Settings, "Налаштування", route.startsWith("settings"), Modifier.weight(1f)) { onNavigate("settings") }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(onClick = onNewChat, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).height(44.dp)) {
+                Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Icon(Icons.Outlined.EditNote, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.width(7.dp))
+                    Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                }
+            }
+            IconButton(onNewIncognito) { Icon(Icons.Outlined.VisibilityOff, "Новий тимчасовий чат") }
+            IconButton({ onNavigate("settings") }) { Icon(Icons.Outlined.Settings, "Налаштування") }
             IconButton({ onNavigate("usage") }) { Icon(Icons.Outlined.QueryStats, "Використання") }
         }
     }

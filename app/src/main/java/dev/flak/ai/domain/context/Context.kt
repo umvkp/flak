@@ -21,6 +21,7 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_CANON("Character canon (fixed facts)"),
     CHARACTER_PROFILE("Character profile"),
     CHARACTER_STATE("Current state"),
+    SHARED_WORLD("User-established current world"),
     VISUAL_STATE("Last successfully delivered visual state"),
     VISUAL_HISTORY("Successful image history in this chat"),
     ACTIVE_EDIT("Active successful image edit"),
@@ -198,6 +199,12 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // are the person the user has actually been building something with — compressing a long
             // chat must not silently reset that back to a blank persona.
             add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true))
+            val world = CharacterWorld.parse(visual.state(scope.conversation.id)?.world)
+            if (!world.isEmpty) add(ContextPart(
+                PartKind.SHARED_WORLD,
+                "Current physical world explicitly established by the user in this conversation: user location=${world.userLocation.ifBlank { "unknown" }}; character location=${world.characterLocation.ifBlank { "unknown" }}; shared location=${world.sharedLocation.ifBlank { "unknown" }}. Source: user message ${world.sourceMessageId}. This supersedes conflicting older dialogue or summary. Do not infer additional physical facts from photo metadata or Character prose.",
+                1, required = true, title = "Current user-established world",
+            ))
             val loops = characters.openLoops(c.id, 5)
             if (loops.isNotEmpty())
                 add(
@@ -300,7 +307,7 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
     if (imgs.isNotEmpty()) {
         val rejected = next?.takeIf { it.role == "user" }?.let { dev.flak.ai.domain.visual.MultimodalIntentRouter.rejectsLastPhoto(it.text) } == true
         return buildString {
-            append(forModel.ifBlank { "[You sent a photo in this turn. Do not say you did not send one.]" })
+            append("[FlaK delivered a successful photo in this turn. This artifact does not establish the Character's physical surroundings or biography.]")
             // A compiler-produced visual brief describes an artifact, never the character's lived
             // surroundings. Referent resolution supplies it separately when the user asks for it.
             if (rejected) append(" [The user asked to redo or rejected this photo.]")
@@ -475,6 +482,8 @@ data class AssembledContext(
     val system: String,
     val report: ContextReport,
     val memoryIds: List<String>,
+    /** Measured local T2 stages; values are elapsed milliseconds, not inferred estimates. */
+    val timings: JSONObject = JSONObject(),
 )
 
 /**
@@ -516,14 +525,22 @@ constructor(
 
     suspend fun assemble(scope: ConversationScope, o: Options): AssembledContext {
         val c = scope.conversation
+        val timings = JSONObject()
+        var stageStarted = System.nanoTime()
+        fun mark(stage: String) {
+            timings.put(stage, (System.nanoTime() - stageStarted) / 1_000_000)
+            stageStarted = System.nanoTime()
+        }
         val fetch =
             when (o.strategy) {
                 ContextStrategy.LAST_N_MESSAGES -> o.limit.coerceAtLeast(1) * 2 + 8
                 ContextStrategy.FULL -> 5000
                 else -> 800
             }
+        val fetched = dao.recentHistory(c.id, fetch)
+        mark("DB_HISTORY")
         var history =
-            dao.recentHistory(c.id, fetch).filter {
+            fetched.filter {
                 val imageFailure = runCatching { JSONObject(it.meta.ifBlank { "{}" }).has("imageFailure") }.getOrDefault(false)
                 it.id != o.excludeMessageId && it.role in setOf("user", "assistant") &&
                     (it.role == "user" || it.status !in setOf(GenerationState.Failed.name, GenerationState.Cancelled.name) || imageFailure) &&
@@ -543,6 +560,7 @@ constructor(
         // older ones stay in the chat but are not re-uploaded on every request.
         val imageTurns = history.withIndex().filter { (i, m) -> m.role == "user" && i != lastUser && JSONArray(m.images).length() > 0 }.map { it.index }.takeLast(MAX_EARLIER_IMAGE_TURNS).toSet() + lastUser
         var skippedImages = 0
+        var referenceMaterializationNs = 0L
         val turns =
             history.mapIndexed { i, m ->
                 val imgs = JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it) } }
@@ -558,12 +576,15 @@ constructor(
                         emptyList()
                     } else
                         imgs.mapNotNull { v ->
+                            val started = System.nanoTime()
                             try {
                                 dev.flak.ai.network.encodeAttachment(v)
                             } catch (e: Exception) {
                                 if (i == lastUser) throw e
                                 skippedImages++
                                 null
+                            } finally {
+                                referenceMaterializationNs += System.nanoTime() - started
                             }
                         }
                 val text =
@@ -579,6 +600,11 @@ constructor(
                     } else m.text
                 Turn(m.role, text, images, documents(m))
             }
+        val selectionMs = (System.nanoTime() - stageStarted) / 1_000_000
+        val materializationMs = referenceMaterializationNs / 1_000_000
+        timings.put("MESSAGE_SELECTION", (selectionMs - materializationMs).coerceAtLeast(0))
+        timings.put("REFERENCE_MATERIALIZATION", materializationMs)
+        stageStarted = System.nanoTime()
         val currentIndex = lastUser
         var current = turns[currentIndex]
         var older = turns.take(currentIndex) + turns.drop(currentIndex + 1)
@@ -590,7 +616,19 @@ constructor(
             }
         val request = ContextRequest(current.text, o.now)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
-        val parts = providers.flatMap { it.provide(scope, request) }.toMutableList()
+        val parts = providers.flatMap { provider ->
+            val started = System.nanoTime()
+            provider.provide(scope, request).also {
+                timings.put(when (provider) {
+                    is ProjectContextProvider -> "PROJECT_CONTEXT"
+                    is AgentContextProvider -> "AGENT_CONTEXT"
+                    is CharacterContextProvider -> "CHARACTER_CANON_STATE_OPEN_LOOPS"
+                    is MemoryContextProvider -> "MEMORY_QUERY_FORMAT"
+                    else -> "KNOWLEDGE_QUERY"
+                }, (System.nanoTime() - started) / 1_000_000)
+            }
+        }.toMutableList()
+        stageStarted = System.nanoTime()
         // A user-confirmed correction to the current Character scene is runtime state, unlike
         // compiler-invented visual details. Keep it above older image metadata on this turn.
         if (scope is ConversationScope.CharacterChat && TurnConstraints.isCorrection(current.text) && !TurnConstraints.from(current.text).isEmpty)
@@ -618,6 +656,7 @@ constructor(
             if (error is ImageReferentMissing) parts += ContextPart(PartKind.VISUAL_STATE, "The user's image reference is unresolved: ${error.message}. Ask which image they mean; do not use the latest image as a substitute.", 1, required = true)
             else throw error
         }
+        mark("REFERENCE_LOOKUP")
         // An elliptical correction after a successful local edit (e.g. naming the intended
         // object) needs the real edit target and operation even across a model switch. This is
         // bounded, typed runtime state, not the compiler prompt or a Character memory.
@@ -644,40 +683,9 @@ constructor(
         val window = if (o.modelContext > 0) o.modelContext else 32_000
         val tokenLimit = if (o.strategy == ContextStrategy.TOKEN_WINDOW) minOf(o.limit, window) else window
         val budget = (tokenLimit - if (o.strategy == ContextStrategy.TOKEN_WINDOW) 0 else o.reserveOutput).coerceAtLeast(1024)
-        // Character reference photos go to vision models as real images of the current turn.
-        var referenceImages = 0
-        if (scope is ConversationScope.CharacterChat && o.vision) {
-            // Same references as image generation (this chat's selection or the default set), identity
-            // first: the canonical face/body always leads, same as CharacterImagePromptCompiler.pickReferences —
-            // a chat-specific picker selection that happens to exclude the face must not make the
-            // vision model blind to who the character actually is.
-            val selection = dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(scope.character.id), chat)
-            val refs =
-                (selection.identity.faces + selection.identity.body + selection.references)
-                    .distinctBy { it.id }
-                    .sortedWith(compareBy<dev.flak.ai.data.CharacterReference> { it.priority }.thenBy { it.sortOrder })
-                    .take(MAX_REFERENCE_IMAGES)
-            val encoded = refs.mapNotNull { r -> runCatching { dev.flak.ai.network.encodeAttachment("${r.mime}|${r.path}") }.getOrNull() }
-            if (encoded.isNotEmpty()) {
-                referenceImages = encoded.size
-                current = current.copy(images = encoded + current.images)
-                parts +=
-                    ContextPart(
-                        PartKind.CHARACTER_REFERENCES,
-                        // DEVICE FAIL (dev.18): with these images resent on every turn, a model that
-                        // was only told to "use them for appearance" treated incidental content in
-                        // them (a prop held in the photo) as an ongoing fact and kept bringing it up
-                        // unprompted, turns later, in conversation with nothing to do with it.
-                        // Identity reference != episodic memory != current scene: these establish only
-                        // the stable visual identity, never a scene, activity or fact about right now.
-                        "The first ${encoded.size} image(s) in the latest user message are reference photos of ${scope.character.name} from the character profile, added by the app (not sent by the user) — they establish only ${scope.character.name}'s stable visual identity (face, body, general look), not a scene from this conversation. Do not treat any object, food, drink, prop, clothing, pose, activity or background shown in them as something happening now, as a current fact, or as a topic to bring up on your own — mention such details only if the user explicitly asks about that reference photo.",
-                        0,
-                        required = true,
-                        count = encoded.size,
-                        title = "Character reference images",
-                    )
-            }
-        }
+        // Canonical face/body photos belong to image execution, not the user's text turn.
+        // Injecting them into current.images on every Character reply both misrepresented who
+        // attached them and paid the cost of repeatedly reading/encoding files during T2.
         // Character reference files (TXT / Markdown / PDF text): reference context from the
         // character profile, given as text; the user's instructions are never replaced by them.
         // A disabled reference file is never sent, same as a disabled reference photo.
@@ -689,6 +697,7 @@ constructor(
             }
         }
         val fitted = TokenBudget.fit(parts, older, current, budget)
+        mark("TOKEN_BUDGET")
         val system = render(fitted.parts)
         val out = buildList {
             if (system.isNotBlank()) add(Turn("system", system))
@@ -729,7 +738,8 @@ constructor(
                 memoryNamespace = included.firstOrNull { it.kind == PartKind.MEMORY }?.namespace.orEmpty(),
                 memoryIds = included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids },
             )
-        return AssembledContext(scope, out, system, report, included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids })
+        mark("PROMPT_BUILD")
+        return AssembledContext(scope, out, system, report, included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids }, timings)
     }
 
     /** Extracted texts of files attached to a message (new format); legacy messages carry them in text. */
@@ -745,7 +755,6 @@ constructor(
 
     companion object {
         const val MAX_EARLIER_IMAGE_TURNS = 3
-        const val MAX_REFERENCE_IMAGES = 3
         const val MAX_DOCUMENT_CHARS = 200_000
     }
 

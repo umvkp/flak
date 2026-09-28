@@ -30,6 +30,9 @@ enum class ImageIntent {
 /** Relationship to the last successful shot; independent of scene and Character identity. */
 enum class ShotRelation { UNSPECIFIED, ANOTHER_FRAME, SAME_SHOT, EDIT }
 
+/** Wardrobe continuity is independent of identity, place and shot composition. */
+enum class WardrobeRelation { KEEP, CHANGE, FLEXIBLE }
+
 /** Conversation facts the router weighs together with the message itself. */
 data class RouterContext(
     val type: ConversationType,
@@ -71,6 +74,11 @@ data class RoutedIntent(
     val sceneContinuation: Boolean? = null,
     /** A local clarification is required; no Character prose or provider action is started. */
     val clarify: Boolean = false,
+    /** This turn accepts the one live blocked-image proposal; execution consumes its snapshot. */
+    val acceptPendingProposal: Boolean = false,
+    /** Exact current-state phrase from the latest successful Character prose, only when the user
+     * explicitly refers to how the Character is now. Never a durable world or memory mutation. */
+    val liveCharacterQuote: String = "",
 ) {
     /** High-confidence image turns go straight to the image pipeline; the rest to the text model with tools. */
     val direct
@@ -78,7 +86,7 @@ data class RoutedIntent(
 
     fun toJson(): JSONObject =
         JSONObject().put("intent", intent.name).put("confidence", confidence).put("reason", reason).put("count", count).put("style", style ?: "").put("selfContained", selfContained)
-            .put("shotRelation", shotRelation.name).put("clarify", clarify).apply { sceneContinuation?.let { put("sceneContinuation", it) } }
+            .put("shotRelation", shotRelation.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote) }
 
     companion object {
         const val DIRECT = 0.8

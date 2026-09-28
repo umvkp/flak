@@ -62,6 +62,7 @@ class CharacterContinuityTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         runBlocking {
             provider = Fixtures.seedProvider(dao, prefs)
             model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
@@ -289,10 +290,10 @@ class CharacterContinuityTest {
         seed(c.id)
         chat(c, "And now?", settings)
         val summary = bodies.first(::isSummary)
-        assertTrue(summary.contains("Mira: line 1"))
+        assertTrue(summary, summary.contains("Mira (model-authored prose): line 1"))
         assertTrue(summary.contains("User: line 0"))
         assertFalse(summary.contains("assistant: line"))
-        assertTrue(summary.contains("where Mira stands"))
+        assertTrue(summary.contains("typed current world state is authoritative"))
 
         // Other chats keep their summary prompt exactly as before.
         bodies.clear()

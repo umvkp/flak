@@ -83,6 +83,8 @@ class ChatLifecycleTest {
             bodies += r.path!! to body
             when {
                 r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.characterDecision(body).toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> plain(JSONObject().put("unsupported_runtime_claim", false).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(JSONObject().put("photo_type", "SELFIE").put("emotional", "calm").toString())
                 body.contains("You maintain long-term memory") -> plain("""{"memories":[{"type":"PREFERENCE","certainty":"STATED","content":"Любить каву","importance":4}]}""")
                 r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")

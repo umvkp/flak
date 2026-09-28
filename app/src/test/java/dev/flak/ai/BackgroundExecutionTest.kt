@@ -64,6 +64,16 @@ class BackgroundExecutionTest {
     @Inject lateinit var visibility: AppVisibility
     @Inject lateinit var session: dev.flak.ai.data.Session
 
+    @Test fun foregroundServiceOnlyOwnsRequestsOutsideTheirVisibleOrigin() {
+        val first = dev.flak.ai.domain.background.RunningJob("one", "chat-a", GenerationJob.KIND_CHAT, "p", "m")
+        val second = dev.flak.ai.domain.background.RunningJob("two", "chat-b", GenerationJob.KIND_IMAGE, "p", "m")
+        assertFalse(dev.flak.ai.domain.background.shouldRunForegroundService(emptyList(), false, null))
+        assertFalse(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first), true, "chat-a"))
+        assertTrue(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first), true, "chat-b"))
+        assertTrue(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first), false, "chat-a"))
+        assertTrue(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first, second), true, "chat-a"))
+    }
+
     private val app get() = ApplicationProvider.getApplicationContext<HiltTestApplication>()
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -300,7 +310,7 @@ class BackgroundExecutionTest {
         val stopped = answer(c)
         assertEquals("Cancelled", stopped.status)
         assertEquals("[]", stopped.images)
-        assertEquals("Cancelled", JSONObject(stopped.meta).getJSONObject("imageFailure").getString("kind"))
+        assertEquals("Cancelled: ${stopped.meta}", "Cancelled", JSONObject(stopped.meta).getJSONObject("imageFailure").getString("kind"))
         assertEquals("CANCELLED", runBlocking { jobs.forConversation(c.id) }.single().state)
         assertTrue(results().isEmpty())
         assertTrue(runtime.running.value.isEmpty())
@@ -364,20 +374,24 @@ class BackgroundExecutionTest {
      * the old one was still mid-cleanup, letting two coroutines race to write the same message/job row.
      */
     @Test
-    fun cancelIsFireAndForgetSoANewRequestMustNotStartWhileTheOldOneIsStillCleaningUp() {
+    fun cancelIsFireAndForgetAndNextRequestSerializesBehindCleanup() {
         imageDelaySeconds = 30
         val c = chat()
         val job1 = generate(c, "намалюй кота")
         runBlocking { withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(20) } }
         engine.cancel(c.id) // fire-and-forget: returns immediately, cleanup has not necessarily run yet
         assertTrue("the cancelled job's registry entry is still present right after cancel() returns", c.id in engine.active.value)
+        imageDelaySeconds = 0
         val job2 = runBlocking {
             dao.save(Message(conversationId = c.id, role = "user", text = "ще"))
             engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(forceImage = true))
         }
-        assertNull("a second job must not start for a conversation whose previous job is still cleaning up", job2)
+        assertNotNull("a new Send is queued behind the cancelled turn", job2)
         finish(job1)
-        assertEquals("Cancelled", answer(c).status)
+        finish(job2!!)
+        val assistants = runBlocking { dao.history(c.id).filter { it.role == "assistant" } }
+        assertEquals("Cancelled", assistants.first().status)
+        assertEquals("Completed", assistants.last().status)
         assertTrue(c.id !in engine.active.value)
     }
 
@@ -396,7 +410,7 @@ class BackgroundExecutionTest {
             engine.reconcileInterrupted()
         }
         val image = runBlocking { dao.message(stuck.id)!! }
-        assertEquals("no loader after recovery", "Completed", image.status)
+        assertEquals("no loader after recovery", "Failed", image.status)
         val failure = NormalizedError.from(JSONObject(image.meta).getJSONObject("imageFailure"))!!
         assertEquals("Генерацію перервано", FailurePresenter.present(failure, FailureOperation.IMAGE).title)
         val chatMessage = runBlocking { dao.message(text.id)!! }
@@ -408,14 +422,38 @@ class BackgroundExecutionTest {
         assertEquals(2, JobLog.events.count { it.startsWith("JOB_RECOVERED") })
         assertTrue(results().isEmpty())
 
-        // The user retries the interrupted image: same message, same job id, attempt 2.
+        // The user retries the interrupted image: same message, distinct provider job, attempt 2.
         runBlocking { withTimeout(20_000) { engine.retryImageAsync(stuck.id, c.id) {}!!.join() } }
         val done = runBlocking { dao.message(stuck.id)!! }
         assertEquals(1, JSONArray(done.images).length())
-        val job = runBlocking { jobs.job("dead-image")!! }
+        val job = runBlocking { jobs.forMessage(stuck.id)!! }
+        assertNotEquals("a retry keeps the first terminal attempt intact", "dead-image", job.id)
+        assertEquals("INTERRUPTED", runBlocking { jobs.job("dead-image")!! }.state)
         assertEquals("COMPLETED", job.state)
         assertEquals(2, job.attempt)
+        assertEquals("dead-image", job.retryOfJobId)
         assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
+    }
+
+    @Test
+    fun interruptedImageChildOwnsTheSharedCardFailure() = runBlocking {
+        val c = chat()
+        val user = Message(conversationId = c.id, role = "user", text = "покажи фото", created = 1_000)
+        val card = Message(conversationId = c.id, role = "assistant", status = "ToolCall", created = 1_001)
+        dao.save(user); dao.save(card)
+        jobs.save(GenerationJob(id = "dead-parent", conversationId = c.id, messageId = card.id,
+            requestMessageId = user.id, kind = GenerationJob.KIND_CHAT, childJobId = "dead-child",
+            state = JobState.GENERATING.name, created = 1_000, updated = 1_000))
+        jobs.save(GenerationJob(id = "dead-child", conversationId = c.id, messageId = card.id,
+            requestMessageId = user.id, kind = GenerationJob.KIND_IMAGE, parentJobId = "dead-parent",
+            semanticRequestKind = "GENERATE_IMAGE", state = JobState.GENERATING.name, created = 1_001, updated = 1_001))
+        engine.reconcileInterrupted()
+        val recovered = dao.message(card.id)!!
+        assertEquals("Failed", recovered.status)
+        assertTrue(JSONObject(recovered.meta).has("imageFailure"))
+        assertFalse(JSONObject(recovered.meta).has("error"))
+        assertEquals(JobState.INTERRUPTED.name, jobs.job("dead-parent")!!.state)
+        assertEquals(JobState.INTERRUPTED.name, jobs.job("dead-child")!!.state)
     }
 
     @Test

@@ -16,6 +16,8 @@ data class VisualState(
     @ColumnInfo(defaultValue = "'{}'") val context: String = "{}",
     /** CharacterSceneState JSON (VisualScene): location, activity, clothing, hair, held objects… */
     @ColumnInfo(defaultValue = "'{}'") val scene: String = "{}",
+    /** Explicit user-established world facts. Model prose and image compiler output never write here. */
+    @ColumnInfo(defaultValue = "'{}'") val world: String = "{}",
     /** "mime|path" of the image follow-ups refer to by default (last generated or selected). */
     @ColumnInfo(defaultValue = "''") val activeImage: String = "",
     @ColumnInfo(defaultValue = "''") val activeImageId: String = "",
@@ -74,6 +76,8 @@ interface VisualDao {
     @Query("SELECT * FROM VisualSnapshot WHERE id=:id") suspend fun snapshot(id: String): VisualSnapshot?
 
     @Query("SELECT * FROM VisualSnapshot WHERE messageId=:messageId ORDER BY created DESC LIMIT 1") suspend fun snapshotFor(messageId: String): VisualSnapshot?
+
+    @Query("DELETE FROM VisualSnapshot WHERE messageId=:messageId") suspend fun deleteSnapshotsFor(messageId: String)
 
     @Query("SELECT * FROM VisualSnapshot WHERE conversationId=:conversationId ORDER BY created DESC LIMIT :limit")
     suspend fun snapshots(conversationId: String, limit: Int = 20): List<VisualSnapshot>

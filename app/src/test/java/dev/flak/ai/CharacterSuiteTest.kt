@@ -49,6 +49,7 @@ class CharacterSuiteTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var continuity: ContinuityEngine
     @Inject lateinit var runtime: GenerationRuntime
+    @Inject lateinit var generationJobs: GenerationJobDao
     @Inject lateinit var visual: VisualDao
 
     private lateinit var provider: ProviderEntity
@@ -59,6 +60,7 @@ class CharacterSuiteTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         runBlocking {
             provider = Fixtures.seedProvider(dao, prefs)
             model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
@@ -93,7 +95,7 @@ class CharacterSuiteTest {
             if (body.contains("You maintain long-term memory"))
                 MockResponse().setBody(
                     JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content",
-                        """{"memories":[{"content":"User's favorite drink is coffee","type":"PREFERENCE","certainty":"CONFIRMED","importance":4}]}""")))).toString()
+                        """{"memories":[{"content":"User's favorite drink is coffee","type":"PREFERENCE","certainty":"CONFIRMED","importance":4,"source_quote":"My favorite drink is coffee"}]}""")))).toString()
                 )
             else sse("Noted!")
         }
@@ -194,6 +196,7 @@ class CharacterSuiteTest {
         chat(c, "Send me a selfie please")
         val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
         assertEquals("[]", answer.images)
+        assertEquals("Failed", answer.status)
         val failure = JSONObject(answer.meta).getJSONObject("imageFailure")
         assertTrue(failure.toString(), failure.getString("message").contains("overloaded") || failure.getString("raw").contains("overloaded"))
 
@@ -202,6 +205,7 @@ class CharacterSuiteTest {
         val retried = runBlocking { dao.message(answer.id)!! }
         assertEquals(1, JSONArray(retried.images).length())
         assertFalse(JSONObject(retried.meta).has("imageFailure"))
+        assertEquals("RETRY", JSONObject(retried.meta).getJSONObject("visual").getString("requestKind"))
         val photo = runBlocking { characters.recentPhotos("B", 5).single() }
         val refs = JSONArray(photo.referenceIds)
         for (i in 0 until refs.length()) assertEquals("rb", refs.getString(i))
@@ -365,32 +369,27 @@ class CharacterSuiteTest {
      * (autonomous tool call) — both go through this one tool result.
      */
     @Test
-    fun aDeclinedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel() {
-        val toolResults = mutableListOf<String>()
+    fun ordinaryTextWithPhotoAutonomyOffDoesNotOfferAnImageTool() {
+        val modelRequests = mutableListOf<String>()
         serve { r, body ->
             when {
-                r.path!!.contains("/images") -> MockResponse().setResponseCode(500) // must never be reached: declined before any provider call
-                body.contains("\"role\":\"tool\"") -> {
-                    toolResults += body
-                    sse("Ой, вибач, не вийшло.")
-                }
-                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","purpose":"surprise","outfit":"casual","location":"home"}""")
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(500)
+                else -> { modelRequests += body; sse("Маю для тебе ідею подарунка.") }
             }
         }
         val c = runBlocking {
-            // Default photoAutonomy = OFF: a model-initiated call with no explicit user ask is declined.
+            // Default photoAutonomy = OFF: an ordinary text action never offers image execution.
             characters.save(Character(id = "declined", name = "Nastya", memoryMode = "OFF"))
             Conversation.character(characters.character("declined")!!).also { dao.save(it) }
         }
         chat(c, "зроби мені подарунок")
         val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
-        assertEquals("declined before any provider image request", "[]", answer.images)
-        assertEquals(1, toolResults.size)
-        assertTrue("the tool result must tell the model the photo was NOT sent", toolResults.single().contains("not_sent"))
-        assertTrue(
-            "the tool result must explicitly tell the model to correct any claim it already made in this same step",
-            toolResults.single().contains("If your reply already said or implied that one was, that was incorrect"),
-        )
+        assertEquals("[]", answer.images)
+        assertEquals("Completed", answer.status)
+        assertTrue(modelRequests.filter { runCatching { JSONObject(it).optBoolean("stream") }.getOrDefault(false) }.all { body ->
+            val tools = JSONObject(body).optJSONArray("tools") ?: JSONArray()
+            (0 until tools.length()).none { i -> tools.getJSONObject(i).optJSONObject("function")?.optString("name") == "generate_character_image" }
+        })
     }
 
     /**
@@ -613,11 +612,48 @@ class CharacterSuiteTest {
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("no image may attach to a failed autonomous attempt", "[]", answer.images)
         assertTrue("a failed autonomous attempt must be recorded as a failure, not silently dropped", JSONObject(answer.meta).has("imageFailure"))
+        val executions = runBlocking { generationJobs.forConversation(c.id) }
+        val parent = executions.single { it.parentJobId.isBlank() }
+        val child = executions.single { it.parentJobId == parent.id }
+        assertEquals(GenerationJob.KIND_CHAT, parent.kind)
+        assertEquals(GenerationJob.KIND_IMAGE, child.kind)
+        assertEquals(child.id, parent.childJobId)
+        assertEquals("FAILED", child.state)
+        assertEquals("FAILED", parent.state)
         // Deliberately avoids the word "фото" here: that alone would route this turn straight back
         // into a NEW direct photo request (a different, already-covered path) instead of testing
         // what a plain text reply is grounded on.
         val nextRequest = chat(c, "ну і що сталось далі?")
         assertTrue("the model must be told no photo actually went out for the autonomous attempt, so it cannot repeat/confirm a false claim", nextRequest.contains("No photo was actually sent"))
+    }
+
+    @Test
+    fun successfulAutonomousPhotoUsesCompletedImageChildAndChatParent() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("\"role\":\"tool\"") -> sse("Ось фото.")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "autonomysuccess", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("autonomysuccess")!!).also { dao.save(it) }
+        }
+        chat(c, "як пройшов твій день?")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("Completed", answer.status)
+        assertEquals(1, JSONArray(answer.images).length())
+        val jobs = runBlocking { generationJobs.forConversation(c.id) }
+        val parent = jobs.single { it.parentJobId.isBlank() }
+        val child = jobs.single { it.parentJobId == parent.id }
+        assertEquals(GenerationJob.KIND_CHAT, parent.kind)
+        assertEquals(GenerationJob.KIND_IMAGE, child.kind)
+        assertEquals("COMPLETED", parent.state)
+        assertEquals("COMPLETED", child.state)
+        assertEquals(child.id, parent.childJobId)
+        assertTrue(child.imageRequestId.isNotBlank())
     }
 
     /**
@@ -759,7 +795,7 @@ class CharacterSuiteTest {
             conv
         }
         chat(c, "фото дай")
-        assertTrue("the scene brief must be grounded in the character's current scene, not blank", sceneBriefPrompt.contains("кухні") && sceneBriefPrompt.contains("сорочці"))
+        assertTrue("the scene brief must be grounded in the requested current scene", sceneBriefPrompt.contains("кухні") && sceneBriefPrompt.contains("сорочці"))
         assertTrue(
             "the actual outbound image request must reflect the scene just established, not a generic default",
             imagePrompt.contains("kitchen") && imagePrompt.contains("favorite shirt") && imagePrompt.contains("toast"),
@@ -843,6 +879,7 @@ class CharacterSuiteTest {
      */
     @Test
     fun failedPhotoExplanationNeverGroundsTheNextBareContinuationsScene() {
+        TestServer.unsupportedRuntimeProse = { it.contains("Wi-Fi роутер") }
         var sceneBriefPrompt = ""
         var imagePrompt = ""
         var imagesCall = 0
@@ -884,7 +921,8 @@ class CharacterSuiteTest {
         val failed = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("[]", failed.images)
         assertTrue(JSONObject(failed.meta).has("imageFailure"))
-        assertTrue("the character's own reply invents a physical excuse, as the device report showed", failed.text.contains("Wi-Fi", ignoreCase = true))
+        assertFalse("unsupported physical excuse is held back before display", failed.text.contains("Wi-Fi", ignoreCase = true))
+        assertTrue(JSONObject(failed.meta).optBoolean("suppressedUnsupportedProse"))
 
         chat(c, "Перероби")
         val second = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }

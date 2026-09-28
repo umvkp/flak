@@ -43,6 +43,10 @@ object TestServer {
     val clientCerts: HandshakeCertificates = HandshakeCertificates.Builder().addTrustedCertificate(localhost.certificate).build()
 
     @Volatile var handler: (RecordedRequest) -> MockResponse = { MockResponse().setResponseCode(404) }
+    /** Older integration fixtures model the Character's visible reply; opt in to a separate,
+     * deterministic reply for the structured pre-action decision and runtime-truth check. */
+    @Volatile var semanticFixture = false
+    @Volatile var unsupportedRuntimeProse: (String) -> Boolean = { false }
     val requests = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
 
     val server: MockWebServer by lazy {
@@ -52,6 +56,17 @@ object TestServer {
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         requests += request
+                        if (semanticFixture) {
+                            val body = request.body.clone().readUtf8()
+                            if (body.contains("CHARACTER_TURN_DECISION")) return MockResponse().setBody(
+                                JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject()
+                                    .put("role", "assistant").put("content", Fixtures.characterDecision(body).toString())))).toString()
+                            )
+                            if (body.contains("RUNTIME_TRUTH_CHECK")) return MockResponse().setBody(
+                                JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject()
+                                    .put("role", "assistant").put("content", JSONObject().put("unsupported_runtime_claim", unsupportedRuntimeProse(body)).toString())))).toString()
+                            )
+                        }
                         return handler(request)
                     }
                 }
@@ -123,6 +138,8 @@ object TestServer {
             .build()
 
     fun reset() {
+        semanticFixture = false
+        unsupportedRuntimeProse = { false }
         networkDown = false
         lookupFailures.set(0)
         downHosts.clear()
@@ -165,6 +182,39 @@ object TestStorageModule {
 }
 
 object Fixtures {
+    /** Mock semantic model response for older production-path tests. The app's Character route
+     * consumes only this structured decision; the mock decides common legacy fixture turns. */
+    fun characterDecision(requestBody: String): JSONObject {
+        val request = JSONObject(requestBody)
+        val turns = request.optJSONArray("messages") ?: JSONArray()
+        val last = turns.optJSONObject(turns.length() - 1)
+        val content = last?.opt("content")
+        val prompt = when (content) {
+            is String -> content
+            is JSONArray -> (0 until content.length()).mapNotNull { content.optJSONObject(it)?.optString("text") }.joinToString("\n")
+            else -> ""
+        }
+        val userText = prompt.substringAfterLast("Latest user turn: ").trim()
+        val active = prompt.contains("Successful active Character photo: true")
+        val attachments = Regex("Attached images in latest turn: (\\d+)").find(prompt)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val route = dev.flak.ai.domain.visual.MultimodalIntentRouter.route(userText, dev.flak.ai.domain.visual.RouterContext(ConversationType.CHARACTER, hasActiveImage = active, activeImageIsCharacter = active, lastTurnWasImage = active, visualTopic = active, attachedImages = attachments))
+        val action = when (route.intent) {
+            dev.flak.ai.domain.visual.ImageIntent.CHARACTER_PHOTO -> "GENERATE_NEW"
+            dev.flak.ai.domain.visual.ImageIntent.CHARACTER_IMAGE_EDIT -> "EDIT_EXISTING"
+            dev.flak.ai.domain.visual.ImageIntent.GENERATE_IMAGE, dev.flak.ai.domain.visual.ImageIntent.CONTINUE_IMAGE -> "GENERATE_GENERIC"
+            dev.flak.ai.domain.visual.ImageIntent.EDIT_IMAGE -> "EDIT_GENERIC"
+            dev.flak.ai.domain.visual.ImageIntent.IMAGE_LOOKUP -> "IMAGE_LOOKUP"
+            else -> "TEXT_RESPONSE"
+        }
+        val pending = prompt.contains("Live blocked-image proposal: true")
+        val acceptedPending = pending && userText.contains("спробуй ще раз", ignoreCase = true) && !dev.flak.ai.domain.visual.MultimodalIntentRouter.cancelsImageAction(userText, true)
+        val lastProse = prompt.substringBefore("Return JSON only").lineSequence().lastOrNull { it.startsWith("Character prose: ") && it.removePrefix("Character prose: ").isNotBlank() }?.removePrefix("Character prose: ").orEmpty()
+        return JSONObject()
+            .put("action", if (acceptedPending) "RETRY_PENDING" else action)
+            .put("scene_continuation", dev.flak.ai.domain.visual.SceneMode.continues(userText, route.intent))
+            .put("current_state_quote", if (lastProse.isNotBlank() && prompt.contains("Що ти зараз робиш?")) lastProse else "")
+    }
+
     fun resource(name: String): String =
         Fixtures::class.java.classLoader!!.getResourceAsStream("fixtures/$name")!!.bufferedReader().readText()
 
@@ -184,6 +234,7 @@ object Fixtures {
         dao.saveModels(models)
         prefs.set("textModel", "or|anthropic/claude-opus-5.5")
         prefs.set("imageModel", "or|openai/gpt-image-2.5-flare")
+        prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.SEPARATE_GENERATOR.name)
         return p
     }
 

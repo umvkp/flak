@@ -23,6 +23,8 @@ data class ChatConfig(
     val fidelity: String? = null,
     /** Image model for this chat ("providerId|modelId"). */
     val imageModel: String? = null,
+    /** Null follows the global policy (or preserves a legacy explicit generator selection). */
+    val imageRoutingMode: String? = null,
     /** Tools (image generation, web, device actions…) offered to the model in this chat. */
     val tools: Boolean? = null,
     /** Use and update long-term memory (agents/characters) from this chat. */
@@ -42,6 +44,7 @@ data class ChatConfig(
                 adaptation?.let { put("adaptation", it) }
                 fidelity?.let { put("fidelity", it) }
                 imageModel?.let { put("imageModel", it) }
+                imageRoutingMode?.let { put("imageRoutingMode", it) }
                 tools?.let { put("tools", it) }
                 memory?.let { put("memory", it) }
                 references?.let { put("references", JSONArray(it)) }
@@ -61,6 +64,7 @@ data class ChatConfig(
                 adaptation = str("adaptation"),
                 fidelity = str("fidelity"),
                 imageModel = str("imageModel")?.takeIf { it.isNotBlank() },
+                imageRoutingMode = str("imageRoutingMode")?.takeIf { ImageRoutingMode.parse(it) != null },
                 tools = bool("tools"),
                 memory = bool("memory"),
                 references = o.optJSONArray("references")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },

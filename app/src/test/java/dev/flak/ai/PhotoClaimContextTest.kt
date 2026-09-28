@@ -119,7 +119,7 @@ class PhotoClaimContextTest {
             dao.save(Message(conversationId = conversation.id, role = "user", text = "гарне фото", created = 3))
         }
         val text = assemble().turns.joinToString("\n") { it.text }
-        assertTrue("a real sent photo must be established as fact", text.contains("You sent a photo in this turn"))
+        assertTrue("a real delivered photo must be established as fact", text.contains("FlaK delivered a successful photo in this turn"))
         assertFalse("compiler photo type is not lived state", text.contains("selfie"))
         assertFalse("compiler activity is not lived state", text.contains("drinking coffee"))
         assertFalse("compiler location is not lived state", text.contains("the kitchen"))
@@ -136,7 +136,7 @@ class PhotoClaimContextTest {
         }
         val text = assemble().turns.joinToString("\n") { it.text }
         assertTrue("a failed/cancelled attempt must be recorded as such", text.contains("No photo was actually sent"))
-        assertFalse("a failed attempt must never read as a successful send", text.contains("You sent a photo"))
+        assertFalse("a failed attempt must never read as a successful delivery", text.contains("FlaK delivered a successful photo"))
     }
 
     /**
@@ -159,7 +159,7 @@ class PhotoClaimContextTest {
         val text = assemble().turns.joinToString("\n") { it.text }
         assertTrue("the real cause (content moderation) must be authoritative FlaK state", text.contains("declined by content moderation"))
         assertTrue("the model must be told this is not a device/technical fault", text.contains("not a camera, phone, connection, or saving problem"))
-        assertFalse("a policy block must never read as a successful send", text.contains("You sent a photo"))
+        assertFalse("a policy block must never read as a successful delivery", text.contains("FlaK delivered a successful photo"))
     }
 
     @Test
@@ -186,6 +186,6 @@ class PhotoClaimContextTest {
         val first = assemble().turns.joinToString("\n") { it.text }
         val second = assemble().turns.joinToString("\n") { it.text }
         assertEquals("re-deriving the same context from the DB must not depend on any in-memory state", first, second)
-        assertTrue(first.contains("You sent a photo in this turn"))
+        assertTrue(first.contains("FlaK delivered a successful photo in this turn"))
     }
 }

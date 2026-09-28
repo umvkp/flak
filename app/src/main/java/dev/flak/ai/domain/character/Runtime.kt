@@ -23,7 +23,13 @@ data class Extraction(
     val stances: List<Stance> = emptyList(),
 )
 
-data class MemoryCandidate(val content: String, val type: String, val certainty: String, val importance: Int)
+data class MemoryCandidate(val content: String, val type: String, val certainty: String, val importance: Int, val sourceQuote: String = "")
+
+/** A Character memory needs an exact user-message source, not merely a plausible model summary. */
+object CharacterMemoryAuthority {
+    fun source(candidate: MemoryCandidate, recent: List<Message>): Message? =
+        candidate.sourceQuote.takeIf { it.isNotBlank() }?.let { quote -> recent.lastOrNull { it.role == "user" && it.text.contains(quote, ignoreCase = true) } }
+}
 
 object ExtractionParser {
     private val types = setOf("LONG_TERM", "PREFERENCE", "RELATIONSHIP", "EVENT", "USER_DEFINED", "OTHER")
@@ -46,6 +52,7 @@ object ExtractionParser {
                         m.optString("type").uppercase().takeIf { it in types } ?: "OTHER",
                         m.optString("certainty").uppercase().takeIf { it in certainties } ?: "INFERENCE",
                         m.optInt("importance", 2).coerceIn(1, 5),
+                        m.optString("source_quote").trim(),
                     )
                 }
             }
@@ -126,7 +133,6 @@ constructor(
     private val characters: CharacterDao,
     private val memory: MemoryDao,
     private val client: ProviderClient,
-    private val photos: CharacterPhotos,
 ) {
     /** Always-on, deterministic bookkeeping right after an answer. */
     suspend fun afterAnswer(scope: ConversationScope.CharacterChat, userAt: Long, now: Long = System.currentTimeMillis()) {
@@ -203,14 +209,14 @@ constructor(
                 append("You maintain long-term memory for \"").append(ownerName).append("\". From the recent exchange, extract only durable, important facts worth remembering later ")
                 append("(user preferences, personal facts the user stated, agreements, significant events). Skip small talk, one-off remarks and anything already known. ")
                 append("Never state an inference as a fact: use certainty INFERENCE for guesses, FICTIONAL for story events, CONFIRMED only for what was explicitly said. ")
-                if (withState) append("Also list unresolved topics (open loops), resolved loop ids, small state changes of the character caused by this exchange (values -0.2..0.2), and the character's current physical scene only where this exchange establishes or changes it (where they are, what they are doing, wearing, holding; empty strings otherwise; English). ")
+                if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
                 if (withState) {
                     append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances; English): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them. ")
                     append("Kind: PREFERENCE (ordinary liking or disliking), STRONG_PREFERENCE, OPINION, DESIRE (wants or doesn't want right now), INTENTION, DISCOMFORT, UNCERTAINTY, or BOUNDARY (only a firm personal limit the character itself stated). Never turn a preference into a boundary or a boundary into a preference. ")
                     append("When a position changed, give the cause the exchange shows (new information, an event, a clarification, their own second thoughts); mark one that no longer applies as resolved. ")
                 }
-                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5}]")
-                if (withState) append(",\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"scene\":{\"location\":\"\",\"activity\":\"\",\"clothing\":\"\",\"held_objects\":\"\",\"posture\":\"\"},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
+                append("For each memory, source_quote must be an exact span of a USER message in this exchange; Character prose is not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
+                if (withState) append(",\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
                 append("}\n\nKnown memories:\n")
                 existing.take(40).forEach { append("- ").append(it.content).append('\n') }
                 if (loops.isNotEmpty()) {
@@ -231,37 +237,22 @@ constructor(
         client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
         val parsed = ExtractionParser.parse(out.toString())
         val lastUser = recent.lastOrNull { it.role == "user" }
-        val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content })
+        val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content }).filter { candidate -> ownerType != "CHARACTER" || CharacterMemoryAuthority.source(candidate, recent) != null }
         accepted.forEach {
-            memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = lastUser?.id))
+            val source = if (ownerType == "CHARACTER") CharacterMemoryAuthority.source(it, recent) else lastUser
+            memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
         }
         if (withState && ownerType == "CHARACTER") {
             val now = System.currentTimeMillis()
+            val character = characters.character(ownerId)
             parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)) } }
             parsed.openLoops.filterNot { (summary, _) -> isDuplicateMemory(summary, loops.map { it.summary }, 0.5) }.take(3).forEach { (summary, type) ->
                 characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary))
             }
-            val character = characters.character(ownerId)
-            val start = out.indexOf('{')
-            val sceneJson = if (start >= 0) runCatching { JSONObject(out.substring(start, out.lastIndexOf('}') + 1)).optJSONObject("scene") }.getOrNull() else null
-            // Scene facts ("I'm drinking coffee by the window") become structured scene state, so a
-            // later "send a selfie" matches the conversation without repeating it. This REPLACES the
-            // stored scene with what THIS extraction found in the recent exchange — it never merges
-            // onto the old one. The prompt above asks for "empty strings otherwise", i.e. the model
-            // already re-describes the CURRENT scene from the last ~10 messages on every call; merging
-            // (keeping an old field whenever the fresh one is blank) would let one incidental detail
-            // (a prop mentioned once) survive forever, "refreshed" indefinitely merely because
-            // extraction keeps running — a real DEVICE FAIL (dev.18): an incidental prop kept
-            // resurfacing across many unrelated turns long after the conversation had moved on. When
-            // the recent exchange no longer supports a field, this must actually clear it, not quietly
-            // keep the old value — that is the decay this scene state needs, on the same "last ~10
-            // messages" cadence extraction already runs on. Photo-to-photo continuity within one
-            // actual shoot is a separate mechanism (VisualScene.next(), called at generation time).
-            if (character != null && sceneJson != null) photos.saveScene(character, conversation.id, VisualScene.from(sceneJson).copy(updated = now))
             val state = characters.state(ownerId)
-            if (state != null && character != null) {
+            if (state != null) {
                 val snap = state.snapshot().nudge(StateDelta.parse(parsed.state)).let { it.copy(stances = StanceBook.merge(it.stances, parsed.stances, now)) }
-                val rel = if (character.relationshipEnabled) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
+                val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
                 characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))
             }
         }

@@ -44,6 +44,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -106,8 +108,9 @@ data class RunningJob(val id: String, val conversationId: String, val kind: Stri
 /**
  * Keeps generation alive and visible outside the chat screen:
  * - the request runs in [ChatEngine]'s application scope (not a ViewModel/Activity/Composable);
- * - while anything runs, [GenerationService] holds a dataSync foreground service with an ongoing
- *   notification, started at the moment the user starts the request (while FlaK is visible);
+ * - while the origin chat is visible, the app-owned coroutine runs with in-chat progress only;
+ * - leaving that chat or the app promotes active work to [GenerationService], with its required
+ *   dataSync notification;
  * - when a request ends while FlaK is in the background, one result notification is posted.
  */
 @Singleton
@@ -121,12 +124,22 @@ constructor(
 ) {
     private val _running = MutableStateFlow<Map<String, RunningJob>>(emptyMap())
     val running: StateFlow<Map<String, RunningJob>> = _running.asStateFlow()
+    private val lifecycle = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Registers the request and starts foreground execution (call from the user's action). */
+    init {
+        lifecycle.launch {
+            kotlinx.coroutines.flow.combine(running, visibility.visible, visibility.visibleChat) { active, appVisible, chat ->
+                shouldRunForegroundService(active.values, appVisible, chat)
+            }.distinctUntilChanged().collect { needed ->
+                if (needed) startService()
+            }
+        }
+    }
+
+    /** Registers the request. Foreground service ownership follows the actual visible route. */
     fun begin(job: RunningJob) {
         _running.update { it + (job.id to job) }
         JobLog.event("JOB_STARTED", job.id, "kind=${job.kind} provider=${job.provider} model=${job.model} visible=${visibility.visible.value}")
-        startService()
     }
 
     fun update(id: String, transform: (RunningJob) -> RunningJob) {
@@ -181,6 +194,9 @@ constructor(
         JobLog.event("NOTIFICATION_POSTED", job.id, "state=${state.name}")
     }
 }
+
+fun shouldRunForegroundService(jobs: Collection<RunningJob>, appVisible: Boolean, visibleChat: String?): Boolean =
+    jobs.isNotEmpty() && (!appVisible || jobs.any { it.conversationId != visibleChat })
 
 /** The originating chat itself must be on screen to replace a system result notification. */
 fun shouldNotifyResult(appVisible: Boolean, visibleChat: String?, jobChat: String): Boolean =
@@ -274,7 +290,7 @@ object Notifications {
     fun result(context: Context, job: GenerationJob) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channels(context)
-        val image = job.kind == GenerationJob.KIND_IMAGE
+        val image = job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()
         val ok = job.jobState == JobState.COMPLETED
         val title =
             when {
@@ -393,9 +409,11 @@ class GenerationService : Service() {
         if (observer == null)
             observer =
                 scope.launch {
-                    kotlinx.coroutines.flow.combine(deps.runtime().running, deps.visibility().visible, deps.visibility().visibleChat) { jobs, _, _ -> jobs }.collect { jobs ->
+                    kotlinx.coroutines.flow.combine(deps.runtime().running, deps.visibility().visible, deps.visibility().visibleChat) { jobs, appVisible, chat ->
+                        Triple(jobs, appVisible, chat)
+                    }.collect { (jobs, appVisible, chat) ->
                         try {
-                            if (jobs.isEmpty()) stop() else promote(jobs.values)
+                            if (shouldRunForegroundService(jobs.values, appVisible, chat)) promote(jobs.values) else stop()
                         } catch (e: Exception) {
                             JobLog.event("SERVICE_OBSERVER_FAILED", detail = e.javaClass.simpleName)
                         }

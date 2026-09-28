@@ -101,7 +101,7 @@ constructor(
 
         fun view(job: GenerationJob): FailureView? {
             val error = NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull()) ?: return null
-            return FailurePresenter.present(error, if (job.kind == GenerationJob.KIND_IMAGE) FailureOperation.IMAGE else FailureOperation.ANSWER)
+            return FailurePresenter.present(error, if (job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()) FailureOperation.IMAGE else FailureOperation.ANSWER)
         }
 
         fun isNetwork(job: GenerationJob) = view(job)?.category in networkCategories

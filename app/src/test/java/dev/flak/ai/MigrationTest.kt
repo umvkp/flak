@@ -17,6 +17,17 @@ class MigrationTest {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), LumaDatabase::class.java)
 
     @Test
+    fun migrateFrom17AddsExecutionLineageWithoutDroppingJobs() {
+        helper.createDatabase("m17", 17).apply { close() }
+        val db = helper.runMigrationsAndValidate("m17", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("PRAGMA table_info(`GenerationJob`)").use { cursor ->
+            val name = cursor.getColumnIndexOrThrow("name")
+            val columns = buildSet { while (cursor.moveToNext()) add(cursor.getString(name)) }
+            assertTrue(columns.containsAll(setOf("semanticRequestKind", "parentJobId", "childJobId", "retryOfJobId", "imageRequestId", "sourceLineage", "adaptationRevision")))
+        }
+    }
+
+    @Test
     fun migrateFromVersion4KeepsDataAndBuildsSearchIndex() {
         helper.createDatabase("m4", 4).apply {
             execSQL("INSERT INTO Conversation(id,title,projectId,agentId,pinned,draft,draftAttachments,updated) VALUES('c','Old chat',NULL,NULL,0,'','[]',1)")

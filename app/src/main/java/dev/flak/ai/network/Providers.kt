@@ -418,18 +418,18 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                         ),
                     )
                 params.keys().forEach { body.put(it, params.get(it)) }
-                parseImages(post(config, config.imagePath, body, info.id))
+                parseImages(post(config, config.imagePath, body, info.id), config.name)
             }
             request.references.isNotEmpty() -> editImages(config, request, params)
             else -> {
                 val body = JSONObject().put("model", info.id).put("prompt", request.prompt)
                 params.keys().forEach { body.put(it, params.get(it)) }
-                parseImages(post(config, config.imagePath, body, info.id))
+                parseImages(post(config, config.imagePath, body, info.id), config.name)
             }
         }
     }
 
-    private fun parseImages(result: JSONObject): ImageResult {
+    private fun parseImages(result: JSONObject, provider: String): ImageResult {
         val data = result.optJSONArray("data") ?: JSONArray()
         val images =
             (0 until data.length()).map { data.getJSONObject(it) }.mapNotNull { item ->
@@ -441,7 +441,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                     else -> null
                 }
             }
-        if (images.isEmpty()) throw ApiFailure("ProviderError", "Provider returned no image bytes or URL: ${result.toString().take(2000)}")
+        if (images.isEmpty()) throw ApiFailure("EmptyResponse", "Provider returned no image bytes or URL: ${result.toString().take(2000)}", provider = provider)
         return ImageResult(images, result.optJSONObject("usage"))
     }
 
@@ -465,7 +465,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         val b = Request.Builder().url(url(config, path)).post(multipart.build())
         headers(config, b)
         val raw = execute(config, b.build(), "multipart: prompt + ${request.references.size} image(s)", request.model.id)
-        return parseImages(jsonBody(raw, config, path))
+        return parseImages(jsonBody(raw, config, path), config.name)
     }
 
     /** Chat models with image output (OpenRouter `modalities`). */

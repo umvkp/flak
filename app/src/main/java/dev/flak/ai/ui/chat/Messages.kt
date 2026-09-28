@@ -409,82 +409,46 @@ fun AssistantMessage(
         var generationSeen by rememberSaveable(message.id) { mutableStateOf(false) }
         var revealPresented by rememberSaveable(message.id) { mutableStateOf(false) }
         SideEffect { if (generatingImage) generationSeen = true }
-        if (meta.mode == "image" || images.isNotEmpty()) {
-            // One image area per operation: the living canvas while generating, then (cross-fade,
-            // size settles smoothly) the result; on failure/cancel it folds away for the compact card.
-            val area: ImageArea = if (generatingImage) ImageArea.Generating else if (images.isNotEmpty()) ImageArea.Result(images) else ImageArea.None
+        if (generatingImage || images.isNotEmpty()) {
+            // A single measured box owns every stage. The actual decoded result appears strongly
+            // blurred beneath the canvas, then the canvas fades and focus resolves. No second
+            // AnimatedContent tree can briefly duplicate or resize the card at the handoff.
             val motion = LocalMotion.current
-            androidx.compose.animation.AnimatedContent(
-                area,
-                transitionSpec = {
-                    if (targetState == ImageArea.None)
-                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.snap())
-                            .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.snap()))
-                            .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() })
-                    else
-                        androidx.compose.animation.fadeIn(motion.quick(420))
-                            .togetherWith(androidx.compose.animation.fadeOut(motion.quick(420)))
-                            .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> motion.quick(420) })
-                },
-                contentKey = { it.key },
-                label = "image-area",
-            ) { target ->
-                // While this exit content is still composing, the enclosing AnimatedContent's own
-                // transition already knows the incoming target — a real result is known and about to
-                // replace this canvas. Easing the field down on that signal (rather than an abrupt
-                // cut) is what "close to completion" means here: no separate progress channel exists.
-                val settling = target == ImageArea.Generating && this.transition.targetState is ImageArea.Result
-                when (target) {
-                    ImageArea.Generating ->
-                        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                            val side = rememberImagePanelSide(maxWidth)
-                            Column {
-                                GenerationCanvas(
-                                    when {
-                                        status == GenerationState.Connecting -> GenerationPhase.CONNECTING
-                                        status == GenerationState.ToolCall -> GenerationPhase.GENERATING
-                                        else -> GenerationPhase.START
-                                    },
-                                    side,
-                                    settling = settling,
-                                )
-                                val caption = listOf(meta.imageProvider, identity.title.takeIf { meta.imageModel.isNotBlank() }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
-                                if (caption.isNotBlank()) Text(caption, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    is ImageArea.Result -> {
-                        // Only a live generation transition plays reveal. Restored history and
-                        // returning from fullscreen start with the already completed image.
-                        val playReveal = remember(target.images) { generationSeen && !revealPresented }
-                        LaunchedEffect(target.images) { revealPresented = true }
-                        var loaded by remember(target.images) { mutableStateOf(!playReveal) }
-                        var ready by remember(target.images) { mutableStateOf(!playReveal) }
-                        LaunchedEffect(loaded, motion.reduced) {
-                            if (loaded) {
-                                if (!motion.reduced) kotlinx.coroutines.delay(350)
-                                ready = true
-                            }
-                        }
-                        val imageBlur by animateDpAsState(
-                            if (ready || motion.reduced) 0.dp else 22.dp,
-                            animationSpec = motion.quick(650),
-                            label = "result-focus",
-                        )
-                        val canvasAlpha by animateFloatAsState(
-                            if (loaded) 0f else 1f,
-                            animationSpec = motion.quick(350),
-                            label = "canvas-reveal",
-                        )
-                        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                            val side = rememberImagePanelSide(maxWidth)
-                            Box(Modifier.size(side)) {
-                                GeneratedGrid(target.images, onOpenImage, imageBlur) { loaded = true }
-                                if (canvasAlpha > 0f)
-                                    GenerationCanvas(GenerationPhase.FINISHING, side, Modifier.graphicsLayer { alpha = canvasAlpha }, settling = true)
-                            }
-                        }
+            val playReveal = generationSeen && !revealPresented && !motion.reduced
+            var loaded by remember(message.id, message.images) { mutableStateOf(!playReveal) }
+            val canvasAlpha by animateFloatAsState(
+                if (generatingImage || images.isNotEmpty() && playReveal && !loaded) 1f else 0f,
+                animationSpec = motion.quick(480),
+                label = "canvas-reveal",
+            )
+            val imageBlur by animateDpAsState(
+                if (playReveal && (canvasAlpha > 0.02f || !loaded)) 24.dp else 0.dp,
+                animationSpec = motion.quick(760),
+                label = "result-focus",
+            )
+            LaunchedEffect(loaded, canvasAlpha, images) {
+                if (images.isNotEmpty() && loaded && canvasAlpha <= 0.02f) revealPresented = true
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                val side = rememberImagePanelSide(maxWidth)
+                Column {
+                    Box(Modifier.size(side)) {
+                        if (images.isNotEmpty()) GeneratedGrid(images, onOpenImage, imageBlur) { loaded = true }
+                        if (generatingImage || canvasAlpha > 0.001f)
+                            GenerationCanvas(
+                                when {
+                                    images.isNotEmpty() -> GenerationPhase.FINISHING
+                                    status == GenerationState.Connecting -> GenerationPhase.CONNECTING
+                                    status == GenerationState.ToolCall -> GenerationPhase.GENERATING
+                                    else -> GenerationPhase.START
+                                },
+                                side,
+                                Modifier.graphicsLayer { alpha = canvasAlpha },
+                                settling = images.isNotEmpty(),
+                            )
                     }
-                    ImageArea.None -> Spacer(Modifier.height(0.dp))
+                    val caption = listOf(meta.imageProvider, identity.title.takeIf { meta.imageModel.isNotBlank() }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (caption.isNotBlank()) Text(caption, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -528,7 +492,7 @@ fun AssistantMessage(
         }
         // Actions belong to this message: a fixed compact row under the content (reserved while the
         // answer is being generated, so nothing below shifts when the icons appear). Quick row
-        // follows the supplied reference: Copy, Speak, Share, More, Sources. Feedback and
+        // follows the supplied reference: Copy, Share, More, Sources. Feedback and
         // secondary actions stay reachable in the overflow menu.
         if (shown.isNotBlank() || images.isNotEmpty() || active)
             Row(Modifier.height(36.dp).graphicsLayer { alpha = if (active) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -548,12 +512,16 @@ fun AssistantMessage(
                     Action(Icons.Outlined.Share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
                 } else {
                     Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
-                    if (readAloud != null) Action(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
                     Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
                 }
                 Box {
                     Action(Icons.Outlined.MoreVert, "Більше дій") { menu = true }
                     DropdownMenu(menu, { menu = false }) {
+                        if (!imageResult && readAloud != null) DropdownMenuItem(
+                            { Text(if (reading) "Зупинити читання" else "Читати вголос") },
+                            { menu = false; readAloud(message, shown) },
+                            leadingIcon = { Icon(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, null) },
+                        )
                         if (!imageResult && item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
                         if (feedbackAction != null) {
                             DropdownMenuItem({ Text("Гарна відповідь") }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
@@ -587,22 +555,6 @@ fun AssistantMessage(
     if (info) MessageInfoSheet(message, meta) { info = false }
     if (modelDetails) dev.flak.ai.ui.models.ModelIdentitySheet(identity) { modelDetails = false }
     if (deleting) ConfirmDialog("Видалити повідомлення?", "Цю дію неможливо скасувати.", dismiss = { deleting = false }) { onDelete(message) }
-}
-
-private sealed interface ImageArea {
-    val key: String
-
-    data object Generating : ImageArea {
-        override val key = "generating"
-    }
-
-    data class Result(val images: List<String>) : ImageArea {
-        override val key = "result"
-    }
-
-    data object None : ImageArea {
-        override val key = "none"
-    }
 }
 
 @Composable

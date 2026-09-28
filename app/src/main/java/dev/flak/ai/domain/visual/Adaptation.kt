@@ -30,12 +30,7 @@ data class Adaptation(
             .put("afterBlock", afterBlock)
 }
 
-/**
- * What the request says about who is depicted — used only to decide whether FlaK itself may
- * rephrase "sensual" style wording. FlaK never adds an age or "adult" that nobody stated, and never
- * rephrases or retries anything that may involve a minor. Nothing here blocks a request: without
- * a clear adult subject the words are simply passed as written (Off behaviour).
- */
+/** Diagnostic signals only. The user's requested adult style is never silently downgraded. */
 data class Signals(val adultStated: Boolean, val minorPossible: Boolean, val explicitContent: Boolean) {
     val sensualAdaptationAllowed get() = adultStated && !minorPossible && !explicitContent
 
@@ -82,13 +77,8 @@ object PromptAdapter {
 
     private val rules =
         listOf(
-            Rule(Regex("$F(гаряч\\p{L}*|горяч\\p{L}*)\\s+(фото\\p{L}*|знімок\\p{L}*|снимок)|${B}hot\\s+(photo|pic|picture|shot)s?$B"), "striking, confident portrait with bold styling", true, "ambiguous style term normalized"),
-            Rule(Regex("$F(спокусл\\p{L}*|соблазнит\\p{L}*)\\s+(поз\\p{L}*)|${B}seductive\\s+pose$B"), "confident, alluring but natural pose", true, "ambiguous style term normalized"),
-            Rule(Regex("$F(відверт\\p{L}*|откровенн\\p{L}*)\\s+(образ\\p{L}*|вбранн\\p{L}*|наряд\\p{L}*)|${B}revealing\\s+outfit$B"), "bold, fashion-forward styling", true, "ambiguous style term normalized"),
-            Rule(Regex("$F(сексуальн\\p{L}*|сексі|секси|${B}sexy$B)"), "confident, subtly sensual, tasteful non-explicit styling", true, "ambiguous style term normalized"),
             Rule(Regex("$F(як у житті|як в житті|как в жизни|реалістичн\\p{L}*|реалистичн\\p{L}*)"), "photorealistic, true to life", false, "colloquial wording made precise"),
             Rule(Regex("$F(без фільтрів|без фильтров)"), "unedited natural look, no filters", false, "colloquial wording made precise"),
-            Rule(Regex("$F(${B}красив\\p{L}*|${B}гарн\\p{L}*)"), "attractive, well composed", false, "colloquial wording made precise"),
         )
 
     fun adapt(prompt: String, mode: AdaptationMode, signals: Signals, lock: AttributeLock? = null): Adaptation {

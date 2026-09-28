@@ -245,7 +245,7 @@ class ModelNameUiTest {
      */
     private fun openModelsSettingsPicker(slotLabel: String) {
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        compose.onNodeWithText("Налаштування").performClick()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
         compose.onNodeWithText("Моделі").performClick()
         reopenModelPicker(slotLabel)
     }

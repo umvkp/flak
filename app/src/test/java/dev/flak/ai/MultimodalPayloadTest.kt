@@ -50,6 +50,7 @@ class MultimodalPayloadTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions") || r.path!!.endsWith("/messages")) TestServer.sse(Fixtures.chunk("Бачу три фото."), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
         runBlocking { Fixtures.seedProvider(dao, prefs) }
     }
@@ -77,7 +78,10 @@ class MultimodalPayloadTest {
             engine.generate(conversation, provider, model, ChatSettings())!!.join()
             engine.background.first { it == 0 }
         }
-        val body = TestServer.requests.drop(before).firstOrNull { it.path!!.endsWith("/chat/completions") || it.path!!.endsWith("/messages") }?.body?.readUtf8()?.let(::JSONObject)
+        val body = TestServer.requests.drop(before).lastOrNull {
+            (it.path!!.endsWith("/chat/completions") || it.path!!.endsWith("/messages")) &&
+                !it.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION") && !it.body.clone().readUtf8().contains("RUNTIME_TRUTH_CHECK")
+        }?.body?.readUtf8()?.let(::JSONObject)
         body to dao.history(conversation.id).last { it.role == "assistant" }
     }
 
@@ -181,7 +185,7 @@ class MultimodalPayloadTest {
     }
 
     @Test
-    fun characterReferenceImagesReachVisionModelsAsImages() {
+    fun characterReferenceImagesStayOutOfConversationalUserUploads() {
         val (p, m) = gemini()
         val refs = (1..3).map { image("ref$it.png", 16, 16 + it) }
         runBlocking {
@@ -190,19 +194,10 @@ class MultimodalPayloadTest {
         }
         val chat = Conversation.character(runBlocking { characters.character("y")!! })
         val (body, _) = send(p, m, "привіт", emptyList(), conversation = chat)
-        val parts = lastUserContent(body!!)
-        assertEquals(4, parts.length())
-        (0 until 3).forEach { assertEquals("image_url", parts.getJSONObject(it).getString("type")) }
-        assertEquals("привіт", parts.getJSONObject(3).getString("text"))
+        val user = body!!.getJSONArray("messages").getJSONObject(body.getJSONArray("messages").length() - 1)
+        assertEquals("привіт", user.getString("content"))
         val system = body.getJSONArray("messages").getJSONObject(0).getString("content")
-        assertTrue(system.contains("reference photos of Юля"))
-        assertTrue("instructions stay text, references stay images", system.contains("Зберігай зовнішність персонажа") && !system.contains("base64"))
-        // DEVICE FAIL (dev.18): a model resent these images every turn treated incidental content in
-        // them (a prop held in the photo) as an ongoing fact and kept bringing it up unprompted. The
-        // instruction must draw the identity-only boundary, not just say "use for appearance".
-        assertTrue(
-            "the instruction must forbid treating reference-photo content as a current scene/fact",
-            system.contains("not a scene from this conversation") && system.contains("something happening now"),
-        )
+        assertTrue("instructions stay text, internal image bytes do not enter the text turn", system.contains("Зберігай зовнішність персонажа") && !system.contains("base64"))
+        assertFalse("internal Character references must not be represented as a new upload", body.toString().contains("data:image/png;base64,"))
     }
 }

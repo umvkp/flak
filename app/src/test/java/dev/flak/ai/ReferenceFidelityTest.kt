@@ -85,6 +85,7 @@ class ReferenceFidelityTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()

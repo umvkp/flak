@@ -16,7 +16,11 @@ data class VisualSource(val field: String, val candidate: VisualCandidate)
 
 data class VisualSelection(val primary: VisualCandidate?, val sources: List<VisualSource>, val explicit: Boolean, val source: String, val history: List<VisualCandidate> = emptyList())
 
-class ImageReferentMissing(message: String) : IllegalArgumentException(message)
+class ImageReferentMissing(
+    message: String,
+    val ambiguous: Boolean = false,
+    val candidateIds: List<String> = emptyList(),
+) : IllegalArgumentException(message)
 
 /** Resolves references against delivered images only. Explicit misses are errors, never "latest". */
 object ImageReferentResolver {
@@ -24,11 +28,11 @@ object ImageReferentResolver {
     private val absoluteAfter = Regex("(?iu)$imageWord\\s*(?:№|#)?\\s*(\\d+)")
     private val absoluteBefore = Regex("(?iu)(?<![\\p{L}\\d])(\\d+)(?:st|nd|rd|th|-?(?:й|ий|а|е|ге|те))?\\s*$imageWord")
     private val wordOrdinal = listOf(
-        Regex("(?iu)(перш[\\p{L}]*|first)") to 1,
-        Regex("(?iu)(друг[\\p{L}]*|second)") to 2,
-        Regex("(?iu)(трет[\\p{L}]*|third)") to 3,
-        Regex("(?iu)(четверт[\\p{L}]*|fourth)") to 4,
-        Regex("(?iu)(п.ят[\\p{L}]*|fifth)") to 5,
+        Regex("(?iu)(?<![\\p{L}\\p{N}])(перш[\\p{L}]*|first)(?![\\p{L}\\p{N}])") to 1,
+        Regex("(?iu)(?<![\\p{L}\\p{N}])(друг[\\p{L}]*|second)(?![\\p{L}\\p{N}])") to 2,
+        Regex("(?iu)(?<![\\p{L}\\p{N}])(трет[\\p{L}]*|third)(?![\\p{L}\\p{N}])") to 3,
+        Regex("(?iu)(?<![\\p{L}\\p{N}])(четверт[\\p{L}]*|fourth)(?![\\p{L}\\p{N}])") to 4,
+        Regex("(?iu)(?<![\\p{L}\\p{N}])(п.ят[\\p{L}]*|fifth)(?![\\p{L}\\p{N}])") to 5,
     )
     private val latest = Regex("(?iu)(?<![\\p{L}])(останн[\\p{L}]*|найновіш[\\p{L}]*|latest|newest)(?![\\p{L}])")
     private val previous = Regex("(?iu)(?<![\\p{L}])(попередн[\\p{L}]*|минул[\\p{L}]*|previous|prior|earlier)(?![\\p{L}])")
@@ -36,12 +40,18 @@ object ImageReferentResolver {
     private val ago = Regex("(?iu)(\\d+|one|two|three|four|five|одне|два|дві|три|чотири|п.ять)\\s+(?:images?|photos?|pictures?|зображенн[\\p{L}]*|фото|кадр[\\p{L}]*)\\s+(?:ago|тому|назад)")
     private val fieldSource = Regex("(?iu)(pose|posture|clothes|clothing|outfit|lighting|background|style|face(?:/style)?|поз[уаи]|одяг|вбрання|освітлення|фон|стиль|обличчя(?:/стиль)?)\\s+(?:from|з|із)\\s+([^,;]+)")
     private val semanticCue = Regex("(?iu)($imageWord\\s+(?:from|in|with|at|з|із|у|в|на)|(?:the|that|той|те|ту|це)\\s+(?:[\\p{L}]+\\s+){0,3}$imageWord|selfie\\s+(?:from|in|at)|селфі\\s+(?:з|із|у|в|на)|one\\s+(?:in|with|at|from)|(?:той|те|ту)\\s*,?\\s*де)")
+    private val deicticImage = Regex("(?iu)(?<![\\p{L}\\p{N}])(це|цей|ця|цю|цього|цьому|цієї|цім|те|той|та|ту|того|тому|тієї|this|that|these|those)\\s+(?:(?:саме|самий|сама|саму|самого|same|exact)\\s+)?$imageWord(?![\\p{L}\\p{N}])")
+    private val visualQualifier = Regex("(?iu)(?<![\\p{L}])(де|where|with|in|at|from|з|із|у|в|на)(?![\\p{L}])")
     private val selfie = Regex("(?iu)(selfie|селфі)")
     private val words = Regex("[\\p{L}\\p{N}]+")
     private val noise = setOf("the", "a", "an", "one", "in", "with", "at", "from", "of", "to", "use", "make", "edit", "take", "that", "this", "photo", "image", "picture", "shot", "self", "variant", "pose", "posture", "clothes", "clothing", "outfit", "latest", "previous", "and", "for", "show", "фото", "той", "та", "те", "ту", "де", "цей", "цю", "це", "з", "із", "у", "в", "на", "від", "зроби", "поверни", "використай", "позу", "одяг", "варіант")
 
     fun hasTargetedReference(text: String): Boolean =
-        fieldSource.containsMatchIn(text) || absoluteAfter.containsMatchIn(text) || absoluteBefore.containsMatchIn(text) || latest.containsMatchIn(text) || previous.containsMatchIn(text) || penultimate.containsMatchIn(text) || ago.containsMatchIn(text) || semanticCue.containsMatchIn(text)
+        fieldSource.containsMatchIn(text) || absoluteAfter.containsMatchIn(text) || absoluteBefore.containsMatchIn(text) || latest.containsMatchIn(text) || previous.containsMatchIn(text) || penultimate.containsMatchIn(text) || ago.containsMatchIn(text) || deicticImage.containsMatchIn(text) || semanticCue.containsMatchIn(text)
+
+    fun pointsToAttachedImage(text: String): Boolean = deicticImage.containsMatchIn(text) &&
+        !fieldSource.containsMatchIn(text) && !absoluteAfter.containsMatchIn(text) && !absoluteBefore.containsMatchIn(text) &&
+        !latest.containsMatchIn(text) && !previous.containsMatchIn(text) && !penultimate.containsMatchIn(text) && !ago.containsMatchIn(text)
 
     /** Creating a new scene with a descriptive noun is not a pointer into image history. */
     fun isFreshDescription(text: String): Boolean =
@@ -65,7 +75,9 @@ object ImageReferentResolver {
     /** [history] is chronological, so image 2 is absolute; "second variant" uses [lastBatch]. */
     fun select(text: String, active: String?, lastBatch: List<String>, history: List<VisualCandidate>): VisualSelection {
         val byImage = history.associateBy { it.image }
-        val activeCandidate = active?.let { byImage[it] ?: VisualCandidate(it, "", "{}", "") }
+        // A stale active pointer can survive cancellation or process death. It is usable only if
+        // the image still belongs to the reconstructed successful history of this conversation.
+        val activeCandidate = active?.let { byImage[it] }
         fun resolve(part: String): Pair<VisualCandidate, String>? {
             val t = part.trim()
             val list = if (selfie.containsMatchIn(t)) history.filter { selfie.containsMatchIn(it.tags) } else history
@@ -92,14 +104,24 @@ object ImageReferentResolver {
                 return (list.getOrNull(anchor - 1) ?: throw ImageReferentMissing("Попереднє успішне зображення не знайдено")) to "PREVIOUS"
             }
             if (isFreshDescription(t)) return null
-            if (!semanticCue.containsMatchIn(t)) return null
+            if (!deicticImage.containsMatchIn(t) && !semanticCue.containsMatchIn(t)) return null
+            // A demonstrative points to the active delivered artifact. Action words around it
+            // (show, discuss, edit) do not turn it into a semantic description search. A trailing
+            // place/object qualifier still requires history matching and must fail if absent.
+            val deictic = deicticImage.find(t)
+            if (deictic != null && !visualQualifier.containsMatchIn(t.substring(deictic.range.last + 1)))
+                return (activeCandidate ?: history.lastOrNull() ?: throw ImageReferentMissing("У цьому чаті ще немає успішного зображення")) to "DEICTIC_DELIVERED"
             if (history.isEmpty() && !Regex("(?iu)(?<![\\p{L}])(те|той|ту|this|that|the one)(?![\\p{L}])").containsMatchIn(t)) return null
             if (Regex("(?iu)^\\s*(?:а\\s+)?тепер\\s+$imageWord\\s+(?:з|із|у|в|на|from|in|at)").containsMatchIn(t)) return null
             val wanted = tokens(t)
             if (wanted.isEmpty()) return null
             val scored = list.map { candidate -> candidate to wanted.intersect(tokens(candidate.tags)).size }.filter { it.second > 0 }.sortedByDescending { it.second }
             if (scored.isEmpty()) throw ImageReferentMissing("Не знайшла зображення за описом «$t» у цьому чаті")
-            if (scored.size > 1 && scored[0].second == scored[1].second) throw ImageReferentMissing("За описом «$t» підходять кілька зображень; уточніть номер або деталь")
+            if (scored.size > 1 && scored[0].second == scored[1].second) throw ImageReferentMissing(
+                "За описом «$t» підходять кілька зображень; уточніть номер або деталь",
+                ambiguous = true,
+                candidateIds = scored.filter { it.second == scored[0].second }.map { it.first.snapshotId.ifBlank { it.first.image } },
+            )
             return scored[0].first to "SEMANTIC"
         }
 
@@ -123,7 +145,7 @@ object ImageReferentResolver {
         }
         val found = resolve(text)
         return if (found != null) VisualSelection(found.first, emptyList(), true, found.second)
-        else VisualSelection(activeCandidate, emptyList(), false, "ACTIVE_IMAGE")
+        else VisualSelection(activeCandidate ?: history.lastOrNull(), emptyList(), false, if (activeCandidate != null) "ACTIVE_IMAGE" else "LATEST_DELIVERED")
     }
 
     /** Compatibility for existing single-batch callers and tests. */
@@ -142,30 +164,61 @@ object ImageReferentResolver {
 class VisualReferenceHistory @Inject constructor(private val dao: LumaDao, private val visual: VisualDao) {
     suspend fun resolve(conversation: Conversation, text: String, characterOnly: Boolean = false): VisualSelection {
         val state = visual.state(conversation.id)
-        val snapshots = if (ImageReferentResolver.hasTargetedReference(text) && !ImageReferentResolver.isFreshDescription(text)) visual.allSnapshots(conversation.id)
-        else visual.snapshots(conversation.id, 10).asReversed().let { recent ->
-            val active = state?.activeSnapshotId?.takeIf { id -> recent.none { it.id == id } }?.let { visual.snapshot(it) }
-            if (active == null) recent else listOf(active) + recent
+        // The delivered assistant artifact is the authority. A snapshot is rich execution
+        // metadata, but older app versions/backups may have delivered an image before its
+        // snapshot was committed. Rebuild from the conversation's own completed messages so
+        // changing providers (or restarting) cannot make a visible success disappear.
+        val fullHistory = ImageReferentResolver.hasTargetedReference(text) && !ImageReferentResolver.isFreshDescription(text)
+        val messages = (if (fullHistory) dao.history(conversation.id) else dao.recentHistory(conversation.id, 40)).let { all ->
+            all.drop(all.indexOfLast { it.role == dev.flak.ai.data.Message.CONTEXT_RESET } + 1)
         }
+        val latest = if (fullHistory) null else dao.latestDeliveredImage(conversation.id)
+        val selectedSnapshot = if (fullHistory) null else state?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
+        val selectedMessage = selectedSnapshot?.takeIf { dao.deliveredAfterContextReset(conversation.id, it.messageId) }?.let { dao.message(it.messageId) }
+        val snapshots = ((if (fullHistory) visual.allSnapshots(conversation.id) else visual.snapshots(conversation.id, 20)) + listOfNotNull(selectedSnapshot)).associateBy { it.messageId }
+        val delivered = ((listOfNotNull(selectedMessage, latest).filter { candidate -> messages.none { it.id == candidate.id } } + messages).distinctBy { it.id })
+            .sortedWith(compareBy<dev.flak.ai.data.Message> { it.created }.thenBy { it.id })
+            .filter { it.role == "assistant" && it.status == "Completed" && it.images != "[]" }
+        val imageRows = delivered.flatMap { message ->
+            val a = runCatching { JSONArray(message.images) }.getOrDefault(JSONArray())
+            (0 until a.length()).mapNotNull { i -> a.optString(i).substringAfter('|', "").takeIf { it.isNotBlank() } }
+        }.distinct().chunked(500).flatMap { dao.imagesAtPaths(it) }.associateBy { it.path }
+        val seen = mutableSetOf<String>()
         val history = buildList {
-            snapshots.forEach { snapshot ->
-                if (conversation.kind == ConversationType.CHARACTER && (snapshot.characterId != null && snapshot.characterId != conversation.ownerId || characterOnly && snapshot.characterId != conversation.ownerId)) return@forEach
-                val message = dao.message(snapshot.messageId) ?: return@forEach
-                if (message.status != "Completed" || message.images == "[]") return@forEach
-                val request = snapshot.requestMessageId.takeIf { it.isNotBlank() }?.let { dao.message(it) }?.text.orEmpty()
-                val ids = runCatching { JSONArray(snapshot.images) }.getOrDefault(JSONArray())
-                repeat(ids.length()) { i ->
-                    val image = dao.image(ids.optString(i)) ?: return@repeat
-                    if (!java.io.File(image.path).isFile) return@repeat
-                    add(VisualCandidate("${image.mime}|${image.path}", snapshot.id, snapshot.context, listOf(snapshot.subject, snapshot.context, request).joinToString(" "), snapshot.characterId))
+            delivered.forEach { message ->
+                val snapshot = snapshots[message.id]
+                val deliveredCharacter = snapshot?.characterId ?: runCatching {
+                    org.json.JSONObject(message.meta.ifBlank { "{}" }).optJSONObject("visual")?.optString("characterId")
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                if (conversation.kind == ConversationType.CHARACTER && deliveredCharacter != null && deliveredCharacter != conversation.ownerId) return@forEach
+                if (characterOnly && conversation.kind != ConversationType.CHARACTER) return@forEach
+                // A generic image delivered inside a Character chat is still visible in that
+                // conversation, but cannot silently become that Character's own photo.
+                if (characterOnly && deliveredCharacter != conversation.ownerId) return@forEach
+                val request = snapshot?.requestMessageId?.takeIf { it.isNotBlank() }?.let { dao.message(it) }?.text
+                    ?: messages.lastOrNull { it.role == "user" && it.created <= message.created }?.text.orEmpty()
+                val artifacts = runCatching { JSONArray(message.images) }.getOrDefault(JSONArray())
+                repeat(artifacts.length()) { i ->
+                    val value = artifacts.optString(i)
+                    val path = value.substringAfter('|', "")
+                    if (path.isBlank() || !java.io.File(path).isFile || path in seen) return@repeat
+                    val image = imageRows[path]
+                    // A plain attachment or a re-display of an image is not a newly generated
+                    // artifact. Legacy delivery without a snapshot still requires its image row.
+                    if (image == null) return@repeat
+                    seen.add(path)
+                    val context = snapshot?.context ?: if (state?.activeImage?.substringAfter('|') == path) {
+                        if (conversation.kind == ConversationType.CHARACTER) state.scene else state.context
+                    } else "{}"
+                    // The provider prompt is execution metadata. Even in a legacy delivery with
+                    // no snapshot, semantic tags come from the user's turn and delivered scene.
+                    add(VisualCandidate(value, snapshot?.id.orEmpty(), context, listOf(snapshot?.subject.orEmpty(), context, request).joinToString(" "), deliveredCharacter))
                 }
             }
         }
-        val batch = snapshots.lastOrNull { it.id == state?.activeSnapshotId }?.let { snapshot ->
-            val ids = runCatching { JSONArray(snapshot.images) }.getOrDefault(JSONArray())
-            (0 until ids.length()).mapNotNull { i -> dao.image(ids.optString(i))?.let { "${it.mime}|${it.path}" } }
-        }.orEmpty()
-        val choice = ImageReferentResolver.select(text, state?.activeImage?.takeIf { java.io.File(it.substringAfter('|')).isFile }, batch, history)
+        val active = state?.activeImage?.takeIf { value -> history.any { it.image == value } }
+        val batch = state?.activeSnapshotId?.let { id -> history.filter { it.snapshotId == id }.map { it.image } }.orEmpty()
+        val choice = ImageReferentResolver.select(text, active, batch, history)
         val delta = TurnConstraints.from(text).takeIf { TurnConstraints.isCorrection(text) }
         val primary = choice.primary?.let { candidate ->
             val active = candidate.snapshotId == state?.activeSnapshotId

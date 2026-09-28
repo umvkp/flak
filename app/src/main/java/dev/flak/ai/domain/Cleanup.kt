@@ -111,6 +111,6 @@ constructor(
                 dao.save(c.copy(memoryConfig = config.toString()))
             }
         }
-        preferences.removeWithPrefix("summary.", "summaryHash.")
+        preferences.removeWithPrefix("summary.", "summaryHash.", "summaryFormat.")
     }
 }

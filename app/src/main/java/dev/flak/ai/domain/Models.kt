@@ -177,6 +177,13 @@ enum class ErrorKind(val title: String) {
     Interrupted("Генерацію перервано"),
     /** The provider ended the turn with no visible text, image or tool result — never a silent success. */
     EmptyResponse("Модель не повернула жодної відповіді"),
+    ReferenceTransportFailed("Не вдалося передати потрібне зображення"),
+    ReferenceUnsupported("Модель не підтримує потрібний референс"),
+    ReferentNotFound("Зображення не знайдено в цьому чаті"),
+    AmbiguousReferent("Потрібно уточнити зображення"),
+    ImageDecodeFailed("Отримане зображення пошкоджене"),
+    ImageSerializationFailed("Не вдалося зберегти зображення"),
+    InternalError("Внутрішня помилка FlaK"),
     Unknown("Невідома помилка");
 
     companion object {
@@ -252,6 +259,18 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
                 requestId,
                 raw,
             )
+        is dev.flak.ai.domain.visual.ImageReferentMissing ->
+            NormalizedError(if (ambiguous) ErrorKind.AmbiguousReferent else ErrorKind.ReferentNotFound, message ?: ErrorKind.ReferentNotFound.title, provider, raw = candidateIds.joinToString(","))
+        is dev.flak.ai.domain.visual.ReferenceTransportFailed ->
+            NormalizedError(ErrorKind.ReferenceTransportFailed, message ?: ErrorKind.ReferenceTransportFailed.title, provider)
+        is dev.flak.ai.domain.visual.ReferenceNotSupported ->
+            NormalizedError(ErrorKind.ReferenceUnsupported, message ?: ErrorKind.ReferenceUnsupported.title, provider)
+        is dev.flak.ai.domain.visual.ImageDecodeFailed ->
+            NormalizedError(ErrorKind.ImageDecodeFailed, message ?: ErrorKind.ImageDecodeFailed.title, provider)
+        is dev.flak.ai.domain.visual.ImageSerializationFailed ->
+            NormalizedError(ErrorKind.ImageSerializationFailed, message ?: ErrorKind.ImageSerializationFailed.title, provider)
+        is dev.flak.ai.domain.visual.ImageEmptyResult ->
+            NormalizedError(ErrorKind.EmptyResponse, message ?: ErrorKind.EmptyResponse.title, provider)
         is kotlinx.coroutines.CancellationException ->
             NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title, provider)
         is SocketTimeoutException ->
@@ -269,7 +288,7 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
             )
         else ->
             NormalizedError(
-                ErrorKind.Unknown,
+                ErrorKind.InternalError,
                 message ?: javaClass.simpleName,
                 provider,
                 raw = "${javaClass.simpleName}: ${message.orEmpty()}",

@@ -40,7 +40,7 @@ data class GenerationJob(
     @ColumnInfo(defaultValue = "''") val messageId: String = "",
     /** The user turn that asked for it. */
     @ColumnInfo(defaultValue = "''") val requestMessageId: String = "",
-    /** CHAT | IMAGE */
+    /** ROUTING until the semantic action is known, then CHAT or IMAGE. */
     @ColumnInfo(defaultValue = "'CHAT'") val kind: String = KIND_CHAT,
     @ColumnInfo(defaultValue = "''") val providerId: String = "",
     @ColumnInfo(defaultValue = "''") val provider: String = "",
@@ -52,6 +52,17 @@ data class GenerationJob(
     /** Image tool arguments when the model asked for the image (for an identical retry). */
     @ColumnInfo(defaultValue = "''") val arguments: String = "",
     @ColumnInfo(defaultValue = "''") val characterId: String = "",
+    /** Semantic decision for the user's turn; independent of provider/model routing. */
+    @ColumnInfo(defaultValue = "''") val semanticRequestKind: String = "",
+    /** Present only when a text turn spawns a separate image execution. */
+    @ColumnInfo(defaultValue = "''") val parentJobId: String = "",
+    @ColumnInfo(defaultValue = "''") val childJobId: String = "",
+    /** A new execution id for each explicit retry; points to the previous terminal attempt. */
+    @ColumnInfo(defaultValue = "''") val retryOfJobId: String = "",
+    @ColumnInfo(defaultValue = "''") val imageRequestId: String = "",
+    /** Compact image trace (reference ids, referent source, hashes; never bytes or keys). */
+    @ColumnInfo(defaultValue = "''") val sourceLineage: String = "",
+    @ColumnInfo(defaultValue = "0") val adaptationRevision: Int = 0,
     @ColumnInfo(defaultValue = "'QUEUED'") val state: String = JobState.QUEUED.name,
     /** Short human status ("Генерую зображення…"). */
     @ColumnInfo(defaultValue = "''") val status: String = "",
@@ -68,6 +79,7 @@ data class GenerationJob(
     val jobState get() = JobState.of(state)
 
     companion object {
+        const val KIND_ROUTING = "ROUTING"
         const val KIND_CHAT = "CHAT"
         const val KIND_IMAGE = "IMAGE"
     }
@@ -79,7 +91,7 @@ interface GenerationJobDao {
 
     @Query("SELECT * FROM GenerationJob WHERE id=:id") suspend fun job(id: String): GenerationJob?
 
-    @Query("SELECT * FROM GenerationJob WHERE messageId=:messageId ORDER BY created DESC LIMIT 1") suspend fun forMessage(messageId: String): GenerationJob?
+    @Query("SELECT * FROM GenerationJob WHERE messageId=:messageId ORDER BY created DESC, rowid DESC LIMIT 1") suspend fun forMessage(messageId: String): GenerationJob?
 
     @Query("SELECT * FROM GenerationJob WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') ORDER BY created")
     suspend fun unfinished(): List<GenerationJob>

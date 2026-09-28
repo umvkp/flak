@@ -70,6 +70,7 @@ class AppUiTest {
             Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
         )
         TestServer.reset()
+        TestServer.semanticFixture = true
         engine.networkRetryDelays = emptyList()
         noticeScope.launch { notices.events.collect { posted += it.text + " | " + it.details.take(300) } }
         runBlocking {
@@ -152,6 +153,8 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
         seen("Новий чат")
         seen("Порівняння API для стрімінгу")
+        seen("Проєкти")
+        compose.onNodeWithText("Проєкти").performClick()
         seen("Дипломна робота")
         shot("03_drawer")
     }
@@ -362,7 +365,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { TestServer.requests.any { it.path!!.endsWith("/chat/completions") } }
         waitFor { runBlocking { dao.conversations().first().first { it.kind == ConversationType.CHARACTER }.let { c -> dao.history(c.id).any { it.role == "assistant" && it.status == "Completed" } } } }
-        val body = TestServer.requests.first { it.path!!.endsWith("/chat/completions") }.body.readUtf8()
+        val body = TestServer.requests.first { it.path!!.endsWith("/chat/completions") && !it.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION") }.body.readUtf8()
         assertTrue(body.contains("CANON_UI_OLYA"))
         assertFalse(body.contains("PROJECT_SECRET_UI"))
         compose.onNodeWithContentDescription("Персонаж").assertExists()
@@ -472,7 +475,7 @@ class AppUiTest {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        compose.onNodeWithText("Налаштування").performClick()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
         shot("15_settings")
         compose.onNodeWithText("Провайдери").performClick()
         seen("Test connection")
@@ -531,7 +534,7 @@ class AppUiTest {
         }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        compose.onNodeWithText("Налаштування").performClick()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
         seen("Провайдери")
         shot("23_settings_grouped")
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Очистка"))
@@ -1225,7 +1228,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
-        waitFor { compose.onAllNodesWithContentDescription("Читати вголос").fetchSemanticsNodes().isNotEmpty() }
+        waitFor { compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         assertFalse("copy stays on a text answer", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
         compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
@@ -1273,12 +1276,15 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
         compose.waitForIdle()
-        compose.onAllNodesWithContentDescription("Читати вголос").onLast().performClick()
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        compose.onNodeWithText("Читати вголос").performClick()
         compose.waitForIdle()
-        assertFalse("the inline action now offers to stop the message that is reading", compose.onAllNodesWithContentDescription("Зупинити читання").fetchSemanticsNodes().isEmpty())
-        compose.onAllNodesWithContentDescription("Зупинити читання").onLast().performClick()
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        assertFalse("the overflow action now offers to stop the message that is reading", compose.onAllNodesWithText("Зупинити читання").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Зупинити читання").performClick()
         compose.waitForIdle()
-        assertFalse("stopping returns the inline start action", compose.onAllNodesWithContentDescription("Читати вголос").fetchSemanticsNodes().isEmpty())
+        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
+        assertFalse("stopping returns the overflow start action", compose.onAllNodesWithText("Читати вголос").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -1451,7 +1457,7 @@ class AppUiTest {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        compose.onNodeWithText("Налаштування").performClick()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
         seen("Провайдери")
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Модель і параметри за замовчуванням"))
         compose.onNodeWithText("Модель і параметри за замовчуванням").performClick()
@@ -1460,7 +1466,7 @@ class AppUiTest {
         seen("Точність генерації")
         compose.onNode(hasText("Безпечно") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton), useUnmergedTree = false).assertExists()
         shot("44_image_adaptation_settings")
-        compose.onNodeWithText("Вимкнено").performClick()
+        compose.onAllNodesWithText("Вимкнено").onLast().performClick()
         compose.onNodeWithText("Точно").performClick()
         waitFor { runBlocking { prefs.values.first().let { it["promptAdaptation"] == "OFF" && it["imageFidelity"] == "STRICT" } } }
         compose.onNodeWithContentDescription("Що це: Адаптація запиту").performClick()
@@ -1704,7 +1710,7 @@ class AppUiTest {
         credentials.put("or", "sk-or-very-secret")
         launch()
         openDrawer()
-        compose.onNodeWithText("Налаштування").performClick()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Про FlaK"))
         compose.onNodeWithText("Про FlaK").performClick()
         seen("Версія ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")

@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import dev.flak.ai.domain.ReleaseNote
 import dev.flak.ai.ui.components.FlakMark
@@ -196,6 +198,8 @@ fun ReleaseNoteBody(note: ReleaseNote) {
         note.lines.forEach { line ->
             when {
                 line.isBlank() -> Spacer(Modifier.height(2.dp))
+                line.startsWith("## ") -> Text(line.removePrefix("## ").trim(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                line.startsWith("**") && line.endsWith("**") -> Text(line.removeSurrounding("**").trim(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 line.startsWith("- ") ->
                     Row {
                         Text("•", Modifier.width(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
@@ -210,14 +214,27 @@ fun ReleaseNoteBody(note: ReleaseNote) {
 /** Shown once after an update: the notes of the version that is now installed. */
 @Composable
 fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, onAll: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Що нового у $version") },
-        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { ReleaseNoteBody(note) } },
-        confirmButton = { TextButton(onDismiss) { Text("Зрозуміло") } },
-        dismissButton = { TextButton(onAll) { Text("Про FlaK") } },
-        modifier = Modifier.testTag("whats-new"),
-    )
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.82f).testTag("whats-new"),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Text("Що нового у $version", Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
+                SelectionContainer {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
+                        ReleaseNoteBody(note)
+                    }
+                }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onAll) { Text("Про FlaK") }
+                    TextButton(onDismiss) { Text("Зрозуміло") }
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.flak.ai.data.ChatConfig
 import dev.flak.ai.data.CharacterReference
 import dev.flak.ai.data.ConversationType
+import dev.flak.ai.data.ImageRoutingMode
 import dev.flak.ai.domain.visual.AdaptationMode
 import dev.flak.ai.domain.visual.FidelityMode
 
@@ -70,7 +71,14 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             Instructions(config.system.orEmpty()) { v -> update { it.copy(system = v.takeIf { t -> t.isNotBlank() }) } }
 
             Text("Зображення", style = MaterialTheme.typography.titleMedium)
-            ModelLink("Модель зображень", state.imageModel, "Оберіть модель зображень") { pickModel("photo") }
+            Choice(
+                "Генерація зображень",
+                "Глобально (${ImageRoutingMode.effective(null, null, mapOf(ImageRoutingMode.KEY to (global.imageRoutingMode ?: ""), dev.flak.ai.data.ModelSlot.IMAGE.key to global.legacyImageModel.orEmpty())).label})",
+                ImageRoutingMode.entries.map { it.name to it.label },
+                config.imageRoutingMode ?: if (config.imageModel != null) ImageRoutingMode.SEPARATE_GENERATOR.name else null,
+            ) { v -> vm.chooseImageRoutingMode(v?.let(ImageRoutingMode::valueOf)) }
+            if (state.imageRoutingMode == ImageRoutingMode.SEPARATE_GENERATOR)
+                ModelLink("Окремий генератор", state.imageModel, "Оберіть модель зображень") { pickModel("photo") }
             Choice("Точність генерації", "Глобально (${FidelityMode.of(global.fidelity).title})", FidelityMode.entries.map { it.name to it.title }, config.fidelity) { v -> update { it.copy(fidelity = v) } }
             if (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.AGENT)
                 Choice("Пам’ять", "Глобально (увімкнено)", listOf("true" to "Використовувати", "false" to "Не використовувати"), config.memory?.toString()) { v -> update { it.copy(memory = v?.toBooleanStrict()) } }

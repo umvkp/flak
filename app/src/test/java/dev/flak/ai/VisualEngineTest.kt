@@ -8,12 +8,19 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.normalized
 import dev.flak.ai.domain.visual.ImageReferentMissing
 import dev.flak.ai.domain.visual.ImageIntent
+import dev.flak.ai.domain.visual.RoutedIntent
+import dev.flak.ai.domain.visual.ShotRelation
+import dev.flak.ai.domain.visual.VisualEngine
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.domain.visual.RouterContext
 import dev.flak.ai.domain.visual.VisualContext
 import dev.flak.ai.domain.visual.VisualReferenceHistory
+import dev.flak.ai.domain.context.CharacterWorld
+import dev.flak.ai.domain.context.ConversationResolver
+import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -51,13 +58,19 @@ class VisualEngineTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var referenceHistory: VisualReferenceHistory
+    @Inject lateinit var assembler: ContextAssembler
+    @Inject lateinit var conversationResolver: ConversationResolver
+    @Inject lateinit var visualEngine: VisualEngine
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
     private val bodies = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile private var sceneBrief = JSONObject()
     @Volatile private var visualBrief = JSONObject()
-    @Volatile private var continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
+    @Volatile private var continuationDecision: JSONObject? = null
+    @Volatile private var worldDecision: JSONObject? = null
+    @Volatile private var characterReply = "Добре."
+    @Volatile private var runtimeClaim = false
     @Volatile private var failImages = false
 
     private fun png(): ByteArray {
@@ -71,7 +84,10 @@ class VisualEngineTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
-        continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
+        continuationDecision = null
+        worldDecision = null
+        characterReply = "Добре."
+        runtimeClaim = false
         failImages = false
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         TestServer.handler = { r ->
@@ -79,11 +95,16 @@ class VisualEngineTest {
             bodies += r.path!! to body
             when {
                 r.path!!.contains("/images") -> if (failImages) MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"provider rejected request\"}}") else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
-                body.contains("IMAGE_CONTINUATION_DECISION") -> plain(continuationDecision.toString())
+                body.contains("\"modalities\"") && body.contains("\"image\"") -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("images", JSONArray().put(JSONObject().put("image_url", JSONObject().put("url", "data:image/png;base64,$b64"))))))).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    val default = Fixtures.characterDecision(body)
+                    plain((worldDecision ?: if (body.contains("Successful active Character photo: true")) continuationDecision ?: default else default).toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> plain(JSONObject().put("unsupported_runtime_claim", runtimeClaim).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(sceneBrief.toString())
                 body.contains("VISUAL_BRIEF") -> plain(visualBrief.toString())
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
-                else -> TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")
+                else -> TestServer.sse(Fixtures.chunk(characterReply), Fixtures.finish(), "[DONE]")
             }
         }
         runBlocking {
@@ -102,8 +123,8 @@ class VisualEngineTest {
     private fun seed(c: Conversation, role: String, text: String) = runBlocking { dao.save(Message(conversationId = c.id, role = role, text = text, created = System.currentTimeMillis())); Thread.sleep(2) }
 
     /** Sends like the chat screen does and returns the assistant message of this turn. */
-    private fun send(c: Conversation, text: String, force: Boolean = false): Message = runBlocking {
-        dao.save(Message(conversationId = c.id, role = "user", text = text))
+    private fun send(c: Conversation, text: String, force: Boolean = false, attachments: List<String> = emptyList()): Message = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text, images = JSONArray(attachments).toString()))
         withTimeout(20_000) {
             engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(forceImage = force))!!.join()
             engine.background.first { it == 0 }
@@ -114,6 +135,96 @@ class VisualEngineTest {
     private fun meta(m: Message) = JSONObject(m.meta)
 
     private fun imageBodies() = bodies.filter { it.first.contains("/images") }.map { it.second }
+
+    @Test
+    fun primaryModelWithoutImageCapabilityFailsTruthfullyWhileTextContinues() = runBlocking {
+        prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.PRIMARY_MODEL.name)
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        val unavailable = send(chat, "Зроби портрет")
+        assertEquals("Failed", unavailable.status)
+        assertTrue(JSONObject(unavailable.meta).has("imageFailure"))
+        assertTrue(imageBodies().isEmpty())
+        assertEquals("Completed", send(chat, "Привіт").status)
+    }
+
+    @Test
+    fun disabledImageModeKeepsTextButNeverCallsAnImageProvider() = runBlocking {
+        prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.NONE.name)
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        assertEquals("Completed", send(chat, "Привіт").status)
+        val unavailable = send(chat, "Зроби портрет")
+        assertEquals("Failed", unavailable.status)
+        assertTrue(JSONObject(unavailable.meta).getJSONObject("imageFailure").getString("message").contains("вимкнено"))
+        assertTrue(imageBodies().isEmpty())
+    }
+
+    @Test
+    fun unsupportedCharacterRuntimeClaimAfterPhotoIsNeverShownOrCarriedForward() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        assertEquals("Completed", send(chat, "Зроби портрет").status)
+        continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
+        characterReply = "Фото зараз не проходить, скільки б я не пробувала."
+        runtimeClaim = true
+        val blocked = send(chat, "Гарний кадр")
+        assertEquals("Failed", blocked.status)
+        assertTrue(blocked.text.isBlank())
+        assertFalse(assembler.assemble(chat.id, ContextAssembler.Options(model = model.id)).turns.toString().contains("скільки б"))
+        characterReply = "Дякую."
+        runtimeClaim = false
+        val next = send(chat, "Що думаєш?")
+        assertEquals("Completed", next.status)
+        assertEquals("Дякую.", next.text)
+    }
+
+    @Test
+    fun primaryMultimodalCharacterImagesUseTheActualSelectedChatProviderModelAfterSwitch() = runBlocking {
+        fun raw(id: String) = JSONObject().put("id", id).put("_api", "chat")
+            .put("architecture", JSONObject().put("input_modalities", JSONArray(listOf("text", "image"))).put("output_modalities", JSONArray(listOf("text", "image"))))
+            .put("supported_parameters", JSONObject().put("input_references", JSONObject().put("type", "range").put("min", 0).put("max", 4)))
+        dao.saveModels(listOf(
+            ModelEntity(provider.id, "multimodal-a", "Multimodal A", raw("multimodal-a").toString(), true),
+            ModelEntity(provider.id, "multimodal-b", "Multimodal B", raw("multimodal-b").toString(), true),
+        ))
+        prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.PRIMARY_MODEL.name)
+        prefs.set("imageModel", "or|openai/gpt-image-2.5-flare") // inactive separate selection
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        model = dao.catalog(provider.id).first { it.id == "multimodal-a" }
+        val first = send(chat, "Зроби портрет")
+        assertEquals("${first.diagnostics} ${first.meta}", "Completed", first.status)
+        assertEquals(1, JSONArray(first.images).length())
+        assertEquals("multimodal-a", JSONObject(bodies.last { it.second.contains("\"modalities\"") }.second).getString("model"))
+        assertTrue(imageBodies().isEmpty())
+        dao.modelOverride(chat.id, "or|multimodal-b")
+        model = dao.catalog(provider.id).first { it.id == "multimodal-b" }
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("shot_relation", "ANOTHER_FRAME")
+        val second = send(chat, "Інший момент")
+        assertEquals("Completed", second.status)
+        assertEquals(1, JSONArray(second.images).length())
+        assertEquals("multimodal-b", JSONObject(bodies.last { it.second.contains("\"modalities\"") }.second).getString("model"))
+        assertTrue(imageBodies().isEmpty())
+    }
+
+    @Test
+    fun explicitUserWorldSupersedesStaleLocationAcrossTextImageAndModelSwitch() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        worldDecision = JSONObject().put("action", "TEXT_RESPONSE").put("world_update", JSONObject().put("subject", "USER").put("location", "outside apartment").put("source_quote", "Я біля дверей"))
+        send(chat, "Я біля дверей")
+        worldDecision = JSONObject().put("action", "TEXT_RESPONSE").put("world_update", JSONObject().put("subject", "USER").put("location", "inside apartment").put("source_quote", "Я в хаті вже"))
+        send(chat, "Я в хаті вже")
+        val world = CharacterWorld.parse(visual.state(chat.id)?.world)
+        assertEquals("inside apartment", world.userLocation)
+        assertFalse(world.toJson().contains("outside apartment"))
+        dao.modelOverride(chat.id, "or|anthropic/claude-opus-5.5")
+        val assembled = assembler.assemble(chat.id, ContextAssembler.Options(model = model.id, vision = false))
+        assertTrue(assembled.system.contains("inside apartment"))
+        assertFalse(assembled.system.contains("outside apartment"))
+        worldDecision = null
+        sceneBrief = JSONObject().put("location", "apartment").put("activity", "casual moment")
+        send(chat, "зроби фото")
+        val sceneRequest = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue(sceneRequest.contains("inside apartment"))
+        assertFalse(sceneRequest.contains("outside apartment"))
+    }
 
     @Test
     fun oneUserActionMakesOnlyOnePaidImageRequestEvenForSeveralVariants() {
@@ -128,7 +239,7 @@ class VisualEngineTest {
         prefs.set("promptAdaptation", "SAFE")
         val safe = send(inherited, "зроби фото дорослої жінки на кухні, сексуально", force = true)
         assertEquals("SAFE", meta(safe).getJSONObject("visual").getJSONObject("adaptation").getString("mode"))
-        assertTrue(imageBodies().last().contains("subtly sensual"))
+        assertTrue(imageBodies().last().contains("сексуально"))
 
         prefs.set("promptAdaptation", "OFF")
         val off = send(inherited, "зроби фото дорослої жінки на кухні, сексуально", force = true)
@@ -138,7 +249,7 @@ class VisualEngineTest {
         val character = chat(Conversation.character(characters.character("A")!!).copy(chatConfig = ChatConfig(adaptation = "ENHANCED").toJson()))
         val enhanced = send(character, "зроби сексуальне селфі дорослої жінки на кухні", force = true)
         assertEquals("ENHANCED", meta(enhanced).getJSONObject("visual").getJSONObject("adaptation").getString("mode"))
-        assertTrue(imageBodies().last().contains("Keep the requested subject, identity, scene, pose"))
+        assertTrue(imageBodies().last().contains("сексуальне"))
         assertEquals("ENHANCED", dao.conversation(character.id)!!.config.adaptation)
     }
 
@@ -149,12 +260,25 @@ class VisualEngineTest {
         val image = GeneratedImage(path = file.absolutePath, prompt = label, model = model.id, metadata = "{}", created = index.toLong())
         dao.save(image)
         val ask = Message(conversationId = c.id, role = "user", text = label, created = index.toLong() * 10)
-        val answer = Message(conversationId = c.id, role = "assistant", images = JSONArray().put("image/png|${file.absolutePath}").toString(), status = status, created = index.toLong() * 10 + 1)
+        val answer = Message(conversationId = c.id, role = "assistant", images = JSONArray().put("image/png|${file.absolutePath}").toString(), status = status, created = index.toLong() * 10 + 1,
+            meta = JSONObject().put("visual", JSONObject().put("characterId", c.characterId ?: "")).toString())
         dao.save(ask); dao.save(answer)
         visual.save(VisualSnapshot(conversationId = c.id, messageId = answer.id, requestMessageId = ask.id, intent = "GENERATE_IMAGE", characterId = c.characterId,
             subject = label, context = JSONObject().put("subject", label).toString(), images = JSONArray().put(image.id).toString(), created = index.toLong()))
         "image/png|${file.absolutePath}"
     }
+
+    @Test
+    fun staleActiveSnapshotBeforeContextResetCannotReenterVisualHistory() { runBlocking {
+        val c = chat(Conversation())
+        val image = historyImage(c, "old garden", 1)
+        val delivered = dao.latestDeliveredImage(c.id)!!
+        val snapshot = visual.snapshotFor(delivered.id)!!
+        visual.save(dev.flak.ai.data.VisualState(conversationId = c.id, activeImage = image, activeSnapshotId = snapshot.id))
+        dao.save(Message(conversationId = c.id, role = Message.CONTEXT_RESET, text = "Контекст очищено"))
+        assertNull(referenceHistory.resolve(c, "").primary)
+        assertThrows(ImageReferentMissing::class.java) { runBlocking { referenceHistory.resolve(c, "останнє фото") } }
+    } }
 
     @Test
     fun successfulImageHistorySupportsOlderSemanticAndMultipleSourcesWithoutScopeLeakage() { runBlocking {
@@ -173,6 +297,10 @@ class VisualEngineTest {
         assertEquals(images[0], selected("the kitchen photo").primary?.image)
         assertEquals(images[1], selected("selfie from bed").primary?.image)
         assertEquals(images[4], selected("останнє селфі").primary?.image)
+        assertEquals(images[4], selected("це саме фото, зміни тільки ракурс").primary?.image)
+        assertEquals("DEICTIC_DELIVERED", selected("це саме фото, зміни тільки ракурс").source)
+        assertEquals(images[4], selected("this same photo, change only the angle").primary?.image)
+        assertEquals("DEICTIC_DELIVERED", selected("this same photo, change only the angle").source)
         assertEquals(images[2], selected("візьми фото 3 як базу, фон з фото 5").primary?.image)
         assertEquals(images[4], selected("візьми фото 3 як базу, фон з фото 5").sources.single().candidate.image)
         assertEquals(5, selected("останнє фото").history.size)
@@ -190,6 +318,90 @@ class VisualEngineTest {
         assertThrows(ImageReferentMissing::class.java) { runBlocking { referenceHistory.resolve(charA, "the kitchen photo", characterOnly = true) } }
         assertThrows(ImageReferentMissing::class.java) { runBlocking { referenceHistory.resolve(charB, "фото 2", characterOnly = true) } }
     } }
+
+    @Test
+    fun attachedPhotoBeingEditedIsThePrimaryBaseEvenWithEarlierDeliveredHistory() {
+        val c = chat(Conversation())
+        historyImage(c, "older delivered room", 1)
+        val attached = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "attached-base.png").apply { writeBytes(png()) }
+        val result = send(c, "зміни тільки фон цього фото на синій", attachments = listOf("image/png|${attached.absolutePath}"))
+        assertEquals(meta(result).optJSONObject("imageFailure")?.toString().orEmpty(), "Completed", result.status)
+        val snapshot = runBlocking { visual.snapshotFor(result.id)!! }
+        assertEquals("PRIMARY_BASE", JSONArray(snapshot.references).getString(0))
+        val trace = meta(result).getJSONObject("visual").getJSONObject("trace")
+        assertEquals("USER_ATTACHMENT", trace.getString("referentResolutionSource"))
+        assertEquals(1, trace.getInt("providerReferenceCount"))
+        assertEquals(1, imageBodies().size)
+    }
+
+    @Test
+    fun localReferentAndTransportFailuresHaveSpecificKinds() {
+        val ambiguity = assertThrows(ImageReferentMissing::class.java) {
+            dev.flak.ai.domain.visual.ImageReferentResolver.select("the kitchen photo", null, emptyList(), listOf(
+                dev.flak.ai.domain.visual.VisualCandidate("image/png|/one", "one", "", "kitchen photo"),
+                dev.flak.ai.domain.visual.VisualCandidate("image/png|/two", "two", "", "kitchen photo"),
+            ))
+        }
+        assertEquals(listOf("one", "two"), ambiguity.candidateIds)
+        assertEquals(dev.flak.ai.domain.ErrorKind.AmbiguousReferent,
+            ambiguity.normalized().kind)
+        assertEquals(dev.flak.ai.domain.ErrorKind.ReferentNotFound,
+            ImageReferentMissing("missing").normalized().kind)
+        assertEquals(dev.flak.ai.domain.ErrorKind.ReferenceTransportFailed,
+            dev.flak.ai.domain.visual.ReferenceTransportFailed("missing file").normalized().kind)
+        val internal = IllegalStateException("database invariant failed").normalized()
+        assertEquals(dev.flak.ai.domain.ErrorKind.InternalError, internal.kind)
+        assertEquals(dev.flak.ai.domain.FailureCategory.INTERNAL_ERROR,
+            dev.flak.ai.domain.FailurePresenter.category(internal))
+    }
+
+    @Test
+    fun deliveredCharacterLineageSurvivesProviderAndModelChangesFailureAndRestart() = runBlocking {
+        val c = chat(Conversation.character(characters.character("A")!!))
+        val first = historyImage(c, "selfie at home", 1)
+        val firstSnapshot = visual.allSnapshots(c.id).single()
+        visual.save(firstSnapshot.copy(provider = "provider-A", model = "image-A"))
+        visual.save(VisualState(conversationId = c.id, characterId = "A", activeImage = first, activeSnapshotId = firstSnapshot.id))
+        // A model picker changes this conversation's config; it does not own delivered artifacts.
+        dao.save(c.copy(modelOverride = "provider-B|text-B"))
+        assertEquals(first, referenceHistory.resolve(c, "останнє фото", characterOnly = true).primary?.image)
+        dao.save(c.copy(chatConfig = ChatConfig(imageModel = "provider-B|image-B").toJson()))
+        assertEquals(first, referenceHistory.resolve(c, "останнє фото", characterOnly = true).primary?.image)
+        historyImage(c, "provider-B rejected", 2, "Failed")
+        assertEquals(first, referenceHistory.resolve(c, "останнє фото", characterOnly = true).primary?.image)
+        val second = historyImage(c, "new angle", 3)
+        visual.allSnapshots(c.id).last().let { visual.save(it.copy(provider = "provider-B", model = "image-B")) }
+        assertEquals(second, referenceHistory.resolve(c, "останнє фото", characterOnly = true).primary?.image)
+        assertEquals(first, referenceHistory.resolve(c, "перше фото", characterOnly = true).primary?.image)
+        // Re-reading the persisted rows after a simulated process boundary reconstructs lineage.
+        assertEquals(second, VisualReferenceHistory(dao, visual).resolve(c, "останнє фото", characterOnly = true).primary?.image)
+        repeat(45) { i -> dao.save(Message(conversationId = c.id, role = "user", text = "text turn $i")) }
+        assertTrue(visualEngine.routerContext(conversationResolver.resolve(c.id), null, false).hasActiveImage)
+        // Legacy delivery can lack a snapshot: the completed artifact row still owns the photo.
+        val lastSnapshot = visual.allSnapshots(c.id).last()
+        visual.deleteSnapshotsFor(lastSnapshot.messageId)
+        assertEquals(second, VisualReferenceHistory(dao, visual).resolve(c, "останнє фото", characterOnly = true).primary?.image)
+    }
+
+    @Test
+    fun compiledCharacterPromptStaysExecutionMetadataAndNeverBecomesConversationSpeech() = runBlocking {
+        val c = chat(Conversation.character(characters.character("A")!!))
+        sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "cafe")
+        val answer = send(c, "Зроби селфі в кафе")
+        val snapshot = visual.snapshotFor(answer.id)!!
+        assertTrue(snapshot.prompt.contains("Capture: SELFIE"))
+        val turns = dao.history(c.id)
+        assertEquals(listOf("Зроби селфі в кафе"), turns.filter { it.role == "user" }.map { it.text })
+        assertFalse(turns.any { it.text.contains("Capture: SELFIE") || it.text.contains("Latest user request:") })
+        val inspection = dev.flak.ai.ui.chat.PromptInspection.from(JSONObject(answer.meta).optJSONObject("visual"), null)!!
+        assertTrue(inspection.final.contains("Capture: SELFIE"))
+        assertEquals("Зроби селфі в кафе", inspection.original)
+        assertEquals(turns, dao.history(c.id)) // Inspect/copy consume metadata; neither inserts a turn.
+        val assembled = assembler.assemble(c.id, ContextAssembler.Options())
+        assertFalse(assembled.turns.any { it.text.contains("Capture: SELFIE") })
+        val visionText = assembler.assemble(c.id, ContextAssembler.Options(vision = true))
+        assertTrue("canonical identity refs are image-execution inputs, not a new user attachment", visionText.turns.last().images.isEmpty())
+    }
 
     @Test
     fun lookupReturnsOnlyTheSelectedSuccessfulArtifactWithoutCallingImageProvider() = runBlocking {
@@ -396,7 +608,7 @@ class VisualEngineTest {
             assertEquals("Completed", answer.status)
             assertEquals("CHARACTER_PHOTO", meta(answer).getJSONObject("route").getString("intent"))
         }
-        assertTrue("the non-keyword paraphrase must use the semantic decision", bodies.any { it.second.contains("IMAGE_CONTINUATION_DECISION") && it.second.contains("Повтори зйомку") })
+        assertTrue("the non-keyword paraphrase must use the semantic decision", bodies.any { it.second.contains("CHARACTER_TURN_DECISION") && it.second.contains("Повтори зйомку") })
     }
 
     @Test
@@ -425,7 +637,7 @@ class VisualEngineTest {
             assertEquals("Completed", answer.status)
             assertEquals("", answer.text)
             assertEquals("CHARACTER_PHOTO", meta(answer).getJSONObject("route").getString("intent"))
-            assertTrue("semantic decision inspected $delta", bodies.any { it.second.contains("IMAGE_CONTINUATION_DECISION") && it.second.contains(delta) })
+            assertTrue("semantic decision inspected $delta", bodies.any { it.second.contains("CHARACTER_TURN_DECISION") && it.second.contains(delta) })
             val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
             assertEquals("new shot uses canonical identity, not previous pixels", "[\"ra\"]", JSONArray(snapshot.references).toString())
         }
@@ -459,6 +671,111 @@ class VisualEngineTest {
     }
 
     @Test
+    fun imageReferentDoesNotImplyAnImageAction() {
+        val chat = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        assertEquals("Completed", send(chat, "Зроби фото").status)
+        val generated = imageBodies().size
+        continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
+        for (comment in listOf("Я обожнюю це фото", "Мені не подобається цей кадр", "Що тобі подобається в ньому?")) {
+            val answer = send(chat, comment)
+            assertEquals("Completed", answer.status)
+            assertEquals("Добре.", answer.text)
+            assertEquals("a referent is not an executable action", generated, imageBodies().size)
+            assertFalse(answer.text.contains("Не знайшла зображення"))
+        }
+        continuationDecision = JSONObject().put("action", "IMAGE_LOOKUP")
+        val lookup = send(chat, "Покажи це фото ще раз")
+        assertEquals("Completed", lookup.status)
+        assertTrue(JSONArray(lookup.images).length() > 0)
+        assertEquals(generated, imageBodies().size)
+        continuationDecision = JSONObject().put("action", "EDIT_EXISTING")
+        assertEquals("Completed", send(chat, "Зміни фон на цьому фото").status)
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true)
+        assertEquals("Completed", send(chat, "Нове фото").status)
+        assertEquals(generated + 2, imageBodies().size)
+    }
+
+    @Test
+    fun wardrobeChangeAndAnotherFrameDoNotPreserveTheOldOutfitOrSeed() {
+        val chat = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "apartment").put("clothing", "green sweater")
+            .put("posture", "sitting by the window")
+        val first = send(chat, "Зроби фото вдома")
+        assertEquals("Completed", first.status)
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        sceneBrief = JSONObject().put("wardrobe_relation", "CHANGE").put("clothing", "blue linen wrap dress")
+            .put("shot_relation", "ANOTHER_FRAME")
+        val changed = send(chat, "Інший одяг, легша атмосфера")
+        val changedSnapshot = runBlocking { visual.snapshotFor(changed.id)!! }
+        assertEquals("Completed", changed.status)
+        assertTrue(changedSnapshot.prompt.contains("Clothing: blue linen wrap dress"))
+        assertFalse(changedSnapshot.prompt.contains("Clothing: green sweater"))
+        assertTrue(changedSnapshot.prompt.contains("outfit must visibly differ"))
+        assertEquals("[\"ra\"]", JSONArray(changedSnapshot.references).toString())
+        assertEquals("CHANGE", meta(changed).getJSONObject("visual").getString("wardrobeRelation"))
+
+        sceneBrief = JSONObject().put("wardrobe_relation", "FLEXIBLE").put("shot_relation", "ANOTHER_FRAME")
+        val another = send(chat, "Інший кадр")
+        val anotherPrompt = runBlocking { visual.snapshotFor(another.id)!! }.prompt
+        assertFalse(anotherPrompt.contains("Clothing: blue linen wrap dress"))
+        assertTrue(anotherPrompt.contains("Wardrobe may vary naturally"))
+        assertFalse("fixed character seed must not repeat another frame", anotherPrompt.contains("Seed:"))
+    }
+
+    @Test
+    fun cancelledImageCommitIsRemovedFromLineageAndDisk() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        val first = send(chat, "Зроби фото")
+        assertEquals("Completed", first.status)
+        val previous = visual.state(chat.id)!!
+        val scope = conversationResolver.resolve(chat.id)
+        val checkpoint = visualEngine.checkpoint(scope)
+        val user = Message(conversationId = chat.id, role = "user", text = "Інший кадр")
+        dao.save(user)
+        val answer = Message(conversationId = chat.id, role = "assistant", status = "ToolCall")
+        dao.save(answer)
+        val generated = visualEngine.execute(
+            scope,
+            RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "test", sceneContinuation = true, shotRelation = ShotRelation.ANOTHER_FRAME),
+            user,
+            answer.id,
+            provider to model,
+        )
+        assertTrue(generated.images.isNotEmpty())
+        assertNotNull(visual.snapshotFor(answer.id))
+        assertTrue(dao.imagesForTurn(answer.id).isNotEmpty())
+        visualEngine.discardCancelledTurn(scope, answer.id, checkpoint)
+        dao.save(answer.copy(status = "Cancelled", images = "[]"))
+        assertNull(visual.snapshotFor(answer.id))
+        assertTrue(dao.imagesForTurn(answer.id).isEmpty())
+        assertFalse(File(generated.images.single().substringAfter('|')).exists())
+        assertEquals(previous.activeSnapshotId, visual.state(chat.id)?.activeSnapshotId)
+    }
+
+    @Test
+    fun samePoseDifferentClothesAndSameClothesDifferentPoseStayIndependent() {
+        val chat = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "studio apartment").put("clothing", "cotton shirt")
+            .put("posture", "sitting on a chair")
+        send(chat, "Зроби фото")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "SAME_SHOT")
+        sceneBrief = JSONObject().put("shot_relation", "SAME_SHOT").put("wardrobe_relation", "CHANGE").put("clothing", "red summer dress")
+        val changedClothes = send(chat, "Та сама поза, інший одяг")
+        val changedPrompt = runBlocking { visual.snapshotFor(changedClothes.id)!! }.prompt
+        assertTrue(changedPrompt.contains("Posture: sitting on a chair"))
+        assertTrue(changedPrompt.contains("Clothing: red summer dress"))
+        assertFalse(changedPrompt.contains("Clothing: cotton shirt"))
+
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        sceneBrief = JSONObject().put("shot_relation", "ANOTHER_FRAME").put("wardrobe_relation", "KEEP")
+            .put("posture", "standing at the door")
+        val changedPose = send(chat, "Той самий одяг, але інша поза")
+        val posePrompt = runBlocking { visual.snapshotFor(changedPose.id)!! }.prompt
+        assertTrue(posePrompt.contains("Clothing: red summer dress"))
+        assertTrue(posePrompt.contains("Posture: standing at the door"))
+    }
+
+    @Test
     fun semanticNewFrameEditAndLookupRemainDistinctProductionActions() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         sceneBrief = JSONObject().put("location", "cafe").put("activity", "drinking tea")
@@ -474,6 +791,7 @@ class VisualEngineTest {
         assertTrue(JSONArray(runBlocking { visual.snapshotFor(edit.id)!! }.references).toString().contains("previous"))
 
         val beforeLookup = imageBodies().size
+        continuationDecision = JSONObject().put("action", "IMAGE_LOOKUP")
         val lookup = send(a, "покажи попереднє фото")
         assertEquals(beforeLookup, imageBodies().size)
         assertEquals("Completed", lookup.status)
@@ -497,6 +815,7 @@ class VisualEngineTest {
     fun activeCharacterPhotoDoesNotTurnQuestionsIntoImageActions() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         send(a, "зроби селфі")
+        continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
         val before = imageBodies().size
         assertEquals("Добре.", send(a, "покажи як це працює").text)
         assertEquals("Добре.", send(a, "скинеш селфі?").text)
@@ -518,7 +837,8 @@ class VisualEngineTest {
         assertTrue(snapshot.prompt.contains("Subject: Ann"))
         assertTrue(snapshot.prompt.contains("Capture: SELFIE"))
         assertTrue(snapshot.prompt.contains("Place: cafe"))
-        assertTrue(snapshot.prompt.contains("green sweater"))
+        assertFalse("another frame must not hard-lock the old outfit", snapshot.prompt.contains("Clothing: green sweater"))
+        assertTrue(snapshot.prompt.contains("Wardrobe may vary naturally"))
         assertTrue(snapshot.prompt.contains("Another natural moment"))
         assertFalse(snapshot.prompt.contains("Posture: standing beside the window"))
         assertFalse(snapshot.prompt.contains("Expression: smiling at the lens"))
@@ -543,6 +863,7 @@ class VisualEngineTest {
 
         // A fresh location request must not pull the old scene back through the photo pixels.
         sceneBrief = JSONObject().put("location", "kitchen").put("activity", "making breakfast")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", false)
         val kitchen = send(a, "зроби нове фото на кухні")
         val kitchenSnapshot = runBlocking { visual.snapshotFor(kitchen.id)!! }
         assertTrue(kitchenSnapshot.prompt, kitchenSnapshot.prompt.contains("Place: kitchen") || kitchenSnapshot.prompt.contains("кухні"))
@@ -580,6 +901,7 @@ class VisualEngineTest {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         send(a, "зроби фото")
         runBlocking { prefs.set("imageModel", "") }
+        runBlocking { prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.SEPARATE_GENERATOR.name) }
         continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
         val before = imageBodies().size
         val answer = send(a, "Іще зроби")
@@ -660,11 +982,25 @@ class VisualEngineTest {
         assertEquals("GENERATE_IMAGE", snapshot.intent)
         assertNull(snapshot.characterId)
         assertFalse(imageBodies().single().contains("Subject: Ann"))
+        assertNull("a generic artifact is not Ann's photo", runBlocking { referenceHistory.resolve(a, "", characterOnly = true).primary })
+    }
+
+    @Test
+    fun semanticEnvironmentRequestInsideCharacterChatExecutesGenericImage() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        worldDecision = JSONObject().put("action", "GENERATE_GENERIC")
+        val answer = send(a, "Згенеруй фото міста")
+        assertEquals("Completed", answer.status)
+        assertEquals("GENERATE_IMAGE", meta(answer).getJSONObject("route").getString("intent"))
+        assertNull(runBlocking { visual.snapshotFor(answer.id)!! }.characterId)
+        assertFalse(imageBodies().single().contains("Subject: Ann"))
+        assertNull(runBlocking { referenceHistory.resolve(a, "", characterOnly = true).primary })
     }
 
     @Test
     fun missingImageModelIsReportedNotFaked() {
         runBlocking { prefs.set("imageModel", "") }
+        runBlocking { prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.SEPARATE_GENERATOR.name) }
         val c = chat(Conversation())
         val answer = send(c, "намалюй кота астронавта")
         assertEquals("[]", answer.images)

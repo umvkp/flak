@@ -107,6 +107,27 @@ class CleanupTest {
     }
 
     @Test
+    fun countsAndBulkDeletionStayOwnerScopedWithMultipleRows() = runBlocking {
+        assertEquals(1, cleanup.counts().agents)
+        assertEquals(1, cleanup.counts().characters)
+        dao.save(Agent(id = "g2", name = "Second agent", instruction = ""))
+        characters.save(Character(id = "c2", name = "Second character"))
+        assertEquals(2, cleanup.counts().agents)
+        assertEquals(2, cleanup.counts().characters)
+        assertEquals(2, cleanup.deleteAllCharacters(deleteChats = false))
+        assertEquals(2, cleanup.counts().agents)
+        assertEquals(0, cleanup.counts().characters)
+        assertNotNull(dao.agent("g"))
+        assertNotNull(dao.agent("g2"))
+        assertEquals("MAIN", dao.conversation("cc")?.type)
+        assertEquals(2, cleanup.deleteAllAgents(deleteChats = false))
+        assertEquals(0, cleanup.counts().agents)
+        assertEquals("MAIN", dao.conversation("ac")?.type)
+        assertNotNull(dao.project("p"))
+        assertEquals("knowledge", dao.projectDocuments("p").single().text)
+    }
+
+    @Test
     fun deleteAllProjectsDetachesMembers() = runBlocking {
         assertEquals(1, cleanup.deleteAllProjects())
         assertNull(dao.project("p"))

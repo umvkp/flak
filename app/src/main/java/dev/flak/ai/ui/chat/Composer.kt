@@ -40,6 +40,8 @@ import coil.compose.AsyncImage
 import dev.flak.ai.ui.components.ChatTextKeyboardOptions
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.components.ToolGlyph
+import dev.flak.ai.ui.components.ToolGlyphIcon
 import java.io.File
 
 data class ComposerActions(
@@ -248,10 +250,10 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
     ModalBottomSheet(dismiss) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
-                    Triple(Icons.Outlined.PhotoCamera, "Камера", actions.onAttachCamera),
-                    Triple(Icons.Outlined.PhotoLibrary, "Галерея", actions.onAttachGallery),
-                    Triple(Icons.Outlined.AttachFile, "Файли", actions.onAttachFile),
-                    Triple(Icons.Outlined.ContentPaste, "Буфер", actions.onPaste),
+                    Triple(ToolGlyph.CAMERA, "Камера", actions.onAttachCamera),
+                    Triple(ToolGlyph.GALLERY, "Галерея", actions.onAttachGallery),
+                    Triple(ToolGlyph.FILES, "Файли", actions.onAttachFile),
+                    Triple(ToolGlyph.CLIPBOARD, "Буфер", actions.onPaste),
                 )
                 .forEach { (icon, label, action) ->
                     Surface(
@@ -264,7 +266,7 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
                         modifier = Modifier.weight(1f).height(92.dp),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { ToolGlyphIcon(icon) }
                             Spacer(Modifier.height(8.dp))
                             Text(label, style = MaterialTheme.typography.labelLarge)
                         }
@@ -294,7 +296,7 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
             ListItem(
                 headlineContent = { Text("Deep Research") },
                 supportingContent = { Text("План → пошук → джерела → звіт з цитатами" + (state.researchModel?.let { " · ${it.info.name}" } ?: "")) },
-                leadingContent = { Icon(Icons.Outlined.TravelExplore, null) },
+                leadingContent = { ToolGlyphIcon(ToolGlyph.RESEARCH) },
                 trailingContent = { RadioButton(state.mode == ComposerMode.RESEARCH, null) },
                 modifier = Modifier.clickable {
                     actions.onMode(if (state.mode == ComposerMode.RESEARCH) ComposerMode.CHAT else ComposerMode.RESEARCH)
@@ -303,22 +305,25 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
             )
             ListItem(
                 headlineContent = { Text("Створити зображення") },
-                supportingContent = { Text(state.imageModel?.info?.name ?: "Модель зображень не вибрано") },
-                leadingContent = { Icon(Icons.Outlined.Image, null) },
+                supportingContent = { Text(when (state.imageRoutingMode) {
+                    dev.flak.ai.data.ImageRoutingMode.PRIMARY_MODEL -> if (state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE) state.imageModel?.info?.name?.let { "Основна модель · $it" } ?: "Оберіть основну модель" else "Основна модель не підтримує генерацію зображень"
+                    dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR -> state.imageModel?.info?.name ?: "Окремий генератор не вибрано"
+                    dev.flak.ai.data.ImageRoutingMode.NONE -> "Генерацію вимкнено"
+                }) },
+                leadingContent = { ToolGlyphIcon(ToolGlyph.IMAGE) },
                 // "photo" is the same chat-scoped image-model slot ChatSettingsSheet's own "Модель
                 // зображень" row uses — a first-class way to change the image generator right from
                 // here, not only from that other sheet, without resetting the mode toggle or this
                 // conversation's own referents/state.
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (state.imageModel != null)
+                        if (state.imageRoutingMode == dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR)
                             IconButton({ actions.onPickModel("photo"); dismiss() }) { Icon(Icons.Outlined.Edit, "Змінити модель зображень") }
                         RadioButton(state.mode == ComposerMode.IMAGE, null)
                     }
                 },
                 modifier = Modifier.clickable {
-                    if (state.imageModel == null) actions.onPickModel("photo")
-                    else actions.onMode(if (state.mode == ComposerMode.IMAGE) ComposerMode.CHAT else ComposerMode.IMAGE)
+                    actions.onMode(if (state.mode == ComposerMode.IMAGE) ComposerMode.CHAT else ComposerMode.IMAGE)
                     dismiss()
                 },
             )
@@ -331,7 +336,7 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
                         else "Недоступно для цієї моделі: потрібен OpenRouter, Anthropic, вбудований пошук моделі або tool calling + ключ пошуку"
                     )
                 },
-                leadingContent = { Icon(Icons.Outlined.Language, null) },
+                leadingContent = { ToolGlyphIcon(ToolGlyph.WEB) },
                 trailingContent = { Switch(state.web, { actions.onToggleWeb() }, enabled = state.canWeb) },
                 modifier = Modifier.clickable(enabled = state.canWeb) { actions.onToggleWeb() },
             )
@@ -340,7 +345,7 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
                 ListItem(
                     headlineContent = { Text("Міркування") },
                     supportingContent = { Text("Модель думає перед відповіддю. Зміст міркувань не показується.") },
-                    leadingContent = { Icon(Icons.Outlined.Psychology, null) },
+                    leadingContent = { ToolGlyphIcon(ToolGlyph.REASONING) },
                 )
                 Row(Modifier.padding(horizontal = 24.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val options = buildList {
@@ -357,7 +362,7 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
             ListItem(
                 headlineContent = { Text("Модель") },
                 supportingContent = { Text(state.model?.info?.name ?: "Не вибрано") },
-                leadingContent = { Icon(Icons.Outlined.SmartToy, null) },
+                leadingContent = { ToolGlyphIcon(ToolGlyph.MODEL) },
                 modifier = Modifier.clickable {
                     dismiss()
                     actions.onPickModel("text")

@@ -79,14 +79,14 @@ class PromptFidelityTest {
     }
 
     @Test
-    fun safeClarifiesStyleWordsAndKeepsEveryExplicitAttribute() {
+    fun safePreservesAdultStyleAndEveryExplicitAttribute() {
         val p = "доросла жінка у білій майці на кухні вдень, сексуально"
         val a = PromptAdapter.adapt(p, AdaptationMode.SAFE, Signals.of(p))
-        assertTrue(a.changed)
-        assertTrue(a.adapted.contains("confident, subtly sensual, tasteful non-explicit styling"))
+        assertFalse(a.changed)
+        assertTrue(a.adapted.contains("сексуально"))
         for (kept in listOf("доросла жінка", "білій майці", "на кухні", "вдень")) assertTrue("kept: $kept", a.adapted.contains(kept))
         assertFalse(a.adapted.contains("sweater"))
-        assertEquals(listOf("ambiguous style term normalized"), a.reasons)
+        assertTrue(a.reasons.isEmpty())
     }
 
     @Test
@@ -100,6 +100,20 @@ class PromptFidelityTest {
     }
 
     @Test
+    fun safeAndEnhancedNeverDowngradeAdultVisualIntent() {
+        val requests = listOf(
+            "доросла жінка, гаряче фото, акцент на фігурі",
+            "adult woman, seductive pose, close framing",
+            "доросла жінка, відвертий образ без доданого одягу",
+            "adult woman, erotic atmosphere, RAW phone photo",
+        )
+        for (request in requests) for (mode in listOf(AdaptationMode.SAFE, AdaptationMode.ENHANCED)) {
+            val adapted = PromptAdapter.adapt(request, mode, Signals.of(request))
+            assertEquals("$mode must preserve the requested content", request, adapted.adapted)
+        }
+    }
+
+    @Test
     fun signalsAreConservative() {
         assertTrue(Signals.of("школяр у формі").minorPossible)
         assertTrue(Signals.of("їй 15 років").minorPossible)
@@ -110,13 +124,11 @@ class PromptFidelityTest {
     }
 
     @Test
-    fun enhancedChangesOnlyAmbiguousWordingAndPreservesTheLockedAttributes() {
+    fun enhancedPreservesAdultWordingWithoutAnActualProviderRejection() {
         val lock = AttributeLock.build(ExplicitAttributes.extract("у білій майці на кухні вдень"), null, emptyList(), StoredScene(clothing = "sweater"), "", strict = true)
         val a = PromptAdapter.adapt("Adult woman at home, sexy candid photo", AdaptationMode.ENHANCED, adult, lock)
-        assertTrue(a.adapted.contains("Preserve exactly: white sleeveless tank top, bare arms; home kitchen; natural daylight."))
-        assertTrue(a.adapted.contains("Avoid: sweater"))
-        assertTrue(a.adapted.contains("long sleeves"))
-        assertTrue(a.adapted.contains("Keep the requested subject, identity, scene, pose"))
+        assertEquals("Adult woman at home, sexy candid photo", a.adapted)
+        assertFalse(a.adapted.contains("tasteful"))
         assertEquals("Adult woman at home, candid photo", PromptAdapter.adapt("Adult woman at home, candid photo", AdaptationMode.ENHANCED, adult, lock).adapted)
     }
 

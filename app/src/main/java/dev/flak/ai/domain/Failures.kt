@@ -22,6 +22,12 @@ enum class FailureCategory {
     UNSUPPORTED_PARAMETER,
     /** The character's reference photo cannot be sent to this image model. */
     REFERENCE_NOT_SUPPORTED,
+    REFERENCE_TRANSPORT_FAILED,
+    REFERENT_NOT_FOUND,
+    AMBIGUOUS_REFERENT,
+    IMAGE_DECODE_FAILED,
+    IMAGE_SERIALIZATION_FAILED,
+    INTERNAL_ERROR,
     /** No provider route of the gateway can serve this request. */
     NO_COMPATIBLE_PROVIDER,
     CONTEXT_TOO_LONG,
@@ -129,8 +135,16 @@ object FailurePresenter {
         val raw = (e.raw + " " + e.message)
         return when {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
+            raw.contains("Генерацію зображень вимкнено") || raw.contains("не має підтвердженої можливості генерації") || raw.contains("не підтримує редагування зображень") -> FailureCategory.UNSUPPORTED
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
+            e.kind == ErrorKind.ReferenceTransportFailed -> FailureCategory.REFERENCE_TRANSPORT_FAILED
+            e.kind == ErrorKind.ReferenceUnsupported -> FailureCategory.REFERENCE_NOT_SUPPORTED
+            e.kind == ErrorKind.ReferentNotFound -> FailureCategory.REFERENT_NOT_FOUND
+            e.kind == ErrorKind.AmbiguousReferent -> FailureCategory.AMBIGUOUS_REFERENT
+            e.kind == ErrorKind.ImageDecodeFailed -> FailureCategory.IMAGE_DECODE_FAILED
+            e.kind == ErrorKind.ImageSerializationFailed -> FailureCategory.IMAGE_SERIALIZATION_FAILED
+            e.kind == ErrorKind.InternalError -> FailureCategory.INTERNAL_ERROR
             dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } -> FailureCategory.REFERENCE_NOT_SUPPORTED
             // Checked before the EmptyResponse kind below: a turn that ended with no text/image/tool
             // call (device evidence: Gemini finishReason=content_filter: PROHIBITED_CONTENT) is always
@@ -192,6 +206,12 @@ object FailurePresenter {
                         else -> "Ця модель не підтримує референс-фото персонажа" to "Оберіть сумісну модель."
                     }
                 FailureCategory.NO_COMPATIBLE_PROVIDER -> "Немає сумісного провайдера для цієї моделі" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+                FailureCategory.REFERENCE_TRANSPORT_FAILED -> "Референс не передано" to e.message.take(200)
+                FailureCategory.REFERENT_NOT_FOUND -> "Зображення не знайдено" to e.message.take(200)
+                FailureCategory.AMBIGUOUS_REFERENT -> "Уточніть зображення" to e.message.take(200)
+                FailureCategory.IMAGE_DECODE_FAILED -> "Отримане зображення пошкоджене" to e.message.take(200)
+                FailureCategory.IMAGE_SERIALIZATION_FAILED -> "Не вдалося зберегти зображення" to e.message.take(200)
+                FailureCategory.INTERNAL_ERROR -> "Внутрішня помилка FlaK" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
                 FailureCategory.CONTEXT_TOO_LONG -> "Контекст завеликий для моделі" to "Скоротіть розмову або оберіть модель із більшим контекстом."
                 FailureCategory.SERVER -> "Помилка сервера $provider" to "Провайдер повернув помилку${e.status?.let { " $it" } ?: ""}. Спробуйте пізніше."
                 FailureCategory.INVALID_REQUEST -> "$who відхилив запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
@@ -210,6 +230,11 @@ object FailurePresenter {
                 FailureCategory.CONTENT_BLOCKED -> "Provider content policy"
                 FailureCategory.UNSUPPORTED_PARAMETER -> "Unsupported parameter"
                 FailureCategory.REFERENCE_NOT_SUPPORTED -> "Reference image not supported"
+                FailureCategory.REFERENCE_TRANSPORT_FAILED -> "Reference transport failed"
+                FailureCategory.REFERENT_NOT_FOUND -> "Image referent not found"
+                FailureCategory.AMBIGUOUS_REFERENT -> "Ambiguous image referent"
+                FailureCategory.IMAGE_DECODE_FAILED -> "Image decode failed"
+                FailureCategory.IMAGE_SERIALIZATION_FAILED -> "Image serialization failed"
                 FailureCategory.NO_COMPATIBLE_PROVIDER -> "No compatible provider"
                 FailureCategory.EMPTY_RESPONSE -> "Empty response"
                 else -> e.kind.name

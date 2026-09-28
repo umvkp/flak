@@ -57,6 +57,7 @@ class ContextIsolationTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         TestServer.handler = { r ->
             if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404)
         }
@@ -80,7 +81,10 @@ class ContextIsolationTest {
         dao.save(Message(conversationId = c.id, role = "user", text = text))
         val before = TestServer.requests.size
         withTimeout(10_000) { engine.generate(c, provider, model, ChatSettings())!!.join() }
-        val request = TestServer.requests.drop(before).single { it.path!!.endsWith("/chat/completions") }
+        val request = TestServer.requests.drop(before).last {
+            it.path!!.endsWith("/chat/completions") && !it.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION") &&
+                !it.body.clone().readUtf8().contains("RUNTIME_TRUTH_CHECK")
+        }
         request.body.readUtf8()
     }
 
@@ -107,7 +111,7 @@ class ContextIsolationTest {
             dao.save(Message(conversationId = c.id, role = "assistant", text = "", images = org.json.JSONArray().put("image/png|/tmp/does-not-exist.png").toString(), status = "Completed", created = 2000))
         }
         val body = send(c, "Ти й справді щойно надіслала фото?")
-        assertTrue("the model must be told, in its own history, that it sent a photo", body.contains("sent a photo"))
+        assertTrue("the model must be told, in its own history, that it delivered a photo", body.contains("FlaK delivered a successful photo"))
     }
 
     @Test

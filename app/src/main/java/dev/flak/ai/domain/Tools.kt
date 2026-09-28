@@ -2,13 +2,18 @@ package dev.flak.ai.domain
 
 import dev.flak.ai.data.*
 import dev.flak.ai.network.PageReader
+import dev.flak.ai.network.ImageInput
 import dev.flak.ai.network.awaitResponse
+import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -297,11 +302,20 @@ class TextDocumentParser : DocumentParser {
 
 /** Image generation shared by the Images studio and the agent tool. */
 @Singleton
+/** BitmapFactory's JVM test shadow can report dimensions for arbitrary bytes; verify the file
+ * signature too, so an HTTP 200 with corrupt data never becomes a delivered image. */
+private fun hasRasterImageHeader(file: File): Boolean {
+    val b = ByteArray(16)
+    val n = file.inputStream().use { it.read(b) }
+    return n > 0 && ImageInput.sniff(b.copyOf(n)) != null
+}
+
 class ImageService
 @Inject
 constructor(
     private val dao: LumaDao,
     private val models: ModelRepository,
+    private val modelResolver: dev.flak.ai.domain.context.ModelResolver,
     private val client: dev.flak.ai.network.ProviderClient,
     private val media: MediaStore,
 ) {
@@ -322,7 +336,7 @@ constructor(
         /** Diagnostics of this request (parameters sent/omitted, transport, timings). */
         trace: dev.flak.ai.domain.visual.ImageTrace? = null,
     ): List<GeneratedImage> {
-        val (provider, model) = target ?: models.selected(ModelSlot.IMAGE) ?: error("Виберіть модель зображень")
+        val (provider, model) = target ?: modelResolver.requireImage(null, edit = references.isNotEmpty()).let { it.provider to it.model }
         val info = models.info(model)
         val normalized =
             if (lenient) dev.flak.ai.domain.visual.ImageParams.normalize(info, typed)
@@ -338,9 +352,16 @@ constructor(
         if (!ephemeral && normalized.dropped.length() > 0) dev.flak.ai.domain.visual.ImageDebug.line("PARAMETERS OMITTED", normalized.dropped.toString())
         val started = System.currentTimeMillis()
         // Each reference is read and encoded once (cached per file version), all of them in parallel.
-        val encoded = withContext(Dispatchers.IO) { references.map { async { dev.flak.ai.network.encodeAttachment(it) } }.awaitAll() }
+        val encoded = withContext(Dispatchers.IO) { references.mapIndexed { index, value -> async {
+            try { dev.flak.ai.network.encodeAttachment(value) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Throwable) { throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Не вдалося підготувати референс ${referenceLabels.getOrNull(index) ?: index + 1}: ${e.message ?: e.javaClass.simpleName}") }
+        } }.awaitAll() }
+        if (encoded.size != references.size || encoded.any { !it.startsWith("data:") && !it.startsWith("https://") })
+            throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Потрібні референси не були матеріалізовані для провайдера")
+        trace?.let { it.materializedReferenceCount = encoded.size; it.sentReferenceCount = encoded.size }
         val sentAt = System.currentTimeMillis()
-        trace?.let { it.prepMs = sentAt - it.started }
+        trace?.let { it.prepMs = sentAt - it.started; it.referenceEncodeMs = sentAt - started }
         val result =
             try {
                 client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, prompt, encoded, params, raw))
@@ -352,17 +373,25 @@ constructor(
             } finally {
                 trace?.providerMs = System.currentTimeMillis() - sentAt
             }
+        val storageStarted = System.currentTimeMillis()
         return withContext(Dispatchers.IO) {
-            result.images.map { (mime, url) ->
-                val (storedMime, file) = media.store(url)
+            val createdFiles = mutableListOf<File>()
+            val createdImages = mutableListOf<GeneratedImage>()
+            try {
+                result.images.map { (mime, url) ->
+                    val (storedMime, file) = media.store(url)
+                    createdFiles += file
+                    currentCoroutineContext().ensureActive()
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (!hasRasterImageHeader(file) || bounds.outWidth <= 0 || bounds.outHeight <= 0)
+                    throw dev.flak.ai.domain.visual.ImageDecodeFailed("Провайдер повернув файл, який не декодується як зображення")
                 val image =
                     GeneratedImage(
                         path = file.absolutePath,
                         prompt = prompt,
                         model = model.id,
-                        metadata = (result.usage ?: JSONObject()).put("latencyMs", System.currentTimeMillis() - started).put("provider", provider.name).apply { if (result.text.isNotBlank()) put("text", result.text.take(2000)); if (ephemeral) put("incognito", true) }.toString(),
+                        metadata = (result.usage ?: JSONObject()).put("latencyMs", System.currentTimeMillis() - started).put("provider", provider.name).apply { if (result.text.isNotBlank()) put("text", result.text.take(2000)); if (ephemeral) put("incognito", true); trace?.turnId?.takeIf { it.isNotBlank() }?.let { put("turnId", it) } }.toString(),
                         parameters = JSONObject(params.toString()).apply { mergeParameters(this, raw) }.toString(),
                         providerId = provider.id,
                         mime = storedMime.ifBlank { mime },
@@ -371,10 +400,25 @@ constructor(
                         references = JSONArray(referenceLabels).toString(),
                     )
                 dao.save(image)
+                createdImages += image
                 result.usage?.let {
                     dao.save(Usage(conversationId = image.id, provider = provider.name, model = model.id, raw = it.toString(), latencyMs = System.currentTimeMillis() - started, kind = "image"))
                 }
                 image
+                }
+            } catch (failure: Throwable) {
+                // The provider may have returned several images. A Stop or storage error midway
+                // must not leave a partial successful row or an orphan file available to lineage.
+                withContext(NonCancellable) {
+                    createdImages.forEach { image ->
+                        dao.deleteUsageFor(image.id)
+                        dao.delete(image)
+                    }
+                    createdFiles.forEach(File::delete)
+                }
+                throw failure
+            } finally {
+                trace?.storageMs = System.currentTimeMillis() - storageStarted
             }
         }
     }

@@ -63,6 +63,7 @@ class ImageRoutingTest {
     @Inject lateinit var visual: VisualDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var generationJobs: GenerationJobDao
     @Inject lateinit var images: ImageService
     @Inject lateinit var referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore
 
@@ -118,6 +119,7 @@ class ImageRoutingTest {
             when {
                 r.path!!.contains("/images") -> imageAnswer(body) ?: MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> sceneBrief(body)
+                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.characterDecision(body).toString())
                 body.contains("REFERENCE_BRIEF") -> plain("{}")
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
                 r.path!!.endsWith("/chat/completions") -> chatAnswer()
@@ -153,6 +155,30 @@ class ImageRoutingTest {
 
     private fun failure(m: Message) = JSONObject(m.meta).getJSONObject("imageFailure")
 
+    @Test
+    fun providerBytesThatCannotDecodeNeverBecomeADeliveredImage() = runBlocking {
+        val invalid = java.util.Base64.getEncoder().encodeToString("not an image".toByteArray())
+        imageAnswer = { MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", invalid))).toString()) }
+        val c = chat()
+        val answer = send(c, "Скинь селфі")
+        assertEquals("Failed", answer.status)
+        assertEquals("[]", answer.images)
+        assertEquals(ErrorKind.ImageDecodeFailed.name, failure(answer).getString("kind"))
+        assertEquals("FAILED", generationJobs.forMessage(answer.id)?.state)
+        assertNull(dao.latestDeliveredImage(c.id))
+    }
+
+    @Test
+    fun httpSuccessWithoutImageDataIsAFailedExecution() = runBlocking {
+        imageAnswer = { MockResponse().setBody("{\"data\":[]}") }
+        val c = chat()
+        val answer = send(c, "Скинь селфі")
+        assertEquals("Failed", answer.status)
+        assertEquals("[]", answer.images)
+        assertEquals(ErrorKind.EmptyResponse.name, failure(answer).getString("kind"))
+        assertEquals("FAILED", generationJobs.forMessage(answer.id)?.state)
+    }
+
     private fun faceDataUri() = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(faceBytes)
 
     private fun references(body: JSONObject) = body.optJSONArray("input_references")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getJSONObject("image_url").getString("url") } }.orEmpty()
@@ -172,10 +198,27 @@ class ImageRoutingTest {
         assertEquals("input_references", identity.getString("transport"))
         val trace = JSONObject(answer.meta).getJSONObject("visual").getJSONObject("trace")
         assertEquals(1, trace.getInt("referenceCount"))
+        assertEquals(1, trace.getInt("materializedReferenceCount"))
+        assertEquals(1, trace.getInt("providerReferenceCount"))
         assertEquals(characters.let { runBlocking { it.references("mira").single().id } }, trace.getString("primaryReferenceId"))
         assertTrue(trace.getLong("prepMs") >= 0 && trace.getLong("providerMs") >= 0)
         assertEquals(16, trace.getString("compiledPromptHash").length)
         assertTrue(trace.getJSONObject("sections").getString("REFERENCE IMAGES").contains("IDENTITY_PRIMARY_FACE"))
+        val execution = runBlocking { generationJobs.forMessage(answer.id)!! }
+        assertEquals(GenerationJob.KIND_IMAGE, execution.kind)
+        assertEquals("CHARACTER_PHOTO", execution.semanticRequestKind)
+        assertEquals(trace.getString("imageRequestId"), execution.imageRequestId)
+        assertEquals(trace.getString("primaryReferenceId"), JSONObject(execution.sourceLineage).getString("primaryReferenceId"))
+    }
+
+    @Test
+    fun missingRequiredFaceReferenceFailsBeforeProviderDispatch() {
+        val face = runBlocking { characters.references("mira").single() }
+        assertTrue(File(face.path).delete())
+        val answer = send(chat(), "Скинь селфі")
+        assertEquals("Failed", answer.status)
+        assertTrue(imageBodies().isEmpty())
+        assertEquals("ReferenceTransportFailed", failure(answer).getString("kind"))
     }
 
     // ---- 2: a model without reference input never gets the request ----
@@ -360,7 +403,7 @@ class ImageRoutingTest {
     }
 
     @Test
-    fun t5b_theTextModelCannotReCallTheImageToolAfterARefusal() = runBlocking {
+    fun t5b_autonomousPhotoRefusalCannotReCallTheImageToolInTheSameTurn() = runBlocking {
         characters.save(characters.character("mira")!!.copy(photoAutonomy = "FREQUENT"))
         imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation.","metadata":{"provider_name":"xAI"}}}""") }
         var calls = 0
@@ -376,8 +419,8 @@ class ImageRoutingTest {
             else TestServer.sse(Fixtures.chunk("Не вийшло."), Fixtures.finish(), "[DONE]")
         }
         val answer = send(chat(), "розкажи, що ти зараз робиш")
-        assertEquals("one refused request; re-calls with other wording are not sent", 1, imageBodies().size)
-        assertEquals("CONTENT_POLICY", failure(answer).getString("imageKind"))
+        assertEquals("opt-in autonomous photo may attempt once, but not repeat after a refusal", 1, imageBodies().size)
+        assertEquals("Failed", answer.status)
     }
 
     // ---- 6: a neutral new request does not inherit earlier context ----
@@ -422,7 +465,8 @@ class ImageRoutingTest {
         visual.save(VisualState(conversationId = c.id, characterId = "mira", scene = JSONObject().put("location", "sunny balcony ZXQ-BALCONY").put("clothing", "blue linen shirt").put("updated", System.currentTimeMillis()).toString()))
         val answer = send(c, "зроби ще одне фото в тій самій сцені")
         val prompt = imageBodies().single().getString("prompt")
-        assertTrue(prompt, prompt.contains("ZXQ-BALCONY") && prompt.contains("blue linen shirt"))
+        assertTrue(prompt, prompt.contains("ZXQ-BALCONY"))
+        assertFalse("another frame does not lock the old outfit", prompt.contains("Clothing: blue linen shirt"))
         assertTrue(briefBodies().single().contains("Stored scene"))
         assertTrue(JSONObject(answer.meta).getJSONObject("visual").getJSONObject("trace").getBoolean("sceneContinuation"))
         assertTrue(SceneMode.continues("ще одне таке", ImageIntent.CHARACTER_PHOTO))

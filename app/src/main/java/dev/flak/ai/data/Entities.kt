@@ -325,6 +325,8 @@ data class AgentRunStep(
 interface CharacterDao {
     @Query("DELETE FROM CharacterPhoto WHERE conversationId=:id") suspend fun deletePhotosFor(id: String)
 
+    @Query("DELETE FROM CharacterPhoto WHERE imageId IN (:ids)") suspend fun deletePhotosForImages(ids: List<String>)
+
     @Query("SELECT path FROM CharacterReference") suspend fun allReferencePaths(): List<String>
 
     @Query("DELETE FROM OpenLoop WHERE conversationId=:id") suspend fun deleteLoopsFor(id: String)

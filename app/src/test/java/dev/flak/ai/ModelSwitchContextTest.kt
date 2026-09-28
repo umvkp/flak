@@ -75,6 +75,7 @@ class ModelSwitchContextTest {
         val first = assembler.assemble(chat.id, ContextAssembler.Options(model = "old", vision = false))
         dao.modelOverride(chat.id, "next|new-model")
         val second = assembler.assemble(chat.id, ContextAssembler.Options(model = "new-model", vision = false))
+        assertTrue(second.timings.has("DB_HISTORY") && second.timings.has("REFERENCE_LOOKUP") && second.timings.has("MEMORY_QUERY_FORMAT") && second.timings.has("REFERENCE_MATERIALIZATION"))
         assertEquals(first.system, second.system)
         assertTrue(second.system.contains("target=fob; operation=move; destination=centre"))
         assertTrue(second.system.contains("If the user corrects the target"))
@@ -125,6 +126,16 @@ class ModelSwitchContextTest {
         TestServer.reset()
         TestServer.handler = { r ->
             when {
+                r.body.clone().readUtf8().contains("RUNTIME_TRUTH_CHECK") -> {
+                    val decision = "{\"unsupported_runtime_claim\":false}"
+                    if (r.path!!.endsWith("/messages")) MockResponse().setHeader("Content-Type", "application/json").setBody(JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", decision))).put("stop_reason", "end_turn").toString())
+                    else MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", decision)))).toString())
+                }
+                r.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION") -> {
+                    val decision = "{\"action\":\"TEXT_RESPONSE\"}"
+                    if (r.path!!.endsWith("/messages")) MockResponse().setHeader("Content-Type", "application/json").setBody(JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", decision))).put("stop_reason", "end_turn").toString())
+                    else MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", decision)))).toString())
+                }
                 r.path!!.endsWith("/messages") -> MockResponse().setHeader("Content-Type", "text/event-stream").setBody("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Ага.\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
                 r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("Ага."), Fixtures.finish(), "[DONE]")
                 else -> MockResponse().setResponseCode(404)
@@ -147,7 +158,10 @@ class ModelSwitchContextTest {
             engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join()
             engine.background.first { it == 0 }
         }
-        val request = TestServer.requests.drop(before).single { it.path!!.endsWith("/chat/completions") || it.path!!.endsWith("/messages") }
+        // The semantic router may use the same provider endpoint before the actual answer.
+        // Inspect the final text request, not an assumed sole HTTP request for the turn.
+        val request = TestServer.requests.drop(before).last { (it.path!!.endsWith("/chat/completions") || it.path!!.endsWith("/messages")) &&
+            !it.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION") && !it.body.clone().readUtf8().contains("RUNTIME_TRUTH_CHECK") }
         val answer = dao.history(c.id).last { it.role == "assistant" }
         assertEquals("answered by the new model", model.id, answer.model)
         assertEquals("Completed", answer.status)

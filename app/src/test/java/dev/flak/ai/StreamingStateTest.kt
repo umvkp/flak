@@ -58,6 +58,7 @@ class StreamingStateTest {
     fun setUp() {
         hilt.inject()
         TestServer.reset()
+        TestServer.semanticFixture = true
         runBlocking {
             provider = Fixtures.seedProvider(dao, prefs)
             model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
@@ -202,7 +203,7 @@ class StreamingStateTest {
         respond(sse("Привіт, ", "я Міра.")) { setBodyDelay(800, TimeUnit.MILLISECONDS) }
         val c = Conversation.character(runBlocking { characters.character("mira")!! }).also { runBlocking { dao.save(it) } }
         val o = send(c, "Як справи?")
-        assertEquals(expected, states(o.answer))
+        assertEquals("Character prose is held until runtime-truth verification completes", listOf("Preparing", "Connecting", "Thinking", "Completed"), states(o.answer))
         assertEquals("Привіт, я Міра.", o.answer.text)
     }
 }

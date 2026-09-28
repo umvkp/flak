@@ -1,6 +1,9 @@
 package dev.flak.ai.domain.context
 
 import dev.flak.ai.data.*
+import dev.flak.ai.domain.Capability
+import dev.flak.ai.domain.Support
+import dev.flak.ai.domain.capabilityMatrix
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -75,11 +78,26 @@ constructor(private val dao: LumaDao, private val characters: CharacterDao) {
 
 /**
  * Effective model: conversation override → owner default (agent/character/project) → application
- * default. Image models follow the same chain independently of the text model.
+ * default. Image execution follows an explicit policy; a separate generator is optional.
  */
 @Singleton
 class ModelResolver @Inject constructor(private val models: ModelRepository, private val prefs: Preferences) {
+    companion object {
+        fun imageCapability(info: dev.flak.ai.domain.ModelInfo, mode: ImageRoutingMode, edit: Boolean = false): ImageAvailability {
+            if (mode == ImageRoutingMode.NONE) return ImageAvailability.DISABLED
+            val capabilities = info.capabilityMatrix()
+            val generation = capabilities[Capability.IMAGE_GENERATION] == Support.SUPPORTED &&
+                (mode == ImageRoutingMode.SEPARATE_GENERATOR || info.modalitySource == "provider" || info.userConfigured || info.api == dev.flak.ai.domain.ModelApi.IMAGES)
+            return when {
+                !generation -> ImageAvailability.UNSUPPORTED_GENERATION
+                edit && capabilities[Capability.IMAGE_EDITING] != Support.SUPPORTED -> ImageAvailability.UNSUPPORTED_EDIT
+                else -> ImageAvailability.AVAILABLE
+            }
+        }
+    }
     data class Resolved(val provider: ProviderEntity, val model: ModelEntity, val source: String)
+    enum class ImageAvailability { AVAILABLE, DISABLED, NO_MODEL, UNSUPPORTED_GENERATION, UNSUPPORTED_EDIT }
+    data class ImageResolution(val mode: ImageRoutingMode, val target: Resolved?, val availability: ImageAvailability)
 
     suspend fun text(scope: ConversationScope): Resolved? {
         val chain =
@@ -96,15 +114,52 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
         return first(chain)
     }
 
-    suspend fun image(scope: ConversationScope?): Resolved? {
+    suspend fun imageMode(scope: ConversationScope?): ImageRoutingMode {
+        val settings = prefs.values.first()
+        val ownerModel = legacyOwnerImageModel(scope)
+        return ImageRoutingMode.effective(scope?.conversation?.config, ownerModel, settings)
+    }
+
+    /** Resolve the actual provider request target; never cross modes as a fallback. */
+    suspend fun imageResolution(scope: ConversationScope?, edit: Boolean = false, primary: Pair<ProviderEntity, ModelEntity>? = null): ImageResolution {
+        val mode = imageMode(scope)
+        if (mode == ImageRoutingMode.NONE) return ImageResolution(mode, null, ImageAvailability.DISABLED)
+        val target = when (mode) {
+            ImageRoutingMode.PRIMARY_MODEL -> primary?.let { Resolved(it.first, it.second, "turn primary") }
+                ?: if (scope != null) text(scope) else first(listOfNotNull(prefs.values.first()[ModelSlot.TEXT.key]?.takeIf { it.isNotBlank() }?.let { it to "global" }))
+            ImageRoutingMode.SEPARATE_GENERATOR -> separateImage(scope)
+            ImageRoutingMode.NONE -> null
+        } ?: return ImageResolution(mode, null, ImageAvailability.NO_MODEL)
+        return ImageResolution(mode, target, imageCapability(models.info(target.model), mode, edit))
+    }
+
+    suspend fun image(scope: ConversationScope?): Resolved? = imageResolution(scope).takeIf { it.availability == ImageAvailability.AVAILABLE }?.target
+
+    suspend fun requireImage(scope: ConversationScope?, edit: Boolean = false, frozen: ImageResolution? = null): Resolved {
+        val resolution = frozen ?: imageResolution(scope, edit)
+        val availability = if (edit && resolution.availability == ImageAvailability.AVAILABLE && resolution.target != null)
+            imageCapability(models.info(resolution.target.model), resolution.mode, edit = true)
+            else resolution.availability
+        return resolution.target?.takeIf { availability == ImageAvailability.AVAILABLE }
+            ?: throw ImageRouteUnavailable(resolution.mode, availability)
+    }
+
+    private fun legacyOwnerImageModel(scope: ConversationScope?): String? =
+        when (scope) {
+            is ConversationScope.CharacterChat -> scope.character.imageModel.ifBlank { scope.project?.imageModel.orEmpty() }
+            else -> scope?.project?.imageModel
+        }?.takeIf { it.isNotBlank() }
+
+    private suspend fun separateImage(scope: ConversationScope?): Resolved? {
         val chain =
             listOfNotNull(
-                scope?.conversation?.let { dev.flak.ai.data.ChatConfig.of(it).imageModel }?.let { it to "conversation" },
+                scope?.conversation?.config?.imageModel?.let { it to "conversation" },
                 (scope as? ConversationScope.CharacterChat)?.character?.imageModel?.takeIf { it.isNotBlank() }?.let { it to "character" },
                 scope?.project?.imageModel?.takeIf { it.isNotBlank() }?.let { it to "project" },
                 prefs.values.first()[ModelSlot.IMAGE.key]?.takeIf { it.isNotBlank() }?.let { it to "global" },
             )
-        return first(chain)
+        val configured = chain.firstOrNull() ?: return null
+        return models.resolve(configured.first)?.let { Resolved(it.first, it.second, configured.second) }
     }
 
     suspend fun research(scope: ConversationScope?): Resolved? {
@@ -121,3 +176,13 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
         return null
     }
 }
+
+class ImageRouteUnavailable(val mode: ImageRoutingMode, val availability: ModelResolver.ImageAvailability) : IllegalStateException(
+    when (availability) {
+        ModelResolver.ImageAvailability.DISABLED -> "Генерацію зображень вимкнено в налаштуваннях."
+        ModelResolver.ImageAvailability.NO_MODEL -> "Модель генерації зображень недоступна: модель не вибрано або її видалено."
+        ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION -> "Обрана ${if (mode == ImageRoutingMode.PRIMARY_MODEL) "основна модель" else "модель зображень"} не має підтвердженої можливості генерації зображень."
+        ModelResolver.ImageAvailability.UNSUPPORTED_EDIT -> "Обрана модель не підтримує редагування зображень."
+        ModelResolver.ImageAvailability.AVAILABLE -> "Зображення недоступне."
+    }
+)

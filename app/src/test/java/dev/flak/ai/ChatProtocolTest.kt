@@ -95,6 +95,16 @@ class ChatProtocolTest {
     }
 
     @Test
+    fun anthropicNonStreamingMessageReturnsVisibleTextAndTerminalState() {
+        val p = StreamParser(Dialect.ANTHROPIC)
+        val events = p.accept("""{"type":"message","content":[{"type":"thinking","thinking":"private"},{"type":"text","text":"{\"action\":\"TEXT_RESPONSE\"}"}],"stop_reason":"end_turn","usage":{"input_tokens":4,"output_tokens":3}}""") + p.finish()
+        assertEquals("{\"action\":\"TEXT_RESPONSE\"}", events.filterIsInstance<StreamEvent.Text>().joinToString("") { it.value })
+        assertTrue(events.any { it is StreamEvent.Finish })
+        assertFalse(events.filterIsInstance<StreamEvent.Text>().any { it.value.contains("private") })
+        assertTrue(p.finished)
+    }
+
+    @Test
     fun anthropicStreamKeepsSignedThinkingForToolLoopButNotAsText() {
         val p = StreamParser(Dialect.ANTHROPIC)
         val events = mutableListOf<StreamEvent>()

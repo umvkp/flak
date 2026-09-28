@@ -87,6 +87,7 @@ class CharacterVisualIsolationTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var owners: OwnerRepository
     @Inject lateinit var continuity: ContinuityEngine
+    @Inject lateinit var visual: VisualDao
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -107,8 +108,17 @@ class CharacterVisualIsolationTest {
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
             synchronized(bodies) { bodies += body }
-            handler(r, body)
+            when {
+                body.contains("CHARACTER_TURN_DECISION") -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", Fixtures.characterDecision(body).toString())))).toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", "{\"unsupported_runtime_claim\":false}")))).toString())
+                else -> handler(r, body)
+            }
         }
+    }
+
+    private fun establishWorld(conversation: Conversation, place: String) = runBlocking {
+        val current = visual.state(conversation.id) ?: VisualState(conversationId = conversation.id, characterId = conversation.ownerId)
+        visual.save(current.copy(world = dev.flak.ai.domain.context.CharacterWorld(characterLocation = place, sourceMessageId = "explicit-test-user-turn", sourceQuote = place).toJson()))
     }
 
     private fun png(seed: Int = 0): ByteArray {
@@ -180,6 +190,7 @@ class CharacterVisualIsolationTest {
 
         // A establishes a kitchen/bread/jam scene, then actually gets a photo of it (its own previousShot/history).
         runBlocking { dao.save(Message(conversationId = a.id, role = "assistant", text = "Я на кухні, намазую джем на хліб.")) }
+        establishWorld(a, "на кухні")
         send(a, "фото дай")
         val aPrompt = lastImagePrompt
         assertTrue("sanity: A's own photo reflects A's own kitchen scene", aPrompt.contains("kitchen"))
@@ -187,6 +198,7 @@ class CharacterVisualIsolationTest {
         // B, a wholly separate character/conversation, establishes an unrelated studio scene and is
         // then asked for a bare "Фото" — the exact device repro.
         runBlocking { dao.save(Message(conversationId = b.id, role = "assistant", text = "Я зараз у студії, записую вокал.")) }
+        establishWorld(b, "у студії")
         send(b, "Фото")
         val bPrompt = lastImagePrompt
 
@@ -250,12 +262,14 @@ class CharacterVisualIsolationTest {
         }
         val a = character("A3", "Юля 2.0", "kitchen", refSeed = 60)
         runBlocking { dao.save(Message(conversationId = a.id, role = "assistant", text = "Я на кухні, намазую джем на хліб.")) }
+        establishWorld(a, "на кухні")
         send(a, "фото дай")
         assertTrue("sanity: A's own photo reflects A's own kitchen scene", lastImagePrompt.contains("kitchen"))
 
         // New Character → Realistic Character: the real creation path, not a duplicate of A.
         val b = templateCharacter("realistic", "Юля 3.0", "studio", refSeed = 210)
         runBlocking { dao.save(Message(conversationId = b.id, role = "assistant", text = "Я зараз у студії, записую вокал.")) }
+        establishWorld(b, "у студії")
         send(b, "Фото")
         val bPrompt = lastImagePrompt
 
@@ -300,10 +314,12 @@ class CharacterVisualIsolationTest {
         val a = character("A2", "Character A", "office", refSeed = 30)
         val b = character("B2", "Character B", "beach", refSeed = 40)
         runBlocking { dao.save(Message(conversationId = b.id, role = "assistant", text = "Я на пляжі, гуляю.")) }
+        establishWorld(b, "на пляжі")
         send(b, "Фото")
         assertTrue(lastImagePrompt.contains("beach"))
 
         runBlocking { dao.save(Message(conversationId = a.id, role = "assistant", text = "Я в офісі, працюю.")) }
+        establishWorld(a, "в офісі")
         send(a, "Фото")
         assertTrue("A's request must reflect A's own office scene", lastImagePrompt.contains("office"))
         assertFalse("A's request must not carry over B's beach scene", lastImagePrompt.contains("beach"))
@@ -350,6 +366,7 @@ class CharacterVisualIsolationTest {
         }
         val c = character("cont", "Continuity", "park", refSeed = 50)
         runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = "Я зараз у парку, вигулюю собаку.")) }
+        establishWorld(c, "у парку")
         send(c, "покажи себе")
         assertTrue(lastImagePrompt.contains("park"))
         send(c, "ще одне")
@@ -420,7 +437,7 @@ class CharacterVisualIsolationTest {
      * reflect that, not silently keep the old value alive.
      */
     @Test
-    fun anIncidentalSceneDetailDecaysOnceLaterExtractionNoLongerFindsIt() {
+    fun unrelatedTextExtractionDoesNotRewriteTheLastVisualArtifactScene() {
         serve { _, body ->
             if (body.contains("You maintain long-term memory"))
                 MockResponse().setBody(
@@ -452,8 +469,8 @@ class CharacterVisualIsolationTest {
             continuity.extract("CHARACTER", "decay", "Decay", dao.conversation(c.id)!!, provider, model, withState = true)
         }
         val scene = runBlocking { characters.state("decay")!!.visualScene }
-        assertFalse("the stale prop must actually be cleared, not kept forever", scene.contains("bread"))
-        assertFalse(scene.contains("kitchen"))
+        assertTrue("memory extraction no longer owns successful visual state", scene.contains("bread"))
+        assertTrue(scene.contains("kitchen"))
     }
 
     @Test

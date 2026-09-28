@@ -31,6 +31,22 @@ class CharacterEngineTest {
     }
 
     @Test
+    fun environmentCaptureDoesNotCompileCharacterAnatomyOrGaze() {
+        val capture = PhotoCapture.resolve("Згенеруй фото міста", "ENVIRONMENT")
+        assertEquals(PhotoCapture.ENVIRONMENT, capture)
+        assertEquals("ENVIRONMENT", PhotoCapture.effectiveType(capture, "ENVIRONMENT"))
+        val prompt = CharacterImagePromptCompiler.compile(
+            VisualIdentity(face = "freckles", visualCanon = "distinct facial proportions"),
+            VisualScene(location = "city centre", posture = "sitting", emotional = "smiling"),
+            StateSnapshot(), PhotoRequest("ENVIRONMENT", "", "city skyline", null, null, true, capture),
+            emptyList(), "", name = "Ann",
+        ).first
+        assertTrue(prompt.contains("Capture: ENVIRONMENT"))
+        assertFalse(prompt.contains("Capture: PHOTO_OF_CHARACTER"))
+        assertFalse(prompt.contains("facial proportions") || prompt.contains("Gaze:") || prompt.contains("Pose:") || prompt.contains("Posture:"))
+    }
+
+    @Test
     fun currentFieldCorrectionsSupersedeSoftSceneFactsAcrossTurns() {
         val first = VisualScene(location = "bedroom", clothing = "wool sweater", heldObjects = "phone", action = "sitting in bed")
         val second = TurnConstraints.from("Ні, на кухні, у синій сорочці замість светра").scene(first)

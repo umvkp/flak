@@ -7,6 +7,7 @@ import dev.flak.ai.domain.context.ModelResolver
 import dev.flak.ai.domain.visual.maxReferences
 import dev.flak.ai.domain.visual.referenceInput
 import dev.flak.ai.domain.visual.ShotRelation
+import dev.flak.ai.domain.visual.WardrobeRelation
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import javax.inject.Singleton
@@ -164,7 +165,7 @@ data class PhotoRequest(
         fun from(arguments: String): PhotoRequest {
             val a = runCatching { JSONObject(arguments.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             return PhotoRequest(
-                a.optString("photo_type", "SELFIE").uppercase().ifBlank { "SELFIE" },
+                a.optString("photo_type", "PORTRAIT").uppercase().ifBlank { "PORTRAIT" },
                 a.optString("purpose"),
                 a.optString("scene_intent"),
                 a.optString("outfit").takeIf { it.isNotBlank() },
@@ -187,9 +188,9 @@ enum class PhotoCapture {
 
         fun resolve(userText: String, providerType: String, heldObjects: String = ""): PhotoCapture = when {
             selfie.containsMatchIn(userText) -> SELFIE
+            providerType == "ENVIRONMENT" -> ENVIRONMENT
             photo.containsMatchIn(userText) && phone.containsMatchIn(userText) && (holding.containsMatchIn(userText) || heldObjects.contains("phone", true)) -> CHARACTER_HOLDING_PHONE
             photo.containsMatchIn(userText) -> PHOTO_OF_CHARACTER
-            providerType == "ENVIRONMENT" -> ENVIRONMENT
             providerType == "SELFIE" -> SELFIE
             else -> PHOTO_OF_CHARACTER
         }
@@ -371,6 +372,7 @@ object CharacterImagePromptCompiler {
         change: String = "",
         continuingShot: Boolean = false,
         shotRelation: ShotRelation = ShotRelation.UNSPECIFIED,
+        wardrobeRelation: WardrobeRelation = WardrobeRelation.KEEP,
         lock: dev.flak.ai.domain.visual.AttributeLock? = null,
         fidelity: dev.flak.ai.domain.visual.FidelityMode = dev.flak.ai.domain.visual.FidelityMode.BALANCED,
         legend: String = "",
@@ -397,7 +399,7 @@ object CharacterImagePromptCompiler {
         // unrelated specific claim instead of just letting that continuity (and the actual reference
         // image bytes) speak for itself. The fallback still applies to a genuinely FRESH photo with
         // no information anywhere (nothing to continue from), where the compiler must say something.
-        val action = request.scene.ifBlank { scene.action.ifBlank { if (continuingShot) "" else "going about their day" } }
+        val action = request.scene.ifBlank { scene.action }
         val preset = styleOverride ?: identity.preferredStyle
         // Priority: identity → visual canon → requested scene → continuity → state → action/pose → camera → style.
         // Photo style never names a person, so it can never replace the subject.
@@ -416,10 +418,10 @@ object CharacterImagePromptCompiler {
                     else if (!hasReferences && fallbackAppearance.isNotBlank()) append("Appearance: ").append(fallbackAppearance.take(400)).append(". ")
                 } else if (name.isNotBlank()) append("Photo taken by ").append(name).append(". ")
                 if (legend.isNotBlank()) append(legend).append(' ')
-                if (identity.visualCanon.isNotBlank()) append("Fixed visual traits: ").append(identity.visualCanon).append(". ")
+                if (request.type != "ENVIRONMENT" && identity.visualCanon.isNotBlank()) append("Fixed visual traits: ").append(identity.visualCanon).append(". ")
                 if (change.isNotBlank()) append("Requested for this photo: ").append(change).append(". ")
                 if (continuingShot) when (shotRelation) {
-                    ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity and relevant place, outfit and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally. ")
+                    ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally. ")
                     ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment and preserve the shot properties explicitly requested by the user. ")
                     else -> append("Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise. ")
                 }
@@ -427,18 +429,22 @@ object CharacterImagePromptCompiler {
                 if (action.isNotBlank()) append("Action: ").append(action).append(". ")
                 if (scene.heldObjects.isNotBlank()) append("Holding: ").append(scene.heldObjects).append(". ")
                 if (scene.nearbyObjects.isNotBlank()) append("Nearby: ").append(scene.nearbyObjects).append(". ")
-                if (scene.posture.isNotBlank()) append("Posture: ").append(scene.posture).append(". ")
-                // A pose from the reference/request wins; the character's mood may only colour the expression.
-                if (!lock?.pose.isNullOrBlank()) append("Pose: ").append(lock!!.pose).append(", natural and unposed. ")
-                else append("Pose follows from the action: weight and support where the body rests, arms and hands doing something specific, ").append(if (lock != null && !lock.isEmpty) "natural, unposed body language" else bodyLanguage(state)).append(". ")
-                val expression = scene.emotional.ifBlank { lock?.expression.orEmpty() }
-                if (expression.isNotBlank()) append("Expression: ").append(expression).append(if (lock != null && !lock.isEmpty) " (expression only; it does not change the outfit, place or light)" else "").append(". ")
-                append("Gaze: ").append(gaze).append(". ")
+                if (request.type != "ENVIRONMENT") {
+                    if (scene.posture.isNotBlank()) append("Posture: ").append(scene.posture).append(". ")
+                    // A pose from the reference/request wins; the character's mood may only colour the expression.
+                    if (!lock?.pose.isNullOrBlank()) append("Pose: ").append(lock!!.pose).append("; keep the requested orientation and body emphasis with physically plausible support. ")
+                    else append("Pose follows from the action: weight and support where the body rests, arms and hands doing something specific, ").append(if (lock != null && !lock.isEmpty) "natural, unposed body language" else bodyLanguage(state)).append(". ")
+                    val expression = scene.emotional.ifBlank { lock?.expression.orEmpty() }
+                    if (expression.isNotBlank()) append("Expression: ").append(expression).append(if (lock != null && !lock.isEmpty) " (expression only; it does not change the outfit, place or light)" else "").append(". ")
+                    append("Gaze: ").append(gaze).append(". ")
+                }
                 val hair = scene.hair.ifBlank { identity.hair }
                 if (hair.isNotBlank() && request.type != "ENVIRONMENT") append("Hair: ").append(hair).append(". ")
-                val clothing = scene.clothing.ifBlank { identity.defaultAppearance }
+                val clothing = scene.clothing.ifBlank { if (wardrobeRelation == WardrobeRelation.KEEP) identity.defaultAppearance else "" }
                 if (clothing.isNotBlank() && request.type != "ENVIRONMENT") append("Clothing: ").append(clothing).append(". ")
-                if (scene.accessories.isNotBlank()) append("Accessories: ").append(scene.accessories).append(". ")
+                if (wardrobeRelation == WardrobeRelation.FLEXIBLE && request.type != "ENVIRONMENT") append("Wardrobe may vary naturally for this new frame; do not copy the previous outfit merely for identity continuity. ")
+                if (wardrobeRelation == WardrobeRelation.CHANGE && request.type != "ENVIRONMENT") append("The outfit must visibly differ from the previous photo; keep the latest requested wardrobe direction and do not add coverage by default. ")
+                if (request.type != "ENVIRONMENT" && scene.accessories.isNotBlank()) append("Accessories: ").append(scene.accessories).append(". ")
                 append("Capture: ").append(capture.name).append(". ")
                 append("Camera: ").append(camera).append(". ")
                 when (capture) {
@@ -473,7 +479,7 @@ object CharacterImagePromptCompiler {
             Regex("(збоку|зі сторони|хтось сфотографував|candid)").containsMatchIn(t) -> "CANDID"
             Regex("(селфі|селфи|selfie)").containsMatchIn(t) -> "SELFIE"
             Regex("(фото|знімок|світлин|photo|picture|покажи себе)").containsMatchIn(t) -> "PORTRAIT"
-            else -> "SELFIE"
+            else -> "PORTRAIT"
         }
     }
 
@@ -484,7 +490,7 @@ object CharacterImagePromptCompiler {
      * outfit references too, for a body shot). Pose and scene photos are situational and only used
      * when chosen for the chat.
      */
-    fun pickReferences(type: String, selection: ReferenceSelection, max: Int = MAX_SELECTED): List<CharacterReference> {
+    fun pickReferences(type: String, selection: ReferenceSelection, max: Int = MAX_SELECTED, wardrobeRelation: WardrobeRelation = WardrobeRelation.KEEP): List<CharacterReference> {
         val id = selection.identity
         val bodyShot = type in setOf("FULL_BODY", "MIRROR", "OUTFIT", "CANDID")
         val identity = id.faces + if (bodyShot) id.body else emptyList()
@@ -495,7 +501,7 @@ object CharacterImagePromptCompiler {
                 val wanted =
                     when {
                         type == "ENVIRONMENT" -> setOf(ReferenceTag.STYLE, ReferenceTag.SCENE)
-                        bodyShot -> setOf(ReferenceTag.HAIR, ReferenceTag.STYLE, ReferenceTag.OUTFIT)
+                        bodyShot -> if (wardrobeRelation == WardrobeRelation.KEEP) setOf(ReferenceTag.HAIR, ReferenceTag.STYLE, ReferenceTag.OUTFIT) else setOf(ReferenceTag.HAIR, ReferenceTag.STYLE)
                         else -> setOf(ReferenceTag.HAIR, ReferenceTag.STYLE)
                     }
                 selection.references.filter { r -> r.tagList.any { it in wanted } && r.tagList.none { it.identity } }
@@ -545,11 +551,11 @@ object CharacterImagePromptCompiler {
      * Identity/consistency controls the image model itself declares (never invented): high input
      * fidelity, identity/face/reference strength and a stable per-character seed.
      */
-    fun identityControls(info: ModelInfo, characterId: String, hasFaceReferences: Boolean): JSONObject {
+    fun identityControls(info: ModelInfo, characterId: String, hasFaceReferences: Boolean, repeatShot: Boolean = false): JSONObject {
         val o = JSONObject()
         if (hasFaceReferences) {
             (info.param("input_fidelity") as? ParamSpec.Choice)?.values?.firstOrNull { it.equals("high", true) }?.let { o.put("input_fidelity", it) }
-            for (name in listOf("identity_strength", "face_strength", "character_strength", "subject_strength", "reference_strength", "ip_adapter_scale")) {
+            for (name in listOf("identity_strength", "face_strength", "character_strength", "subject_strength")) {
                 when (val p = info.param(name)) {
                     is ParamSpec.Range -> o.put(name, (p.min + (p.max - p.min) * 0.85).let { v -> if (p.integer) Math.round(v).toDouble() else Math.round(v * 100) / 100.0 })
                     is ParamSpec.Choice -> p.values.firstOrNull { it.lowercase() in setOf("high", "strong", "max") }?.let { o.put(name, it) }
@@ -557,8 +563,9 @@ object CharacterImagePromptCompiler {
                 }
             }
         }
-        // A stable seed per character (only where the model has one) keeps its look steadier.
-        when (val seed = info.param("seed")) {
+        // A fixed character seed repeats pose/wardrobe/composition across "another" requests.
+        // Reuse it only when the user actually asks for the same shot.
+        if (repeatShot) when (val seed = info.param("seed")) {
             is ParamSpec.Range -> o.put("seed", (Math.floorMod(characterId.hashCode().toLong(), (seed.max - seed.min + 1).toLong().coerceAtLeast(1)) + seed.min.toLong()))
             is ParamSpec.Free -> o.put("seed", Math.floorMod(characterId.hashCode().toLong(), 2_147_483_647L))
             else -> Unit
@@ -666,6 +673,8 @@ data class PhotoContext(
      */
     val freshScene: Boolean = false,
     val shotRelation: ShotRelation = ShotRelation.UNSPECIFIED,
+    val wardrobeRelation: WardrobeRelation = WardrobeRelation.KEEP,
+    val previousOutfit: String = "",
     /** Diagnostics / replay snapshot of this request. */
     val trace: dev.flak.ai.domain.visual.ImageTrace? = null,
 )
@@ -713,9 +722,9 @@ constructor(
      * automatic image-model selection in FlaK (the image model is an explicit chain: chat →
      * character → project → app), so the user picks a compatible model via "Змінити модель".
      */
-    suspend fun requireReferenceRoute(scope: ConversationScope.CharacterChat, type: String) {
+    suspend fun requireReferenceRoute(scope: ConversationScope.CharacterChat, type: String, imageRoute: ModelResolver.ImageResolution? = null) {
         if (type == "ENVIRONMENT") return
-        val target = models.image(scope) ?: return
+        val target = models.requireImage(scope, frozen = imageRoute)
         val info = repository.info(target.model)
         if (info.referenceInput() != Support.UNSUPPORTED) return
         if (IdentitySet.of(characters.references(scope.character.id)).primaryFace != null) throw dev.flak.ai.domain.visual.ReferenceNotSupported(target.model.id, compatibleImageModel(target.provider.id))
@@ -752,7 +761,7 @@ constructor(
         }
     }
 
-    suspend fun handle(scope: ConversationScope.CharacterChat, call: ToolCall, latestUserText: String, userAction: Boolean = false, context: PhotoContext = PhotoContext()): PhotoOutcome {
+    suspend fun handle(scope: ConversationScope.CharacterChat, call: ToolCall, latestUserText: String, userAction: Boolean = false, context: PhotoContext = PhotoContext(), imageRoute: ModelResolver.ImageResolution? = null): PhotoOutcome {
         val character = characters.character(scope.character.id) ?: error("Character missing")
         val offered = PhotoRequest.from(call.arguments)
         val capture = PhotoCapture.resolve(latestUserText, offered.type, context.update?.heldObjects.orEmpty())
@@ -774,7 +783,7 @@ constructor(
                     .toString(),
             )
         val initiatedBy = (decision as PhotoDecision.Generate).initiatedBy
-        val target = models.image(scope) ?: throw NoImageModel()
+        val target = models.requireImage(scope, edit = context.edit, frozen = imageRoute)
         val info = repository.info(target.model)
         val state = characters.state(character.id)
         val identity = VisualIdentity.parse(character.visualIdentity)
@@ -789,6 +798,11 @@ constructor(
                 emotional = update.emotional.takeUnless { it == carried.emotional }.orEmpty(),
             ) else update
             scene = scene.apply(frameUpdate).copy(updated = now)
+        }
+        if (context.wardrobeRelation != WardrobeRelation.KEEP) {
+            val proposed = scene.clothing.takeUnless { it == context.previousOutfit }.orEmpty()
+            scene = scene.copy(clothing = if (context.wardrobeRelation == WardrobeRelation.CHANGE && proposed.isBlank())
+                "a materially different outfit appropriate to the requested scene and mood" else proposed)
         }
         context.turnConstraints?.let { scene = it.scene(scene).copy(updated = now) }
         // The latest request and the user's reference photo win over the stored/conversation scene.
@@ -835,12 +849,16 @@ constructor(
         // Never "reference dropped → text-to-image → a different person presented as the character".
         if (identityRequired && !acceptsRefs) throw dev.flak.ai.domain.visual.ReferenceNotSupported(target.model.id, compatibleImageModel(target.provider.id))
         val maxRefs = info.maxReferences()
-        var refs = if (acceptsRefs) CharacterImagePromptCompiler.pickReferences(request.type, selection) else emptyList()
+        var refs = if (acceptsRefs) CharacterImagePromptCompiler.pickReferences(request.type, selection, wardrobeRelation = context.wardrobeRelation) else emptyList()
         // The attachment just promoted above (if any) is now sent as an identity reference in [refs]
         // instead — sending it again here would duplicate the same image in the request.
+        val missingUserRefs = context.userReferences.filter { it != promotedAttachment && !java.io.File(it.substringAfter('|')).isFile }
+        if (missingUserRefs.isNotEmpty()) throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Обране фото-референс відсутнє на пристрої")
+        val requiredUserRefs = context.userReferences.filter { it != promotedAttachment }
+        if (requiredUserRefs.size > 3) throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Запит містить більше референсів, ніж FlaK може передати за один раз")
         var userRefs =
             if (acceptsRefs)
-                context.userReferences.filter { it != promotedAttachment && java.io.File(it.substringAfter('|')).exists() }.take(3)
+                requiredUserRefs
             else emptyList()
         // The user's own reference sets the scene now; the previous shot would pull the old one back.
         var previous = context.previousShot?.takeIf { acceptsRefs && (context.edit || userRefs.isEmpty()) && java.io.File(it.substringAfter('|')).exists() }
@@ -860,6 +878,8 @@ constructor(
         }
         if (context.requiredPrevious && previous == null)
             throw dev.flak.ai.domain.visual.ImageReferentMissing("Обране базове фото не можна передати цій моделі")
+        if (userRefs.size != requiredUserRefs.size)
+            throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Модель не вміщує всі потрібні фото-референси; виберіть сумісну модель або менше референсів")
         if (context.sourceAssignments.any { (image, _) -> image != previous && image !in userRefs })
             throw dev.flak.ai.domain.visual.ImageReferentMissing("Деякі обрані допоміжні фото не вміщуються в референси цієї моделі")
         val identityRefs = refs.filter { it in identitySet.faces || it in identitySet.body }
@@ -889,6 +909,7 @@ constructor(
                 change = context.change,
                 continuingShot = !context.freshScene,
                 shotRelation = context.shotRelation,
+                wardrobeRelation = context.wardrobeRelation,
                 lock = lock,
                 fidelity = context.fidelity,
                 legend = legend,
@@ -898,7 +919,7 @@ constructor(
         // trailing scene hint after the identity references.
         // Identity/consistency controls the model declares; with no way to condition on the face, the
         // canonical description is all there is and nothing claims the identity is guaranteed.
-        val controls = if (acceptsRefs) CharacterImagePromptCompiler.identityControls(info, character.id, identityRefs.any { it in identitySet.faces }) else JSONObject()
+        val controls = if (acceptsRefs) CharacterImagePromptCompiler.identityControls(info, character.id, identityRefs.any { it in identitySet.faces }, repeatShot = context.shotRelation == ShotRelation.SAME_SHOT) else JSONObject()
         val identityMode = CharacterImagePromptCompiler.identityMode(identityRefs.count { it in identitySet.faces }, controls, acceptsRefs)
         if (!scope.conversation.incognito) {
             dev.flak.ai.domain.visual.ImageDebug.line("CHARACTER ID", character.id)
@@ -913,6 +934,8 @@ constructor(
             userRefs.forEach { add(it to "USER_REFERENCE:" + roles.joinToString("+") { r -> r.name }) }
             if (previous != null && !context.edit) add(previous to "PREVIOUS_SHOT_SCENE_ONLY")
         }
+        if (identityRequired && sent.none { it.second == "IDENTITY_PRIMARY_FACE" || it.second == "IDENTITY_FACE" })
+            throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Канонічний референс обличчя не ввійшов у запит моделі")
         val sourceGuide = if (context.requiredPrevious) context.sourceAssignments.joinToString(" ", prefix = " Image 1 is the primary edit base. ") { (image, field) ->
             val index = sent.indexOfFirst { it.first == image } + 1
             "Use $field only from reference image $index; preserve the base for other features."
@@ -969,8 +992,8 @@ constructor(
                 )
             )
         }
-        // A temporary chat never changes the character's shared scene (long-term continuity).
-        if (!scope.conversation.incognito || SceneContinuity.of(character) == SceneContinuity.PER_CHAT) saveScene(character, scope.conversation.id, scene)
+        // Scene is committed by VisualEngine together with this turn's successful snapshot. A
+        // cancellation during provider decode must not change the Character's shared reality.
         // The character HAS a face reference, but this image model cannot take a reference image at
         // all (acceptsRefs is false): identity falls back to a text description only, silently, from
         // the user's point of view, unless the model is told to say so. Never phrased as a guarantee.

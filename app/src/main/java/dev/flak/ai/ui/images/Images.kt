@@ -79,7 +79,14 @@ constructor(
     val images = dao.images().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val draft = drafts.state.stateIn(viewModelScope, SharingStarted.Eagerly, ImageDraft())
     val model =
-        combine(models.catalog, prefs.values) { catalog, s -> s[ModelSlot.IMAGE.key]?.let { ref -> catalog.find { it.ref == ref } } }
+        combine(models.catalog, prefs.values) { catalog, s ->
+            val slot = when (ImageRoutingMode.effective(null, null, s)) {
+                ImageRoutingMode.PRIMARY_MODEL -> ModelSlot.TEXT
+                ImageRoutingMode.SEPARATE_GENERATOR -> ModelSlot.IMAGE
+                ImageRoutingMode.NONE -> null
+            }
+            slot?.let { s[it.key]?.let { ref -> catalog.find { entry -> entry.ref == ref } } }
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val raw = prefs.values.map { it["imageRaw"] ?: "{}" }.stateIn(viewModelScope, SharingStarted.Eagerly, "{}")
     val generating = MutableStateFlow(0)

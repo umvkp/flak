@@ -46,6 +46,18 @@ class ReferenceNotSupported(val model: String, val suggested: CatalogEntry? = nu
     }
 }
 
+/** A required local reference could not be put in the actual provider request. */
+class ReferenceTransportFailed(message: String) : IllegalStateException(message)
+
+/** Provider bytes were received, but no usable image can be decoded from them. */
+class ImageDecodeFailed(message: String) : IllegalStateException(message)
+
+/** A valid provider result could not be persisted as an image artifact. */
+class ImageSerializationFailed(message: String, cause: Throwable) : IllegalStateException(message, cause)
+
+/** A successful HTTP response contained no deliverable image result. */
+class ImageEmptyResult(message: String) : IllegalStateException(message)
+
 /** A parameter the USER set explicitly is not supported by the resolved model/route. */
 class ImageParameterUnsupported(val key: String, val value: String, val model: String, val allowed: List<String>?) :
     IllegalArgumentException(
@@ -149,6 +161,8 @@ object ImageParams {
  */
 class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
     val started = System.currentTimeMillis()
+    /** Owning assistant turn. Used to remove staged artifacts if that turn is cancelled. */
+    var turnId = ""
     var userRequest = ""
     /** Where the scene came from: "request" (new scene from this message), "stored+request", "tool", "retry_snapshot". */
     var sceneSource = ""
@@ -172,8 +186,12 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
     var finalPrompt = ""
     var negativePrompt = ""
     var referenceLabels: List<String> = emptyList()
+    var materializedReferenceCount = 0
+    var sentReferenceCount = 0
     var prepMs = -1L
+    var referenceEncodeMs = -1L
     var providerMs = -1L
+    var storageMs = -1L
     var policyErrorSource = ""
     /** Replay data for Retry: photo type, scene, change and scene mode of THIS request. */
     var snapshot: JSONObject? = null
@@ -227,6 +245,10 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("identity.required", identityRequired)
             .put("referenceCount", referenceIds.size)
             .put("referenceIds", JSONArray(referenceIds))
+            .put("selectedReferenceLabels", JSONArray(referenceLabels))
+            .put("materializedReferenceCount", materializedReferenceCount)
+            .put("sentReferenceCount", sentReferenceCount)
+            .put("providerReferenceCount", sentReferenceCount)
             .put("primaryReferenceId", primaryReferenceId)
             .put("faceReferenceIds", JSONArray(faceReferenceIds))
             .put("modelSupportsReference", modelSupportsReference)
@@ -241,7 +263,9 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("referentResolutionSource", referentResolutionSource)
             .apply { if (referentOwnerConversationId.isNotBlank()) put("referentOwnerConversationId", referentOwnerConversationId) }
             .put("prepMs", prepMs)
+            .put("referenceEncodeMs", referenceEncodeMs)
             .put("providerMs", providerMs)
+            .put("storageMs", storageMs)
             .put("totalMs", System.currentTimeMillis() - started)
             .put("sections", sections())
 
