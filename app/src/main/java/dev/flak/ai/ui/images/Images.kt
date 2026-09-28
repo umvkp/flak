@@ -245,7 +245,7 @@ fun ImagesRoute(
                 onSubtitleClick = if (identity != null) ({ modelDetails = true }) else pickModel,
                 subtitleClickLabel = if (identity != null) "Деталі моделі" else "Обрати модель",
                 actions = {
-                    AssistChip(onClick = pickModel, label = { Text(if (identity != null) "Модель" else "Обрати модель") }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) })
+                    AssistChip(onClick = pickModel, label = { Text(if (identity != null) "Модель" else "Обрати модель") }, trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null) })
                     Spacer(Modifier.width(8.dp))
                 },
             )
@@ -355,7 +355,7 @@ private fun ImageComposer(
                         Box {
                             AsyncImage(File(r.second.substringAfter('|')), r.first, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
                             Surface(onClick = { onRemoveReference(r) }, shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface, modifier = Modifier.align(Alignment.TopEnd).size(20.dp)) {
-                                Icon(Icons.Default.Close, "Прибрати референс", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+                                Icon(Icons.Outlined.Close, "Прибрати референс", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
                             }
                         }
                     }
@@ -384,10 +384,10 @@ private fun ImageComposer(
 private fun QuickChoice(label: String, spec: ParamSpec.Choice, value: String, onParam: (String, Any?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilterChip(value.isNotBlank(), { open = true }, label = { Text(value.ifBlank { label }) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) })
+        FilterChip(value.isNotBlank(), { open = true }, label = { Text(value.ifBlank { label }) }, trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp)) })
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Text("За замовчуванням") }, { onParam(spec.name, null); open = false })
-            spec.values.forEach { v -> DropdownMenuItem({ Text(v) }, { onParam(spec.name, v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Default.Check, null) }) }
+            spec.values.forEach { v -> DropdownMenuItem({ Text(v) }, { onParam(spec.name, v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Outlined.Check, null) }) }
         }
     }
 }
@@ -396,7 +396,7 @@ private fun QuickChoice(label: String, spec: ParamSpec.Choice, value: String, on
 @Composable
 fun ImageParamsSheet(info: ModelInfo?, parameters: String, raw: String, onParam: (String, Any?) -> Unit, onRaw: (String) -> Unit, dismiss: () -> Unit) {
     val values = remember(parameters) { runCatching { JSONObject(parameters) }.getOrDefault(JSONObject()) }
-    ModalBottomSheet(dismiss) {
+    FlakBottomSheet(dismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Параметри · ${info?.name ?: ""}", style = MaterialTheme.typography.titleLarge)
             val specs = info?.params.orEmpty().filter { it.name != "input_references" && it !is ParamSpec.Free }
@@ -598,7 +598,7 @@ fun ImageViewerRoute(
 
 @Composable
 private fun ImageDetailsSheet(image: GeneratedImage, dismiss: () -> Unit) {
-    ModalBottomSheet(dismiss) {
+    FlakBottomSheet(dismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Метадані", style = MaterialTheme.typography.titleLarge)
             val meta = runCatching { JSONObject(image.metadata) }.getOrDefault(JSONObject())

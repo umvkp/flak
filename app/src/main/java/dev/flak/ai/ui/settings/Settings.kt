@@ -110,7 +110,7 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
                                     headlineContent = { Text(s.title, style = MaterialTheme.typography.titleMedium) },
                                     supportingContent = { Text(s.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     leadingContent = { SettingsIconTile(s.icon) },
-                                    trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    trailingContent = { Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                     modifier = Modifier.clickable { open(s.id) },
                                 )
@@ -135,7 +135,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
     Scaffold(
         topBar = { ScreenTopBar(title, onBack) },
         floatingActionButton = {
-            if (section == "providers") ExtendedFloatingActionButton(onClick = { addingProvider = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Провайдер") })
+            if (section == "providers") ExtendedFloatingActionButton(onClick = { addingProvider = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Провайдер") })
         },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,7 +159,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
         }
     }
     if (addingProvider)
-        ModalBottomSheet({ addingProvider = false }) {
+        FlakBottomSheet({ addingProvider = false }) {
             Text("Новий провайдер", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
                 items(providerPresets) { p ->
@@ -219,7 +219,7 @@ fun SettingText(label: String, key: String, settings: Map<String, String>, vm: S
             if (value != (settings[key] ?: default) && valid) IconButton({
                 dismissKeyboard()
                 vm.set(key, value)
-            }) { Icon(Icons.Default.Check, "Зберегти") }
+            }) { Icon(Icons.Outlined.Check, "Зберегти") }
         },
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
             if (valid) vm.set(key, value)
@@ -269,7 +269,7 @@ private fun ImageSettingCard(title: String, value: String, onClick: () -> Unit) 
 
 @Composable
 private fun SettingSelectionSheet(title: String, choices: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = UiRadius.sheet) {
+    FlakBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 16.dp))
             choices.forEach { (key, label) ->
@@ -294,7 +294,7 @@ private fun LazyListScope.appearance(settings: Map<String, String>, vm: Settings
         Text("Тема", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("System" to "Системна", "Light" to "Світла", "Dark" to "Темна").forEach { (v, l) ->
-                FilterChip((settings["theme"] ?: "System") == v, { vm.set("theme", v) }, { Text(l) })
+                FilterChip((settings["theme"] ?: "Dark") == v, { vm.set("theme", v) }, { Text(l) })
             }
         }
     }
@@ -317,7 +317,7 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
                 if (identity?.hasDisplayName == true) dev.flak.ai.ui.models.ModelIdText(identity.id)
             }
         },
-        trailingContent = { Icon(Icons.Default.ChevronRight, null) },
+        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
         modifier = Modifier.clickable { pickModel(slot) },
     )
 }
@@ -388,7 +388,7 @@ private fun GenerationEditor(settings: Map<String, String>, vm: SettingsViewMode
     if (shown("stop")) {
         var stop by remember(options.stop) { mutableStateOf(options.stop.joinToString("\n")) }
         OutlinedTextField(stop, { stop = it }, Modifier.fillMaxWidth(), label = { Text("Stop sequences (по одній на рядок)") }, minLines = 1, trailingIcon = {
-            if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Default.Check, "Зберегти") }
+            if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Outlined.Check, "Зберегти") }
         })
     }
     if (info?.reasoning?.supported == true) {
@@ -425,7 +425,7 @@ private fun NumberSetting(label: String, value: String, onChange: (Long?) -> Uni
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        trailingIcon = { if (text != value) IconButton({ onChange(text.toLongOrNull()) }) { Icon(Icons.Default.Check, "Зберегти") } },
+        trailingIcon = { if (text != value) IconButton({ onChange(text.toLongOrNull()) }) { Icon(Icons.Outlined.Check, "Зберегти") } },
     )
 }
 
@@ -502,7 +502,7 @@ private fun SearchKeyField(vm: SettingsViewModel) {
         singleLine = true,
         trailingIcon = {
             Row {
-                if (key.isNotBlank()) IconButton({ vm.saveSearchKey(key); key = "" }) { Icon(Icons.Default.Check, "Зберегти ключ") }
+                if (key.isNotBlank()) IconButton({ vm.saveSearchKey(key); key = "" }) { Icon(Icons.Outlined.Check, "Зберегти ключ") }
                 else if (hint.isNotBlank()) IconButton({ vm.saveSearchKey("") }) { Icon(Icons.Outlined.Delete, "Видалити ключ") }
             }
         },
@@ -568,7 +568,7 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
     }
     val headersValid = headers == null || runCatching { JSONObject(headers!!.ifBlank { "{}" }) }.isSuccess
     val urlValid = url.startsWith("https://") && url.length > 10
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    FlakBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         // Fields scroll; the action row stays pinned above the keyboard.
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -643,7 +643,7 @@ private fun ManualModelSheet(vm: SettingsViewModel, close: () -> Unit) {
     var embeddings by remember { mutableStateOf(false) }
     var context by remember { mutableStateOf("") }
     var params by remember { mutableStateOf("temperature,top_p,max_tokens") }
-    ModalBottomSheet(close) {
+    FlakBottomSheet(close) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Модель вручну", style = MaterialTheme.typography.titleLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -864,7 +864,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
         }
     }
     open?.let { i ->
-        ModalBottomSheet({ open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        FlakBottomSheet({ open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${i.method} ${i.endpoint}", style = MaterialTheme.typography.titleSmall)
                 Text("Статус ${i.status} · ${i.duration} мс · ${i.provider} ${i.model}", style = MaterialTheme.typography.labelMedium)

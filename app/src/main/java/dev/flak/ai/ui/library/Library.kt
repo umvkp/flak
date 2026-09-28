@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.library
 
+import dev.flak.ai.ui.components.FlakBottomSheet
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -57,7 +58,7 @@ import dev.flak.ai.ui.components.ConfirmDialog
 import dev.flak.ai.ui.components.EmptyState
 import dev.flak.ai.ui.components.ScreenTopBar
 import dev.flak.ai.ui.components.shareFile
-import dev.flak.ai.ui.components.tabSwipe
+import dev.flak.ai.ui.theme.LocalMotion
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -216,7 +217,12 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
     val selection by vm.selection.collectAsStateWithLifecycle()
     val selecting = selection.isNotEmpty()
     val pager = rememberPagerState(initialPage = filter.ordinal, pageCount = { LibraryFilter.entries.size })
-    LaunchedEffect(filter) { if (pager.currentPage != filter.ordinal) pager.animateScrollToPage(filter.ordinal) }
+    val reducedMotion = LocalMotion.current.reduced
+    LaunchedEffect(filter, reducedMotion) {
+        if (pager.currentPage != filter.ordinal) {
+            if (reducedMotion) pager.scrollToPage(filter.ordinal) else pager.animateScrollToPage(filter.ordinal)
+        }
+    }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { page ->
             if (vm.filter.value.ordinal != page) vm.setFilter(LibraryFilter.entries[page])
@@ -313,7 +319,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
 
 @Composable
 private fun LibraryDetailsSheet(entry: LibraryEntry, dismiss: () -> Unit, onOpenChat: (String) -> Unit, onReuse: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
-    ModalBottomSheet(dismiss) {
+    FlakBottomSheet(dismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(entry.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(

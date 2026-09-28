@@ -177,6 +177,28 @@ class AppUiTest {
     }
 
     @Test
+    fun libraryTabsFollowHorizontalSwipeAndKeepSelectedTabInSync() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        launch()
+        openDrawer()
+        compose.onNodeWithTag("drawer-more").performClick()
+        compose.onNodeWithText("Бібліотека").performClick()
+        seen("Бібліотека порожня")
+        compose.onNodeWithText("Бібліотека порожня").performTouchInput { swipeLeft() }
+        waitFor { compose.onAllNodesWithText("Фото").fetchSemanticsNodes().any { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Selected) && it.config[androidx.compose.ui.semantics.SemanticsProperties.Selected] } }
+    }
+
+    @Test
+    fun attachmentSheetUsesReadableVerticalActions() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        launch()
+        compose.onNodeWithContentDescription("Додати файл, фото або вміст буфера").performClick()
+        listOf("Камера", "Фото", "Файли", "Буфер").forEach(::seen)
+        val positions = listOf("Камера", "Фото", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        assertTrue("attachment actions should form a vertical list", positions.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
     fun sendingPromptStreamsLiteralTextAndStoresHistory() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         val prompt = "  Поясни різницю між SSE і WebSocket\t<exact>  "

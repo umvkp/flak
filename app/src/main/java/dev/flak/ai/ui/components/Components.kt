@@ -41,36 +41,21 @@ import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.uiPalette
+import dev.flak.ai.ui.theme.UiRadius
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * FlaK mark: a soft rounded glyph with two eyes, echoing the launcher art. While [active], a
- * gradient halo rotates (static when the system asks for reduced motion).
- */
+/** FlaK mark: a static rounded glyph; loading feedback belongs to its own content surface. */
 @Composable
-fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp, active: Boolean = false) {
-    val motion = LocalMotion.current
-    val rotation =
-        if (active && !motion.reduced) {
-            val t = rememberInfiniteTransition(label = "mark")
-            t.animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "spin").value
-        } else 0f
-    val pulse =
-        if (active && !motion.reduced) {
-            val t = rememberInfiniteTransition(label = "pulse")
-            t.animateFloat(0.85f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p").value
-        } else 1f
+fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
     val ink = MaterialTheme.colorScheme.surface
     Canvas(modifier.size(size).semantics { contentDescription = "FlaK" }) {
         val s = this.size.minDimension
-        rotate(rotation) {
-            drawCircle(Brush.sweepGradient(Brand.gradient + Brand.gradient.first()), radius = s / 2f)
-        }
+        drawCircle(Brush.sweepGradient(Brand.gradient + Brand.gradient.first()), radius = s / 2f)
         drawCircle(ink, radius = s / 2f - s * 0.09f)
-        val body = s * 0.62f * pulse
+        val body = s * 0.62f
         val topLeft = Offset((s - body) / 2f, (s - body) / 2f + s * 0.02f)
         drawRoundRect(
             Brush.linearGradient(listOf(Brand.Cyan, Brand.Emerald), topLeft, topLeft + Offset(body, body)),
@@ -169,6 +154,26 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowS
         },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+    )
+}
+
+/** One sheet surface, handle and scrim across navigation, settings and chat. */
+@Composable
+fun FlakBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = sheetState,
+        shape = UiRadius.sheet,
+        containerColor = uiPalette.backgroundSecondary,
+        scrimColor = Color.Black.copy(alpha = 0.62f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = uiPalette.iconSecondary) },
+        content = content,
     )
 }
 

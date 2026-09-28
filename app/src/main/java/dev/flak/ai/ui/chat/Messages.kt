@@ -298,11 +298,11 @@ fun UserBubble(
                     DropdownMenuItem({ Text("Копіювати") }, {
                         copyToClipboard(context, message.text)
                         menu = false
-                    }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) })
+                    }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
                     DropdownMenuItem({ Text("Редагувати") }, {
                         onEdit(message)
                         menu = false
-                    }, leadingIcon = { Icon(Icons.Default.Edit, null) })
+                    }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                     DropdownMenuItem({ Text("Гілка звідси") }, {
                         onBranch(message)
                         menu = false
@@ -721,9 +721,9 @@ fun ToolCard(message: Message) {
                 when (status) {
                     "running" -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     "failed" -> Icon(Icons.Outlined.ErrorOutline, "Помилка інструмента", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                    else -> Icon(Icons.Default.Check, "Готово", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> Icon(Icons.Outlined.Check, "Готово", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) "Згорнути" else "Розгорнути", Modifier.size(20.dp))
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (expanded) "Згорнути" else "Розгорнути", Modifier.size(20.dp))
             }
             if (expanded) {
                 Spacer(Modifier.height(8.dp))
@@ -882,7 +882,7 @@ fun SourcesRow(citations: List<Citation>, onClick: () -> Unit) {
 @Composable
 fun SourceSheet(citations: List<Citation>, number: Int?, dismiss: () -> Unit) {
     val uri = LocalUriHandler.current
-    ModalBottomSheet(dismiss) {
+    FlakBottomSheet(dismiss) {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text(if (number != null) "Джерело [$number]" else "Джерела", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 6.dp)) }
             itemsIndexed(citations, key = { _, c -> c.url }) { index, c ->
@@ -916,7 +916,7 @@ fun SourceSheet(citations: List<Citation>, number: Int?, dismiss: () -> Unit) {
 
 @Composable
 fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
-    ModalBottomSheet(dismiss) {
+    FlakBottomSheet(dismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Деталі відповіді", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(6.dp))

@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.components.FlakBottomSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +37,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
     val references by vm.characterReferences.collectAsStateWithLifecycle()
     val global by vm.globalDefaults.collectAsStateWithLifecycle()
     fun update(transform: (ChatConfig) -> ChatConfig) = vm.updateConfig(transform)
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("chat-settings")) {
+    FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("chat-settings")) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Налаштування чату", style = MaterialTheme.typography.titleLarge)
             Text(

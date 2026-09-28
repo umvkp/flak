@@ -220,7 +220,7 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
                 IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, "Імпортувати агента") }
             })
         },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { edit("new") }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий агент") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { edit("new") }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Новий агент") }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (agents.isEmpty())
@@ -540,14 +540,14 @@ private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: 
             }
             Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з файлом ${r.name}") }
+                IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з файлом ${r.name}") }
                 DropdownMenu(menu, { menu = false }) {
                     if (index > 0) DropdownMenuItem({ Text("Вище") }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
                     if (index in 0 until all.lastIndex) DropdownMenuItem({ Text("Нижче") }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
                     HorizontalDivider()
                     Text("Роль файлу", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                     ContextFileRole.entries.forEach { role ->
-                        DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Default.Check, null) })
+                        DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
                     }
                     HorizontalDivider()
                     DropdownMenuItem({ Text("Замінити") }, { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
@@ -563,7 +563,7 @@ private fun PickRow(label: String, value: String, hint: String? = null, onClick:
     ListItem(
         headlineContent = { Text(label) },
         supportingContent = { Text(if (hint != null) "$value\n$hint" else value) },
-        trailingContent = { Icon(Icons.Default.ChevronRight, null) },
+        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
         modifier = Modifier.clickable(onClick = onClick),
     )
 }

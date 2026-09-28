@@ -4,9 +4,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Shared visual and interaction measurements for FlaK surfaces. */
@@ -61,8 +61,9 @@ class UiPalette internal constructor(
 )
 
 val uiPalette: UiPalette
-    @Composable get() = MaterialTheme.colorScheme.let { c ->
-        UiPalette(
+    @Composable get() {
+        val c = MaterialTheme.colorScheme
+        return remember(c) { UiPalette(
             backgroundPrimary = c.background,
             backgroundSecondary = c.surfaceContainerLow,
             surfacePrimary = c.surfaceContainer,
@@ -82,7 +83,7 @@ val uiPalette: UiPalette
             disabledContent = c.onSurface.copy(alpha = 0.38f),
             errorSurface = c.errorContainer,
             errorContent = c.onErrorContainer,
-        )
+        ) }
     }
 
 class UiType internal constructor(
@@ -96,6 +97,7 @@ class UiType internal constructor(
 )
 
 val uiType: UiType
-    @Composable get() = MaterialTheme.typography.let { t ->
-        UiType(t.titleLarge, t.titleMedium, t.bodyLarge, t.bodyMedium, t.bodyLarge, t.labelMedium, t.labelLarge)
+    @Composable get() {
+        val t = MaterialTheme.typography
+        return remember(t) { UiType(t.titleLarge, t.titleMedium, t.bodyLarge, t.bodyMedium, t.bodyLarge, t.labelMedium, t.labelLarge) }
     }

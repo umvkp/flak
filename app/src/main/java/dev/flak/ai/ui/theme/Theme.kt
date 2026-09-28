@@ -147,7 +147,7 @@ fun rememberReducedMotion(): Boolean {
 }
 
 @Composable
-fun FlakTheme(mode: String = "System", dynamic: Boolean = false, @Suppress("UNUSED_PARAMETER") palette: String = "Default", content: @Composable () -> Unit) {
+fun FlakTheme(mode: String = "Dark", dynamic: Boolean = false, @Suppress("UNUSED_PARAMETER") palette: String = "Default", content: @Composable () -> Unit) {
     val dark =
         when (mode) {
             "Light" -> false

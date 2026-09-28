@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.components.FlakBottomSheet
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -131,7 +132,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     attachSheet = true
                 }) {
-                    Icon(Icons.Default.Add, "Додати файл, фото або вміст буфера")
+                    Icon(Icons.Outlined.Add, "Додати файл, фото або вміст буфера")
                 }
                 IconButton({ toolsSheet = true }) { Icon(Icons.Outlined.Tune, "Інструменти і режими") }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -182,7 +183,7 @@ private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
         onClick = onClose,
         label = { Text(label, maxLines = 1) },
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
-        trailingIcon = { Icon(Icons.Default.Close, "Вимкнути $label", Modifier.size(16.dp)) },
+        trailingIcon = { Icon(Icons.Outlined.Close, "Вимкнути $label", Modifier.size(16.dp)) },
         shape = CircleShape,
     )
 }
@@ -241,14 +242,14 @@ private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Mod
             color = MaterialTheme.colorScheme.inverseSurface,
             modifier = Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(22.dp),
         ) {
-            Icon(Icons.Default.Close, "Прибрати ${a.name}", Modifier.padding(4.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+            Icon(Icons.Outlined.Close, "Прибрати ${a.name}", Modifier.padding(4.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
         }
     }
 }
 
 @Composable
 private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: () -> Unit) {
-    ModalBottomSheet(dismiss) {
+    FlakBottomSheet(dismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             listOf(
                     Triple(ToolGlyph.CAMERA, "Камера", actions.onAttachCamera),
@@ -293,7 +294,7 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
 
 @Composable
 private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: () -> Unit) {
-    ModalBottomSheet(dismiss) {
+    FlakBottomSheet(dismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Інструменти", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             ListItem(

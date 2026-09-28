@@ -257,7 +257,7 @@ fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, "До останнього повідомлення")
+                    Icon(Icons.Outlined.KeyboardArrowDown, "До останнього повідомлення")
                 }
             }
             val surface = MaterialTheme.colorScheme.surface
@@ -363,7 +363,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
                             ModelTitleText(ModelIdentity.of(model), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         else Text("Оберіть модель", Modifier.testTag("chat-header-model"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Default.ArrowDropDown, "Змінити модель")
+                    Icon(Icons.Outlined.ArrowDropDown, "Змінити модель")
                 }
             }
         },

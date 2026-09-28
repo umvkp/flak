@@ -166,7 +166,7 @@ constructor(
             agents.associate { it.id to it.avatar.ifBlank { "🤖" } } + chars.associate { it.id to it.avatar.ifBlank { it.name.take(1).uppercase() } }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val appearance =
-        prefs.values.map { Triple(it["theme"] ?: "System", it["dynamic"] == "true", it["palette"] ?: "Default") }
+        prefs.values.map { Triple(it["theme"] ?: "Dark", it["dynamic"] == "true", it["palette"] ?: "Default") }
             .stateIn(viewModelScope, SharingStarted.Eagerly, Triple("System", false, "Default"))
 
     /** What a new conversation belongs to; this is the only way conversation types are created. */
@@ -690,7 +690,7 @@ private fun DrawerContent(
 @Composable
 private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirmation, onDecision: (Boolean) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    ModalBottomSheet(onDismissRequest = { onDecision(false) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    FlakBottomSheet(onDismissRequest = { onDecision(false) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text("${p.requester} хоче виконати дію", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))

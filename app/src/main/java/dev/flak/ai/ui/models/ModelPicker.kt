@@ -12,6 +12,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -183,6 +185,9 @@ fun ModelPickerSheet(
     val catalogVersion by vm.catalogVersion.collectAsStateWithLifecycle()
     var slot by remember { mutableStateOf(initial) }
     val tabCount = if (onPicked == null) ModelSlot.entries.size else 1
+    val pager = rememberPagerState(initialPage = if (onPicked == null) initial.ordinal else 0, pageCount = { tabCount })
+    val reducedMotion = LocalMotion.current.reduced
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { slot = if (onPicked == null) ModelSlot.entries[it] else initial } }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(PickerFilter.ALL) }
     var details by remember { mutableStateOf<CatalogEntry?>(null) }
@@ -199,26 +204,8 @@ fun ModelPickerSheet(
     val selections = if (frozen != null) frozen!!.second else liveSelections
     val local = remember(providers) { providers.filter { ProviderLocality.isLocal(it) }.map { it.id }.toSet() }
     val loaded = catalog != null && selections != null
-    // Snapshot key: only user-driven inputs (and a user-triggered catalog refresh). Async status
-    // results, favorite toggles, "recent" timestamps and background catalog refreshes never
-    // reorder or re-membership the open list; they only update the row's own content.
-    val snapshotKey = listOf(slot, query, filter, catalogVersion, loaded)
-    val snapshot =
-        remember(snapshotKey) {
-            if (catalog == null) null else buildSnapshot(snapshotKey, catalog, slot, query, filter, local) { vm.status(it, health, runtime) }
-        }
     val byRef = remember(catalog) { catalog?.associateBy { it.ref }.orEmpty() }
     val selectedRef = selections?.get(slot).orEmpty()
-    val list = rememberLazyListState()
-    // A user change of slot/query/filter may reset the scroll; nothing else does.
-    var lastKey by remember { mutableStateOf(listOf<Any>(slot, query, filter)) }
-    LaunchedEffect(slot, query, filter) {
-        val key = listOf<Any>(slot, query, filter)
-        if (key != lastKey) {
-            lastKey = key
-            list.scrollToItem(0)
-        }
-    }
     // Leftover scroll/fling at the end of the list must not reach the sheet: that made the whole
     // sheet bounce ("jump") when the user reached the last rows.
     val keepInList = remember {
@@ -228,7 +215,7 @@ fun ModelPickerSheet(
             override suspend fun onPostFling(consumed: Velocity, available: Velocity) = if (available.y < 0f) available else Velocity.Zero
         }
     }
-    ModalBottomSheet(dismiss, sheetState = sheet) {
+    FlakBottomSheet(dismiss, sheetState = sheet) {
         Column(Modifier.fillMaxHeight(0.92f)) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Модель", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -237,34 +224,45 @@ fun ModelPickerSheet(
                 val motion = LocalMotion.current
                 val angle =
                     if (refreshing && !motion.reduced) rememberInfiniteTransition(label = "r").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a").value else 0f
-                IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Оновити каталог і статуси", Modifier.rotate(angle)) }
+                IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Outlined.Refresh, "Оновити каталог і статуси", Modifier.rotate(angle)) }
             }
             if (onPicked == null)
                 SecondaryScrollableTabRow(selectedTabIndex = slot.ordinal, edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    ModelSlot.entries.forEach { s -> Tab(s == slot, { slot = s }, text = { Text(s.label) }) }
+                    ModelSlot.entries.forEach { s -> Tab(s == slot, { scope.launch { if (reducedMotion) pager.scrollToPage(s.ordinal) else pager.animateScrollToPage(s.ordinal) } }, text = { Text(s.label) }) }
                 }
             OutlinedTextField(
                 query,
                 { query = it },
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("model-search"),
                 placeholder = { Text("Пошук моделей і провайдерів") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Очистити") } },
+                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, "Очистити") } },
                 singleLine = true,
                 shape = CircleShape,
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PickerFilter.entries.forEach { f -> FilterChip(f == filter, { filter = f }, label = { Text(f.label) }) }
             }
+            HorizontalPager(pager, Modifier.weight(1f)) { page ->
+                val pageSlot = if (onPicked == null) ModelSlot.entries[page] else initial
+                // Membership is frozen across background status changes; only a user-driven
+                // query/filter/slot change or explicit catalog refresh rebuilds this page.
+                val snapshotKey = listOf(pageSlot, query, filter, catalogVersion, loaded)
+                val snapshot = remember(snapshotKey) {
+                    if (catalog == null) null else buildSnapshot(snapshotKey, catalog, pageSlot, query, filter, local) { vm.status(it, health, runtime) }
+                }
+                val pageSelectedRef = selections?.get(pageSlot).orEmpty()
+                val list = rememberLazyListState()
+                LaunchedEffect(query, filter) { list.scrollToItem(0) }
             when {
-                !loaded -> Box(Modifier.weight(1f).fillMaxWidth().tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }, contentAlignment = Alignment.TopCenter) { LinearProgressIndicator(Modifier.padding(top = 24.dp).width(120.dp)) }
+                !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { LinearProgressIndicator(Modifier.padding(top = 24.dp).width(120.dp)) }
                 catalog!!.isEmpty() ->
-                    Box(Modifier.weight(1f).tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }) {
+                    Box(Modifier.fillMaxSize()) {
                         EmptyState("Моделей ще немає", "Додайте провайдера й ключ. Каталог моделей завантажується з API провайдера та кешується на пристрої.", action = { Button(onManageProviders) { Text("Провайдери") } })
                     }
-                snapshot == null || snapshot.isEmpty -> Box(Modifier.weight(1f).tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }) { EmptyState("Нічого не знайдено", "Змініть запит або фільтр.") }
+                snapshot == null || snapshot.isEmpty -> Box(Modifier.fillMaxSize()) { EmptyState("Нічого не знайдено", "Змініть запит або фільтр.") }
                 else ->
-                    LazyColumn(Modifier.weight(1f).tabSwipe(slot.ordinal, tabCount) { slot = ModelSlot.entries[it] }.nestedScroll(keepInList).testTag("model-list"), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                    LazyColumn(Modifier.fillMaxSize().nestedScroll(keepInList).testTag("model-list"), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
                         // Explicit "unselected" is its own row with its own checkmark (not just the
                         // header's reset button), so the invariant "exactly one active selection, ✓
                         // shown on whichever it is" holds even when nothing is chosen. Only for the
@@ -272,13 +270,13 @@ fun ModelPickerSheet(
                         // model") always needs a real model, never None.
                         if (onPicked == null)
                             item(key = "none", contentType = "none") {
-                                NoneRow(selected = selectedRef.isBlank()) {
+                                NoneRow(selected = pageSelectedRef.isBlank()) {
                                     if (!closing) {
                                         closing = true
                                         keyboard?.hide()
                                         scope.launch {
                                             sheet.hide()
-                                            vm.clear(slot)
+                                            vm.clear(pageSlot)
                                             dismiss()
                                         }
                                     }
@@ -301,7 +299,7 @@ fun ModelPickerSheet(
                                     e,
                                     status = vm.status(e, health, runtime),
                                     local = e.entity.providerId in local,
-                                    selected = e.ref == selectedRef,
+                                    selected = e.ref == pageSelectedRef,
                                     onClick = {
                                         // Hide first, then apply (the selection moves "recent" and the check mark).
                                         if (!closing) {
@@ -309,7 +307,7 @@ fun ModelPickerSheet(
                                             keyboard?.hide()
                                             scope.launch {
                                                 sheet.hide()
-                                                if (onPicked != null) onPicked(e) else vm.select(slot, e)
+                                                if (onPicked != null) onPicked(e) else vm.select(pageSlot, e)
                                                 dismiss()
                                             }
                                         }
@@ -320,6 +318,7 @@ fun ModelPickerSheet(
                             }
                         }
                     }
+            }
             }
         }
     }
@@ -371,7 +370,7 @@ private fun NoneRow(selected: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            if (selected) Icon(Icons.Outlined.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(12.dp))
         Text("Не вибрано", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -399,7 +398,7 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            if (selected) Icon(Icons.Outlined.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             else Text(e.providerName.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
@@ -423,7 +422,7 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         StatusDot(status)
-                        if (e.entity.favorite) Icon(Icons.Default.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        if (e.entity.favorite) Icon(Icons.Outlined.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         caps.take(3).forEach { (icon, _) -> Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) }
                     }
                 }
@@ -431,13 +430,13 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
             if (identity.hasDisplayName) ModelIdText(identity.id, Modifier.testTag("model-id"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box {
-            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з моделлю ${info.name}") }
+            IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з моделлю ${info.name}") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Деталі") }, { menu = false; onInfo() }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
                 DropdownMenuItem(
                     { Text(if (e.entity.favorite) "Прибрати з обраних" else "До обраних") },
                     { menu = false; onFavorite() },
-                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Default.Star else Icons.Default.StarBorder, null) },
+                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Outlined.Star else Icons.Outlined.StarBorder, null) },
                 )
             }
         }
@@ -477,7 +476,7 @@ fun ModelDetailsSheet(e: CatalogEntry, status: ModelAvailability = ModelAvailabi
     val info = e.info
     // Fully expanded from the start: the details (capabilities, parameters…) run long, and a
     // partially expanded sheet would hide most of them until the person happens to drag it open.
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(info.name, style = MaterialTheme.typography.headlineSmall)
             Text(e.providerName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
