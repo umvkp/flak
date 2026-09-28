@@ -1,7 +1,7 @@
-# FlaK — відновлення вигляду після RC-8 (source state, без нового APK)
+# FlaK RC-9 — device-test відновленого UI
 
 - Візуальну систему повернуто до Git `931bbac`: фірмові кольори FlaK, історичний Mint (`#032B23` для user bubble), іконки, drawer, верхні панелі, composer, Settings, Character/Agent/Research/Images, компактні дії й Material 3 sheets. RC-7/RC-8 нейтральний редизайн відхилено. Поточний pager у Library/ModelPicker, `GenerationFlow`, Read Aloud, деталі image failure, reduced motion і функціональні RC-8 виправлення залишено.
-- Версія в source поки `0.9.0-rc.8` / `versionCode 33`: попередня RC-8 APK не містить цього відновлення. Наступний дистрибутивний кандидат: `0.9.0-rc.9` / `versionCode 34`, тільки після окремого рішення про пакування й пристроєвої перевірки.
+- Версія `0.9.0-rc.9` / `versionCode 34`: попередня RC-8 APK не містить цього відновлення. RC-9 — окремий Universal Release APK з постійним GriM-підписом для перевірки UI перед будь-якими новими виправленнями.
 - Source verification: `compileDebugKotlin` PASS; 621 JVM/Robolectric тест, 0 failures/errors/skips; `lintDebug` PASS (0 errors, 52 warnings, 2 hints). Один повний прогін до корекції застарілого guard-тесту мав 2 failures: очікування старого `Failed` стану й одиничний UI timeout, що окремо пройшов; фінальний повний прогін зелений.
 - **DEVICE FAIL / RETEST REQUIRED:** імпорт Character — окреме відкрите дослідження; Grok prompt limit/provider behavior, RAW/photo claim → Retry → наступний context turn, STOP, notification, T2, viewport/IME, анімація та візуальна відповідність — потрібні тести на телефоні. Source verification не є device PASS.
 

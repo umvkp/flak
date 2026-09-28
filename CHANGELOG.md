@@ -2,12 +2,12 @@
 
 Формат: `## [версія] - YYYY-MM-DD`, розділи Додано / Змінено / Виправлено / Видалено / Відомі проблеми.
 
-## [Unreleased — visual restoration source] - 2026-09-28
+## [0.9.0-rc.9] - 2026-09-29
 
 - Відхилений візуальний RC-7/RC-8 редизайн замінено перевіреним у Git `931bbac` виглядом FlaK: палітри, історичний FlaK Mint, drawer, Settings, composer, іконки, повідомлення, екрани Character/Agent/Research/Images/Projects та sheets. `UiDesign`/`UiGlyphs` вилучено після усунення всіх викликів.
-- Збережено поточні pager/swipe, `GenerationFlow` зі старими teal/mint кольорами, Read Aloud, деталі помилок зображень, reduced motion і функціональну поведінку RC-8. Версію й артефакти не змінено; source потребує device retest.
+- Збережено поточні pager/swipe, `GenerationFlow` зі старими teal/mint кольорами, Read Aloud, деталі помилок зображень, reduced motion і функціональну поведінку RC-8. RC-9 — окрема збірка для перевірки відновленого UI на пристрої.
 - Перевірено: `compileDebugKotlin` PASS; фінальний suite 621/621 без падінь/пропусків; `lintDebug` 0 errors, 52 warnings, 2 hints. Попередній прогін виявив застаріле тестове очікування RC8 claim guard та одиничний UI timeout; після корекції тесту обидві регресії й повний набір пройшли.
-- **OPEN:** Character import — DEVICE FAIL / investigation pending; Grok prompt/provider behavior та RAW/photo claim → Retry → контекст — DEVICE RETEST REQUIRED.
+- **OPEN:** Character import — DEVICE FAIL / investigation pending; Grok prompt/provider behavior та RAW/photo claim → Retry → контекст — DEVICE RETEST REQUIRED. Так само пристроєвої перевірки потребують UI, STOP, T2, сповіщення й анімації.
 
 ## [0.9.0-rc.8] - 2026-09-28
 

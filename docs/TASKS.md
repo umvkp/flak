@@ -1,9 +1,9 @@
 # FlaK — Master Task Ledger
 
-## Поточний source pass: повернення вигляду FlaK (2026-09-28)
+## RC-9: пристроєва перевірка повернутого вигляду FlaK (2026-09-29)
 
 - Візуальний RC-7/RC-8 редизайн відхилено. Базовий вигляд — Git `931bbac`; відновлено його палітри, Mint, іконографіку та екрани. Функціональні RC-8 шляхи, pager, Read Aloud, image failure details, reduced motion і `GenerationFlow` лишаються в поточному source.
-- Поточна версія ще `0.9.0-rc.8` / `33`; наступний APK вимагатиме нової ідентичності. Пропозиція: `0.9.0-rc.9` / `34`, без автоматичного bump чи пакування в цій фазі.
+- Версія `0.9.0-rc.9` / `versionCode 34`; окрема GriM-підписана Universal Release APK призначена для першочергового device retest відновленого UI. Не виправляти результати чекліста до фактичного звіту з телефону.
 - Source verification: `compileDebugKotlin` PASS; 621/621 JVM/Robolectric; `lintDebug` 0 errors, 52 warnings, 2 hints. Це не підтверджує вигляд і плавність на пристрої.
 - **DEVICE FAIL / investigation pending:** імпорт Character. **DEVICE RETEST REQUIRED:** Grok prompt/provider, RAW/photo claim → Retry → наступна підготовка контексту; STOP, T2, сповіщення, identity/reference fidelity, viewport/IME, sheets, canvas/reveal, жести й мікрофризи. Не закривати ці пункти за JVM-тестами.
 
