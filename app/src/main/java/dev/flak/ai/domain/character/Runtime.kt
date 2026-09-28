@@ -188,7 +188,10 @@ constructor(
                 val answersImage = ownerType == "CHARACTER" && priorUser?.let { user ->
                     MultimodalIntentRouter.route(user.text, RouterContext(conversation.kind, hasActiveImage = hasPhoto, activeImageIsCharacter = hasPhoto, visualTopic = hasPhoto)).intent.isImage
                 } == true
-                !answersImage
+                // A short visual delta can be misrouted as text by the legacy keyword router.
+                // After a delivered Character photo, the model's prose is never evidence for
+                // physical scene extraction, even if no imageFailure marker was recorded.
+                !(ownerType == "CHARACTER" && hasPhoto) && !answersImage
             }
         }
         if (recent.none { it.role == "user" }) return 0

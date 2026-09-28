@@ -326,27 +326,39 @@ constructor(
     suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false): Pair<RoutedIntent, RouterContext> {
         val ctx = routerContext(scope, user, force)
         val base = MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
-        // Only an ambiguous, short turn with a successful Character photo can need a semantic
-        // decision. Deterministic cancellation/questions/explicit actions keep their route. This
-        // uses the selected text model's structured decision, not another growing phrase list.
-        if (force || !ctx.hasActiveImage || !ctx.activeImageIsCharacter || user == null || user.text.length > 100 || base.confidence >= RoutedIntent.DIRECT)
+        // The keyword router is a fast path for explicit commands and safety/cancellation. A short
+        // contextual visual delta may have no image word at all, while a heuristic can also mistake
+        // a request for a NEW frame for a pixel edit. Resolve both with one structured semantic
+        // decision grounded in this conversation's successful visual state.
+        if (force || !ctx.hasActiveImage || !ctx.activeImageIsCharacter || user == null || user.text.length > 240 ||
+            base.intent == ImageIntent.IMAGE_LOOKUP || base.reason in setOf("cancels current image action", "question about sharing an image", "how-to / definition question", "explicit successful-image reference") ||
+            base.direct && base.intent in setOf(ImageIntent.CHARACTER_PHOTO, ImageIntent.GENERATE_IMAGE))
             return base to ctx
-        val target = models.text(scope)?.let { it.provider to it.model } ?: return base to ctx
+        fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
+        val target = models.text(scope)?.let { it.provider to it.model } ?: return clarify("visual action decision unavailable") to ctx
+        val state = visual.state(scope.conversation.id)
+        val snapshot = state?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
+        val scene = state?.scene?.let { runCatching { JSONObject(it).apply { remove("updated") }.toString() }.getOrNull() }.orEmpty()
+        val photoType = snapshot?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }.orEmpty()
+        val imageAvailable = runCatching { models.image(scope) != null }.getOrDefault(false)
         val prompt = buildString {
-            append("IMAGE_CONTINUATION_DECISION. The current conversation has a successfully delivered photo of this Character. Decide what the latest user turn MEANS in this context; do not invent provider/phone/network failures or treat older Character prose as runtime facts. ")
-            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|TEXT_RESPONSE\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\"}. ")
-            append("GENERATE_NEW means a new photo; a request for another naturally distinct frame keeps Character identity and relevant current scene, while SAME_SHOT applies only when the user explicitly wants the same pose/framing. EDIT_EXISTING changes the existing image. TEXT_RESPONSE is ordinary conversation, a question, or an uncertain request. ")
+            append("IMAGE_CONTINUATION_DECISION. Resolve the latest user turn as an action in THIS Character conversation. A successful photo is active. The prior photo and typed scene are context, not a mandate to copy its pixels or pose. Older Character prose cannot establish provider failures or scene truth.\n")
+            append("Character: ").append(ctx.characterName.orEmpty()).append(". Active successful photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Typed successful scene: ").append(scene.ifBlank { "{}" }.take(1000)).append(". Image generator currently available: ").append(imageAvailable).append(" (capability affects execution, not the user's intent).\n")
+            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|IMAGE_LOOKUP|TEXT_RESPONSE|CLARIFY\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\"}. ")
+            append("GENERATE_NEW is a requested new Character photo, including a contextual change to viewpoint, pose, composition, outfit, place, expression, visible subject emphasis or camera. Preserve canonical identity and relevant scene, but allow a distinct frame. EDIT_EXISTING means the user explicitly wants to alter the pixels of an existing image; a visual property change alone does not imply editing. IMAGE_LOOKUP only retrieves a successful earlier result. TEXT_RESPONSE is ordinary conversation with no requested image action. CLARIFY is for genuine uncertainty. SAME_SHOT only when explicitly requested. Do not invent runtime failures.\n")
             append("Latest user turn: ").append(user.text)
         }
-        val decision = json(complete(target, prompt)) ?: return base to ctx
+        val decision = json(complete(target, prompt)) ?: return clarify("visual action decision unavailable") to ctx
         val action = decision.optString("action")
         val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
-        val continued = decision.optBoolean("scene_continuation", false)
+        val continued = if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation") else relation == ShotRelation.ANOTHER_FRAME || relation == ShotRelation.SAME_SHOT
         val semantic = when (action) {
-            "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image continuation", base.count, base.style, false, relation, continued)
+            "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image continuation", base.count, base.style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued)
             "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", base.count, base.style, false, ShotRelation.EDIT, true)
+            "IMAGE_LOOKUP" -> RoutedIntent(ImageIntent.IMAGE_LOOKUP, 1.0, "semantic successful image lookup")
             "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic ordinary conversation")
-            else -> base
+            "CLARIFY" -> clarify("semantic visual action unclear")
+            else -> clarify("visual action decision unavailable")
         }
         return semantic to ctx
     }
@@ -676,9 +688,10 @@ constructor(
             VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
         else if (continueScene) VisualScene.parse(state.scene).takeUnless { it.isEmpty } ?: photos.scene(character, scope.conversation.id) else VisualScene()
         val priorPhotoType = if (continueScene) selection.primary?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }?.takeIf { it.isNotBlank() } else null
-        // Recent Character dialogue can be soft scene context when no typed scene exists. Never
-        // promote prose responding to an image request (including a misrouted request with an
-        // invented failure) into physical scene truth; successful visual state remains authoritative.
+        // Once a successful photo exists, only its typed visual state and the current user turn
+        // may define the next photo. A misrouted visual fragment can leave apparently ordinary
+        // Character prose with no imageFailure marker; that prose is still not scene evidence.
+        // Before the first successful photo, recent dialogue remains soft context.
         val history = dao.recentHistory(scope.conversation.id, 12)
         val boundary = user?.let { target -> history.indexOfFirst { it.id == target.id } } ?: -1
         val before = if (boundary >= 0) history.take(boundary) else history.filter { user == null || it.id != user.id && it.created <= user.created }
@@ -687,7 +700,7 @@ constructor(
         val imageReply = precedingUser?.let { previousUser ->
             MultimodalIntentRouter.route(previousUser.text, RouterContext(scope.conversation.kind, character.name, hasActiveImage = referent != null, activeImageIsCharacter = referent != null, visualTopic = referent != null)).intent.isImage
         } == true
-        val recentScene = lastAssistant?.takeIf { !routed.selfContained && it.status == "Completed" && it.text.isNotBlank() && !hasImageFailure(it) && !imageReply }?.text.orEmpty()
+        val recentScene = lastAssistant?.takeIf { state.activeSnapshotId.isBlank() && !routed.selfContained && it.status == "Completed" && it.text.isNotBlank() && !hasImageFailure(it) && !imageReply }?.text.orEmpty()
         var source = "tool"
         var change = ""
         var shotRelation = routed.shotRelation

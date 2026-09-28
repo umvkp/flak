@@ -9,6 +9,9 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.visual.ImageReferentMissing
+import dev.flak.ai.domain.visual.ImageIntent
+import dev.flak.ai.domain.visual.MultimodalIntentRouter
+import dev.flak.ai.domain.visual.RouterContext
 import dev.flak.ai.domain.visual.VisualContext
 import dev.flak.ai.domain.visual.VisualReferenceHistory
 import dev.flak.ai.testing.FakeCredentials
@@ -394,6 +397,86 @@ class VisualEngineTest {
             assertEquals("CHARACTER_PHOTO", meta(answer).getJSONObject("route").getString("intent"))
         }
         assertTrue("the non-keyword paraphrase must use the semantic decision", bodies.any { it.second.contains("IMAGE_CONTINUATION_DECISION") && it.second.contains("Повтори зйомку") })
+    }
+
+    @Test
+    fun contextualVisualDeltasRouteByMeaningThroughTheProductionImagePath() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        assertEquals(
+            "RC4 heuristic decision point",
+            ImageIntent.TEXT_RESPONSE,
+            MultimodalIntentRouter.route("З попою", RouterContext(ConversationType.CHARACTER, "Ann", hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true, visualTopic = true)).intent,
+        )
+        sceneBrief = JSONObject().put("location", "cafe").put("activity", "drinking tea")
+        send(a, "зроби селфі в кафе")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        val deltas = listOf(
+            "З попою",                         // visible subject emphasis, RC4 device repro
+            "Нижче й трохи збоку",             // camera/viewpoint
+            "Плечі навскіс, більше простору",   // pose/composition
+            "У світлій сорочці надворі",       // clothing/location
+            "Замріяний вираз",                 // expression
+            "From overhead, tighter crop",    // English camera/composition paraphrase
+        )
+        for (delta in deltas) {
+            val before = imageBodies().size
+            val answer = send(a, delta)
+            assertEquals("new provider image for $delta", before + 1, imageBodies().size)
+            assertEquals("Completed", answer.status)
+            assertEquals("", answer.text)
+            assertEquals("CHARACTER_PHOTO", meta(answer).getJSONObject("route").getString("intent"))
+            assertTrue("semantic decision inspected $delta", bodies.any { it.second.contains("IMAGE_CONTINUATION_DECISION") && it.second.contains(delta) })
+            val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
+            assertEquals("new shot uses canonical identity, not previous pixels", "[\"ra\"]", JSONArray(snapshot.references).toString())
+        }
+    }
+
+    @Test
+    fun uncertainCharacterFollowUpClarifiesLocallyWithoutInventedFailureOrTextProviderTurn() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        send(a, "зроби селфі")
+        continuationDecision = JSONObject().put("action", "CLARIFY")
+        val beforeImages = imageBodies().size
+        val beforeRequests = bodies.size
+        val answer = send(a, "Інакше")
+        assertEquals(beforeImages, imageBodies().size)
+        assertEquals("Completed", answer.status)
+        assertTrue(answer.text.contains("Уточни"))
+        assertFalse(answer.text.contains("не проходить"))
+        assertEquals("one structured decision, no Character prose call", beforeRequests + 1, bodies.size)
+        assertTrue(meta(answer).getJSONObject("route").getBoolean("clarify"))
+    }
+
+    @Test
+    fun ordinaryConversationAfterCharacterPhotoStillUsesText() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        send(a, "зроби селфі")
+        val before = imageBodies().size
+        val answer = send(a, "Як минув твій ранок?")
+        assertEquals(before, imageBodies().size)
+        assertEquals("Добре.", answer.text)
+        assertEquals("Completed", answer.status)
+    }
+
+    @Test
+    fun semanticNewFrameEditAndLookupRemainDistinctProductionActions() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        send(a, "зроби селфі")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true)
+        val newFrame = send(a, "З іншої висоти")
+        assertEquals("CHARACTER_PHOTO", meta(newFrame).getJSONObject("route").getString("intent"))
+        assertEquals("[\"ra\"]", JSONArray(runBlocking { visual.snapshotFor(newFrame.id)!! }.references).toString())
+
+        continuationDecision = JSONObject().put("action", "EDIT_EXISTING")
+        val edit = send(a, "Поміняй тільки відтінок")
+        assertEquals("CHARACTER_IMAGE_EDIT", meta(edit).getJSONObject("route").getString("intent"))
+        assertTrue(JSONArray(runBlocking { visual.snapshotFor(edit.id)!! }.references).toString().contains("previous"))
+
+        val beforeLookup = imageBodies().size
+        val lookup = send(a, "покажи попереднє фото")
+        assertEquals(beforeLookup, imageBodies().size)
+        assertEquals("Completed", lookup.status)
+        assertTrue(JSONArray(lookup.images).length() > 0)
     }
 
     @Test

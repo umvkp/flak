@@ -69,6 +69,8 @@ data class RoutedIntent(
     val shotRelation: ShotRelation = ShotRelation.UNSPECIFIED,
     /** Semantic decision for ambiguous continuations; null keeps existing scene routing. */
     val sceneContinuation: Boolean? = null,
+    /** A local clarification is required; no Character prose or provider action is started. */
+    val clarify: Boolean = false,
 ) {
     /** High-confidence image turns go straight to the image pipeline; the rest to the text model with tools. */
     val direct
@@ -76,7 +78,7 @@ data class RoutedIntent(
 
     fun toJson(): JSONObject =
         JSONObject().put("intent", intent.name).put("confidence", confidence).put("reason", reason).put("count", count).put("style", style ?: "").put("selfContained", selfContained)
-            .put("shotRelation", shotRelation.name).apply { sceneContinuation?.let { put("sceneContinuation", it) } }
+            .put("shotRelation", shotRelation.name).put("clarify", clarify).apply { sceneContinuation?.let { put("sceneContinuation", it) } }
 
     companion object {
         const val DIRECT = 0.8

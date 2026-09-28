@@ -356,24 +356,12 @@ class CharacterVisualIsolationTest {
         assertTrue("same-character continuation must still keep the established scene", lastImagePrompt.contains("park"))
     }
 
-    /**
-     * dev.20 DEVICE FAIL (section 25): "Юля вдягнися трошки чи підбери позу і перероби селфі" kept the
-     * user's own delta but the compiled prompt still contained "Action: going about their day" — a
-     * MODIFY/CONTINUE request whose STORED [VisualScene] never had a `location`/`action` recorded (a
-     * long dialogue-only conversation, never explicitly captured as structured fields) got no grounding
-     * at all, because `recentScene` used to be computed as empty outright whenever `continueScene` was
-     * true, and `compileScene()` only ever consulted the (here: empty) stored scene during continuation.
-     *
-     * This test forces the CHARACTER_SCENE_BRIEF mock to answer with the character's actual current
-     * scene ("beach" / "reading a book") ONLY when the outbound prompt itself proves the fix fired: it
-     * must both flag the stored scene as un-continuable ("no recorded place/activity to continue" — the
-     * new `storedIsThin` branch text) AND carry the character's own last line ("пляж"). Pre-fix, that
-     * prompt text never appears (recentScene was suppressed and the old prompt never named the gap), so
-     * the mock — and thus the compiled photo — would fall back to blank scene fields exactly like the
-     * device report.
+    /** After a successful photo, a later Character line cannot supply missing visual facts.
+     * The first result here deliberately has a thin typed scene; the follow-up text claims a beach,
+     * but only the successful visual state and the user's current request can ground another photo.
      */
     @Test
-    fun modifyRequestGroundsAThinStoredSceneInTheCharactersOwnRecentLineInsteadOfGoingAboutTheirDay() {
+    fun thinSuccessfulSceneDoesNotPromoteLaterCharacterNarrativeIntoPhotoTruth() {
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         var lastImagePrompt = ""
         serve { r, body ->
@@ -383,8 +371,7 @@ class CharacterVisualIsolationTest {
                     MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 }
                 body.contains("CHARACTER_SCENE_BRIEF") -> {
-                    // Blank unless the prompt itself proves recentScene grounding for a thin stored
-                    // scene actually kicked in — see the doc comment above.
+                    // Echo a beach only if the compiler incorrectly included Character prose.
                     val grounded = body.contains("no recorded place") && body.contains("activity to continue") && body.contains("пляж")
                     MockResponse().setBody(
                         JSONObject().put(
@@ -408,20 +395,16 @@ class CharacterVisualIsolationTest {
         val c = character("thinscene", "ThinScene", "beach", refSeed = 60)
         runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = "Я сиджу на пляжі, читаю книгу.")) }
         send(c, "Зроби селфі")
-        // Sanity: the CHARACTER_SCENE_BRIEF mock is forced blank on this first, NEW (non-continuation)
-        // request — the stored VisualScene after this turn stays thin, matching the device report's
-        // "long dialogue-only conversation, nothing ever captured as structured fields" precondition.
+        // The first successful photo deliberately has no typed place/activity.
         assertFalse("sanity: first photo's stored scene stays thin, as in the device report", lastImagePrompt.contains("beach"))
 
-        // This is a separate dialogue exchange about the scene. Prose supplied as a reply to the
-        // photo action itself is deliberately excluded, since it could be an invented failure.
+        // The next Character line is not verified scene evidence, regardless of its tone.
         runBlocking {
             dao.save(Message(conversationId = c.id, role = "user", text = "Що ти зараз робиш?"))
             dao.save(Message(conversationId = c.id, role = "assistant", text = "Все ще сиджу тут, на пляжі, з книгою."))
         }
         send(c, "Перевдягнись і зроби ще одне селфі")
-        assertTrue("MODIFY/CONTINUE must ground a thin stored scene in the character's own current line", lastImagePrompt.contains("beach") && lastImagePrompt.contains("reading a book"))
-        assertFalse("must not fall back to the generic default once the character's real scene is known", lastImagePrompt.contains("going about their day"))
+        assertFalse("an unverified Character line after a photo is not scene truth", lastImagePrompt.contains("beach") || lastImagePrompt.contains("reading a book"))
     }
 
     /**
@@ -493,7 +476,7 @@ class CharacterVisualIsolationTest {
         }
         assertFalse(extractionPrompt.contains("телефон зламався"))
         assertFalse(extractionPrompt.contains("лежу під лампою"))
-        assertTrue(extractionPrompt.contains("Я на кухні"))
+        assertFalse("later Character prose after a photo is not authoritative scene evidence", extractionPrompt.contains("Я на кухні"))
     }
 
     /**

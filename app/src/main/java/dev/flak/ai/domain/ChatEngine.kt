@@ -510,6 +510,19 @@ constructor(
             )
             if (cancelsImage) visual.dismissPendingImage(conversationId)
             visual.reconcileCorrection(scopeNow, lastUser)
+            if (routed?.clarify == true) {
+                // An unresolved contextual photo request stays a local clarification. Letting the
+                // Character text model answer here would allow it to invent provider failures or
+                // silently turn an image instruction into roleplay prose.
+                meta.put("route", routed.toJson())
+                answer = answer.copy(
+                    text = "Уточни, будь ласка: створити нове фото чи відповісти текстом?",
+                    status = GenerationState.Completed.name,
+                    meta = meta.toString(),
+                )
+                persist()
+                return
+            }
             if (routed?.intent == dev.flak.ai.domain.visual.ImageIntent.IMAGE_LOOKUP) {
                 // Retrieval is a local artifact action. It neither calls an image provider nor
                 // fabricates a new successful generation/snapshot in visual history.
