@@ -1,5 +1,11 @@
 # FlaK — Master Task Ledger
 
+# RC-6 source hardening / device retest matrix (2026-09-28)
+
+- Source: Character semantic action before prose; distinct `GENERATE_NEW`, `EDIT_EXISTING`, `RETRY_PENDING`; attached/selected image base and delivered per-conversation lineage; required reference transport; stable CHAT parent/IMAGE child and fresh retry jobs; terminal failure truth; internal refs isolated from text user uploads; T2 context substages.
+- Device status: **FAIL / RETEST REQUIRED**. Repeat short visual deltas, ordinary text after photo, new scene after blocked request, older/attached edit base, cross-provider history, STOP direct/tool/retry, empty/corrupt image, foreground/background notifications, T2 log, viewport/IME/reveal/canvas. Automated tests never promote this to DEVICE PASS.
+- Export with compiled prompt text stored as `role=user`: provenance unconfirmed; no current compiler→user persistence path found. Do not silently delete historical user messages without evidence they were auto-created.
+
 ## RC-5 device-test: Character image intent після DEVICE FAIL RC-4 (2026-09-28)
 
 - `0.9.0-rc.5`, `versionCode 30`; окрема інстальована APK з чинним GriM-підписом. Без повного suite, source ZIP і релізного пакування.

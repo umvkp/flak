@@ -1,4 +1,12 @@
-# FlaK RC-5 — поточний device-test стан
+# FlaK RC-6 — поточний device-test стан
+
+- Авторитетний стан — фінальний коміт Git `codex/flak-continue`, `0.9.0-rc.6` / `versionCode 31`. RC-6 зберігає GriM release-підпис RC-4/RC-5. APK і source ZIP збираються з одного коміту; точні шляхи й SHA-256 — у звіті пакування.
+- **DEVICE FAIL / RETEST REQUIRED:** перевірити на телефоні коротке продовження фото персонажа (ракурс, поза, одяг, місце, вираз), reference transport між провайдерами, STOP/пізні callback, реальні provider errors, foreground/background сповіщення, час T2, viewport/IME/attachment sheet, п’ятиетапний canvas та reveal. Автотести й Lint не є пристроєвим PASS.
+- Джерельний hardening: семантичний `GENERATE_NEW`/`EDIT_EXISTING`/`RETRY_PENDING` до Character prose; успішно доставлена image history на рівні розмови; attached edit base має пріоритет над старим фото; provider payload вимагає потрібні референси; внутрішні face refs не стають user uploads. CHAT→IMAGE має окремий child job, retry — новий execution ID, interrupted/empty/invalid image завершуються failure. Додано T2 підетапи для наступного device log. Старі компільовані prompts у наданому експорті мають `role=user`, але джерело їх створення не підтверджене; production тест доводить, що поточний compiler не записує їх як conversation turns.
+- Матриця на телефоні: (1) успішне фото → коротка візуальна зміна → IMAGE; (2) нова сцена після blocked фото → без replay старого prompt; (3) старе/прикріплене фото як base → правильний результат; (4) switch text/image provider та restart → успішна lineage збережена; (5) STOP direct/tool/retry → нуль активних job/сповіщень; (6) фон → один result notification, відкритий чат → без дубля; (7) T2 та плавність canvas/viewport. Фіксувати log і скриншот при відхиленні.
+- Фінальна source перевірка: 598 JVM/Robolectric тестів, 0 failures/errors/skips; `lintDebug` — 0 errors, 52 warnings, 2 hints (переважно версії залежностей/API style). Фізичний device pass відсутній.
+
+# FlaK RC-5 — попередній device-test стан
 
 - Авторитетний стан — Git `codex/flak-continue`, `0.9.0-rc.5` / `versionCode 30`. Це окремий APK для перевірки після підтвердженого DEVICE FAIL у RC-4; source ZIP і повний release pass у цій задачі не виконуються.
 - RC-4 decision point: `MultimodalIntentRouter` класифікував коротку візуальну зміну без image-лексики як `TEXT_RESPONSE`; `ChatEngine.run()` передав її Character text model, яка вигадала failure і сцену. Поточний код приймає структуроване рішення в `VisualEngine.route()` до текстового ходу; невизначений результат завершується локальним уточненням. Успішне фото й поточний запит є підставою сцени, а пізніша Character prose після фото нею не стає.

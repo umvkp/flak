@@ -2,6 +2,14 @@
 
 Формат: `## [версія] - YYYY-MM-DD`, розділи Додано / Змінено / Виправлено / Видалено / Відомі проблеми.
 
+## [0.9.0-rc.6] - 2026-09-28
+
+- Виправлено пріоритет explicit image refs і редагування прикріпленого фото: `this/цього photo` не йде в semantic search; attached edit base фактично передається провайдеру. Невдалі/недоставлені результати не поповнюють image history, а зміна моделі/провайдера не змінює власника успішного артефакту.
+- Розділено новий Character кадр і згоду повторити blocked запит (`RETRY_PENDING`). Нова сцена не відтворює заблокований prompt. Додано окремий IMAGE child job для tool виклику, нові retry job ID і lineage, коректне відновлення після переривання. HTTP 200 без image data, пошкоджені bytes і внутрішні помилки не позначаються успіхом.
+- Посилено reference transport, ізоляцію внутрішніх image refs від text user uploads, runtime truth/failure state, foreground notification race і T2 підетапи. Оновлено regression тести до поточних semantic routing, UI drawer/action overflow та metadata boundary.
+- Фінальний source suite: 598 JVM/Robolectric тестів, 0 failures/errors/skips; `lintDebug`: 0 errors, 52 warnings, 2 hints.
+- **DEVICE FAIL / RETEST REQUIRED:** автоматичні перевірки підтверджують джерело, але результат фото, затримки 13–37 с, STOP, сповіщення й плавність UI потребують нового тесту на телефоні. Provenance старих prompt-повідомлень у експорті лишається непідтвердженою.
+
 ## [0.9.0-rc.5] - 2026-09-28
 
 - Device-test APK після підтвердженого провалу RC-4: короткі контекстні візуальні зміни після успішного фото персонажа проходять структуроване семантичне рішення до Character prose. Новий кадр, редагування, пошук, текст і уточнення лишаються окремими діями; відсутність рішення дає локальне уточнення.

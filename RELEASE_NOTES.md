@@ -1,3 +1,11 @@
+# FlaK 0.9.0-RC-6
+
+Тестова Universal APK і source ZIP з одного Git-коміту, підпис GriM. Виправлено вибір фото для редагування, відокремлено новий image запит від згоди повторити blocked запит, перевірено фактичне передавання референсів та декодування результату. CHAT→IMAGE отримав окремий child job; retry створює новий job ID. Внутрішні фото-референси персонажа не видаються за нове вкладення користувача. Діагностика T2 розділяє вибір контексту, матеріалізацію вкладень, summary і serialization.
+
+Source перевірка: 598 JVM/Robolectric тестів без падінь і пропусків; `lintDebug` — 0 errors, 52 warnings, 2 hints.
+
+**DEVICE FAIL / RETEST REQUIRED:** перевірити Character image continuation, реальну якість і відповідність референсам, STOP/retry/provider switch, notification lifecycle, час T2, UI viewport/IME та анімацію на телефоні. Старий експорт із prompt-повідомленнями `role=user` не доводить автоматичного запису компілятором; поточний production path має негативний регресійний тест.
+
 # FlaK 0.9.0-RC-5
 
 APK для перевірки на пристрої.
