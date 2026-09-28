@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
 
 package dev.flak.ai.ui.chat
 
@@ -123,6 +123,7 @@ val LocalSaveImage = staticCompositionLocalOf<((String) -> Unit)?> { null }
  */
 class PhotoActions(
     val retry: (Message) -> Unit,
+    val regenerate: (Message) -> Unit,
     val changeModel: () -> Unit,
     val changeTextModel: () -> Unit = {},
     /** Makes the suggested compatible image model this chat's image model and retries [Message]. */
@@ -133,6 +134,10 @@ class PhotoActions(
 val LocalUseAsReference = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 val LocalPhotoActions = staticCompositionLocalOf<PhotoActions?> { null }
+
+/** Navigation-owned scopes for the chat card ↔ fullscreen image transition. */
+val LocalImageSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
+val LocalImageVisibilityScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
 /** 👍/👎 feedback: (message, "up"|"down") — tapping the value already set clears it. */
 val LocalMessageFeedback = staticCompositionLocalOf<((Message, String) -> Unit)?> { null }
@@ -207,9 +212,9 @@ class MessageMeta(raw: String) {
 
 /** Keeps entrance animation to newly created messages only; restored history appears still. */
 @Composable
-private fun Modifier.entrance(created: Long): Modifier {
+private fun Modifier.entrance(created: Long, enabled: Boolean = true): Modifier {
     val motion = LocalMotion.current
-    val fresh = remember { !motion.reduced && System.currentTimeMillis() - created < 1500 }
+    val fresh = remember { enabled && !motion.reduced && System.currentTimeMillis() - created < 1500 }
     val progress = remember { Animatable(if (fresh) 0f else 1f) }
     LaunchedEffect(Unit) { if (fresh) progress.animateTo(1f, motion.spring(stiffness = 500f)) }
     return graphicsLayer {
@@ -356,7 +361,7 @@ fun AssistantMessage(
         Box(modifier.fillMaxWidth()) { LocalResearchCard.current?.invoke(meta.researchId) }
         return
     }
-    Column(modifier.fillMaxWidth().entrance(message.created).testTag("assistant-message").semantics(mergeDescendants = false) {}) {
+    Column(modifier.fillMaxWidth().entrance(message.created, enabled = meta.mode != "image").testTag("assistant-message").semantics(mergeDescendants = false) {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlakMark(size = 26.dp)
             Spacer(Modifier.width(10.dp))
@@ -401,6 +406,9 @@ fun AssistantMessage(
         }
         val images = remember(message.images) { JSONArray(message.images).strings() }
         val generatingImage = meta.mode == "image" && images.isEmpty() && (status == GenerationState.Connecting || status == GenerationState.Preparing || status == GenerationState.ToolCall)
+        var generationSeen by rememberSaveable(message.id) { mutableStateOf(false) }
+        var revealPresented by rememberSaveable(message.id) { mutableStateOf(false) }
+        SideEffect { if (generatingImage) generationSeen = true }
         if (meta.mode == "image" || images.isNotEmpty()) {
             // One image area per operation: the living canvas while generating, then (cross-fade,
             // size settles smoothly) the result; on failure/cancel it folds away for the compact card.
@@ -445,8 +453,12 @@ fun AssistantMessage(
                             }
                         }
                     is ImageArea.Result -> {
-                        var loaded by remember(target.images) { mutableStateOf(false) }
-                        var ready by remember(target.images) { mutableStateOf(false) }
+                        // Only a live generation transition plays reveal. Restored history and
+                        // returning from fullscreen start with the already completed image.
+                        val playReveal = remember(target.images) { generationSeen && !revealPresented }
+                        LaunchedEffect(target.images) { revealPresented = true }
+                        var loaded by remember(target.images) { mutableStateOf(!playReveal) }
+                        var ready by remember(target.images) { mutableStateOf(!playReveal) }
                         LaunchedEffect(loaded, motion.reduced) {
                             if (loaded) {
                                 if (!motion.reduced) kotlinx.coroutines.delay(350)
@@ -523,25 +535,32 @@ fun AssistantMessage(
                 @Composable
                 fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
                     IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = tint) }
-                // A pure photo message (no visible text) has nothing to copy, no branch target of its
-                // own, and nothing to read aloud — those belong to the text turn, not the image it made.
-                val imageOnly = shown.isBlank() && images.isNotEmpty()
+                val imageResult = meta.mode == "image" && images.isNotEmpty()
                 val feedbackAction = LocalMessageFeedback.current
                 val readAloud = LocalReadAloud.current
                 val reading = LocalReadingMessageId.current == message.id
                 var menu by remember { mutableStateOf(false) }
-                if (!imageOnly) Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
-                if (!imageOnly && readAloud != null) Action(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
-                Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
+                if (imageResult) {
+                    Action(Icons.Outlined.ContentCopy, "Копіювати зображення") { copyImageFile(context, images.first()) }
+                    LocalPhotoActions.current?.let { photo ->
+                        Action(Icons.Outlined.Refresh, "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
+                    }
+                    Action(Icons.Outlined.Share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
+                } else {
+                    Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
+                    if (readAloud != null) Action(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
+                    Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
+                }
                 Box {
                     Action(Icons.Outlined.MoreVert, "Більше дій") { menu = true }
                     DropdownMenu(menu, { menu = false }) {
-                        if (item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
+                        if (!imageResult && item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
                         if (feedbackAction != null) {
                             DropdownMenuItem({ Text("Гарна відповідь") }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
                             DropdownMenuItem({ Text("Погана відповідь") }, { menu = false; feedbackAction(message, "down") }, leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) })
                         }
-                        if (!imageOnly) DropdownMenuItem({ Text("Гілка з цієї відповіді") }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
+                        if (imageResult && shown.isNotBlank()) DropdownMenuItem({ Text("Копіювати текст") }, { menu = false; copyToClipboard(context, shown) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                        if (!imageResult) DropdownMenuItem({ Text("Гілка з цієї відповіді") }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
                         LocalRememberMessage.current?.let { remember ->
                             DropdownMenuItem({ Text("Запам’ятати") }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
                         }
@@ -589,8 +608,9 @@ private sealed interface ImageArea {
 @Composable
 fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: androidx.compose.ui.unit.Dp = 0.dp, onFirstLoaded: () -> Unit = {}) {
     val single = images.size == 1
-    val save = LocalSaveImage.current
     val useAsReference = LocalUseAsReference.current
+    val sharedScope = LocalImageSharedScope.current
+    val visibilityScope = LocalImageVisibilityScope.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -602,11 +622,15 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
             var menu by remember { mutableStateOf(false) }
             val path = value.substringAfter('|')
             val w = if (single) side else side * 0.72f
+            val shared = if (sharedScope != null && visibilityScope != null)
+                with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), visibilityScope) }
+            else Modifier
             Box {
                 AsyncImage(
                     File(path),
                     "Згенероване зображення",
                     Modifier.size(w, side)
+                        .then(shared)
                         .clip(RoundedCornerShape(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .blur(imageBlur)
@@ -622,17 +646,9 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
                     onSuccess = { if (index == 0) onFirstLoaded() },
                 )
                 DropdownMenu(menu, { menu = false }) {
-                    if (save != null) DropdownMenuItem({ Text("Зберегти в галерею") }, { menu = false; save(value) }, leadingIcon = { Icon(Icons.Outlined.Download, null) })
                     DropdownMenuItem({ Text("Поділитися") }, { menu = false; dev.flak.ai.ui.components.shareImageFile(context, value) }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
                     if (useAsReference != null) DropdownMenuItem({ Text("Змінювати саме це зображення") }, { menu = false; useAsReference(value) }, leadingIcon = { Icon(Icons.Outlined.AdsClick, null) })
                 }
-                // Gemini-like quick download on the image itself.
-                if (save != null)
-                    FilledTonalIconButton(
-                        { save(value) },
-                        Modifier.align(Alignment.TopEnd).padding(8.dp).size(40.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
-                    ) { Icon(Icons.Outlined.Download, "Завантажити зображення", Modifier.size(20.dp)) }
             }
         }
     }

@@ -558,6 +558,15 @@ constructor(
         engine.retryImageAsync(message.id, message.conversationId) {}
     }
 
+    /** Starts one new image turn from the selected successful result, including older images. */
+    fun regeneratePhoto(message: Message) = launch { sendMutex.withLock {
+        val conversation = dao.conversation(message.conversationId) ?: return@withLock
+        if (session.current.value != conversation.id) return@withLock
+        val image = JSONArray(message.images).strings().firstOrNull() ?: return@withLock
+        visual.selectReferent(conversation.id, image)
+        sendImage("Згенеруй новий варіант цього фото, зберігаючи головний сюжет і персонажа", emptyList())
+    } }
+
     /**
      * "Використати <модель>" on a "model cannot take the character's reference" card: that model
      * becomes this chat's image model (explicitly, by this tap) and the same request is retried.

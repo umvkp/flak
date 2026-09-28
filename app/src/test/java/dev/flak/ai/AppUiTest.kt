@@ -1202,8 +1202,9 @@ class AppUiTest {
         waitFor { lastAssistant()?.let { it.status == "Completed" && JSONArray(it.images).length() == 1 } == true }
         compose.waitForIdle()
         assertTrue("this message is genuinely image-only (no visible text)", lastAssistant()!!.text.isBlank())
-        assertTrue("copy makes no sense on a pure photo message", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
-        assertFalse("other image actions stay", compose.onAllNodesWithContentDescription("Поділитися").fetchSemanticsNodes().isEmpty())
+        assertTrue("text copy makes no sense on a pure photo message", compose.onAllNodesWithContentDescription("Копіювати відповідь").fetchSemanticsNodes().isEmpty())
+        assertFalse("image copy is available", compose.onAllNodesWithContentDescription("Копіювати зображення").fetchSemanticsNodes().isEmpty())
+        assertFalse("image share is available", compose.onAllNodesWithContentDescription("Поділитися зображенням").fetchSemanticsNodes().isEmpty())
         // Branch/Info now live in the overflow menu (section 43 rework): open it to check contents.
         compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
         assertTrue("branch doesn't work under a pure photo message", compose.onAllNodesWithText("Гілка з цієї відповіді").fetchSemanticsNodes().isEmpty())
@@ -1714,8 +1715,13 @@ class AppUiTest {
         compose.onNodeWithText("Копіювати версію").performClick()
         assertEquals("FlaK ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", clipboard())
         compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Діагностика"))
-        compose.onNodeWithText("Діагностика").performClick()
+        waitFor { compose.onAllNodesWithText("Копіювати версію").fetchSemanticsNodes().isEmpty() }
+        if (compose.onAllNodesWithContentDescription("Dismiss").fetchSemanticsNodes().isNotEmpty())
+            compose.onAllNodesWithContentDescription("Dismiss").onFirst().performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Для розробників"))
+        compose.onNodeWithText("Для розробників").performClick()
+        seen("Діагностика")
+        compose.onNodeWithText("Версія FlaK").performScrollTo()
         seen("Версія FlaK")
         seen("Тип збірки")
         seen("Остання мережева помилка")

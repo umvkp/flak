@@ -282,6 +282,15 @@ fun copyToClipboard(context: Context, text: String, label: String = "FlaK") {
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
+/** Copies the stored image URI rather than its private filesystem path. */
+fun copyImageFile(context: Context, value: String) {
+    val file = File(value.substringAfter('|'))
+    if (!file.isFile) return
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+        .setPrimaryClip(ClipData.newUri(context.contentResolver, "FlaK image", uri))
+}
+
 /** Shares text as a file (Markdown/JSON) through the system sheet. */
 fun shareText(context: Context, text: String, fileName: String? = null, onError: (String) -> Unit = {}) {
     kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {

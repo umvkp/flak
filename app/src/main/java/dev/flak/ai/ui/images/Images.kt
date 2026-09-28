@@ -500,8 +500,11 @@ fun ImageViewerRoute(
         var chromeVisible by remember { mutableStateOf(true) }
         var details by remember { mutableStateOf(false) }
         val record = images.find { it.path == path }
+        val shared = if (sharedScope != null && animatedScope != null)
+            with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), animatedScope) }
+        else Modifier
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ZoomableImage(File(path), record?.prompt ?: "Зображення", Modifier.fillMaxSize(), onTap = { chromeVisible = !chromeVisible })
+            ZoomableImage(File(path), record?.prompt ?: "Зображення", Modifier.fillMaxSize().then(shared), onTap = { chromeVisible = !chromeVisible })
             AnimatedVisibility(chromeVisible, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {

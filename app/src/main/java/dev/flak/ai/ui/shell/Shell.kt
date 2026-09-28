@@ -372,7 +372,7 @@ private fun Shell(shell: ShellViewModel) {
                         val current by shell.current.collectAsStateWithLifecycle()
                         val chats by shell.conversations.collectAsStateWithLifecycle()
                         val c = chats.find { it.id == current }
-                        ChatRoute(
+                        CompositionLocalProvider(LocalImageSharedScope provides this@SharedTransitionLayout, LocalImageVisibilityScope provides this) { ChatRoute(
                             chatVm,
                             ChatCallbacks(
                                 openDrawer = if (layout.persistentNavigation) null else ({ scope.launch { drawer.open() } }),
@@ -402,7 +402,7 @@ private fun Shell(shell: ShellViewModel) {
                                     )
                                 },
                             ),
-                        )
+                        ) }
                     }
                     composable("projects") { ProjectsRoute(onBack = { nav.popBackStack() }, open = { nav.navigate("project/$it") }) }
                     composable("project/{id}") { e ->
@@ -476,7 +476,7 @@ private fun Shell(shell: ShellViewModel) {
                             toChat = { go(Routes.CHAT) },
                         )
                     }
-                    composable("viewer?path={path}") { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), onBack = { nav.popBackStack() }) }
+                    composable("viewer?path={path}") { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), sharedScope = this@SharedTransitionLayout, animatedScope = this, onBack = { nav.popBackStack() }) }
                     composable("library") {
                         LibraryRoute(
                             onBack = { nav.popBackStack() },
@@ -497,7 +497,7 @@ private fun Shell(shell: ShellViewModel) {
                             navigate = { nav.navigate(it) },
                         )
                     }
-                    composable("settings") { SettingsHome(onBack = { nav.popBackStack() }, open = { nav.navigate("settings/$it") }) }
+                    composable("settings") { SettingsHome(onBack = { nav.popBackStack() }, open = { if (it == "agents") nav.navigate("agents") else nav.navigate("settings/$it") }) }
                     composable("settings/{section}") { e ->
                         SettingsSectionRoute(e.arguments?.getString("section").orEmpty(), onBack = { nav.popBackStack() }, pickModel = { picker = it }, navigate = { nav.navigate(it) })
                     }

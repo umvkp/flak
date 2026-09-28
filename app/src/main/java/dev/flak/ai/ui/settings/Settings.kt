@@ -75,14 +75,13 @@ private val sections =
         Section("models", "Моделі", "Текст, зображення, дослідження, embeddings", Icons.Outlined.SmartToy, Color(0xFF3F51B5), "Штучний інтелект"),
         Section("chat", "Чат", "Контекст, streaming, параметри генерації", Icons.Outlined.ChatBubbleOutline, Color(0xFF2196F3), "Штучний інтелект"),
         Section("images", "Зображення", "Модель і параметри за замовчуванням", Icons.Outlined.Image, Color(0xFF9C27B0), "Штучний інтелект"),
-        Section("agents", "Агенти", "Інструменти, ліміти кроків", Icons.Outlined.Build, Color(0xFF009688), "Штучний інтелект"),
+        Section("agents", "Агенти", "Створення й керування агентами", Icons.Outlined.Build, Color(0xFF009688), "Штучний інтелект"),
         Section("research", "Дослідження", "Пошуковий backend, джерела, бюджет", Icons.Outlined.TravelExplore, Color(0xFF00ACC1), "Штучний інтелект"),
         Section("storage", "Сховище", "Резервні копії, місце, кеш", Icons.Outlined.Storage, Color(0xFF8D6E63), "Дані"),
         Section("privacy", "Приватність", "Куди йдуть дані", Icons.Outlined.Shield, Color(0xFF26A69A), "Дані"),
         Section("cleanup", "Очистка", "Чати, проєкти, агенти, персонажі, пам’ять", Icons.Outlined.CleaningServices, Color(0xFFE5534B), "Дані"),
         Section("actions", "Дії на пристрої", "Будильники, карти, камера, дозволи", Icons.Outlined.PhoneAndroid, Color(0xFF43A047), "Система"),
-        Section("diagnostics", "Діагностика", "Версія, пристрій, з’єднання, останні помилки", Icons.Outlined.MonitorHeart, Color(0xFF7E57C2), "Система"),
-        Section("developer", "Для розробників", "Network Inspector, raw JSON, кеш", Icons.Outlined.Code, Color(0xFF546E7A), "Система"),
+        Section("developer", "Для розробників", "Діагностика, Network Inspector, кеш", Icons.Outlined.Code, Color(0xFF546E7A), "Система"),
         Section("about", "Про FlaK", "Версія, оновлення, що нового", Icons.Outlined.Info, Color(0xFF14B8A6), "Система"),
     )
 
@@ -183,10 +182,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                         ) { vm.set(dev.flak.ai.domain.visual.FidelityMode.KEY, it) }
                     }
                 }
-                "agents" -> {
-                    item { Hint("Агенти використовують лише інструменти, які ви ввімкнули в агенті, і лише з моделями, що підтримують tool calling. Ліміт кроків задається для кожного агента окремо (типово 20).") }
-                    item { OutlinedButton({ navigate("agents") }) { Text("Відкрити агентів") } }
-                }
+                "agents" -> item { LaunchedEffect(Unit) { navigate("agents") } }
                 "research" -> research(settings, vm, pickModel)
                 "actions" -> deviceActions(settings, vm)
                 "storage" -> item { StorageSection(vm) }
@@ -270,7 +266,7 @@ fun SettingText(label: String, key: String, settings: Map<String, String>, vm: S
 
 private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsViewModel) {
     item { SettingText("Ваше ім’я для привітання", "displayName", settings, vm) }
-    item { Hint("Версія, оновлення й що нового — у «Про FlaK»; дані для звіту про помилку — у «Діагностика».") }
+    item { Hint("Версія, оновлення й що нового — у «Про FlaK»; дані для звіту про помилку — у «Для розробників» → «Діагностика».") }
 }
 
 private fun LazyListScope.appearance(settings: Map<String, String>, vm: SettingsViewModel) {
@@ -804,6 +800,9 @@ private fun DeveloperSection(vm: SettingsViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Діагностика", style = MaterialTheme.typography.titleMedium)
+        DiagnosticsSection(vm)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         if (diagnosticsAllowed) {
             // In-memory switches only (both logs are already process-lifetime, capped, in-memory
             // state that a restart clears regardless) — a quick way to pause collection mid-session
