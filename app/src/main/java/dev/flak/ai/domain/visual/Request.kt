@@ -184,6 +184,11 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
     var conversationContext = "none"
     var memoryContext = "none"
     var finalPrompt = ""
+    var promptLimit = 0
+    var compiledPromptLength = 0
+    var sentPromptLength = 0
+    var promptSectionsRetained: List<String> = emptyList()
+    var promptSectionsDropped: List<String> = emptyList()
     var negativePrompt = ""
     var referenceLabels: List<String> = emptyList()
     var materializedReferenceCount = 0
@@ -264,6 +269,11 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("parameters", parameters)
             .put("parametersOmitted", droppedParameters)
             .put("compiledPromptHash", compiledPromptHash())
+            .put("promptLimit", promptLimit)
+            .put("compiledPromptLength", compiledPromptLength)
+            .put("sentPromptLength", sentPromptLength)
+            .put("promptSectionsRetained", JSONArray(promptSectionsRetained))
+            .put("promptSectionsDropped", JSONArray(promptSectionsDropped))
             .put("policyErrorSource", policyErrorSource)
             .put("providerAttempts", providerAttempts)
             .put("adaptationMode", adaptationMode)

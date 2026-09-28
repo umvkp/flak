@@ -338,6 +338,23 @@ constructor(
     ): List<GeneratedImage> {
         val (provider, model) = target ?: modelResolver.requireImage(null, edit = references.isNotEmpty()).let { it.provider to it.model }
         val info = models.info(model)
+        val compiledPromptLength = prompt.length
+        trace?.let {
+            it.promptLimit = dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: 0
+            it.compiledPromptLength = compiledPromptLength
+        }
+        var outgoingPrompt = dev.flak.ai.domain.visual.ImagePromptBudget.prepare(prompt, info)
+        trace?.let {
+            it.finalPrompt = outgoingPrompt
+            it.promptLimit = dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: 0
+            it.compiledPromptLength = compiledPromptLength
+            it.sentPromptLength = outgoingPrompt.length
+            val before = dev.flak.ai.domain.visual.ImagePromptBudget.sections(prompt)
+            val after = dev.flak.ai.domain.visual.ImagePromptBudget.sections(outgoingPrompt)
+            it.promptSectionsRetained = after
+            it.promptSectionsDropped = before.filterNot { section -> section in after }
+        }
+        dev.flak.ai.domain.visual.ImageDebug.line("PROMPT BUDGET", "provider=${provider.name} model=${model.id} limit=${dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: "unknown"} before=$compiledPromptLength after=${outgoingPrompt.length} references=${references.size}")
         val normalized =
             if (lenient) dev.flak.ai.domain.visual.ImageParams.normalize(info, typed)
             else dev.flak.ai.domain.visual.ImageParams.normalize(info, JSONObject(), typed)
@@ -364,7 +381,24 @@ constructor(
         trace?.let { it.prepMs = sentAt - it.started; it.referenceEncodeMs = sentAt - started }
         val result =
             try {
-                client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, prompt, encoded, params, raw))
+                try {
+                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, outgoingPrompt, encoded, params, raw))
+                } catch (failure: dev.flak.ai.domain.ApiFailure) {
+                    val reason = providerMessage(failure.raw).ifBlank { failure.raw }
+                    if (!dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(reason)) throw failure
+                    val shorter = dev.flak.ai.domain.visual.ImagePromptBudget.prepare(outgoingPrompt, info, stronger = true,
+                        ceilingOverride = dev.flak.ai.domain.visual.ImagePromptBudget.reportedLimit(reason))
+                    if (shorter.length >= outgoingPrompt.length) throw dev.flak.ai.domain.visual.PromptTooLong("Генератор відхилив промпт за довжиною; скорочення без втрати запиту неможливе")
+                    outgoingPrompt = shorter
+                    trace?.let {
+                        it.finalPrompt = shorter; it.sentPromptLength = shorter.length
+                        it.promptSectionsRetained = dev.flak.ai.domain.visual.ImagePromptBudget.sections(shorter)
+                        it.promptSectionsDropped = dev.flak.ai.domain.visual.ImagePromptBudget.sections(prompt).filterNot { section -> section in it.promptSectionsRetained }
+                        it.providerAttempts += 1; it.providerRejectionReason = reason.take(500)
+                    }
+                    dev.flak.ai.domain.visual.ImageDebug.line("PROMPT BUDGET RETRY", "before=$compiledPromptLength after=${shorter.length} limit=${dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: "unknown"}")
+                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, shorter, encoded, params, raw))
+                }
             } catch (e: dev.flak.ai.domain.ApiFailure) {
                 // A route that refuses a parameter the metadata listed: remembered, so a Retry is
                 // recomputed without it (never the same invalid payload again).
@@ -389,7 +423,7 @@ constructor(
                 val image =
                     GeneratedImage(
                         path = file.absolutePath,
-                        prompt = prompt,
+                        prompt = outgoingPrompt,
                         model = model.id,
                         metadata = (result.usage ?: JSONObject()).put("latencyMs", System.currentTimeMillis() - started).put("provider", provider.name).apply { if (result.text.isNotBlank()) put("text", result.text.take(2000)); if (ephemeral) put("incognito", true); trace?.turnId?.takeIf { it.isNotBlank() }?.let { put("turnId", it) } }.toString(),
                         parameters = JSONObject(params.toString()).apply { mergeParameters(this, raw) }.toString(),

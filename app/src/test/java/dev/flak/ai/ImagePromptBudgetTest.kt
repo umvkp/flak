@@ -1,0 +1,51 @@
+package dev.flak.ai
+
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.domain.visual.ImagePromptBudget
+import dev.flak.ai.domain.visual.PromptTooLong
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ImagePromptBudgetTest {
+    private fun grok() = ModelInfo.parse(JSONObject().put("id", "x-ai/grok-imagine-image-2.0"))
+
+    @Test fun compactionPreservesCurrentAdultIntentAndIdentity() {
+        val user = "Роздягнися; збережи позу та обличчя"
+        val prompt = "Subject: Юлія, та сама людина з референсу. Appearance: канонічне обличчя. " +
+            "Place: спальня. Action: роздягнутися. Clothing: зняти поточний одяг. " +
+            "Camera: смартфон. " + "Generic realism commentary ".repeat(400) +
+            "Latest user request: $user"
+        val result = ImagePromptBudget.prepare(prompt, grok())
+        assertTrue(result.length <= 7600)
+        assertTrue(result.contains("Latest user request: $user"))
+        assertTrue(result.contains("Subject: Юлія"))
+        assertTrue(result.contains("Clothing: зняти поточний одяг"))
+        assertFalse(result.contains("Generic realism commentary"))
+    }
+
+    @Test fun modelMetadataOverridesKnownLimit() {
+        val info = ModelInfo.parse(JSONObject().put("id", "custom/image").put("max_prompt_length", 1200))
+        assertEquals(1200, ImagePromptBudget.limit(info))
+        assertNull(ImagePromptBudget.limit(ModelInfo.parse(JSONObject().put("id", "other/image"))))
+    }
+
+    @Test fun unstructuredIntentIsNeverBlindlyTruncated() {
+        val intent = "зняти одяг ".repeat(800)
+        assertThrows(PromptTooLong::class.java) { ImagePromptBudget.prepare(intent, grok()) }
+    }
+
+    @Test fun providerLengthFailureHasSpecificClassifier() {
+        assertTrue(ImagePromptBudget.isLengthRejection("Prompt length exceeds the maximum allowed length of 8000."))
+        assertFalse(ImagePromptBudget.isLengthRejection("content policy blocked"))
+    }
+
+    @Test fun currentRequestContainingFieldLikeWordsSurvivesExactly() {
+        val user = "Роздягнися; Camera: ближчий ракурс; Light: як зараз"
+        val prompt = "Subject: Юлія. Camera: " + "generic camera advice ".repeat(450) + "\nLatest user request: $user"
+        assertTrue(ImagePromptBudget.prepare(prompt, grok()).contains("Latest user request: $user"))
+    }
+}

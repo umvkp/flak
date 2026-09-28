@@ -170,6 +170,7 @@ enum class ErrorKind(val title: String) {
     ProviderError("Провайдер повернув помилку"),
     InvalidRequest("Провайдер відхилив запит"),
     ContextLengthExceeded("Контекст завеликий для моделі"),
+    PromptTooLong("Промпт завеликий для генератора зображень"),
     UnsupportedFeature("Функція або endpoint не підтримується"),
     ServerError("Помилка сервера провайдера"),
     Cancelled("Скасовано"),
@@ -269,6 +270,8 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
             NormalizedError(ErrorKind.ImageDecodeFailed, message ?: ErrorKind.ImageDecodeFailed.title, provider)
         is dev.flak.ai.domain.visual.ImageSerializationFailed ->
             NormalizedError(ErrorKind.ImageSerializationFailed, message ?: ErrorKind.ImageSerializationFailed.title, provider)
+        is dev.flak.ai.domain.visual.PromptTooLong ->
+            NormalizedError(ErrorKind.PromptTooLong, message ?: ErrorKind.PromptTooLong.title, provider)
         is dev.flak.ai.domain.visual.ImageEmptyResult ->
             NormalizedError(ErrorKind.EmptyResponse, message ?: ErrorKind.EmptyResponse.title, provider)
         is kotlinx.coroutines.CancellationException ->
@@ -314,6 +317,7 @@ fun providerMessage(raw: String): String =
 
 fun errorKind(code: Int, body: String): String =
     when {
+        dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(body) -> "PromptTooLong"
         code == 401 || code == 403 -> "Unauthorized"
         code == 429 -> "RateLimited"
         body.contains("context_length", true) ||

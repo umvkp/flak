@@ -156,6 +156,46 @@ class ImageRoutingTest {
     private fun failure(m: Message) = JSONObject(m.meta).getJSONObject("imageFailure")
 
     @Test
+    fun grok2PreflightCompactsActualOutboundPromptWithoutDroppingCurrentRequest() = runBlocking {
+        val raw = JSONObject(grok.toString()).put("id", "x-ai/grok-imagine-image-2.0")
+        val target = ModelEntity(provider.id, raw.getString("id"), "Grok Imagine Image 2.0", raw.toString(), true)
+        dao.saveModels(listOf(target))
+        val current = "Роздягнися; збережи обличчя й позу"
+        val prompt = "Subject: Mira, same canonical face. Appearance: same face as primary reference. " +
+            "Scene continuity: same room and moment. Place: bedroom. Action: remove clothing. " +
+            "Clothing: remove the current outfit. Camera: phone photo. " + "Generic realism explanation. ".repeat(400) +
+            "Latest user request: $current"
+        val result = images.generate(prompt, emptyList(), JSONObject(), "{}", target = provider to target)
+        assertEquals(1, result.size)
+        val sent = imageBodies().last().getString("prompt")
+        assertTrue(sent.length <= 7600)
+        assertTrue(sent.contains("Latest user request: $current"))
+        assertTrue(sent.contains("Action: remove clothing"))
+        assertTrue(sent.contains("Subject: Mira"))
+        assertFalse(sent.contains("Generic realism explanation"))
+    }
+
+    @Test
+    fun providerLengthRejectionGetsOneMateriallyShorterAttempt() = runBlocking {
+        val raw = JSONObject(grok.toString()).put("id", "x-ai/grok-imagine-image-2.0")
+        val target = ModelEntity(provider.id, raw.getString("id"), "Grok Imagine Image 2.0", raw.toString(), true)
+        dao.saveModels(listOf(target))
+        var calls = 0
+        val b64 = java.util.Base64.getEncoder().encodeToString(png(4))
+        imageAnswer = {
+            calls++
+            if (calls == 1) MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"Prompt length exceeds the maximum allowed length of 8000.\"}}")
+            else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+        }
+        val prompt = "Subject: Mira. Scene continuity: same room. Action: remove clothing. Camera: " + "phone photo realism ".repeat(100) + "Latest user request: Роздягнися"
+        assertEquals(1, images.generate(prompt, emptyList(), JSONObject(), "{}", target = provider to target).size)
+        assertEquals(2, calls)
+        val attempts = imageBodies().takeLast(2).map { it.getString("prompt") }
+        assertTrue(attempts[1].length < attempts[0].length)
+        assertTrue(attempts.all { it.contains("Latest user request: Роздягнися") })
+    }
+
+    @Test
     fun providerBytesThatCannotDecodeNeverBecomeADeliveredImage() = runBlocking {
         val invalid = java.util.Base64.getEncoder().encodeToString("not an image".toByteArray())
         imageAnswer = { MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", invalid))).toString()) }

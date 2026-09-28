@@ -31,6 +31,7 @@ enum class FailureCategory {
     /** No provider route of the gateway can serve this request. */
     NO_COMPATIBLE_PROVIDER,
     CONTEXT_TOO_LONG,
+    PROMPT_TOO_LONG,
     INVALID_REQUEST,
     SERVER,
     CANCELLED,
@@ -69,6 +70,7 @@ data class FailureView(
 
 /** Image failure classes shown in details (and used to decide what must not be retried automatically). */
 enum class ImageFailureKind {
+    PROMPT_TOO_LONG,
     UNSUPPORTED_PARAMETER,
     NO_COMPATIBLE_PROVIDER,
     REFERENCE_NOT_SUPPORTED,
@@ -97,6 +99,7 @@ object FailurePresenter {
         val raw = e.raw + " " + e.message
         return when {
             e.kind == ErrorKind.Cancelled || e.kind == ErrorKind.Interrupted || e.kind == ErrorKind.NetworkError || e.kind == ErrorKind.Timeout -> null
+            e.kind == ErrorKind.PromptTooLong || dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(raw) -> ImageFailureKind.PROMPT_TOO_LONG
             dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } || raw.contains("ReferenceNotSupported") -> ImageFailureKind.REFERENCE_NOT_SUPPORTED
             isContentBlock(e) -> ImageFailureKind.CONTENT_POLICY
             unsupportedParameter.containsMatchIn(raw) -> ImageFailureKind.UNSUPPORTED_PARAMETER
@@ -121,6 +124,7 @@ object FailurePresenter {
         val all = e.raw + " " + e.message
         val reason =
             when (imageKind(e)) {
+                ImageFailureKind.PROMPT_TOO_LONG -> "Prompt too long"
                 ImageFailureKind.CONTENT_POLICY -> if (Regex("(?i)(sexual|adult|nsfw|nudity|explicit)").containsMatchIn(all)) "Sexual/adult content policy" else "Content policy"
                 ImageFailureKind.UNSUPPORTED_PARAMETER -> "Unsupported parameter"
                 ImageFailureKind.NO_COMPATIBLE_PROVIDER -> "No compatible provider"
@@ -138,6 +142,7 @@ object FailurePresenter {
             raw.contains("Генерацію зображень вимкнено") || raw.contains("не має підтвердженої можливості генерації") || raw.contains("не підтримує редагування зображень") -> FailureCategory.UNSUPPORTED
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
+            e.kind == ErrorKind.PromptTooLong || dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(raw) -> FailureCategory.PROMPT_TOO_LONG
             e.kind == ErrorKind.ReferenceTransportFailed -> FailureCategory.REFERENCE_TRANSPORT_FAILED
             e.kind == ErrorKind.ReferenceUnsupported -> FailureCategory.REFERENCE_NOT_SUPPORTED
             e.kind == ErrorKind.ReferentNotFound -> FailureCategory.REFERENT_NOT_FOUND
@@ -221,6 +226,7 @@ object FailurePresenter {
                 FailureCategory.IMAGE_SERIALIZATION_FAILED -> "Не вдалося зберегти зображення" to e.message.take(200)
                 FailureCategory.INTERNAL_ERROR -> "Внутрішня помилка FlaK" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
                 FailureCategory.CONTEXT_TOO_LONG -> "Контекст завеликий для моделі" to "Скоротіть розмову або оберіть модель із більшим контекстом."
+                FailureCategory.PROMPT_TOO_LONG -> "Промпт завеликий для генератора" to "${e.message.take(170)}. Оберіть генератор з більшим лімітом або повторіть після зміни запиту."
                 FailureCategory.SERVER -> "Помилка сервера $provider" to "Провайдер повернув помилку${e.status?.let { " $it" } ?: ""}. Спробуйте пізніше."
                 FailureCategory.INVALID_REQUEST -> "$who відхилив запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
                 FailureCategory.CANCELLED -> (if (operation == FailureOperation.IMAGE) "Створення зображення зупинено" else "Генерацію зупинено") to ""

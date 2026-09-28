@@ -420,11 +420,11 @@ object CharacterImagePromptCompiler {
                 if (legend.isNotBlank()) append(legend).append(' ')
                 if (request.type != "ENVIRONMENT" && identity.visualCanon.isNotBlank()) append("Fixed visual traits: ").append(identity.visualCanon).append(". ")
                 if (change.isNotBlank()) append("Requested for this photo: ").append(change).append(". ")
-                if (continuingShot) when (shotRelation) {
+                if (continuingShot) { append("Scene continuity: "); when (shotRelation) {
                     ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally. ")
                     ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment and preserve the shot properties explicitly requested by the user. ")
                     else -> append("Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise. ")
-                }
+                } }
                 if (scene.location.isNotBlank()) append("Place: ").append(scene.location).append(". ")
                 if (action.isNotBlank()) append("Action: ").append(action).append(". ")
                 if (scene.heldObjects.isNotBlank()) append("Holding: ").append(scene.heldObjects).append(". ")
@@ -936,7 +936,7 @@ constructor(
         }
         if (identityRequired && sent.none { it.second == "IDENTITY_PRIMARY_FACE" || it.second == "IDENTITY_FACE" })
             throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Канонічний референс обличчя не ввійшов у запит моделі")
-        val sourceGuide = if (context.requiredPrevious) context.sourceAssignments.joinToString(" ", prefix = " Image 1 is the primary edit base. ") { (image, field) ->
+        val sourceGuide = if (context.requiredPrevious) context.sourceAssignments.joinToString(" ", prefix = "\nEdit source assignments: Image 1 is the primary edit base. ") { (image, field) ->
             val index = sent.indexOfFirst { it.first == image } + 1
             "Use $field only from reference image $index; preserve the base for other features."
         } else ""
@@ -954,7 +954,7 @@ constructor(
         // The structured scene is authoritative, but the current user's explicit styling and
         // emphasis must also reach the provider. A scene-brief model may omit those soft details.
         val providerPrompt = prompt + sourceGuide + if (userAction && latestUserText.isNotBlank())
-            "\nLatest user request (apply its explicit details without replacing the character identity or selected image base): ${latestUserText.take(350)}"
+            "\nLatest user request: $latestUserText"
         else ""
         val result =
             dev.flak.ai.domain.visual.generateAdapted(
