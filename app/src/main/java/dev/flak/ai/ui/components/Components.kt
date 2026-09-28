@@ -75,30 +75,10 @@ fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
     }
 }
 
-/** Status text with a moving highlight, used for "Thinking…" and connection states. */
+/** Quiet, fixed status text. It never flashes or changes the width of its row. */
 @Composable
 fun ShimmerText(text: String, style: TextStyle = MaterialTheme.typography.bodyMedium, modifier: Modifier = Modifier) {
-    val motion = LocalMotion.current
-    val base = MaterialTheme.colorScheme.onSurfaceVariant
-    val highlight = MaterialTheme.colorScheme.primary
-    val x =
-        if (motion.reduced) 0.5f
-        else rememberInfiniteTransition(label = "shimmer").animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x").value
-    Text(
-        text,
-        modifier,
-        style =
-            style.copy(
-                brush =
-                    Brush.horizontalGradient(
-                        0f to base,
-                        (x - 0.15f).coerceIn(0f, 1f) to base,
-                        x.coerceIn(0f, 1f) to highlight,
-                        (x + 0.15f).coerceIn(0f, 1f) to base,
-                        1f to base,
-                    )
-            ),
-    )
+    Text(text, modifier, style = style, color = uiPalette.secondaryText)
 }
 
 @Composable
@@ -128,33 +108,31 @@ fun ColorDot(color: Color, size: Dp = 10.dp) {
 
 @Composable
 fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, subtitle: String? = null, onSubtitleClick: (() -> Unit)? = null, subtitleClickLabel: String? = null) {
-    TopAppBar(
-        title = {
-            Column {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // One line in a fixed-height bar: cut with an ellipsis (never silently clipped); when
-                // the screen offers it, a tap shows the full value.
-                if (subtitle != null)
-                    Text(
-                        subtitle,
-                        if (onSubtitleClick != null) Modifier.clickable(onClickLabel = subtitleClickLabel, onClick = onSubtitleClick).testTag("screen-subtitle") else Modifier.testTag("screen-subtitle"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+    val heading: @Composable () -> Unit = {
+        Column {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Detailed routes keep the subtitle's full bar width and expose its complete value on tap.
+            if (subtitle != null)
+                Text(
+                    subtitle,
+                    if (onSubtitleClick != null) Modifier.clickable(onClickLabel = subtitleClickLabel, onClick = onSubtitleClick).testTag("screen-subtitle") else Modifier.testTag("screen-subtitle"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+        }
+    }
+    val back: @Composable () -> Unit = {
+        if (onBack != null) {
+            Surface(onClick = onBack, shape = CircleShape, color = uiPalette.surfaceSecondary, modifier = Modifier.padding(start = 8.dp).size(48.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(UiGlyphs.back, "Назад", Modifier.size(23.dp)) }
             }
-        },
-        navigationIcon = {
-            if (onBack != null) {
-                Surface(onClick = onBack, shape = CircleShape, color = uiPalette.surfaceSecondary, modifier = Modifier.padding(start = 8.dp).size(48.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(UiGlyphs.back, "Назад", Modifier.size(23.dp)) }
-                }
-            }
-        },
-        actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-    )
+        }
+    }
+    val colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+    if (subtitle == null) CenterAlignedTopAppBar(title = heading, navigationIcon = back, actions = actions, colors = colors)
+    else TopAppBar(title = heading, navigationIcon = back, actions = actions, colors = colors)
 }
 
 /** One sheet surface, handle and scrim across navigation, settings and chat. */

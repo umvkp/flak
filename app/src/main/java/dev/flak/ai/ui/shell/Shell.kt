@@ -66,6 +66,7 @@ import dev.flak.ai.ui.theme.FlakTheme
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.UiRadius
 import dev.flak.ai.ui.theme.uiPalette
+import dev.flak.ai.ui.theme.UiTiming
 import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -273,6 +274,7 @@ fun FlakApp(shell: ShellViewModel = hiltViewModel()) {
 
 @Composable
 private fun Shell(shell: ShellViewModel) {
+    val reducedMotion = LocalMotion.current.reduced
     val nav = rememberNavController()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -365,10 +367,10 @@ private fun Shell(shell: ShellViewModel) {
                 NavHost(
                     nav,
                     Routes.CHAT,
-                    enterTransition = { fadeIn(tween(220, delayMillis = 40)) + slideInHorizontally(tween(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))) { it / 10 } },
-                    exitTransition = { fadeOut(tween(120)) },
-                    popEnterTransition = { fadeIn(tween(220)) },
-                    popExitTransition = { fadeOut(tween(160)) + slideOutHorizontally(tween(240)) { it / 10 } },
+                    enterTransition = { if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(UiTiming.normal, easing = UiTiming.standard)) + slideInHorizontally(tween(UiTiming.normal, easing = UiTiming.standard)) { it / 12 } },
+                    exitTransition = { fadeOut(tween(if (reducedMotion) 0 else UiTiming.fast)) },
+                    popEnterTransition = { fadeIn(tween(if (reducedMotion) 0 else UiTiming.normal)) },
+                    popExitTransition = { if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(UiTiming.fast)) + slideOutHorizontally(tween(UiTiming.normal, easing = UiTiming.standard)) { it / 12 } },
                 ) {
                     composable(Routes.CHAT) {
                         val current by shell.current.collectAsStateWithLifecycle()
@@ -588,8 +590,8 @@ private fun DrawerContent(
                 }
             }
             item { NavRow(UiGlyphs.folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
-            item { NavRow(Icons.Outlined.SmartToy, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
-            item { NavRow(Icons.Outlined.Face, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
+            item { NavRow(UiGlyphs.agent, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
+            item { NavRow(UiGlyphs.character, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
             item(key = "secondary-navigation") {
                 Column(Modifier.animateContentSize()) {
                     Row(
@@ -603,9 +605,9 @@ private fun DrawerContent(
                     }
                     AnimatedVisibility(moreExpanded) {
                         Column {
-                            NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") }
-                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.images, "Зображення", route.startsWith("image")) { onNavigate("images") }
-                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
+                            NavRow(UiGlyphs.research, "Deep Research", route.startsWith("research")) { onNavigate("research") }
+                            NavRow(UiGlyphs.image, "Зображення", route.startsWith("image")) { onNavigate("images") }
+                            NavRow(UiGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
                         }
                     }
                 }
@@ -646,10 +648,10 @@ private fun DrawerContent(
                     ) {
                         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             val chatIcon = when (c.kind) {
-                                ConversationType.AGENT -> Icons.Outlined.SmartToy
-                                ConversationType.CHARACTER -> Icons.Outlined.Face
-                                ConversationType.PROJECT -> Icons.Outlined.Folder
-                                else -> Icons.Outlined.ChatBubbleOutline
+                                ConversationType.AGENT -> UiGlyphs.agent
+                                ConversationType.CHARACTER -> UiGlyphs.character
+                                ConversationType.PROJECT -> UiGlyphs.folder
+                                else -> UiGlyphs.chat
                             }
                             Icon(chatIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(10.dp))
@@ -663,8 +665,8 @@ private fun DrawerContent(
                     DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
                         DropdownMenuItem({ Text("Перейменувати") }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
                         DropdownMenuItem({ Text(if (c.pinned) "Відкріпити" else "Закріпити") }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
-                        DropdownMenuItem({ Text("Дублювати") }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                        DropdownMenuItem({ Text("Дублювати") }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(UiGlyphs.copy, null) })
+                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(UiGlyphs.trash, null, tint = MaterialTheme.colorScheme.error) })
                     }
                 }
             }
@@ -680,7 +682,7 @@ private fun DrawerContent(
                 }
             }
             IconButton(onNewIncognito) { Icon(Icons.Outlined.VisibilityOff, "Новий тимчасовий чат") }
-            IconButton({ onNavigate("settings") }) { Icon(Icons.Outlined.Settings, "Налаштування") }
+            IconButton({ onNavigate("settings") }) { Icon(UiGlyphs.settings, "Налаштування") }
             IconButton({ onNavigate("usage") }) { Icon(Icons.Outlined.QueryStats, "Використання") }
         }
     }

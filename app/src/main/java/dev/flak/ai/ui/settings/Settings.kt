@@ -71,19 +71,19 @@ private data class Section(val id: String, val title: String, val subtitle: Stri
 
 private val sections =
     listOf(
-        Section("general", "Загальні", "Ім’я для привітання", Icons.Outlined.Tune, "Основне"),
-        Section("appearance", "Вигляд", "Тема й кольори", Icons.Outlined.Palette, "Основне"),
-        Section("providers", "Провайдери", "Ключі та з’єднання", Icons.Outlined.Key, "Штучний інтелект"),
-        Section("models", "Моделі", "Вибір моделей", Icons.Outlined.SmartToy, "Штучний інтелект"),
-        Section("chat", "Чат", "Контекст і відповіді", Icons.Outlined.ChatBubbleOutline, "Штучний інтелект"),
-        Section("images", "Зображення", "Генерація та обробка", Icons.Outlined.Image, "Штучний інтелект"),
-        Section("research", "Дослідження", "Пошук і джерела", Icons.Outlined.TravelExplore, "Штучний інтелект"),
-        Section("storage", "Сховище", "Копії та місце", Icons.Outlined.Storage, "Дані"),
-        Section("privacy", "Приватність", "Керування даними", Icons.Outlined.Shield, "Дані"),
-        Section("cleanup", "Очистка", "Видалення даних", Icons.Outlined.CleaningServices, "Дані"),
-        Section("actions", "Дії на пристрої", "Дозволи та інтеграції", Icons.Outlined.PhoneAndroid, "Система"),
-        Section("developer", "Для розробників", "Діагностика", Icons.Outlined.Code, "Система"),
-        Section("about", "Про FlaK", "Версія та оновлення", Icons.Outlined.Info, "Система"),
+        Section("general", "Загальні", "Ім’я для привітання", UiGlyphs.sliders, "Основне"),
+        Section("appearance", "Вигляд", "Тема й кольори", UiGlyphs.appearance, "Основне"),
+        Section("providers", "Провайдери", "Ключі та з’єднання", UiGlyphs.key, "Штучний інтелект"),
+        Section("models", "Моделі", "Вибір моделей", UiGlyphs.models, "Штучний інтелект"),
+        Section("chat", "Чат", "Контекст і відповіді", UiGlyphs.chat, "Штучний інтелект"),
+        Section("images", "Зображення", "Генерація та обробка", UiGlyphs.image, "Штучний інтелект"),
+        Section("research", "Дослідження", "Пошук і джерела", UiGlyphs.research, "Штучний інтелект"),
+        Section("storage", "Сховище", "Копії та місце", UiGlyphs.storage, "Дані"),
+        Section("privacy", "Приватність", "Керування даними", UiGlyphs.shield, "Дані"),
+        Section("cleanup", "Очистка", "Видалення даних", UiGlyphs.trash, "Дані"),
+        Section("actions", "Дії на пристрої", "Дозволи та інтеграції", UiGlyphs.phone, "Система"),
+        Section("developer", "Для розробників", "Діагностика", UiGlyphs.code, "Система"),
+        Section("about", "Про FlaK", "Версія та оновлення", UiGlyphs.info, "Система"),
     )
 
 @Composable
@@ -238,7 +238,7 @@ private fun ImageSettingsPanel(settings: Map<String, String>, vm: SettingsViewMo
         SectionLabel("Генерація")
         ImageSettingCard("Генератор", routing.label) { selection = "generator" }
         if (routing == dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR) {
-            Surface(shape = UiRadius.large, color = uiPalette.surfaceSecondary) { ModelSlotRow(vm, ModelSlot.IMAGE, settings, pickModel) }
+            Surface(shape = UiRadius.large, color = uiPalette.surfaceSecondary) { ModelSlotRow(vm, ModelSlot.IMAGE, settings, pickModel, label = "Модель зображень", showId = false) }
         }
         if (routing != dev.flak.ai.data.ImageRoutingMode.NONE)
             ImageSettingCard("Параметри генерації", "За моделлю") { onParams() }
@@ -303,22 +303,23 @@ private fun LazyListScope.appearance(settings: Map<String, String>, vm: Settings
 }
 
 @Composable
-private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<String, String>, pickModel: (ModelSlot) -> Unit) {
+private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<String, String>, pickModel: (ModelSlot) -> Unit, label: String = slot.label, showId: Boolean = true) {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     val ref = settings[slot.key].orEmpty()
     val entry = catalog.find { it.ref == ref }
     ListItem(
-        headlineContent = { Text(slot.label) },
+        headlineContent = { Text(label) },
         supportingContent = {
             // Name · provider, then the exact id: similar models differ only at the end of the id.
             val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
             Column {
-                Text(identity?.let { "${it.title} · ${it.provider}" } ?: if (ref.isNotBlank()) ref.substringAfter('|') + " (немає в каталозі)" else "Не вибрано")
-                if (identity?.hasDisplayName == true) dev.flak.ai.ui.models.ModelIdText(identity.id)
+                Text(identity?.let { if (showId) "${it.title} · ${it.provider}" else it.title } ?: if (ref.isNotBlank()) ref.substringAfter('|') + " (немає в каталозі)" else "Не вибрано")
+                if (showId && identity?.hasDisplayName == true) dev.flak.ai.ui.models.ModelIdText(identity.id)
             }
         },
         trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
         modifier = Modifier.clickable { pickModel(slot) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }
 

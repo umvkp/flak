@@ -177,6 +177,21 @@ class AppUiTest {
     }
 
     @Test
+    fun darkDrawerKeepsCompactNeutralNavigationAndRecentChats() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("theme", "Dark")
+            dao.save(Conversation(id = "drawer-visual", title = "Планування тесту"))
+        }
+        launch()
+        openDrawer()
+        seen("FlaK")
+        seen("Проєкти")
+        seen("Планування тесту")
+        shot("drawer_dark_reference")
+    }
+
+    @Test
     fun libraryTabsFollowHorizontalSwipeAndKeepSelectedTabInSync() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
@@ -190,12 +205,23 @@ class AppUiTest {
 
     @Test
     fun attachmentSheetUsesReadableVerticalActions() {
-        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
         launch()
         compose.onNodeWithContentDescription("Додати файл, фото або вміст буфера").performClick()
         listOf("Камера", "Фото", "Файли", "Буфер").forEach(::seen)
         val positions = listOf("Камера", "Фото", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertTrue("attachment actions should form a vertical list", positions.zipWithNext().all { (a, b) -> b > a })
+        shot("attachment_sheet_dark")
+    }
+
+    @Test
+    fun darkSettingsUsesGroupedNeutralRows() {
+        runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
+        launch()
+        openDrawer()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
+        seen("Провайдери")
+        shot("settings_dark_reference")
     }
 
     @Test
@@ -1298,15 +1324,11 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
         compose.waitForIdle()
-        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
-        compose.onNodeWithText("Читати вголос").performClick()
+        compose.onNodeWithContentDescription("Читати вголос").performClick()
         compose.waitForIdle()
-        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
-        assertFalse("the overflow action now offers to stop the message that is reading", compose.onAllNodesWithText("Зупинити читання").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("Зупинити читання").performClick()
+        compose.onNodeWithContentDescription("Зупинити читання").assertIsDisplayed().performClick()
         compose.waitForIdle()
-        compose.onAllNodesWithContentDescription("Більше дій").onLast().performClick()
-        assertFalse("stopping returns the overflow start action", compose.onAllNodesWithText("Читати вголос").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithContentDescription("Читати вголос").assertIsDisplayed()
     }
 
     @Test
@@ -1476,7 +1498,7 @@ class AppUiTest {
 
     @Test
     fun imageSettingsOfferAdaptationAndFidelityModes() {
-        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
         compose.onNodeWithContentDescription("Налаштування").performClick()
@@ -1708,8 +1730,8 @@ class AppUiTest {
         compose.onNodeWithTag("prompt-disclosure").assertIsDisplayed()
         // Collapsed by default: no prompt text, no extra row.
         assertTrue(compose.onAllNodesWithText("Фінальний промпт").fetchSemanticsNodes().isEmpty())
-        val actionsTop = compose.onNodeWithContentDescription("Більше дій").fetchSemanticsNode().boundsInRoot.top
-        assertEquals("in the action row, not below it", actionsTop, compose.onNodeWithTag("prompt-disclosure").fetchSemanticsNode().boundsInRoot.top, 2f)
+        val actionsCenter = compose.onNodeWithContentDescription("Більше дій").fetchSemanticsNode().boundsInRoot.center.y
+        assertEquals("centered in the action row", actionsCenter, compose.onNodeWithTag("prompt-disclosure").fetchSemanticsNode().boundsInRoot.center.y, 2f)
         shot("53_prompt_inspector_collapsed")
         compose.onNodeWithTag("prompt-disclosure").performClick()
         seen("Оригінал")

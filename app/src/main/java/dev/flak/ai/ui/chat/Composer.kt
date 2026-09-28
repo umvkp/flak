@@ -13,7 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -193,11 +193,10 @@ private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
 private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, onClick: () -> Unit) {
     val motion = LocalMotion.current
     val active = running || enabled
-    val scale by animateFloatAsState(if (active) 1f else 0.92f, motion.spring(stiffness = 700f), label = "scale")
     FilledIconButton(
         onClick,
         enabled = active,
-        modifier = Modifier.padding(end = 4.dp).size(44.dp).scale(scale),
+        modifier = Modifier.padding(end = 4.dp).size(48.dp),
         shape = CircleShape,
     ) {
         AnimatedContent(
@@ -210,8 +209,8 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
                 Icon(
                     when (mode) {
                         ComposerMode.IMAGE -> Icons.Outlined.AutoAwesome
-                        ComposerMode.RESEARCH -> Icons.AutoMirrored.Filled.ArrowForward
-                        ComposerMode.CHAT -> Icons.Default.ArrowUpward
+                        ComposerMode.RESEARCH -> Icons.AutoMirrored.Outlined.ArrowForward
+                        ComposerMode.CHAT -> Icons.Outlined.ArrowUpward
                     },
                     when (mode) {
                         ComposerMode.IMAGE -> "Створити зображення"

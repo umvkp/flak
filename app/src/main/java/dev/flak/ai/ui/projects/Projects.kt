@@ -179,7 +179,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
                 }
             }
             if (visible.isEmpty())
-                item { EmptyState(if (archived) "Архів порожній" else "Ще немає проєктів", "Проєкт об’єднує інструкції, файли-базу знань, чати, агентів і дослідження.") }
+                item { EmptyState(if (archived) "Архів порожній" else "Ще немає проєктів", "Зберігайте чати, файли й дослідження разом.") }
             items(visible, key = { it.id }) { p ->
                 Surface(onClick = { open(p.id) }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {

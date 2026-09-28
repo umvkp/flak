@@ -412,7 +412,7 @@ fun ResearchListRoute(onBack: () -> Unit, open: (String) -> Unit, pickModel: () 
                 }
             }
             if (all.isEmpty())
-                item { EmptyState("Досліджень ще немає", "Deep Research складає план, шукає й читає джерела, звіряє твердження між незалежними джерелами і пише звіт із перевіреними цитатами.") }
+                item { EmptyState("Досліджень ще немає", "Поставте запитання й отримайте звіт із джерелами.") }
             items(all, key = { it.id }) { r ->
                 val status = ResearchStatus.of(r.state)
                 ListItem(
