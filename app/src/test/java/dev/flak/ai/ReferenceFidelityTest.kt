@@ -225,7 +225,7 @@ class ReferenceFidelityTest {
         val failure = NormalizedError.from(JSONObject(answer.meta).getJSONObject("imageFailure"))!!
         val view = FailurePresenter.present(failure, FailureOperation.IMAGE)
         assertEquals(FailureCategory.CONTENT_BLOCKED, view.category)
-        assertEquals("Модель відхилила запит через правила контенту", view.title)
+        assertEquals("Генератор відхилив запит", view.title)
     }
 
     @Test

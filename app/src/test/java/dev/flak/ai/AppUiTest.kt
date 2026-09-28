@@ -690,7 +690,7 @@ class AppUiTest {
         val card = compose.onNodeWithTag("failure-card").fetchSemanticsNode().boundsInRoot
         assertTrue("error card is fully above the composer", card.bottom <= composerTop())
         assertTrue("compact card", card.height < 200 * 2.625f)
-        compose.onNodeWithText("Змінити модель").assertIsDisplayed()
+        compose.onNodeWithText("Змінити генератор").assertIsDisplayed()
         shot("29_image_network_failure")
         compose.onNodeWithText("Деталі").performClick()
         seen("Тип помилки: DNS resolution failure", substring = true)

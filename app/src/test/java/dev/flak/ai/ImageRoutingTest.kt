@@ -385,7 +385,8 @@ class ImageRoutingTest {
     @Test
     fun t5_moderationIsTerminalAndAttributedToXai() {
         imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation.","code":400,"metadata":{"provider_name":"xAI"}}}""") }
-        val answer = send(chat(), "Скинь селфі")
+        val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "SAFE").toJson()).also { runBlocking { dao.save(it) } }
+        val answer = send(c, "Скинь селфі")
         assertEquals("exactly one image request: no rephrase, no provider hop", 1, imageBodies().size)
         val f = failure(answer)
         assertEquals("CONTENT_POLICY", f.getString("imageKind"))

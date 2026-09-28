@@ -964,7 +964,8 @@ constructor(
                 CharacterImagePromptCompiler.parameters(character.photoQuality, request.type, info).also { p -> controls.keys().forEach { k -> p.put(k, controls.get(k)) } },
                 sent.map { it.second },
                 target.provider to target.model,
-                context.adaptation,
+                // A proactive Character photo is not a user's consent to a second paid attempt.
+                if (userAction) context.adaptation else dev.flak.ai.domain.visual.AdaptationMode.SAFE,
                 context.signals,
                 lock,
                 ephemeral = scope.conversation.incognito,
