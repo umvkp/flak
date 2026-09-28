@@ -1,4 +1,10 @@
-# FlaK RC-7 — поточний device-test стан
+# FlaK RC-8 — поточний device-test стан
+
+- Авторитетне джерело: Git `codex/flak-continue`, `0.9.0-rc.8` / `versionCode 33`. Universal Release APK і source ZIP походять з одного фінального коміту; підпис — незмінний GriM release-сертифікат.
+- Source fixes: Character runtime-claim guard більше не стирає всю відповідь і не кидає `IllegalStateException` для обговорення наявного фото; контекст після Retry має обмежений час і діагностику етапу; Grok Imagine Image 2.0 отримує промпт із модельним бюджетом, без втрати поточного запиту чи image refs.
+- **DEVICE FAIL / RETEST REQUIRED:** фізичний тест «Це ж фото raw» → Retry → «Цей що в ліжку)» і короткого Character image continuation через Grok Imagine Image 2.0; окремо візуальна якість, STOP, T2, сповіщення та плавність UI. RC-8 не вважати прийнятим без device retest.
+
+# FlaK RC-7 — попередній device-test стан
 
 - Авторитетне джерело: Git `codex/flak-continue`, `0.9.0-rc.7` / `versionCode 32`. Universal Release APK і source ZIP мають походити з того самого фінального коміту; підпис — незмінний GriM release-сертифікат.
 - Джерельний UI pass: централізована нейтральна палітра, drawer/верхні панелі, чат і дії, composer, аркуші, Settings/Images/Library, переходи й органічний generation canvas. Порівняти на телефоні з 20 наданими ChatGPT-референсами: головний чат, меню, Settings, Images, attachment/tools/model picker, Бібліотека, Character, діалоги, «Що нового», анімація/viewport/IME.
