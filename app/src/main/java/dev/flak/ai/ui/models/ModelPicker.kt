@@ -224,7 +224,7 @@ fun ModelPickerSheet(
                 val motion = LocalMotion.current
                 val angle =
                     if (refreshing && !motion.reduced) rememberInfiniteTransition(label = "r").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a").value else 0f
-                IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Outlined.Refresh, "Оновити каталог і статуси", Modifier.rotate(angle)) }
+                IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Оновити каталог і статуси", Modifier.rotate(angle)) }
             }
             if (onPicked == null)
                 SecondaryScrollableTabRow(selectedTabIndex = slot.ordinal, edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -235,8 +235,8 @@ fun ModelPickerSheet(
                 { query = it },
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("model-search"),
                 placeholder = { Text("Пошук моделей і провайдерів") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, "Очистити") } },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Очистити") } },
                 singleLine = true,
                 shape = CircleShape,
             )
@@ -370,7 +370,7 @@ private fun NoneRow(selected: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Outlined.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(12.dp))
         Text("Не вибрано", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -398,7 +398,7 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Outlined.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             else Text(e.providerName.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
@@ -422,7 +422,7 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         StatusDot(status)
-                        if (e.entity.favorite) Icon(Icons.Outlined.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        if (e.entity.favorite) Icon(Icons.Default.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         caps.take(3).forEach { (icon, _) -> Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) }
                     }
                 }
@@ -430,13 +430,13 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
             if (identity.hasDisplayName) ModelIdText(identity.id, Modifier.testTag("model-id"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box {
-            IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з моделлю ${info.name}") }
+            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з моделлю ${info.name}") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Деталі") }, { menu = false; onInfo() }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
                 DropdownMenuItem(
                     { Text(if (e.entity.favorite) "Прибрати з обраних" else "До обраних") },
                     { menu = false; onFavorite() },
-                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Outlined.Star else Icons.Outlined.StarBorder, null) },
+                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Default.Star else Icons.Default.StarBorder, null) },
                 )
             }
         }

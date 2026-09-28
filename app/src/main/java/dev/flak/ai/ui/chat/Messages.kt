@@ -298,11 +298,11 @@ fun UserBubble(
                     DropdownMenuItem({ Text("Копіювати") }, {
                         copyToClipboard(context, message.text)
                         menu = false
-                    }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                    }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) })
                     DropdownMenuItem({ Text("Редагувати") }, {
                         onEdit(message)
                         menu = false
-                    }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
+                    }, leadingIcon = { Icon(Icons.Default.Edit, null) })
                     DropdownMenuItem({ Text("Гілка звідси") }, {
                         onBranch(message)
                         menu = false
@@ -497,28 +497,28 @@ fun AssistantMessage(
         // follows the supplied reference: Copy, Share, More, Sources. Feedback and
         // secondary actions stay reachable in the overflow menu.
         if (shown.isNotBlank() || images.isNotEmpty() || active)
-            Row(Modifier.height(48.dp).graphicsLayer { alpha = if (active) 0f else 1f }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.height(36.dp).graphicsLayer { alpha = if (active) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
                 @Composable
                 fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
-                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(48.dp)) { Icon(icon, label, Modifier.size(20.dp), tint = tint) }
+                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = tint) }
                 val imageResult = meta.mode == "image" && images.isNotEmpty()
                 val feedbackAction = LocalMessageFeedback.current
                 val readAloud = LocalReadAloud.current
                 val reading = LocalReadingMessageId.current == message.id
                 var menu by remember { mutableStateOf(false) }
                 if (imageResult) {
-                    Action(UiGlyphs.copy, "Копіювати зображення") { copyImageFile(context, images.first()) }
+                    Action(Icons.Outlined.ContentCopy, "Копіювати зображення") { copyImageFile(context, images.first()) }
                     LocalPhotoActions.current?.let { photo ->
-                        Action(UiGlyphs.regenerate, "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
+                        Action(Icons.Outlined.Refresh, "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
                     }
-                    Action(UiGlyphs.share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
+                    Action(Icons.Outlined.Share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
                 } else {
-                    Action(UiGlyphs.copy, "Копіювати відповідь") { copyToClipboard(context, shown) }
+                    Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
                     if (readAloud != null) Action(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
-                    Action(UiGlyphs.share, "Поділитися") { shareMessage(context, shown) }
+                    Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
                 }
                 Box {
-                    Action(UiGlyphs.more, "Більше дій") { menu = true }
+                    Action(Icons.Outlined.MoreVert, "Більше дій") { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         if (!imageResult && item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
                         if (feedbackAction != null) {
@@ -723,9 +723,9 @@ fun ToolCard(message: Message) {
                 when (status) {
                     "running" -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     "failed" -> Icon(Icons.Outlined.ErrorOutline, "Помилка інструмента", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                    else -> Icon(Icons.Outlined.Check, "Готово", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> Icon(Icons.Default.Check, "Готово", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (expanded) "Згорнути" else "Розгорнути", Modifier.size(20.dp))
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) "Згорнути" else "Розгорнути", Modifier.size(20.dp))
             }
             if (expanded) {
                 Spacer(Modifier.height(8.dp))

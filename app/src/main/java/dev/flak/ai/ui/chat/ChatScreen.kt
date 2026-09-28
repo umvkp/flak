@@ -257,7 +257,7 @@ fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
                 ) {
-                    Icon(Icons.Outlined.KeyboardArrowDown, "До останнього повідомлення")
+                    Icon(Icons.Default.KeyboardArrowDown, "До останнього повідомлення")
                 }
             }
             val surface = MaterialTheme.colorScheme.surface
@@ -313,7 +313,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, lineHeightDp(typography.labelLarge) + lineHeightDp(typography.labelSmall) * 2 + SelectorPadding * 2 + 4.dp)
         }
     CenterAlignedTopAppBar(
-        navigationIcon = { callbacks.openDrawer?.let { open -> IconButton(open) { Icon(UiGlyphs.menu, "Відкрити меню") } } },
+        navigationIcon = { callbacks.openDrawer?.let { open -> IconButton(open) { Icon(Icons.Default.Menu, "Відкрити меню") } } },
         title = {
             // Takes all the width the bar leaves between its icons (capped only for readability on
             // wide windows); the same width for short and long model names, so the bar never moves.
@@ -363,14 +363,14 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
                             ModelTitleText(ModelIdentity.of(model), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         else Text("Оберіть модель", Modifier.testTag("chat-header-model"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Outlined.ArrowDropDown, "Змінити модель")
+                    Icon(Icons.Default.ArrowDropDown, "Змінити модель")
                 }
             }
         },
         actions = {
-            if (!compact) IconButton(callbacks.newChat) { Icon(UiGlyphs.compose, "Новий чат") }
+            if (!compact) IconButton(callbacks.newChat) { Icon(Icons.Outlined.EditNote, "Новий чат") }
             Box {
-                IconButton({ menu = true }) { Icon(UiGlyphs.more, "Дії з чатом") }
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з чатом") }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
                     if (compact) MenuRow(Icons.Outlined.EditNote, "Новий чат") { menu = false; callbacks.newChat() }
                     state.model?.let { MenuRow(Icons.Outlined.Info, "Деталі моделі") { menu = false; modelDetails = true } }
@@ -407,13 +407,14 @@ private fun MenuRow(icon: ImageVector, label: String, tint: androidx.compose.ui.
 
 @Composable
 private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: (String, ComposerMode) -> Unit) {
+    val dark = LocalDarkTheme.current
     // Centered when it fits; scrollable on short windows (landscape + keyboard, large fonts).
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val minHeight = maxHeight
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minHeight).readableWidth(ContentWidth.Chat).padding(horizontal = 28.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
         Text(
             if (state.greetingName.isNotBlank()) "Привіт, ${state.greetingName}" else "Привіт",
-            style = MaterialTheme.typography.headlineLarge,
+            style = MaterialTheme.typography.displaySmall.copy(brush = Brand.textBrush(dark)),
         )
         Text(
             when {

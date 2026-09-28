@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -267,7 +267,7 @@ fun CodeBlock(language: String, code: String) {
                     copyToClipboard(context, code, language)
                     copied = true
                 }) {
-                    Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, if (copied) "Скопійовано" else "Копіювати код", Modifier.size(18.dp))
+                    Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy, if (copied) "Скопійовано" else "Копіювати код", Modifier.size(18.dp))
                 }
             }
             Box(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {

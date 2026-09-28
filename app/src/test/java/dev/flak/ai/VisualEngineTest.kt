@@ -166,8 +166,10 @@ class VisualEngineTest {
         characterReply = "Фото зараз не проходить, скільки б я не пробувала."
         runtimeClaim = true
         val blocked = send(chat, "Гарний кадр")
-        assertEquals("Failed", blocked.status)
-        assertTrue(blocked.text.isBlank())
+        // RC-8 corrects only the unsupported claim and preserves a terminal reply.
+        assertEquals("Completed", blocked.status)
+        assertTrue(blocked.text.contains("Цю дію з фото не підтверджено"))
+        assertFalse(blocked.text.contains("скільки б"))
         assertFalse(assembler.assemble(chat.id, ContextAssembler.Options(model = model.id)).turns.toString().contains("скільки б"))
         characterReply = "Дякую."
         runtimeClaim = false

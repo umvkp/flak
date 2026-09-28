@@ -133,14 +133,14 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                 IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, "Імпортувати персонажа") }
             })
         },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Новий персонаж") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий персонаж") }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (list.isEmpty())
                 item {
                     EmptyState(
                         "Персонажів ще немає",
-                        "Створіть персонажа для окремих розмов, пам’яті та зовнішності.",
+                        "Персонаж — окрема особистість зі своїм каноном, інструкціями, пам’яттю, станом і зовнішністю. Його контекст ніколи не змішується з іншими чатами.",
                     )
                 }
             items(list, key = { it.id }) { c ->
@@ -163,7 +163,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                         // opening the overflow menu or going through the character's own editor first.
                         IconButton({ start(c.id) }) { Icon(Icons.Outlined.ChatBubbleOutline, "Почати чат із ${c.name}") }
                         Box {
-                            IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з персонажем") }
+                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з персонажем") }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text("Почати чат") }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
                                 DropdownMenuItem({ Text("Копія налаштувань") }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
@@ -185,7 +185,7 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
     var name by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(Templates.characters[1]) }
     var project by remember { mutableStateOf<String?>(null) }
-    FlakBottomSheet(dismiss) {
+    ModalBottomSheet(dismiss) {
         // DEVICE FAIL: with the keyboard open, "Створити" was pushed behind the IME (a fixed Column
         // with no scroll and no ime inset never made room for it). imePadding() grows the bottom
         // padding to the keyboard's height and verticalScroll lets the whole sheet ride up so the
@@ -465,7 +465,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                         }
                     }, enabled = dirty) { Text("Зберегти") }
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Ще") }
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Новий чат") }, { menu = false; newChat(c0.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
                             DropdownMenuItem({ Text("Експорт (без пам’яті)") }, { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
@@ -708,11 +708,11 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
             )
         }
         item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Пошук у пам’яті") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = CircleShape)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Пошук у пам’яті") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ adding = true }) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Додати") }
+                FilledTonalButton({ adding = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Додати") }
                 if (memories.count { it.status == "ACTIVE" } > 1) TextButton({ vm.consolidate() }) { Text("Об’єднати схожі") }
                 if (memories.isNotEmpty()) TextButton({ clearing = true }) { Text("Очистити все") }
             }
@@ -829,7 +829,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                     }
                     Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з файлом ${r.name}") }
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з файлом ${r.name}") }
                         DropdownMenu(menu, { menu = false }) {
                             if (!r.isDocument) {
                                 DropdownMenuItem({ Text("Теги й нотатки") }, { menu = false; editing = r }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
@@ -839,7 +839,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                             } else {
                                 Text("Роль файлу", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                                 ContextFileRole.entries.forEach { role ->
-                                    DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+                                    DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Default.Check, null) })
                                 }
                                 HorizontalDivider()
                             }
@@ -897,7 +897,7 @@ private fun ReferenceEditor(r: CharacterReference, dismiss: () -> Unit, save: (L
     var tags by remember(r.id) { mutableStateOf(r.tagList) }
     var notes by remember(r.id) { mutableStateOf(r.notes) }
     var inDefault by remember(r.id) { mutableStateOf(r.inDefaultSet) }
-    FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("reference-editor")) {
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("reference-editor")) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Референс", style = MaterialTheme.typography.titleLarge)
             Text("Що показує фото", style = MaterialTheme.typography.labelLarge)
@@ -1098,7 +1098,7 @@ private fun InfoCard(title: String, body: String) {
 private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> Unit, newChat: () -> Unit) {
     val chats by vm.chats.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { FilledTonalButton(newChat) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Новий чат з персонажем") } }
+        item { FilledTonalButton(newChat) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Новий чат з персонажем") } }
         if (chats.isEmpty()) item { Text("Чатів ще немає", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(chats, key = { it.id }) { c ->
             ListItem(
@@ -1113,5 +1113,5 @@ private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> U
 
 @Composable
 private fun PickRow(label: String, value: String, onClick: () -> Unit) {
-    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick))
+    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Default.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick))
 }

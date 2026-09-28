@@ -276,7 +276,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
                         }
                     }
                 else
-                    LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyVerticalGrid(GridCells.Adaptive(120.dp), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(shown, key = { it.id }) { entry ->
                             LibraryTile(
                                 entry,
@@ -354,7 +354,7 @@ private fun emptyHint(filter: LibraryFilter) =
 @Composable
 private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onDetails: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().aspectRatio(0.82f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         if (entry.kind == LibraryKind.PHOTO) AsyncImage(File(entry.path), entry.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else

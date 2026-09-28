@@ -64,9 +64,6 @@ import dev.flak.ai.ui.settings.SettingsSectionRoute
 import dev.flak.ai.ui.settings.UsageRoute
 import dev.flak.ai.ui.theme.FlakTheme
 import dev.flak.ai.ui.theme.LocalMotion
-import dev.flak.ai.ui.theme.UiRadius
-import dev.flak.ai.ui.theme.uiPalette
-import dev.flak.ai.ui.theme.UiTiming
 import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -167,7 +164,7 @@ constructor(
             agents.associate { it.id to it.avatar.ifBlank { "🤖" } } + chars.associate { it.id to it.avatar.ifBlank { it.name.take(1).uppercase() } }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val appearance =
-        prefs.values.map { Triple(it["theme"] ?: "Dark", it["dynamic"] == "true", it["palette"] ?: "Default") }
+        prefs.values.map { Triple(it["theme"] ?: "System", it["dynamic"] == "true", it["palette"] ?: "Default") }
             .stateIn(viewModelScope, SharingStarted.Eagerly, Triple("System", false, "Default"))
 
     /** What a new conversation belongs to; this is the only way conversation types are created. */
@@ -367,10 +364,10 @@ private fun Shell(shell: ShellViewModel) {
                 NavHost(
                     nav,
                     Routes.CHAT,
-                    enterTransition = { if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(UiTiming.normal, easing = UiTiming.standard)) + slideInHorizontally(tween(UiTiming.normal, easing = UiTiming.standard)) { it / 12 } },
-                    exitTransition = { fadeOut(tween(if (reducedMotion) 0 else UiTiming.fast)) },
-                    popEnterTransition = { fadeIn(tween(if (reducedMotion) 0 else UiTiming.normal)) },
-                    popExitTransition = { if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(UiTiming.fast)) + slideOutHorizontally(tween(UiTiming.normal, easing = UiTiming.standard)) { it / 12 } },
+                    enterTransition = { if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(220, delayMillis = 40)) + slideInHorizontally(tween(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))) { it / 10 } },
+                    exitTransition = { fadeOut(tween(if (reducedMotion) 0 else 120)) },
+                    popEnterTransition = { fadeIn(tween(if (reducedMotion) 0 else 220)) },
+                    popExitTransition = { if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(160)) + slideOutHorizontally(tween(240)) { it / 10 } },
                 ) {
                     composable(Routes.CHAT) {
                         val current by shell.current.collectAsStateWithLifecycle()
@@ -557,8 +554,8 @@ private fun DrawerSheet(content: @Composable ColumnScope.() -> Unit) {
     val layout = LocalWindowLayout.current
     if (layout.persistentNavigation) {
         val width = layout.fold?.takeIf { it.vertical && it.left > 240.dp }?.left?.coerceAtMost(ContentWidth.NavigationPane) ?: ContentWidth.NavigationPane
-        PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = uiPalette.backgroundSecondary, content = content)
-    } else ModalDrawerSheet(Modifier.widthIn(max = 336.dp), drawerContainerColor = uiPalette.backgroundSecondary, drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp), content = content)
+        PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
+    } else ModalDrawerSheet(Modifier.widthIn(max = 336.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), content = content)
 }
 
 @Composable
@@ -583,15 +580,17 @@ private fun DrawerContent(
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             item {
                 Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlakMark(size = 26.dp)
+                    Spacer(Modifier.width(10.dp))
                     Text("FlaK", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = uiPalette.surfaceSecondary) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(UiGlyphs.search, "Пошук", Modifier.size(23.dp)) }
+                    Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, "Пошук", Modifier.size(22.dp)) }
                     }
                 }
             }
-            item { NavRow(UiGlyphs.folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
-            item { NavRow(UiGlyphs.agent, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
-            item { NavRow(UiGlyphs.character, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
+            item { NavRow(Icons.Outlined.Folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
+            item { NavRow(Icons.Outlined.SmartToy, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
+            item { NavRow(Icons.Outlined.Face, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
             item(key = "secondary-navigation") {
                 Column(Modifier.animateContentSize()) {
                     Row(
@@ -605,9 +604,9 @@ private fun DrawerContent(
                     }
                     AnimatedVisibility(moreExpanded) {
                         Column {
-                            NavRow(UiGlyphs.research, "Deep Research", route.startsWith("research")) { onNavigate("research") }
-                            NavRow(UiGlyphs.image, "Зображення", route.startsWith("image")) { onNavigate("images") }
-                            NavRow(UiGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
+                            NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") }
+                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.images, "Зображення", route.startsWith("image")) { onNavigate("images") }
+                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
                         }
                     }
                 }
@@ -635,7 +634,7 @@ private fun DrawerContent(
                 Box {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (current == c.id && route == Routes.CHAT) uiPalette.surfaceSelected else Color.Transparent,
+                        color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
                         modifier =
                             Modifier.fillMaxWidth().height(40.dp).testTag("drawer-chat").combinedClickable(
                                 onClick = { onOpenChat(c) },
@@ -648,10 +647,10 @@ private fun DrawerContent(
                     ) {
                         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             val chatIcon = when (c.kind) {
-                                ConversationType.AGENT -> UiGlyphs.agent
-                                ConversationType.CHARACTER -> UiGlyphs.character
-                                ConversationType.PROJECT -> UiGlyphs.folder
-                                else -> UiGlyphs.chat
+                                ConversationType.AGENT -> Icons.Outlined.SmartToy
+                                ConversationType.CHARACTER -> Icons.Outlined.Face
+                                ConversationType.PROJECT -> Icons.Outlined.Folder
+                                else -> Icons.Outlined.ChatBubbleOutline
                             }
                             Icon(chatIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(10.dp))
@@ -665,8 +664,8 @@ private fun DrawerContent(
                     DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
                         DropdownMenuItem({ Text("Перейменувати") }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
                         DropdownMenuItem({ Text(if (c.pinned) "Відкріпити" else "Закріпити") }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
-                        DropdownMenuItem({ Text("Дублювати") }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(UiGlyphs.copy, null) })
-                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(UiGlyphs.trash, null, tint = MaterialTheme.colorScheme.error) })
+                        DropdownMenuItem({ Text("Дублювати") }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                     }
                 }
             }
@@ -674,15 +673,15 @@ private fun DrawerContent(
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = onNewChat, shape = UiRadius.medium, color = uiPalette.surfaceSecondary, modifier = Modifier.weight(1f).height(48.dp)) {
+            Surface(onClick = onNewChat, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).height(44.dp)) {
                 Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(UiGlyphs.compose, null, Modifier.size(20.dp), tint = uiPalette.iconPrimary)
+                    Icon(Icons.Outlined.EditNote, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(7.dp))
-                    Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = uiPalette.primaryText)
+                    Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
             IconButton(onNewIncognito) { Icon(Icons.Outlined.VisibilityOff, "Новий тимчасовий чат") }
-            IconButton({ onNavigate("settings") }) { Icon(UiGlyphs.settings, "Налаштування") }
+            IconButton({ onNavigate("settings") }) { Icon(Icons.Outlined.Settings, "Налаштування") }
             IconButton({ onNavigate("usage") }) { Icon(Icons.Outlined.QueryStats, "Використання") }
         }
     }
@@ -692,7 +691,7 @@ private fun DrawerContent(
 @Composable
 private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirmation, onDecision: (Boolean) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    FlakBottomSheet(onDismissRequest = { onDecision(false) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = { onDecision(false) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text("${p.requester} хоче виконати дію", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
@@ -727,7 +726,7 @@ private fun DrawerLabel(text: String) {
 
 @Composable
 private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.height(46.dp), shape = UiRadius.medium, color = if (selected) uiPalette.surfaceSelected else Color.Transparent) {
+    Surface(onClick = onClick, modifier = modifier.height(42.dp), shape = RoundedCornerShape(12.dp), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))

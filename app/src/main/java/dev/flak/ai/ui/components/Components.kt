@@ -40,8 +40,7 @@ import dev.flak.ai.domain.OfficeDocumentParser
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalMotion
-import dev.flak.ai.ui.theme.uiPalette
-import dev.flak.ai.ui.theme.UiRadius
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,7 +77,7 @@ fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
 /** Quiet, fixed status text. It never flashes or changes the width of its row. */
 @Composable
 fun ShimmerText(text: String, style: TextStyle = MaterialTheme.typography.bodyMedium, modifier: Modifier = Modifier) {
-    Text(text, modifier, style = style, color = uiPalette.secondaryText)
+    Text(text, modifier, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -108,34 +107,28 @@ fun ColorDot(color: Color, size: Dp = 10.dp) {
 
 @Composable
 fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, subtitle: String? = null, onSubtitleClick: (() -> Unit)? = null, subtitleClickLabel: String? = null) {
-    val heading: @Composable () -> Unit = {
-        Column {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Detailed routes keep the subtitle's full bar width and expose its complete value on tap.
-            if (subtitle != null)
-                Text(
-                    subtitle,
-                    if (onSubtitleClick != null) Modifier.clickable(onClickLabel = subtitleClickLabel, onClick = onSubtitleClick).testTag("screen-subtitle") else Modifier.testTag("screen-subtitle"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-        }
-    }
-    val back: @Composable () -> Unit = {
-        if (onBack != null) {
-            Surface(onClick = onBack, shape = CircleShape, color = uiPalette.surfaceSecondary, modifier = Modifier.padding(start = 8.dp).size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(UiGlyphs.back, "Назад", Modifier.size(23.dp)) }
+    TopAppBar(
+        title = {
+            Column {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null)
+                    Text(
+                        subtitle,
+                        if (onSubtitleClick != null) Modifier.clickable(onClickLabel = subtitleClickLabel, onClick = onSubtitleClick).testTag("screen-subtitle") else Modifier.testTag("screen-subtitle"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
             }
-        }
-    }
-    val colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-    if (subtitle == null) CenterAlignedTopAppBar(title = heading, navigationIcon = back, actions = actions, colors = colors)
-    else TopAppBar(title = heading, navigationIcon = back, actions = actions, colors = colors)
+        },
+        navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+    )
 }
 
-/** One sheet surface, handle and scrim across navigation, settings and chat. */
+/** Keeps the current sheet API with the historical Material 3 FlaK appearance. */
 @Composable
 fun FlakBottomSheet(
     onDismissRequest: () -> Unit,
@@ -143,16 +136,7 @@ fun FlakBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        sheetState = sheetState,
-        shape = UiRadius.sheet,
-        containerColor = uiPalette.backgroundSecondary,
-        scrimColor = Color.Black.copy(alpha = 0.62f),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = uiPalette.iconSecondary) },
-        content = content,
-    )
+    ModalBottomSheet(onDismissRequest = onDismissRequest, modifier = modifier, sheetState = sheetState, content = content)
 }
 
 @Composable

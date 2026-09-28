@@ -104,7 +104,7 @@ fun SearchRoute(onBack: () -> Unit, openChat: (String) -> Unit, navigate: (Strin
                     )
                 },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                actions = { if (query.isNotEmpty()) IconButton({ vm.query.value = "" }) { Icon(Icons.Outlined.Close, "Очистити") } },
+                actions = { if (query.isNotEmpty()) IconButton({ vm.query.value = "" }) { Icon(Icons.Default.Close, "Очистити") } },
             )
         }
     ) { padding ->

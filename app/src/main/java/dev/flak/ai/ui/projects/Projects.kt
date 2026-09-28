@@ -167,19 +167,19 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
     var archived by remember { mutableStateOf(false) }
     Scaffold(
         topBar = { ScreenTopBar("Проєкти", onBack) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Новий проєкт") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий проєкт") }) },
     ) { padding ->
         val visible = projects.filter { it.archived == archived && (query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true)) }
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Пошук проєктів") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = CircleShape)
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Пошук проєктів") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(!archived, { archived = false }, { Text("Активні") })
                     FilterChip(archived, { archived = true }, { Text("Архів") })
                 }
             }
             if (visible.isEmpty())
-                item { EmptyState(if (archived) "Архів порожній" else "Ще немає проєктів", "Зберігайте чати, файли й дослідження разом.") }
+                item { EmptyState(if (archived) "Архів порожній" else "Ще немає проєктів", "Проєкт об’єднує інструкції, файли-базу знань, чати, агентів і дослідження.") }
             items(visible, key = { it.id }) { p ->
                 Surface(onClick = { open(p.id) }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -190,7 +190,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
                             if (p.description.isNotBlank()) Text(p.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("${conversations.count { it.projectId == p.id }} чатів", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(Icons.Outlined.ChevronRight, null)
+                        Icon(Icons.Default.ChevronRight, null)
                     }
                 }
             }
@@ -206,7 +206,7 @@ fun ProjectEditorSheet(project: Project?, dismiss: () -> Unit, save: (String, St
     var icon by remember { mutableStateOf(project?.icon.orEmpty()) }
     var color by remember { mutableLongStateOf(project?.color?.takeIf { it != 0L } ?: projectColors.first()) }
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
-    FlakBottomSheet(dismiss) {
+    ModalBottomSheet(dismiss) {
         // Scrollable above the keyboard so Save is always reachable.
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(if (project == null) "Новий проєкт" else "Проєкт", style = MaterialTheme.typography.titleLarge)
@@ -261,12 +261,18 @@ fun ProjectDetailRoute(
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::export) }
     Scaffold(
         topBar = {
-            ScreenTopBar(
-                p.name,
-                onBack,
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProjectGlyph(p, 30.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
                     Box {
-                        IconButton({ menu = true }) { Icon(dev.flak.ai.ui.components.UiGlyphs.more, "Дії з проєктом") }
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з проєктом") }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Редагувати") }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                             DropdownMenuItem({ Text(if (p.archived) "Повернути з архіву" else "Архівувати") }, { menu = false; vm.update { it.copy(archived = !it.archived) } }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
@@ -415,7 +421,7 @@ private fun FileRow(f: ProjectFile, onDelete: () -> Unit) {
     )
     if (confirm) ConfirmDialog("Видалити ${f.source}?", "Файл буде прибрано з бази знань проєкту.", dismiss = { confirm = false }, onConfirm = onDelete)
     if (preview)
-        FlakBottomSheet({ preview = false }) {
+        ModalBottomSheet({ preview = false }) {
             LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
                 item { Text(f.source, style = MaterialTheme.typography.titleLarge) }
                 items(f.documents, key = { it.id }) { d ->
@@ -475,7 +481,7 @@ private fun ModelRefRow(label: String, ref: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(label) },
         supportingContent = { Text(dev.flak.ai.ui.models.modelRefLabel(ref, "Глобальний вибір")) },
-        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+        trailingContent = { Icon(Icons.Default.ChevronRight, null) },
         modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
     )
 }

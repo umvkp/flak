@@ -2,7 +2,6 @@
 
 package dev.flak.ai.ui.settings
 
-import dev.flak.ai.ui.components.FlakBottomSheet
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -240,7 +239,7 @@ fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, on
 
 @Composable
 private fun AllNotesSheet(notes: List<ReleaseNote>, onDismiss: () -> Unit) {
-    FlakBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Усі зміни", style = MaterialTheme.typography.titleLarge)
             notes.forEach { note ->

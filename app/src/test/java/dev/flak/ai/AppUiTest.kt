@@ -204,18 +204,18 @@ class AppUiTest {
     }
 
     @Test
-    fun attachmentSheetUsesReadableVerticalActions() {
+    fun attachmentSheetRestoresCompactHistoricalActions() {
         runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
         launch()
         compose.onNodeWithContentDescription("Додати файл, фото або вміст буфера").performClick()
-        listOf("Камера", "Фото", "Файли", "Буфер").forEach(::seen)
-        val positions = listOf("Камера", "Фото", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
-        assertTrue("attachment actions should form a vertical list", positions.zipWithNext().all { (a, b) -> b > a })
+        listOf("Камера", "Галерея", "Файли", "Буфер").forEach(::seen)
+        val positions = listOf("Камера", "Галерея", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.left }
+        assertTrue("attachment actions should form the FlaK tile row", positions.zipWithNext().all { (a, b) -> b > a })
         shot("attachment_sheet_dark")
     }
 
     @Test
-    fun darkSettingsUsesGroupedNeutralRows() {
+    fun darkSettingsUsesHistoricalGroupedRows() {
         runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
         launch()
         openDrawer()
@@ -1503,16 +1503,14 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
         compose.onNodeWithContentDescription("Налаштування").performClick()
         seen("Провайдери")
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Генерація та обробка"))
-        compose.onNodeWithText("Генерація та обробка").performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Модель і параметри за замовчуванням"))
+        compose.onNodeWithText("Модель і параметри за замовчуванням").performClick()
         seen("Адаптація запиту")
-        seen("Точність")
-        assertTrue("main page has cards, not radio controls", compose.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)).fetchSemanticsNodes().isEmpty())
+        seen("Точність генерації")
+        assertTrue("historical image settings use explicit choices", compose.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)).fetchSemanticsNodes().isNotEmpty())
         shot("44_image_adaptation_settings")
-        compose.onNodeWithText("Адаптація запиту").performClick()
-        compose.onNodeWithText("Вимкнено").performClick()
-        compose.onNodeWithText("Точність").performClick()
-        compose.onNodeWithText("Точно").performClick()
+        compose.onNode(hasText("Вимкнено") and hasAnyAncestor(hasTestTag("choice-Адаптація запиту"))).performClick()
+        compose.onNode(hasText("Точно") and hasAnyAncestor(hasTestTag("choice-Точність генерації"))).performClick()
         waitFor { runBlocking { prefs.values.first().let { it["promptAdaptation"] == "OFF" && it["imageFidelity"] == "STRICT" } } }
         shot("45_adaptation_info")
     }

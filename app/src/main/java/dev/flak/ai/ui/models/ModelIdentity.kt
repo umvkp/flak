@@ -2,7 +2,6 @@
 
 package dev.flak.ai.ui.models
 
-import dev.flak.ai.ui.components.FlakBottomSheet
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -158,7 +157,7 @@ fun CopyModelIdButton(id: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
-    FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("model-identity-sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp),

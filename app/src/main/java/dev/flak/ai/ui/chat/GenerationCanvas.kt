@@ -40,10 +40,9 @@ fun rememberImagePanelSide(available: Dp): Dp {
     return min(min(available.value, 360f), height.value * 0.42f).dp
 }
 
-private val Deep = Color(0xFF0A111B)
-private val DeepBlue = Color(0xFF102235)
-private val FlowBlue = Color(0xFF719BC9)
-private val FlowWarm = Color(0xFFC9A6A2)
+private val Deep = Color(0xFF081713)
+private val DeepTeal = Color(0xFF10302A)
+private val Mint = Color(0xFF76C8B2)
 private val forms = arrayOf(
     floatArrayOf(0.17f, 0.23f, 0.19f, 0.12f, 0.09f, 0.14f, 0.3f),
     floatArrayOf(0.77f, 0.18f, 0.15f, 0.08f, 0.13f, 0.19f, 1.7f),
@@ -52,7 +51,7 @@ private val forms = arrayOf(
     floatArrayOf(0.14f, 0.86f, 0.09f, 0.06f, 0.07f, 0.21f, 5.1f),
 )
 
-/** Fixed-size chat surface; the studio uses the same flow in a ratio-shaped tile. */
+/** The chat and image studio share the historical quiet teal flow. */
 @Composable
 fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modifier, settling: Boolean = false) =
     GenerationFlow(phase, modifier.size(side), settling)
@@ -91,37 +90,33 @@ fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settli
     ) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.linearGradient(listOf(DeepBlue, Deep), start = Offset(0f, 0f), end = Offset(w, h)))
+        drawRect(Brush.linearGradient(listOf(DeepTeal, Deep), start = Offset(0f, 0f), end = Offset(w, h)))
         val t = if (reduced) 0f else time.floatValue
         val drift = 1f - quiet.value * 0.35f
         forms.forEachIndexed { i, f ->
             val x = w * (f[0] + drift * f[3] * kotlin.math.sin(t * f[5] + f[6]))
             val y = h * (f[1] + drift * f[4] * kotlin.math.sin(t * (f[5] * 0.81f) + f[6] * 1.6f))
             val radius = kotlin.math.min(w, h) * f[2]
-            val color = if (i % 2 == 0) FlowBlue else FlowWarm
+            val color = if (i % 2 == 0) Mint else Color(0xFF4AA68F)
             drawCircle(
-                Brush.radialGradient(listOf(color.copy(alpha = 0.11f * richness), color.copy(alpha = 0.045f * richness), Color.Transparent), center = Offset(x, y), radius = radius),
+                Brush.radialGradient(listOf(color.copy(alpha = 0.20f * richness), color.copy(alpha = 0.08f * richness), Color.Transparent), center = Offset(x, y), radius = radius),
                 radius = radius,
                 center = Offset(x, y),
             )
         }
-        // The small points gradually collect into an off-centre, wandering ribbon. Each has its
-        // own phase and velocity. Nothing radiates from a shared centre, and phase changes never
-        // reset a seed or flash the entire panel.
-        repeat(72) { i ->
+        // Small, independently drifting motes, dispersed across the field rather than emitted
+        // from a centre. Fixed seeds keep their positions continuous across request phases.
+        repeat(42) { i ->
             val seedX = ((i * 73 + 19) % 101) / 101f
             val seedY = ((i * 47 + 37) % 103) / 103f
-            val speed = 0.08f + (i % 9) * 0.012f
-            val ribbon = 0.47f + 0.20f * kotlin.math.sin(seedX * 8.2f + t * 0.18f) + 0.07f * kotlin.math.sin(seedX * 17f - t * 0.11f)
-            val collect = (richness * 0.76f).coerceIn(0f, 0.76f)
-            val x = w * (seedX + 0.018f * kotlin.math.sin(t * speed + i * 1.7f)).coerceIn(0.03f, 0.97f)
-            val y = h * ((seedY * (1f - collect) + (ribbon + ((i * 11) % 17 - 8) * 0.009f) * collect) + 0.012f * kotlin.math.sin(t * speed * 0.8f + i * 2.3f)).coerceIn(0.03f, 0.97f)
-            val color = if (i % 5 == 0) FlowWarm else FlowBlue
-            drawCircle(color.copy(alpha = richness * (0.13f + (i % 4) * 0.025f)), radius = (0.45f + (i % 3) * 0.21f).dp.toPx(), center = Offset(x, y))
+            val speed = 0.11f + (i % 7) * 0.017f
+            val x = w * (seedX + 0.026f * kotlin.math.sin(t * speed + i * 1.7f)).coerceIn(0.03f, 0.97f)
+            val y = h * (seedY + 0.023f * kotlin.math.sin(t * speed * 0.8f + i * 2.3f)).coerceIn(0.03f, 0.97f)
+            drawCircle(Mint.copy(alpha = richness * (0.10f + (i % 4) * 0.025f)), radius = (0.5f + (i % 3) * 0.25f).dp.toPx(), center = Offset(x, y))
         }
         val stroke = 1.dp.toPx()
         drawRoundRect(
-            FlowBlue.copy(alpha = 0.13f),
+            Mint.copy(alpha = 0.16f),
             topLeft = Offset(stroke / 2f, stroke / 2f),
             size = androidx.compose.ui.geometry.Size(w - stroke, h - stroke),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx()),
