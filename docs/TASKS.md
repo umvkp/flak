@@ -1,5 +1,10 @@
 # FlaK — Master Task Ledger
 
+# RC-7 UI / image adaptation — device retest matrix (2026-09-28)
+
+- Source: спільна графітова UI-система й навігація, drawer, чат, composer, аркуші, Settings, Images, Library і м’яка animation generation; дорослий photo intent та референси збережені через одну дозволену коригувальну спробу `Enhanced` після реальної відмови. Проактивні фото мають одну спробу.
+- **DEVICE RETEST REQUIRED:** звірити всі P0 екрани з наданими референсами на телефоні; перевірити жести, IME, viewport, loading/reveal, STOP, сповіщення, відсутність мікрофризів і реальну поведінку провайдера. Без підключеного пристрою цей gate не закритий.
+
 # RC-6 source hardening / device retest matrix (2026-09-28)
 
 - Source: Character semantic action before prose; distinct `GENERATE_NEW`, `EDIT_EXISTING`, `RETRY_PENDING`; attached/selected image base and delivered per-conversation lineage; required reference transport; stable CHAT parent/IMAGE child and fresh retry jobs; terminal failure truth; internal refs isolated from text user uploads; T2 context substages.

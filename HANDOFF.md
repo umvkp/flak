@@ -1,4 +1,11 @@
-# FlaK RC-6 — поточний device-test стан
+# FlaK RC-7 — поточний device-test стан
+
+- Авторитетне джерело: Git `codex/flak-continue`, `0.9.0-rc.7` / `versionCode 32`. Universal Release APK і source ZIP мають походити з того самого фінального коміту; підпис — незмінний GriM release-сертифікат.
+- Джерельний UI pass: централізована нейтральна палітра, drawer/верхні панелі, чат і дії, composer, аркуші, Settings/Images/Library, переходи й органічний generation canvas. Порівняти на телефоні з 20 наданими ChatGPT-референсами: головний чат, меню, Settings, Images, attachment/tools/model picker, Бібліотека, Character, діалоги, «Що нового», анімація/viewport/IME.
+- Image adaptation: зберегти дорослий фотозадум і референси; `Enhanced` — максимум одна коригувальна спроба тільки після справжньої відмови провайдера, з окремим відображенням відмови та зміни. Проактивне фото — одна спроба. Перевірити з реальним провайдером без обіцянки гарантованого результату.
+- **DEVICE FAIL / RETEST REQUIRED:** пристрій не підключений; source тести не підтверджують дизайн, відсутність мікрофризів, якість/ідентичність фото, поведінку провайдера, STOP, сповіщення або час T2 на телефоні. Не називати RC-7 прийнятим без device retest.
+
+# FlaK RC-6 — попередній device-test стан
 
 - Авторитетний стан — фінальний коміт Git `codex/flak-continue`, `0.9.0-rc.6` / `versionCode 31`. RC-6 зберігає GriM release-підпис RC-4/RC-5. APK і source ZIP збираються з одного коміту; точні шляхи й SHA-256 — у звіті пакування.
 - **DEVICE FAIL / RETEST REQUIRED:** перевірити на телефоні коротке продовження фото персонажа (ракурс, поза, одяг, місце, вираз), reference transport між провайдерами, STOP/пізні callback, реальні provider errors, foreground/background сповіщення, час T2, viewport/IME/attachment sheet, п’ятиетапний canvas та reveal. Автотести й Lint не є пристроєвим PASS.
