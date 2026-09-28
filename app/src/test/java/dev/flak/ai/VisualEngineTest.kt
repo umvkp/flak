@@ -461,6 +461,7 @@ class VisualEngineTest {
     @Test
     fun semanticNewFrameEditAndLookupRemainDistinctProductionActions() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "cafe").put("activity", "drinking tea")
         send(a, "зроби селфі")
         continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true)
         val newFrame = send(a, "З іншої висоти")
@@ -477,6 +478,19 @@ class VisualEngineTest {
         assertEquals(beforeLookup, imageBodies().size)
         assertEquals("Completed", lookup.status)
         assertTrue(JSONArray(lookup.images).length() > 0)
+    }
+
+    @Test
+    fun contextualNewFrameDefaultsToSuccessfulSceneWhenDecisionOmitsOptionalFields() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "cafe").put("activity", "drinking tea")
+        send(a, "зроби селфі в кафе")
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW")
+        val answer = send(a, "Інший кут")
+        assertEquals("CHARACTER_PHOTO", meta(answer).getJSONObject("route").getString("intent"))
+        assertTrue(meta(answer).getJSONObject("route").getBoolean("sceneContinuation"))
+        assertEquals("ANOTHER_FRAME", meta(answer).getJSONObject("route").getString("shotRelation"))
+        assertTrue(bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.contains("Stored scene"))
     }
 
     @Test

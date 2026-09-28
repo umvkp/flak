@@ -351,7 +351,7 @@ constructor(
         val decision = json(complete(target, prompt)) ?: return clarify("visual action decision unavailable") to ctx
         val action = decision.optString("action")
         val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
-        val continued = if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation") else relation == ShotRelation.ANOTHER_FRAME || relation == ShotRelation.SAME_SHOT
+        val continued = if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation") else action == "GENERATE_NEW" || relation == ShotRelation.ANOTHER_FRAME || relation == ShotRelation.SAME_SHOT
         val semantic = when (action) {
             "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image continuation", base.count, base.style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued)
             "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", base.count, base.style, false, ShotRelation.EDIT, true)
