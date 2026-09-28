@@ -61,6 +61,7 @@ class NetworkFailureTest {
         TestServer.reset()
         // Automatic reconnect attempts are covered in BackgroundExecutionTest; here one failure is final.
         engine.networkRetryDelays = emptyList()
+        engine.contextPreparationTimeoutMs = 45_000
     }
 
     private fun imageOk() = MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
@@ -417,6 +418,34 @@ class NetworkFailureTest {
         assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
         assertEquals("only the summary call was made, never the answer", 1, TestServer.requests.size)
         assertEquals("CANCELLED", runBlocking { jobs.forConversation(c.id) }.maxByOrNull { it.created }!!.state)
+    }
+
+    @Test
+    fun stalledContextPreparationFailsAndNextTurnCanStart() = runBlocking {
+        val provider = Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl())
+        val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        engine.contextPreparationTimeoutMs = 250
+        var stall = true
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            if (stall && body.contains("Summarize this earlier conversation"))
+                TestServer.sse(Fixtures.chunk("summary"), Fixtures.finish(), "[DONE]").setHeadersDelay(3, java.util.concurrent.TimeUnit.SECONDS)
+            else TestServer.sse(Fixtures.chunk("answer"), Fixtures.finish(), "[DONE]")
+        }
+        val c = Conversation().also { dao.save(it) }
+        repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "now?"))
+        withTimeout(5_000) { engine.generate(c, provider, model, ChatSettings(strategy = dev.flak.ai.domain.ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2))!!.join() }
+        val failed = dao.history(c.id).last { it.role == "assistant" }
+        assertEquals("Failed", failed.status)
+        assertEquals("ASSEMBLE_TEXT_CONTEXT", JSONObject(failed.meta).optString("contextFailureStage"))
+        assertTrue(engine.active.value.isEmpty())
+        stall = false
+        engine.contextPreparationTimeoutMs = 5_000
+        dao.save(Message(conversationId = c.id, role = "user", text = "next"))
+        withTimeout(10_000) { engine.generate(c, provider, model, ChatSettings())!!.join() }
+        assertEquals("Completed", dao.history(c.id).last { it.role == "assistant" }.status)
+        assertTrue(engine.active.value.isEmpty())
     }
 
     // BUG3 (real-device report): STOP during Thinking/Streaming crashed the app. No exact device

@@ -47,6 +47,7 @@ object TestServer {
      * deterministic reply for the structured pre-action decision and runtime-truth check. */
     @Volatile var semanticFixture = false
     @Volatile var unsupportedRuntimeProse: (String) -> Boolean = { false }
+    @Volatile var unsupportedRuntimeSpans: (String) -> List<String> = { emptyList() }
     val requests = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
 
     val server: MockWebServer by lazy {
@@ -64,7 +65,8 @@ object TestServer {
                             )
                             if (body.contains("RUNTIME_TRUTH_CHECK")) return MockResponse().setBody(
                                 JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject()
-                                    .put("role", "assistant").put("content", JSONObject().put("unsupported_runtime_claim", unsupportedRuntimeProse(body)).toString())))).toString()
+                                    .put("role", "assistant").put("content", JSONObject().put("unsupported_runtime_claim", unsupportedRuntimeProse(body))
+                                        .put("unsupported_spans", JSONArray(unsupportedRuntimeSpans(body).map { JSONObject().put("text", it).put("rule", "unsupported runtime claim") })).toString())))).toString()
                             )
                         }
                         return handler(request)
@@ -140,6 +142,7 @@ object TestServer {
     fun reset() {
         semanticFixture = false
         unsupportedRuntimeProse = { false }
+        unsupportedRuntimeSpans = { emptyList() }
         networkDown = false
         lookupFailures.set(0)
         downHosts.clear()

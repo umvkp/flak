@@ -11,6 +11,7 @@ import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.Diagnostics
 import dev.flak.ai.domain.ErrorKind
+import dev.flak.ai.domain.GenerationState
 import dev.flak.ai.domain.IncognitoChats
 import dev.flak.ai.domain.NormalizedError
 import dev.flak.ai.domain.UpdateChecker
@@ -110,6 +111,94 @@ class ChatLifecycleTest {
     }
 
     private fun chatBodies() = bodies.filter { it.first.endsWith("/chat/completions") && !it.second.contains("You maintain long-term memory") && !it.second.contains("CHARACTER_SCENE_BRIEF") }.map { JSONObject(it.second) }
+
+    @Test
+    fun failedCharacterTurnThenRetryLeavesNextImageDiscussionReusable() = runBlocking {
+        engine.networkRetryDelays = emptyList()
+        val c = Conversation.character(characters.character("mira")!!)
+        dao.save(c)
+        val photo = send(c, "Зроби фото в ліжку", ChatSettings(forceImage = true))
+        assertTrue(JSONArray(photo.images).length() > 0)
+        var failOnce = true
+        var normalCalls = 0
+        var truthChecks = 0
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += r.path!! to body
+            when {
+                r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(JSONObject().put("action", "TEXT_RESPONSE").put("scene_continuation", true).toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> { truthChecks++; plain("{\"unsupported_spans\":[]}") }
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(JSONObject().put("photo_type", "SELFIE").toString())
+                r.path!!.endsWith("/chat/completions") -> {
+                    normalCalls++
+                    if (failOnce) { failOnce = false; MockResponse().setResponseCode(500).setBody("{\"error\":{\"message\":\"temporary server error\"}}") }
+                    else TestServer.sse(Fixtures.chunk("Так, це фото виглядає як RAW."), Fixtures.finish(), "[DONE]")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val failed = send(c, "Це ж фото raw")
+        assertEquals(bodies.takeLast(8).map { it.second.take(220) }.toString(), GenerationState.Failed.name, failed.status)
+        dao.delete(failed)
+        withTimeout(20_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), regenerate = true)!!.join() }
+        val retried = dao.history(c.id).last { it.role == "assistant" }
+        assertEquals(GenerationState.Completed.name, retried.status)
+        assertTrue(retried.text.contains("RAW"))
+        val callsBeforeNext = normalCalls
+        val next = send(c, "Цей що в ліжку)")
+        assertEquals(GenerationState.Completed.name, next.status)
+        assertTrue(normalCalls > callsBeforeNext)
+        assertEquals(0, truthChecks)
+        assertTrue(engine.active.value.isEmpty())
+    }
+
+    @Test
+    fun unsupportedPhotoActionClaimDoesNotDestroyRestOfCharacterAnswer() = runBlocking {
+        val c = Conversation.character(characters.character("mira")!!)
+        dao.save(c)
+        val claim = "Я щойно відредагувала це фото."
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                body.contains("CHARACTER_TURN_DECISION") -> plain(JSONObject().put("action", "TEXT_RESPONSE").toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> plain(JSONObject().put("unsupported_spans", JSONArray().put(JSONObject().put("text", claim).put("rule", "unsupported completed action"))).toString())
+                r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("Фото виглядає як RAW. $claim Освітлення м’яке."), Fixtures.finish(), "[DONE]")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val answer = send(c, "Що скажеш про фото?")
+        assertEquals(GenerationState.Completed.name, answer.status)
+        assertTrue(answer.text.contains("Фото виглядає як RAW"))
+        assertTrue(answer.text.contains("Освітлення м’яке"))
+        assertFalse(answer.text.contains(claim))
+        assertTrue(JSONObject(answer.meta).optBoolean("suppressedUnsupportedProse"))
+    }
+
+    @Test
+    fun referencingActuallyDeliveredPriorPhotoIsAllowed() = runBlocking {
+        val c = Conversation.character(characters.character("mira")!!)
+        dao.save(c)
+        assertTrue(JSONArray(send(c, "Зроби фото", ChatSettings(forceImage = true)).images).length() > 0)
+        var sawAuthoritativeEvidence = false
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                body.contains("CHARACTER_TURN_DECISION") -> plain(JSONObject().put("action", "TEXT_RESPONSE").toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> {
+                    sawAuthoritativeEvidence = body.contains("Prior successful photo visible in this conversation: true")
+                    plain("{\"unsupported_spans\":[]}")
+                }
+                r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("Я згенерувала це фото раніше. Воно виглядає природно."), Fixtures.finish(), "[DONE]")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val answer = send(c, "Що думаєш про вже наявне фото?")
+        assertEquals(GenerationState.Completed.name, answer.status)
+        assertTrue(sawAuthoritativeEvidence)
+        assertTrue(answer.text.contains("Я згенерувала це фото раніше"))
+    }
 
     // ---- Temporary chats ----
 

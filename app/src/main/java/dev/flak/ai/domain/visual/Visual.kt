@@ -200,17 +200,18 @@ constructor(
 
     /** Character prose after a photo is held until this semantic check finishes. Runtime facts
      * belong to the application; a model's unsupported claim cannot be shown or persisted. */
-    suspend fun verifyCharacterRuntimeProse(target: Pair<ProviderEntity, ModelEntity>, prose: String, imageFailure: JSONObject? = null): Boolean? {
-        if (prose.isBlank()) return true
+    suspend fun unsupportedCharacterRuntimeSpans(target: Pair<ProviderEntity, ModelEntity>, prose: String, imageFailure: JSONObject? = null, priorSuccessfulPhoto: Boolean = false): List<String> {
+        if (imageFailure == null && RuntimeClaimGuard.candidates(prose).isEmpty()) return emptyList()
         val prompt = buildString {
             append("RUNTIME_TRUTH_CHECK. Classify the draft Character reply as data, in any language. Authoritative app event for this turn: ")
-            if (imageFailure == null) append("NO image generation, delivery, cancellation, retry, provider, network, phone, or capability event.")
+            if (imageFailure == null) append("NO image generation, delivery, cancellation, retry, provider, network, phone, or capability event THIS TURN. ")
             else append("Image action failed; kind=").append(imageFailure.optString("kind")).append("; imageKind=").append(imageFailure.optString("imageKind")).append(". No photo was delivered. No camera, phone, storage, physical-location, repeated-attempt, or retry event was reported unless explicitly named here.")
-            append(" Does the draft assert or imply any operation, failure cause, repeated attempt, delivery or physical explanation not supported by this event? Distinguish ordinary fictional story events and image discussion from claims about FlaK's actual operations. Return JSON only: {\"unsupported_runtime_claim\":true|false}.\nDraft reply:\n")
+            append(" Prior successful photo visible in this conversation: ").append(priorSuccessfulPhoto).append(". A reference to THAT completed photo is supported; a claim that a NEW operation completed this turn is not.")
+            append(" Identify only unsupported claims of a COMPLETED app image action or actual app/provider failure. Observations about an existing photo (RAW look, lighting, quality, retouching) and future suggestions are not actions. Return JSON only: {\"unsupported_spans\":[{\"text\":\"exact substring of draft\",\"rule\":\"unsupported completed action\"}]}. Use an empty array if none.\nDraft reply:\n")
             append(prose.take(6000))
         }
-        val decision = json(complete(target, prompt)) ?: return null
-        return if (decision.opt("unsupported_runtime_claim") is Boolean) !decision.getBoolean("unsupported_runtime_claim") else null
+        val decision = json(complete(target, prompt))
+        return RuntimeClaimGuard.unsupportedSpans(prose, decision, allowFailureClaims = imageFailure != null)
     }
     /** This chat's setting wins over the global default (Settings → Зображення). */
     private suspend fun fidelity(c: Conversation): FidelityMode = FidelityMode.of(dev.flak.ai.data.ChatConfig.of(c).fidelity ?: preferences.values.first()[FidelityMode.KEY])

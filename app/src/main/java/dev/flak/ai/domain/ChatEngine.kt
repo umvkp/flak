@@ -132,6 +132,9 @@ constructor(
      */
     var networkRetryDelays: List<Long> = listOf(2_000L, 5_000L, 10_000L)
 
+    /** Bound every context stage; tests may shorten it to exercise stalled preparation. */
+    var contextPreparationTimeoutMs: Long = 45_000
+
     /**
      * DEVICE FAIL: a turn can sit at "Підключення…"/"Міркую…" for many minutes with no visible
      * error. Root cause: some providers' proxies (OpenRouter's included — see [readSse]'s own
@@ -327,6 +330,36 @@ constructor(
         ))
         assembled.timings.put("SUMMARY", summaryMs)
         return (summary.isNotBlank()) to assembled
+    }
+
+    private suspend fun boundedTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
+        model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
+        info: ModelInfo, jobId: String): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
+        dev.flak.ai.domain.background.JobLog.event("CONTEXT_STAGE", jobId, "turnId=$answerId stage=ASSEMBLE_TEXT_CONTEXT retry=$regenerate activeJobs=${jobs.size} cancelled=${!currentCoroutineContext().isActive}")
+        val result = withTimeout(contextPreparationTimeoutMs) { assembleTextContext(scopeNow, provider, model, settings, regenerate, answerId, info) }
+        dev.flak.ai.domain.background.JobLog.event("CONTEXT_STAGE", jobId, "turnId=$answerId stage=CONTEXT_READY timings=${result.second.timings}")
+        return result
+    }
+
+    private suspend fun <T> boundedStage(jobId: String, turnId: String, stage: String, block: suspend () -> T): T {
+        dev.flak.ai.domain.background.JobLog.event("CONTEXT_STAGE", jobId, "turnId=$turnId stage=$stage activeJobs=${jobs.size} cancelled=${!currentCoroutineContext().isActive}")
+        return withTimeout(contextPreparationTimeoutMs) { block() }
+    }
+
+    private suspend fun sanitizeCharacterProse(target: Pair<ProviderEntity, ModelEntity>, conversationId: String, prose: String, imageFailure: JSONObject?): Pair<String, Boolean> {
+        val visible = HiddenBlocks.visible(prose)
+        val priorPhoto = try {
+            dao.hasDeliveredImage(conversationId)
+        } catch (cancel: CancellationException) { throw cancel }
+          catch (failure: Exception) { android.util.Log.w("FlaK", "Runtime photo evidence unavailable: ${failure.javaClass.simpleName}"); false }
+        val unsupported = try { visual.unsupportedCharacterRuntimeSpans(target, visible, imageFailure, priorPhoto) }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                android.util.Log.w("FlaK", "Runtime claim verifier unavailable: ${failure.javaClass.simpleName}")
+                emptyList()
+            }
+        unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: ${span.take(160)}") }
+        return if (unsupported.isEmpty()) prose to false else dev.flak.ai.domain.visual.RuntimeClaimGuard.suppress(visible, unsupported) to true
     }
 
     /** Terminal state of a job from what its message ended with; posts at most one notification. */
@@ -672,7 +705,8 @@ constructor(
             // notification/active-job count would then never go back down for that job.
             persist()
             jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id, kind = if (settings.forceImage) GenerationJob.KIND_IMAGE else GenerationJob.KIND_ROUTING, providerId = provider.id, provider = provider.name, model = model.id, state = JobState.QUEUED.name, status = "Готую запит…"))
-            val scopeNow = resolver.resolve(conversationId)
+            meta.put("contextStage", "RESOLVE_SCOPE")
+            val scopeNow = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
             scopeRef = scopeNow
             // Immutable model policy/target for THIS turn. A picker change while this job is
             // running affects the next turn only; text and image work share this snapshot.
@@ -687,7 +721,8 @@ constructor(
             // canonical face reference now, whether or not this turn also generates a photo.
             if (scopeNow is ConversationScope.CharacterChat && !scopeNow.conversation.incognito && lastUser != null && dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(lastUser.text))
                 runCatching { JSONArray(lastUser.images) }.getOrNull()?.let { a -> (0 until a.length()).firstNotNullOfOrNull { i -> a.optString(i).takeIf { it.startsWith("image/") } } }?.let { photos.promoteIdentityReference(scopeNow.character, it) }
-            val routeAndContext = if (lastUser != null) visual.route(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute) else null
+            meta.put("contextStage", "RESOLVE_IMAGE_INTENT")
+            val routeAndContext = if (lastUser != null) boundedStage(jobId, answer.id, "RESOLVE_IMAGE_INTENT") { visual.route(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute) } else null
             trace.mark(RequestTrace.SEMANTIC_READY)
             val routed = routeAndContext?.first
             val directImageAction = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage) && ToolRegistry.imageAllowed(scopeNow)
@@ -764,7 +799,9 @@ constructor(
                 // interaction time never advances on any turn that produces a photo instead of text.
                 return
             }
-            val (summaryUsed, assembled) = assembleTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info)
+            meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
+            val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId)
+            meta.put("contextStage", "READY")
             if (summaryUsed) meta.put("summaryUsed", true)
             answer = answer.copy(diagnostics = "")
             meta.put("context", assembled.report.toJson())
@@ -1110,13 +1147,8 @@ constructor(
                 if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
             }
             if (guardCharacterProse && raw.isNotBlank() && JSONArray(answer.images).length() == 0) {
-                val safe = visual.verifyCharacterRuntimeProse(activeProvider to activeModel, HiddenBlocks.visible(raw.toString()), meta.optJSONObject("imageFailure"))
-                if (safe != true) {
-                    raw.clear()
-                    answer = answer.copy(text = "")
-                    if (meta.has("imageFailure")) meta.put("suppressedUnsupportedProse", true)
-                    else throw IllegalStateException(if (safe == false) "Непідтверджене твердження про дію з фото приховано" else "Не вдалося перевірити твердження про дію з фото")
-                }
+                val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(), meta.optJSONObject("imageFailure"))
+                if (changed) { raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true) }
             }
             applyRaw(complete = true)
             val latency = System.currentTimeMillis() - start
@@ -1168,9 +1200,13 @@ constructor(
             // (see that property's own doc comment). `cancelled` stays false, so this ends Failed
             // with Retry, never Cancelled: CONNECTING/Thinking must never be an effectively infinite
             // state, but a bounded timeout is a real failure, not the user asking to stop.
-            val n = NormalizedError(ErrorKind.Timeout, "Провайдер не відповідає понад ${streamIdleTimeout.inWholeSeconds} с — жодної події від моделі.", activeProvider.name, activeProvider.baseUrl)
+            val contextTimeout = answer.status == GenerationState.Preparing.name
+            val n = NormalizedError(ErrorKind.Timeout,
+                if (contextTimeout) "Підготовка контексту перевищила ${contextPreparationTimeoutMs / 1000} с (етап ${meta.optString("contextStage")})." else "Провайдер не відповідає понад ${streamIdleTimeout.inWholeSeconds} с — жодної події від моделі.",
+                activeProvider.name, activeProvider.baseUrl)
+            if (contextTimeout) meta.put("contextFailureStage", meta.optString("contextStage"))
             if (raw.isNotEmpty()) applyRaw(complete = true)
-            availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))
+            if (!contextTimeout) availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))
             meta.put("error", n.toJson()).put("latencyMs", System.currentTimeMillis() - start)
             if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
             answer = answer.copy(status = GenerationState.Failed.name, diagnostics = n.message, meta = meta.toString())

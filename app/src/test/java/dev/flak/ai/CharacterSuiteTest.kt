@@ -880,6 +880,7 @@ class CharacterSuiteTest {
     @Test
     fun failedPhotoExplanationNeverGroundsTheNextBareContinuationsScene() {
         TestServer.unsupportedRuntimeProse = { it.contains("Wi-Fi роутер") }
+        TestServer.unsupportedRuntimeSpans = { if (it.contains("Wi-Fi роутер")) listOf("Може, це через Wi-Fi роутер, я ж вдома.") else emptyList() }
         var sceneBriefPrompt = ""
         var imagePrompt = ""
         var imagesCall = 0

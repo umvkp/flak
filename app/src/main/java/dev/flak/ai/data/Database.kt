@@ -338,6 +338,9 @@ interface LumaDao {
     @Query("SELECT * FROM Message WHERE conversationId=:id ORDER BY created, rowid")
     suspend fun history(id: String): List<Message>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM Message WHERE conversationId=:id AND role='assistant' AND status='Completed' AND images!='[]' AND images!='' LIMIT 1)")
+    suspend fun hasDeliveredImage(id: String): Boolean
+
     @Upsert suspend fun save(value: Message)
 
     @Query(
