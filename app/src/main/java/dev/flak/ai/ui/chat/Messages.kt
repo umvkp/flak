@@ -495,33 +495,29 @@ fun AssistantMessage(
         // follows the supplied reference: Copy, Share, More, Sources. Feedback and
         // secondary actions stay reachable in the overflow menu.
         if (shown.isNotBlank() || images.isNotEmpty() || active)
-            Row(Modifier.height(36.dp).graphicsLayer { alpha = if (active) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.height(48.dp).graphicsLayer { alpha = if (active) 0f else 1f }, verticalAlignment = Alignment.CenterVertically) {
                 @Composable
                 fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
-                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = tint) }
+                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(48.dp)) { Icon(icon, label, Modifier.size(20.dp), tint = tint) }
                 val imageResult = meta.mode == "image" && images.isNotEmpty()
                 val feedbackAction = LocalMessageFeedback.current
                 val readAloud = LocalReadAloud.current
                 val reading = LocalReadingMessageId.current == message.id
                 var menu by remember { mutableStateOf(false) }
                 if (imageResult) {
-                    Action(Icons.Outlined.ContentCopy, "Копіювати зображення") { copyImageFile(context, images.first()) }
+                    Action(UiGlyphs.copy, "Копіювати зображення") { copyImageFile(context, images.first()) }
                     LocalPhotoActions.current?.let { photo ->
-                        Action(Icons.Outlined.Refresh, "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
+                        Action(UiGlyphs.regenerate, "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
                     }
-                    Action(Icons.Outlined.Share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
+                    Action(UiGlyphs.share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
                 } else {
-                    Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
-                    Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
+                    Action(UiGlyphs.copy, "Копіювати відповідь") { copyToClipboard(context, shown) }
+                    if (readAloud != null) Action(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
+                    Action(UiGlyphs.share, "Поділитися") { shareMessage(context, shown) }
                 }
                 Box {
-                    Action(Icons.Outlined.MoreVert, "Більше дій") { menu = true }
+                    Action(UiGlyphs.more, "Більше дій") { menu = true }
                     DropdownMenu(menu, { menu = false }) {
-                        if (!imageResult && readAloud != null) DropdownMenuItem(
-                            { Text(if (reading) "Зупинити читання" else "Читати вголос") },
-                            { menu = false; readAloud(message, shown) },
-                            leadingIcon = { Icon(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, null) },
-                        )
                         if (!imageResult && item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
                         if (feedbackAction != null) {
                             DropdownMenuItem({ Text("Гарна відповідь") }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })

@@ -312,13 +312,11 @@ private fun aspect(parameters: String): Float =
 
 @Composable
 private fun GeneratingTile(ratio: Float) {
-    val motion = LocalMotion.current
-    val alpha = if (motion.reduced) 0.6f else rememberInfiniteTransition(label = "t").animateFloat(0.3f, 0.75f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a").value
     Box(
-        Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha)),
+        Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(18.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        FlakMark(size = 32.dp, active = true)
+        dev.flak.ai.ui.chat.GenerationFlow(dev.flak.ai.ui.chat.GenerationPhase.GENERATING, Modifier.fillMaxSize())
     }
 }
 

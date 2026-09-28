@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,6 +40,7 @@ import dev.flak.ai.domain.OfficeDocumentParser
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.uiPalette
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -161,7 +161,11 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowS
             }
         },
         navigationIcon = {
-            if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+            if (onBack != null) {
+                Surface(onClick = onBack, shape = CircleShape, color = uiPalette.surfaceSecondary, modifier = Modifier.padding(start = 8.dp).size(48.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(UiGlyphs.back, "Назад", Modifier.size(23.dp)) }
+                }
+            }
         },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),

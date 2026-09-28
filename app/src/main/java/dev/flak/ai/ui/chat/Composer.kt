@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -248,10 +249,10 @@ private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Mod
 @Composable
 private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: () -> Unit) {
     ModalBottomSheet(dismiss) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             listOf(
                     Triple(ToolGlyph.CAMERA, "Камера", actions.onAttachCamera),
-                    Triple(ToolGlyph.GALLERY, "Галерея", actions.onAttachGallery),
+                    Triple(ToolGlyph.GALLERY, "Фото", actions.onAttachGallery),
                     Triple(ToolGlyph.FILES, "Файли", actions.onAttachFile),
                     Triple(ToolGlyph.CLIPBOARD, "Буфер", actions.onPaste),
                 )
@@ -261,14 +262,16 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
                             dismiss()
                             action()
                         },
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier.weight(1f).height(92.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { ToolGlyphIcon(icon) }
-                            Spacer(Modifier.height(8.dp))
-                            Text(label, style = MaterialTheme.typography.labelLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(44.dp)) {
+                                Box(contentAlignment = Alignment.Center) { ToolGlyphIcon(icon) }
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
@@ -276,9 +279,9 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
         val vision = state.model?.info?.capabilities?.vision
         Text(
             when {
-                state.model == null -> "Оберіть модель, щоб бачити, які вкладення вона приймає."
-                vision == true -> "${state.model.info.name} приймає зображення. PDF, TXT, Markdown, код, JSON, CSV, DOCX, XLSX, PPTX додаються як текст."
-                else -> "${state.model.info.name} не приймає зображення. Документи додаються як текст."
+                state.model == null -> "Доступність вкладень залежить від моделі."
+                vision == true -> "Фото й документи доступні для цієї моделі."
+                else -> "Ця модель не приймає зображення. Документи можна додати як текст."
             },
             Modifier.padding(20.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -295,9 +298,9 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
             Text("Інструменти", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             ListItem(
                 headlineContent = { Text("Deep Research") },
-                supportingContent = { Text("План → пошук → джерела → звіт з цитатами" + (state.researchModel?.let { " · ${it.info.name}" } ?: "")) },
+                supportingContent = { Text("Дослідження з джерелами" + (state.researchModel?.let { " · ${it.info.name}" } ?: "")) },
                 leadingContent = { ToolGlyphIcon(ToolGlyph.RESEARCH) },
-                trailingContent = { RadioButton(state.mode == ComposerMode.RESEARCH, null) },
+                trailingContent = { if (state.mode == ComposerMode.RESEARCH) Icon(Icons.Outlined.Check, "Увімкнено") },
                 modifier = Modifier.clickable {
                     actions.onMode(if (state.mode == ComposerMode.RESEARCH) ComposerMode.CHAT else ComposerMode.RESEARCH)
                     dismiss()
@@ -306,8 +309,8 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
             ListItem(
                 headlineContent = { Text("Створити зображення") },
                 supportingContent = { Text(when (state.imageRoutingMode) {
-                    dev.flak.ai.data.ImageRoutingMode.PRIMARY_MODEL -> if (state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE) state.imageModel?.info?.name?.let { "Основна модель · $it" } ?: "Оберіть основну модель" else "Основна модель не підтримує генерацію зображень"
-                    dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR -> state.imageModel?.info?.name ?: "Окремий генератор не вибрано"
+                    dev.flak.ai.data.ImageRoutingMode.PRIMARY_MODEL -> if (state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE) state.imageModel?.info?.name ?: "Основна модель" else "Недоступно для цієї моделі"
+                    dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR -> state.imageModel?.info?.name ?: "Оберіть генератор"
                     dev.flak.ai.data.ImageRoutingMode.NONE -> "Генерацію вимкнено"
                 }) },
                 leadingContent = { ToolGlyphIcon(ToolGlyph.IMAGE) },
@@ -319,7 +322,7 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (state.imageRoutingMode == dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR)
                             IconButton({ actions.onPickModel("photo"); dismiss() }) { Icon(Icons.Outlined.Edit, "Змінити модель зображень") }
-                        RadioButton(state.mode == ComposerMode.IMAGE, null)
+                        if (state.mode == ComposerMode.IMAGE) Icon(Icons.Outlined.Check, "Увімкнено")
                     }
                 },
                 modifier = Modifier.clickable {
@@ -332,8 +335,8 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
                 headlineContent = { Text("Пошук в інтернеті") },
                 supportingContent = {
                     Text(
-                        if (state.canWeb) "Відповіді з джерелами та цитатами"
-                        else "Недоступно для цієї моделі: потрібен OpenRouter, Anthropic, вбудований пошук моделі або tool calling + ключ пошуку"
+                        if (state.canWeb) "Актуальна інформація з джерелами"
+                        else "Недоступно для цієї моделі"
                     )
                 },
                 leadingContent = { ToolGlyphIcon(ToolGlyph.WEB) },
@@ -344,7 +347,7 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
             if (reasoning?.supported == true) {
                 ListItem(
                     headlineContent = { Text("Міркування") },
-                    supportingContent = { Text("Модель думає перед відповіддю. Зміст міркувань не показується.") },
+                    supportingContent = { Text("Рівень міркування") },
                     leadingContent = { ToolGlyphIcon(ToolGlyph.REASONING) },
                 )
                 Row(Modifier.padding(horizontal = 24.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

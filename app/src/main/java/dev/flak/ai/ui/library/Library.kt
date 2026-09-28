@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -212,7 +215,13 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
     val sort by vm.sort.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
     val selecting = selection.isNotEmpty()
-    val shown = remember(entries, filter) { entries.filter { it.matches(filter) } }
+    val pager = rememberPagerState(initialPage = filter.ordinal, pageCount = { LibraryFilter.entries.size })
+    LaunchedEffect(filter) { if (pager.currentPage != filter.ordinal) pager.animateScrollToPage(filter.ordinal) }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { page ->
+            if (vm.filter.value.ordinal != page) vm.setFilter(LibraryFilter.entries[page])
+        }
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<LibraryEntry?>(null) }
     val context = LocalContext.current
@@ -240,11 +249,14 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LibraryFilter.entries.forEach { f -> FilterChip(filter == f, { vm.setFilter(f) }, label = { Text(f.label) }) }
             }
-            // Swipe is on the content only; the horizontally scrollable filter chips and the
-            // full-screen media viewer keep ownership of their own horizontal gestures.
-            Box(Modifier.weight(1f).tabSwipe(filter.ordinal, LibraryFilter.entries.size) { vm.setFilter(LibraryFilter.entries[it]) }) {
-                if (shown.isEmpty()) EmptyState("Бібліотека порожня", emptyHint(filter), Modifier.align(Alignment.Center))
-                else if (filter == LibraryFilter.FILES)
+            // Pager follows the finger and settles with its velocity. Filters and the full-screen
+            // media viewer stay outside it and keep their own horizontal gestures.
+            HorizontalPager(pager, Modifier.weight(1f)) { page ->
+                val pageFilter = LibraryFilter.entries[page]
+                val shown = remember(entries, pageFilter) { entries.filter { it.matches(pageFilter) } }
+                Box(Modifier.fillMaxSize()) {
+                if (shown.isEmpty()) EmptyState("Бібліотека порожня", emptyHint(pageFilter), Modifier.align(Alignment.Center))
+                else if (pageFilter == LibraryFilter.FILES)
                     LazyColumn {
                         items(shown, key = { it.id }) { entry ->
                             FileRow(
@@ -258,7 +270,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
                         }
                     }
                 else
-                    LazyVerticalGrid(GridCells.Adaptive(120.dp), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(shown, key = { it.id }) { entry ->
                             LibraryTile(
                                 entry,
@@ -274,6 +286,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
                             )
                         }
                     }
+                }
             }
         }
     }
@@ -335,7 +348,7 @@ private fun emptyHint(filter: LibraryFilter) =
 @Composable
 private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onDetails: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        Modifier.fillMaxWidth().aspectRatio(0.82f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         if (entry.kind == LibraryKind.PHOTO) AsyncImage(File(entry.path), entry.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else

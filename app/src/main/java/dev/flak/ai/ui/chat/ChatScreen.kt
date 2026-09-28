@@ -313,7 +313,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, lineHeightDp(typography.labelLarge) + lineHeightDp(typography.labelSmall) * 2 + SelectorPadding * 2 + 4.dp)
         }
     CenterAlignedTopAppBar(
-        navigationIcon = { callbacks.openDrawer?.let { open -> IconButton(open) { Icon(Icons.Default.Menu, "Відкрити меню") } } },
+        navigationIcon = { callbacks.openDrawer?.let { open -> IconButton(open) { Icon(UiGlyphs.menu, "Відкрити меню") } } },
         title = {
             // Takes all the width the bar leaves between its icons (capped only for readability on
             // wide windows); the same width for short and long model names, so the bar never moves.
@@ -368,9 +368,9 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
             }
         },
         actions = {
-            if (!compact) IconButton(callbacks.newChat) { Icon(Icons.Outlined.EditNote, "Новий чат") }
+            if (!compact) IconButton(callbacks.newChat) { Icon(UiGlyphs.compose, "Новий чат") }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з чатом") }
+                IconButton({ menu = true }) { Icon(UiGlyphs.more, "Дії з чатом") }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
                     if (compact) MenuRow(Icons.Outlined.EditNote, "Новий чат") { menu = false; callbacks.newChat() }
                     state.model?.let { MenuRow(Icons.Outlined.Info, "Деталі моделі") { menu = false; modelDetails = true } }
@@ -407,14 +407,13 @@ private fun MenuRow(icon: ImageVector, label: String, tint: androidx.compose.ui.
 
 @Composable
 private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: (String, ComposerMode) -> Unit) {
-    val dark = LocalDarkTheme.current
     // Centered when it fits; scrollable on short windows (landscape + keyboard, large fonts).
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val minHeight = maxHeight
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minHeight).readableWidth(ContentWidth.Chat).padding(horizontal = 28.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
         Text(
             if (state.greetingName.isNotBlank()) "Привіт, ${state.greetingName}" else "Привіт",
-            style = MaterialTheme.typography.displaySmall.copy(brush = Brand.textBrush(dark)),
+            style = MaterialTheme.typography.headlineLarge,
         )
         Text(
             when {

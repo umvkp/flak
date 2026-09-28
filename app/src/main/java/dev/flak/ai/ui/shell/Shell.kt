@@ -64,6 +64,8 @@ import dev.flak.ai.ui.settings.SettingsSectionRoute
 import dev.flak.ai.ui.settings.UsageRoute
 import dev.flak.ai.ui.theme.FlakTheme
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.UiRadius
+import dev.flak.ai.ui.theme.uiPalette
 import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -553,8 +555,8 @@ private fun DrawerSheet(content: @Composable ColumnScope.() -> Unit) {
     val layout = LocalWindowLayout.current
     if (layout.persistentNavigation) {
         val width = layout.fold?.takeIf { it.vertical && it.left > 240.dp }?.left?.coerceAtMost(ContentWidth.NavigationPane) ?: ContentWidth.NavigationPane
-        PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
-    } else ModalDrawerSheet(Modifier.widthIn(max = 336.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), content = content)
+        PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = uiPalette.backgroundSecondary, content = content)
+    } else ModalDrawerSheet(Modifier.widthIn(max = 336.dp), drawerContainerColor = uiPalette.backgroundSecondary, drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp), content = content)
 }
 
 @Composable
@@ -579,15 +581,13 @@ private fun DrawerContent(
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             item {
                 Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FlakMark(size = 26.dp)
-                    Spacer(Modifier.width(10.dp))
                     Text("FlaK", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, "Пошук", Modifier.size(22.dp)) }
+                    Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = uiPalette.surfaceSecondary) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(UiGlyphs.search, "Пошук", Modifier.size(23.dp)) }
                     }
                 }
             }
-            item { NavRow(Icons.Outlined.Folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
+            item { NavRow(UiGlyphs.folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
             item { NavRow(Icons.Outlined.SmartToy, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
             item { NavRow(Icons.Outlined.Face, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
             item(key = "secondary-navigation") {
@@ -633,7 +633,7 @@ private fun DrawerContent(
                 Box {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
+                        color = if (current == c.id && route == Routes.CHAT) uiPalette.surfaceSelected else Color.Transparent,
                         modifier =
                             Modifier.fillMaxWidth().height(40.dp).testTag("drawer-chat").combinedClickable(
                                 onClick = { onOpenChat(c) },
@@ -672,11 +672,11 @@ private fun DrawerContent(
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = onNewChat, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).height(44.dp)) {
+            Surface(onClick = onNewChat, shape = UiRadius.medium, color = uiPalette.surfaceSecondary, modifier = Modifier.weight(1f).height(48.dp)) {
                 Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Outlined.EditNote, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    Icon(UiGlyphs.compose, null, Modifier.size(20.dp), tint = uiPalette.iconPrimary)
                     Spacer(Modifier.width(7.dp))
-                    Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                    Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = uiPalette.primaryText)
                 }
             }
             IconButton(onNewIncognito) { Icon(Icons.Outlined.VisibilityOff, "Новий тимчасовий чат") }
@@ -725,7 +725,7 @@ private fun DrawerLabel(text: String) {
 
 @Composable
 private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.height(42.dp), shape = RoundedCornerShape(12.dp), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
+    Surface(onClick = onClick, modifier = modifier.height(46.dp), shape = UiRadius.medium, color = if (selected) uiPalette.surfaceSelected else Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
