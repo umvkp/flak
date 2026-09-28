@@ -561,6 +561,16 @@ constructor(
             (e as? dev.flak.ai.domain.visual.ImageRequestFailed)?.trace?.let { t ->
                 if (FailurePresenter.isContentBlock(err)) t.policyErrorSource = FailurePresenter.attribution(err).let { a -> listOfNotNull(a.gateway, a.provider).joinToString(" → ") }
                 put("imageRequestId", t.requestId)
+                put("adaptationTried", t.providerAttempts > 1)
+                put("providerAttempts", t.providerAttempts)
+                put("adaptationMode", t.adaptationMode)
+                put("imageModel", t.model)
+                put("originalIntent", t.userRequest)
+                put("compiledPrompt", t.initialPrompt)
+                put("finalPrompt", t.finalPrompt)
+                put("referenceRoles", JSONArray(t.referenceLabels))
+                put("providerRejectionReason", t.providerRejectionReason)
+                put("adaptationChanged", t.adaptationChanged)
                 t.snapshot?.let { put("request", it) }
                 if (dev.flak.ai.BuildConfig.DEBUG) put("trace", t.toJson())
             }

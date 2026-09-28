@@ -347,11 +347,11 @@ object CharacterImagePromptCompiler {
             "EDITORIAL" -> "editorial photograph, careful composition, natural skin texture."
             else ->
                 if (natural)
-                    "Ordinary phone snapshot of a real moment, not a photoshoot: the camera just caught what was already there, whatever light the place actually has, no extra polish. " +
-                        "Skin, hair and fabric look like an actual camera recorded them at this distance — no invented fine detail, no beauty smoothing, no studio look, no posed model look, correct anatomy and hands."
+                    "RAW-like phone snapshot of a real moment, not a photoshoot: the camera just caught what was already there, whatever light the place actually has, no extra polish. " +
+                        "Skin, hair and fabric look like an actual camera recorded them at this distance — no invented fine detail, no plastic or waxy skin, no beauty smoothing, no studio look, no posed model look, correct anatomy and hands."
                 else
-                    "Ordinary smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
-                        "realistic hair and fabric, correct anatomy and hands, believable weight and contact points, logical shadows. No beauty filter, no skin smoothing, no HDR look, no CGI look, no artificial bokeh, no posed model look."
+                    "RAW-like smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
+                        "realistic hair and fabric, correct anatomy and hands, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
         }
 
     /**

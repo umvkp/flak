@@ -192,10 +192,18 @@ object FailurePresenter {
                 FailureCategory.MODEL_UNAVAILABLE -> "Модель недоступна" to "$who не може виконати запит цією моделлю. Оберіть іншу модель."
                 FailureCategory.UNSUPPORTED -> "Модель цього не підтримує" to e.message.take(200)
                 FailureCategory.NO_IMAGE_MODEL -> "Модель генерації зображень недоступна" to "Оберіть модель зображень і повторіть."
-                FailureCategory.CONTENT_BLOCKED ->
-                    // The model/provider behind the gateway decided; FlaK does not retry or rephrase it.
-                    "Модель відхилила запит через правила контенту" to
-                        (if (adaptationTried) "Нейтральніше формулювання теж відхилено. Змініть запит." else "Запит не повторюється автоматично. Змініть запит або оберіть іншу модель.")
+                FailureCategory.CONTENT_BLOCKED -> {
+                    val attribution = attribution(e)
+                    val rejectedBy = attribution.provider ?: e.provider.ifBlank { "Генератор" }
+                    val reported = providerMessage(e.raw).takeIf { it.isNotBlank() && it != e.kind.title }?.take(150)
+                    "Генератор відхилив запит" to
+                        buildString {
+                            append(rejectedBy)
+                            append(": ")
+                            append(reported ?: attribution.reason.ifBlank { "правила контенту" })
+                            if (adaptationTried) append(". Мінімальне уточнення теж відхилено; оберіть інший генератор.")
+                        }
+                }
                 FailureCategory.UNSUPPORTED_PARAMETER ->
                     "Модель не підтримує параметри запиту" to
                         (if (e.message.contains(dev.flak.ai.domain.visual.ImageParameterUnsupported.MARKER)) e.message.take(200) else "FlaK більше не надсилатиме цій моделі ці параметри за замовчуванням — натисніть «Повторити». ${e.message.lineSequence().firstOrNull().orEmpty().take(160)}".trim())

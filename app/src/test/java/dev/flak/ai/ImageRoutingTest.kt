@@ -392,7 +392,7 @@ class ImageRoutingTest {
         assertEquals("OpenRouter → xAI", f.getJSONObject("trace").getString("policyErrorSource"))
         val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
         assertEquals(FailureCategory.CONTENT_BLOCKED, view.category)
-        assertEquals("Модель відхилила запит через правила контенту", view.title)
+        assertEquals("Генератор відхилив запит", view.title)
         assertEquals("OpenRouter", view.gateway)
         assertEquals("xAI", view.downstream)
         assertEquals("Content policy", view.reason)
@@ -400,6 +400,69 @@ class ImageRoutingTest {
         val bfl = FailurePresenter.present(NormalizedError(ErrorKind.InvalidRequest, "Black Forest Labs blocked this request: it was flagged for sexual or adult content.", "OpenRouter", status = 400, raw = """{"error":{"message":"Black Forest Labs blocked this request: it was flagged for sexual or adult content."}}"""), FailureOperation.IMAGE)
         assertEquals("Black Forest Labs", bfl.downstream)
         assertEquals("Sexual/adult content policy", bfl.reason)
+    }
+
+    @Test
+    fun enhancedAdultContinuationKeepsIntentAndReferencesAcrossOneCorrectiveAttempt() = runBlocking {
+        val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "ENHANCED").toJson()).also { dao.save(it) }
+        val first = send(c, "Скинь селфі")
+        assertEquals(1, JSONArray(first.images).length())
+        bodies.clear()
+        var calls = 0
+        imageAnswer = {
+            calls++
+            if (calls == 1) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request: sexual or adult content policy.","metadata":{"provider_name":"xAI"}}}""") else null
+        }
+        val answer = send(c, "Тепер її в білизні")
+        assertEquals("one first call and at most one corrective call", 2, imageBodies().size)
+        assertEquals("Completed", answer.status)
+        assertEquals(1, JSONArray(answer.images).length())
+        val firstPayload = imageBodies()[0]
+        val secondPayload = imageBodies()[1]
+        val original = firstPayload.getString("prompt")
+        val corrected = secondPayload.getString("prompt")
+        assertTrue(original, original.contains("lingerie", ignoreCase = true))
+        assertFalse(original.contains("porn content", ignoreCase = true) || original.contains("sexual content", ignoreCase = true))
+        assertTrue(corrected.startsWith(original))
+        assertTrue(corrected.contains("lingerie", ignoreCase = true))
+        assertEquals("canonical identity and other references survive", references(firstPayload), references(secondPayload))
+        assertEquals(firstPayload.optString("aspect_ratio"), secondPayload.optString("aspect_ratio"))
+        val visualMeta = JSONObject(answer.meta).getJSONObject("visual")
+        assertTrue(visualMeta.getJSONObject("adaptation").getBoolean("afterBlock"))
+        assertEquals(2, visualMeta.getJSONObject("trace").getInt("providerAttempts"))
+    }
+
+    @Test
+    fun enhancedAcceptedAdultContinuationUsesOnlyOneProviderCall() = runBlocking {
+        val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "ENHANCED").toJson()).also { dao.save(it) }
+        send(c, "Скинь селфі")
+        bodies.clear()
+        val answer = send(c, "Тепер її в білизні")
+        assertEquals("Completed", answer.status)
+        assertEquals(1, imageBodies().size)
+        val prompt = imageBodies().single().getString("prompt")
+        assertTrue(prompt, prompt.contains("lingerie", ignoreCase = true))
+        assertFalse(prompt, prompt.contains("porn content", ignoreCase = true) || prompt.contains("sexual content", ignoreCase = true))
+        assertFalse(JSONObject(answer.meta).getJSONObject("visual").getJSONObject("adaptation").getBoolean("afterBlock"))
+    }
+
+    @Test
+    fun enhancedSecondRefusalIsFailedAndKeepsOriginalForModelSwitch() = runBlocking {
+        val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "ENHANCED").toJson()).also { dao.save(it) }
+        send(c, "Скинь селфі")
+        bodies.clear()
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request: sexual or adult content policy.","metadata":{"provider_name":"xAI"}}}""") }
+        val answer = send(c, "Тепер її в білизні")
+        assertEquals(2, imageBodies().size)
+        assertEquals("Failed", answer.status)
+        val f = failure(answer)
+        assertEquals("CONTENT_POLICY", f.getString("imageKind"))
+        assertTrue(f.getBoolean("adaptationTried"))
+        assertEquals(2, f.getInt("providerAttempts"))
+        assertTrue(f.getString("originalIntent").contains("білизні"))
+        assertTrue(f.getString("compiledPrompt").contains("lingerie", ignoreCase = true))
+        assertTrue(f.getString("adaptationChanged").contains("adult apparel clarified"))
+        assertEquals("xAI", FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE, adaptationTried = true).downstream)
     }
 
     @Test

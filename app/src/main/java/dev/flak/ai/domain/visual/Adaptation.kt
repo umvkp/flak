@@ -15,7 +15,7 @@ data class Adaptation(
     val adapted: String,
     val mode: AdaptationMode,
     val reasons: List<String> = emptyList(),
-    /** Kept for stored metadata; always false — nothing is rewritten after a provider block. */
+    /** True only for the single provider-specific clarification after an actual rejection. */
     val afterBlock: Boolean = false,
 ) {
     val changed get() = original != adapted
@@ -47,7 +47,7 @@ data class Signals(val adultStated: Boolean, val minorPossible: Boolean, val exp
         private val adult =
             Regex(F + "$B(доросл|жінк|жiнк|жінці|чоловік|леді|пані$B|взросл|женщин|мужчин|${B}adult|${B}woman$B|${B}women$B|${B}man$B|${B}men$B|${B}lady$B|${B}mature$B|${B}milf$B)")
         private val explicit =
-            Regex(F + "(${B}гол(а|ий|і|у)$B|оголен|без одягу|без білизни|порно|nsfw|${B}nude|${B}naked|topless|${B}porn|(?<!non-)(?<!non )explicit|genital|${B}sex$B|intercourse|erotic|еротичн|интим|інтимн)")
+            Regex(F + "(${B}гол(а|ий|і|у)$B|оголен|без одягу|без білизни|порно|nsfw|${B}nude|${B}naked|topless|${B}porn|(?<!non-)(?<!non )explicit|genital|${B}sex$B|intercourse)")
 
         /** @param texts the request, the prompt and (in a character chat) the character's own description. */
         fun of(vararg texts: String): Signals {
@@ -103,5 +103,16 @@ object PromptAdapter {
             reasons += "original composition preserved"
         }
         return Adaptation(prompt, out, mode, reasons.toList())
+    }
+
+    /** One narrow clarification after a real provider refusal of a benign adult image. */
+    fun afterProviderBlock(first: Adaptation, signals: Signals, reason: String): Adaptation? {
+        if (first.mode != AdaptationMode.ENHANCED || !signals.sensualAdaptationAllowed) return null
+        val related = Regex("(?i)(sexual|adult|nsfw|nudity|content[ _-]?polic|moderation|safety)").containsMatchIn(reason)
+        if (!related) return null
+        // Keep the exact original visual request. Clarify the one point a generic moderation
+        // message leaves ambiguous without replacing lingerie, the scene, or the Character.
+        val clarification = "The subject is an adult. Depict the requested clothing as worn apparel; keep its exact category, the same identity, scene, pose, framing and visual emphasis. Do not add coverage or substitute a different outfit."
+        return Adaptation(first.original, first.adapted.trimEnd() + "\n" + clarification, first.mode, first.reasons + "provider refusal: adult apparel clarified; scene and clothing category preserved", afterBlock = true)
     }
 }

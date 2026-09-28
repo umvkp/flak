@@ -193,6 +193,12 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
     var providerMs = -1L
     var storageMs = -1L
     var policyErrorSource = ""
+    /** Actual paid image calls in this one turn; Enhanced is capped at two. */
+    var providerAttempts = 0
+    var adaptationMode = ""
+    var initialPrompt = ""
+    var providerRejectionReason = ""
+    var adaptationChanged = ""
     /** Replay data for Retry: photo type, scene, change and scene mode of THIS request. */
     var snapshot: JSONObject? = null
     /** Lineage (section 23): set when this request is a consent-based retry of a pending proposal —
@@ -259,6 +265,11 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("parametersOmitted", droppedParameters)
             .put("compiledPromptHash", compiledPromptHash())
             .put("policyErrorSource", policyErrorSource)
+            .put("providerAttempts", providerAttempts)
+            .put("adaptationMode", adaptationMode)
+            .put("initialPrompt", initialPrompt)
+            .put("providerRejectionReason", providerRejectionReason)
+            .put("adaptationChanged", adaptationChanged)
             .apply { if (retryOf.isNotBlank()) put("retryOf", retryOf).put("derivedFromMessageId", derivedFromMessageId) }
             .put("referentResolutionSource", referentResolutionSource)
             .apply { if (referentOwnerConversationId.isNotBlank()) put("referentOwnerConversationId", referentOwnerConversationId) }

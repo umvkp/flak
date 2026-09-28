@@ -28,8 +28,8 @@ enum class FidelityMode(val title: String, val hint: String) {
  * Prompt adaptation for image generation (chat messages are always sent verbatim).
  * OFF: wording kept as written (only technical formatting).
  * SAFE: ambiguous/colloquial style words are made precise; every explicit attribute is kept.
- * ENHANCED: preserve the requested composition while clarifying a problematic phrase before
- * the single provider call. A refusal is terminal until the user explicitly agrees to retry.
+ * ENHANCED: preserve the request first; one meaning-preserving clarification is allowed after
+ * a real provider refusal of a benign adult scene. No provider hop or repeated paid loop.
  */
 enum class AdaptationMode(val title: String, val hint: String) {
     INHERIT_GLOBAL("Глобально", "Динамічно використовувати глобальний режим"),
@@ -193,6 +193,8 @@ object ExplicitAttributes {
             Term(Regex("$F${B}(джинс|jeans)"), "jeans", "bottom"),
             Term(Regex("$F${B}(спідниц|юбк|skirt)"), "skirt", "bottom"),
             Term(Regex("$F${B}(піжам|пижам|pajama|pyjama)"), "pajamas", "outfit"),
+            Term(Regex("$F${B}(білизн|бель[её]|lingerie|underwear)"), "lingerie", "outfit"),
+            Term(Regex("$F${B}(купальник|купальниц|бікіні|бикини|swimsuit|bikini)"), "swimwear", "outfit"),
             Term(Regex("$F${B}(халат|bathrobe|robe)"), "bathrobe", "outfit"),
             Term(Regex("$F${B}(куртк|jacket)"), "jacket", "layer"),
             Term(Regex("$F${B}(пальт|coat)"), "coat", "layer"),

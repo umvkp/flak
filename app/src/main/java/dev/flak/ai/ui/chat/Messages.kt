@@ -467,6 +467,7 @@ fun AssistantMessage(
                 onRetry =
                     when {
                         running -> null
+                        view.category == dev.flak.ai.domain.FailureCategory.CONTENT_BLOCKED -> null
                         imageOnly -> actions?.let { a -> { a.retry(message) } }
                         item.last -> onRetry
                         else -> null
@@ -476,6 +477,7 @@ fun AssistantMessage(
                     runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull()
                         ?.takeIf { !running && it.optString("suggestedModel").isNotBlank() }
                         ?.let { f -> actions?.let { a -> f.optString("suggestedModelName").ifBlank { f.optString("suggestedModel") } to { a.useModel(f.optString("suggestedModel"), message) } } },
+                imageDetails = runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull(),
             )
         }
         if (item.last && !running && failure == null && (status == GenerationState.Cancelled || meta.truncated)) {
@@ -740,7 +742,7 @@ fun ToolCard(message: Message) {
 
 /** Compact failure: icon, short title, 1–2 lines, actions; technical details only on request. */
 @Composable
-fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null) {
+fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null) {
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
     Surface(
@@ -770,7 +772,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp)) {
                 if (suggested != null && !cancelled) TextButton(suggested.second, Modifier.testTag("use-suggested-model")) { Text("Використати ${suggested.first}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (onRetry != null) TextButton(onRetry) { Text("Повторити") }
-                if (onChangeModel != null && !cancelled) TextButton(onChangeModel) { Text("Змінити модель") }
+                if (onChangeModel != null && !cancelled) TextButton(onChangeModel) { Text(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) "Змінити генератор" else "Змінити модель") }
                 if (!cancelled) TextButton({ details = true }) { Text("Деталі") }
             }
         }
@@ -797,6 +799,17 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                                 "Тип помилки: ${view.typeLabel}",
                                 view.status?.let { "HTTP: $it" },
                                 view.requestId.takeIf { it.isNotBlank() }?.let { "Request ID: $it" },
+                                imageDetails?.optString("imageModel")?.takeIf { it.isNotBlank() }?.let { "Модель зображень: $it" },
+                                imageDetails?.optString("adaptationMode")?.takeIf { it.isNotBlank() }?.let { "Режим адаптації: $it" },
+                                imageDetails?.optString("originalIntent")?.takeIf { it.isNotBlank() }?.let { "Оригінальний запит: $it" },
+                                imageDetails?.optString("compiledPrompt")?.takeIf { it.isNotBlank() }?.let { "Перший промпт: $it" },
+                                imageDetails?.optString("providerRejectionReason")?.takeIf { it.isNotBlank() }?.let { "Перша відмова провайдера: $it" },
+                                imageDetails?.optString("adaptationChanged")?.takeIf { it.isNotBlank() }?.let { "Коригування FlaK: $it" },
+                                imageDetails?.optJSONArray("referenceRoles")?.takeIf { it.length() > 0 }?.let { "Ролі референсів: $it" },
+                                imageDetails?.optBoolean("adaptationTried")?.let { "Коригувальна спроба: ${if (it) "так" else "ні"}" },
+                                imageDetails?.optString("finalPrompt")?.takeIf { it.isNotBlank() && it != imageDetails.optString("compiledPrompt") }?.let { "Коригувальний промпт: $it" },
+                                imageDetails?.optInt("providerAttempts")?.takeIf { it > 0 }?.let { "Спроб до провайдера: $it" },
+                                imageDetails?.optString("imageRequestId")?.takeIf { it.isNotBlank() }?.let { "Лінія запиту: $it" },
                                 view.technical.takeIf { it.isNotBlank() }?.let { "Технічне повідомлення:\n${it.take(3000)}" },
                             ).joinToString("\n"),
                             style = MaterialTheme.typography.bodySmall,

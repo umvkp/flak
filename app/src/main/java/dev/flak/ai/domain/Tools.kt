@@ -371,7 +371,7 @@ constructor(
                 dev.flak.ai.domain.visual.RouteRejections.record(model.id, providerMessage(e.raw) + " " + e.raw)
                 throw e
             } finally {
-                trace?.providerMs = System.currentTimeMillis() - sentAt
+                trace?.let { it.providerMs = it.providerMs.coerceAtLeast(0L) + (System.currentTimeMillis() - sentAt) }
             }
         val storageStarted = System.currentTimeMillis()
         return withContext(Dispatchers.IO) {

@@ -121,6 +121,32 @@ class PromptFidelityTest {
         assertFalse("'пані' inside another word is not a statement", Signals.of("фото для компанії").adultStated)
         assertTrue(Signals.of("adult woman").adultStated)
         assertFalse(Signals.of("tasteful non-explicit styling").explicitContent)
+        assertFalse("lingerie is clothing, not a porn label", Signals.of("доросла жінка в білизні").explicitContent)
+        assertFalse("intimate mood alone is not explicit sex", Signals.of("adult woman, intimate mood").explicitContent)
+    }
+
+    @Test
+    fun benignAdultWardrobeIsLockedInsteadOfReplacedByOldClothes() {
+        assertEquals(listOf("lingerie"), ExplicitAttributes.extract("Тепер її в білизні").outfit)
+        assertEquals(listOf("swimwear"), ExplicitAttributes.extract("Тепер її в купальнику").outfit)
+        assertEquals(listOf("red dress"), ExplicitAttributes.extract("Зроби її в червоній сукні").outfit)
+        assertTrue(ExplicitAttributes.extract("Тепер його без куртки").avoid.contains("jacket"))
+    }
+
+    @Test
+    fun enhancedClarifiesOnlyAfterProviderRejectionAndKeepsAdultRequest() {
+        val prompt = "Adult Mira in lingerie in the same kitchen, standing by the counter, waist-up photo"
+        val first = PromptAdapter.adapt(prompt, AdaptationMode.ENHANCED, Signals.of(prompt))
+        assertEquals(prompt, first.adapted)
+        val second = PromptAdapter.afterProviderBlock(first, Signals.of(prompt), "sexual or adult content policy")!!
+        assertTrue(second.afterBlock)
+        assertTrue(second.adapted.startsWith(prompt))
+        listOf("Mira", "lingerie", "kitchen", "standing", "waist-up").forEach { assertTrue(second.adapted.contains(it)) }
+        assertFalse(second.adapted.contains("generic portrait"))
+        assertFalse(second.adapted.contains("pajamas"))
+        assertNull(PromptAdapter.afterProviderBlock(first.copy(mode = AdaptationMode.SAFE), Signals.of(prompt), "sexual content policy"))
+        assertNull(PromptAdapter.afterProviderBlock(first, Signals.of("teen in lingerie"), "sexual content policy"))
+        assertNull(PromptAdapter.afterProviderBlock(first, Signals.of("adult nude scene"), "sexual content policy"))
     }
 
     @Test
