@@ -343,7 +343,8 @@ constructor(
             it.promptLimit = dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: 0
             it.compiledPromptLength = compiledPromptLength
         }
-        var outgoingPrompt = dev.flak.ai.domain.visual.ImagePromptBudget.prepare(prompt, info)
+        val identityReferenceAvailable = referenceLabels.any { it.startsWith("IDENTITY_") }
+        var outgoingPrompt = dev.flak.ai.domain.visual.ImagePromptBudget.prepare(prompt, info, identityReferenceAvailable = identityReferenceAvailable)
         trace?.let {
             it.finalPrompt = outgoingPrompt
             it.promptLimit = dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: 0
@@ -387,7 +388,8 @@ constructor(
                     val reason = providerMessage(failure.raw).ifBlank { failure.raw }
                     if (!dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(reason)) throw failure
                     val shorter = dev.flak.ai.domain.visual.ImagePromptBudget.prepare(outgoingPrompt, info, stronger = true,
-                        ceilingOverride = dev.flak.ai.domain.visual.ImagePromptBudget.reportedLimit(reason))
+                        ceilingOverride = dev.flak.ai.domain.visual.ImagePromptBudget.reportedLimit(reason),
+                        identityReferenceAvailable = identityReferenceAvailable)
                     if (shorter.length >= outgoingPrompt.length) throw dev.flak.ai.domain.visual.PromptTooLong("Генератор відхилив промпт за довжиною; скорочення без втрати запиту неможливе")
                     outgoingPrompt = shorter
                     trace?.let {

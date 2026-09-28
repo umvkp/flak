@@ -48,4 +48,16 @@ class ImagePromptBudgetTest {
         val prompt = "Subject: Юлія. Camera: " + "generic camera advice ".repeat(450) + "\nLatest user request: $user"
         assertTrue(ImagePromptBudget.prepare(prompt, grok()).contains("Latest user request: $user"))
     }
+
+    @Test fun canonicalFaceReferenceReplacesVerboseDuplicateIdentityProse() {
+        val prompt = "Subject: Юлія, та сама людина з референсу. Appearance: " + "опис очей і шкіри; ".repeat(450) +
+            " Fixed visual traits: " + "дубль канону; ".repeat(350) +
+            " Scene continuity: same room. Action: turn toward the camera.\nLatest user request: Роздягнися"
+        val result = ImagePromptBudget.prepare(prompt, grok(), identityReferenceAvailable = true)
+        assertTrue(result.length <= 7600)
+        assertTrue(result.contains("canonical identity from the supplied face/body reference images"))
+        assertTrue(result.contains("Action: turn toward the camera"))
+        assertTrue(result.contains("Latest user request: Роздягнися"))
+        assertFalse(result.contains("дубль канону"))
+    }
 }

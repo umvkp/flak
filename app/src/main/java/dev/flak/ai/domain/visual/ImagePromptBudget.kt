@@ -23,7 +23,8 @@ internal object ImagePromptBudget {
     fun reportedLimit(message: String): Int? = Regex("(?i)(?:maximum allowed length of|max(?:imum)? prompt (?:length|size)(?: is|:)?|limit(?: is| of|:))\\s*(\\d{3,6})")
         .find(message)?.groupValues?.get(1)?.toIntOrNull()
 
-    fun prepare(prompt: String, info: ModelInfo, stronger: Boolean = false, ceilingOverride: Int? = null): String {
+    fun prepare(prompt: String, info: ModelInfo, stronger: Boolean = false, ceilingOverride: Int? = null,
+        identityReferenceAvailable: Boolean = false): String {
         val ceiling = ceilingOverride ?: limit(info) ?: return prompt
         val safe = (ceiling * if (stronger) 0.86 else 0.95).toInt()
         if (prompt.length <= safe && !stronger) return prompt
@@ -38,9 +39,11 @@ internal object ImagePromptBudget {
             if (prompt.length <= safe) return prompt
             throw PromptTooLong("Промпт ${prompt.length} символів перевищує ліміт моделі $ceiling; змініть генератор або скоротіть запит")
         }
-        val must = chunks.filter { required.containsMatchIn(it) }
+        val identityText = Regex("(?i)^(?:Appearance|Fixed visual traits):")
+        val must = chunks.filter { required.containsMatchIn(it) && !(identityReferenceAvailable && identityText.containsMatchIn(it)) } +
+            if (identityReferenceAvailable) listOf("Appearance: preserve the exact canonical identity from the supplied face/body reference images.") else emptyList()
         val optional = chunks.filter { useful.containsMatchIn(it) }
-        val extras = chunks.filterNot { it in must || it in optional }
+        val extras = chunks.filterNot { it in must || it in optional || identityReferenceAvailable && identityText.containsMatchIn(it) }
         fun packet(parts: List<String>) = parts.joinToString("\n")
         var kept = must
         if (!stronger) {
