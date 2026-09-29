@@ -391,6 +391,9 @@ interface LumaDao {
     @Query("SELECT * FROM GeneratedImage WHERE metadata LIKE '%' || '\"turnId\":\"' || :turnId || '\"' || '%' ")
     suspend fun imagesForTurn(turnId: String): List<GeneratedImage>
 
+    @Query("SELECT * FROM GeneratedImage WHERE metadata LIKE '%' || '\"imageRequestId\":\"' || :requestId || '\"' || '%' ")
+    suspend fun imagesForImageRequest(requestId: String): List<GeneratedImage>
+
     @Query("SELECT * FROM Conversation WHERE projectId=:id AND incognito = 0 ORDER BY pinned DESC, pinnedAt DESC, updated DESC")
     fun projectChats(id: String): Flow<List<Conversation>>
 

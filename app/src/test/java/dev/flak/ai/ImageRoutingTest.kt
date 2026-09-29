@@ -61,6 +61,7 @@ class ImageRoutingTest {
     @Inject lateinit var dao: LumaDao
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var visual: VisualDao
+    @Inject lateinit var visualEngine: dev.flak.ai.domain.visual.VisualEngine
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var generationJobs: GenerationJobDao
@@ -600,15 +601,40 @@ class ImageRoutingTest {
         assertEquals(FailureCategory.UNSUPPORTED_PARAMETER, FailurePresenter.present(NormalizedError.from(fb)!!, FailureOperation.IMAGE).category)
         val briefsBefore = briefBodies().size
         val imagesBefore = imageBodies().size
+        val alternate = JSONObject(grok.toString()).put("id", "x-ai/alternate-image-model")
+        dao.saveModels(listOf(ModelEntity(provider.id, "x-ai/alternate-image-model", "Alternate", alternate.toString(), true)))
+        dao.save(c.copy(chatConfig = ChatConfig(imageModel = "${provider.id}|x-ai/alternate-image-model").toJson()))
         assertNull(engine.retryImage(b.id))
         val retried = imageBodies().drop(imagesBefore).single()
+        assertEquals("x-ai/grok-imagine-image-quality", retried.getString("model"))
         assertTrue(retried.getString("prompt").contains("kitchen"))
         assertFalse("never A's request", retried.toString().contains("park", ignoreCase = true))
         assertFalse("the parameter the route refused is not re-sent", retried.has("resolution"))
         assertEquals("the snapshot is replayed, not recompiled from newer context", briefsBefore, briefBodies().size)
         val done = dao.message(b.id)!!
         assertEquals(1, JSONArray(done.images).length())
-        assertEquals(fb.getString("imageRequestId"), JSONObject(done.meta).getJSONObject("visual").getString("imageRequestId"))
+        val retriedVisual = JSONObject(done.meta).getJSONObject("visual")
+        assertNotEquals(fb.getString("imageRequestId"), retriedVisual.getString("imageRequestId"))
+        assertEquals(fb.getString("imageRequestId"), retriedVisual.getJSONObject("trace").getString("retryOf"))
+        val stored = dao.image(JSONArray(visual.snapshotFor(done.id)!!.images).getString(0))
+        assertEquals(retriedVisual.getString("imageRequestId"), JSONObject(stored!!.metadata).getString("imageRequestId"))
+    }
+
+    @Test
+    fun cancellingNewAttemptCannotDeleteEarlierDeliveredImageOnSameMessage() = runBlocking {
+        val c = chat()
+        val answer = send(c, "Скинь селфі")
+        val original = visual.snapshotFor(answer.id)!!
+        val originalImageId = JSONArray(original.images).getString(0)
+        val checkpoint = visualEngine.checkpoint(dev.flak.ai.domain.context.ConversationResolver(dao, characters).resolve(c), answer.id)
+        val extra = File(context.filesDir, "media/late-attempt.png").apply { parentFile!!.mkdirs(); writeBytes(png(3)) }
+        val late = GeneratedImage(path = extra.absolutePath, prompt = "late", model = model.id,
+            metadata = JSONObject().put("turnId", answer.id).put("imageRequestId", "late-attempt").toString())
+        dao.save(late)
+        visualEngine.discardCancelledTurn(dev.flak.ai.domain.context.ConversationResolver(dao, characters).resolve(c), answer.id, checkpoint)
+        assertNotNull(dao.image(originalImageId))
+        assertEquals(original.id, visual.snapshotFor(answer.id)?.id)
+        assertNull(dao.image(late.id))
     }
 
     // ---- 9: "оце твоє фото" promotes; a plain photo does not ----

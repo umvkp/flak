@@ -73,6 +73,8 @@ interface VisualDao {
 
     @Upsert suspend fun save(value: VisualSnapshot)
 
+    @Delete suspend fun delete(value: VisualSnapshot)
+
     @Query("SELECT * FROM VisualSnapshot WHERE id=:id") suspend fun snapshot(id: String): VisualSnapshot?
 
     @Query("SELECT * FROM VisualSnapshot WHERE messageId=:messageId ORDER BY created DESC LIMIT 1") suspend fun snapshotFor(messageId: String): VisualSnapshot?

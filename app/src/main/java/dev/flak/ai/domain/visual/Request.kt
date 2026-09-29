@@ -176,6 +176,7 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
     var modelSupportsReference = ""
     var transport = "none"
     var provider = ""
+    var providerId = ""
     var model = ""
     var parameters = JSONObject()
     var droppedParameters = JSONObject()
@@ -265,6 +266,7 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("modelSupportsReference", modelSupportsReference)
             .put("transport", transport)
             .put("provider", provider)
+            .put("providerId", providerId)
             .put("model", model)
             .put("parameters", parameters)
             .put("parametersOmitted", droppedParameters)

@@ -362,6 +362,7 @@ constructor(
         val params = normalized.sent
         trace?.let {
             it.provider = provider.name
+            it.providerId = provider.id
             it.model = model.id
             it.parameters = JSONObject(params.toString()).apply { runCatching { mergeParameters(this, raw) } }
             it.droppedParameters = normalized.dropped
@@ -427,7 +428,7 @@ constructor(
                         path = file.absolutePath,
                         prompt = outgoingPrompt,
                         model = model.id,
-                        metadata = (result.usage ?: JSONObject()).put("latencyMs", System.currentTimeMillis() - started).put("provider", provider.name).apply { if (result.text.isNotBlank()) put("text", result.text.take(2000)); if (ephemeral) put("incognito", true); trace?.turnId?.takeIf { it.isNotBlank() }?.let { put("turnId", it) } }.toString(),
+                        metadata = (result.usage ?: JSONObject()).put("latencyMs", System.currentTimeMillis() - started).put("provider", provider.name).apply { if (result.text.isNotBlank()) put("text", result.text.take(2000)); if (ephemeral) put("incognito", true); trace?.turnId?.takeIf { it.isNotBlank() }?.let { put("turnId", it) }; trace?.requestId?.let { put("imageRequestId", it) } }.toString(),
                         parameters = JSONObject(params.toString()).apply { mergeParameters(this, raw) }.toString(),
                         providerId = provider.id,
                         mime = storedMime.ifBlank { mime },

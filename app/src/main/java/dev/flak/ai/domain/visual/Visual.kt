@@ -13,9 +13,11 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -166,18 +168,30 @@ constructor(
     private val referenceHistory: VisualReferenceHistory,
     private val preferences: Preferences,
 ) {
-    data class TurnCheckpoint(val state: VisualState?, val sharedCharacterScene: String?)
+    private suspend fun requireCurrentArtifacts(ids: List<String>, values: List<String>, trace: ImageTrace) {
+        if (ids.isEmpty() || ids.size != values.size) throw IllegalStateException("Невідповідність результату запиту на зображення")
+        ids.forEachIndexed { index, id ->
+            val image = dao.image(id) ?: throw IllegalStateException("Результат зображення відсутній у сховищі")
+            val metadata = runCatching { JSONObject(image.metadata) }.getOrDefault(JSONObject())
+            if (metadata.optString("imageRequestId") != trace.requestId || metadata.optString("turnId") != trace.turnId ||
+                "${image.mime}|${image.path}" != values[index])
+                throw IllegalStateException("Результат зображення належить іншому запиту; його не додано до чату")
+        }
+    }
+    data class TurnCheckpoint(val state: VisualState?, val sharedCharacterScene: String?, val existingImageIds: Set<String>, val snapshotId: String?)
 
-    suspend fun checkpoint(scope: ConversationScope): TurnCheckpoint = TurnCheckpoint(
+    suspend fun checkpoint(scope: ConversationScope, answerId: String? = null): TurnCheckpoint = TurnCheckpoint(
         visual.state(scope.conversation.id),
         (scope as? ConversationScope.CharacterChat)?.let { characters.state(it.character.id)?.visualScene },
+        answerId?.let { dao.imagesForTurn(it).map { image -> image.id }.toSet() } ?: emptySet(),
+        answerId?.let { visual.snapshotFor(it)?.id },
     )
 
     /** Remove only artifacts staged by this cancelled turn; retain prior successful media/world. */
     suspend fun discardCancelledTurn(scope: ConversationScope, answerId: String, before: TurnCheckpoint) {
-        val staged = visual.snapshotFor(answerId)
-        val generated = dao.imagesForTurn(answerId)
-        if (staged != null) visual.deleteSnapshotsFor(answerId)
+        val staged = visual.snapshotFor(answerId)?.takeIf { it.id != before.snapshotId }
+        val generated = dao.imagesForTurn(answerId).filterNot { it.id in before.existingImageIds }
+        if (staged != null) visual.delete(staged)
         if (generated.isNotEmpty()) {
             characters.deletePhotosForImages(generated.map { it.id })
             generated.forEach { image ->
@@ -195,6 +209,25 @@ constructor(
             val currentCharacter = characters.state(scope.character.id)
             if (currentCharacter != null && VisualScene.parse(currentCharacter.visualScene) == VisualScene.parse(staged.context))
                 characters.save(currentCharacter.copy(visualScene = before.sharedCharacterScene ?: "{}", updated = System.currentTimeMillis()))
+        }
+    }
+
+    /** A failed provider/commit attempt cannot leave a gallery row or an authoritative scene. */
+    private suspend fun discardFailedAttempt(scope: ConversationScope, answerId: String, trace: ImageTrace, before: TurnCheckpoint) {
+        val generated = dao.imagesForImageRequest(trace.requestId)
+        if (generated.isEmpty()) return
+        val ids = generated.map { it.id }.toSet()
+        val staged = visual.snapshotFor(answerId)?.takeIf { it.id != before.snapshotId &&
+            (0 until JSONArray(it.images).length()).any { index -> JSONArray(it.images).optString(index) in ids } }
+        if (staged != null) visual.delete(staged)
+        characters.deletePhotosForImages(generated.map { it.id })
+        generated.forEach { image -> dao.deleteUsageFor(image.id); dao.delete(image); File(image.path).delete() }
+        val current = visual.state(scope.conversation.id)
+        if (staged != null && current?.activeSnapshotId == staged.id) {
+            visual.save((before.state ?: VisualState(conversationId = scope.conversation.id)).copy(world = current.world, updated = System.currentTimeMillis()))
+            if (scope is ConversationScope.CharacterChat) characters.state(scope.character.id)?.let { state ->
+                characters.save(state.copy(visualScene = before.sharedCharacterScene ?: "{}", updated = System.currentTimeMillis()))
+            }
         }
     }
 
@@ -496,7 +529,7 @@ constructor(
         /**
          * Retry: the immutable snapshot of THIS request (photo type, scene, change, scene mode) as it
          * was built the first time — replayed as is, never recompiled from newer chat context. Model,
-         * parameters and references are recomputed for the currently resolved image model.
+         * parameters and references are recomputed for the frozen image target of this attempt.
          */
         replay: JSONObject? = null,
         /** Explicit Retry of a failed execution, separate from user-requested regeneration. */
@@ -509,6 +542,7 @@ constructor(
         // here), so this is where "an agent without the capability must never reach the provider"
         // is actually guaranteed, regardless of how the call got this far.
         if (!dev.flak.ai.domain.ToolRegistry.imageAllowed(scope)) throw dev.flak.ai.domain.ImageGenerationDisabled()
+        val before = checkpoint(scope, answerId)
         val intent = routed.intent
         val state = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id)
         val userAttachments = user?.let(::imagesOf).orEmpty()
@@ -543,7 +577,9 @@ constructor(
         // states its own scene and must never silently inherit an old blocked one instead.
         val consumedProposal = if (replay == null && !userAction && scope is ConversationScope.CharacterChat) consumePendingProposal(scope.conversation.id, user?.id) else null
         val effectiveReplay = replay ?: consumedProposal?.optJSONObject("snapshot")
-        val trace = ImageTrace(effectiveReplay?.optString("imageRequestId")?.takeIf { it.isNotBlank() } ?: dev.flak.ai.data.uid())
+        // A replay retains the scene, never the execution identity. Late results from the failed
+        // attempt must not be indistinguishable from this new provider request.
+        val trace = ImageTrace(dev.flak.ai.data.uid())
         trace.turnId = answerId
         trace.userRequest = user?.text.orEmpty()
         if (!retryOf.isNullOrBlank()) {
@@ -569,6 +605,10 @@ constructor(
         } catch (e: ImageRequestFailed) {
             throw e
         } catch (e: Throwable) {
+            withContext(NonCancellable) {
+                try { discardFailedAttempt(scope, answerId, trace, before) }
+                catch (cleanup: Exception) { android.util.Log.e("FlaK", "Failed image attempt cleanup", cleanup) }
+            }
             if (!scope.conversation.incognito) trace.log()
             // The failure keeps what THIS request was (diagnostics + replay snapshot for Retry).
             throw ImageRequestFailed(trace, e)
@@ -710,6 +750,7 @@ constructor(
         val adaptationUsed = result.adaptation
         val generated = result.images
         val values = generated.map { "${it.mime}|${it.path}" }
+        requireCurrentArtifacts(generated.map { it.id }, values, trace)
         val snapshot =
             VisualSnapshot(
                 conversationId = scope.conversation.id,
@@ -938,6 +979,7 @@ constructor(
                     ),
             )
         if (outcome.images.isEmpty()) return VisualOutcome(emptyList(), routed.toJson().put("status", "not_sent").put("result", outcome.result), outcome.result)
+        requireCurrentArtifacts(outcome.imageIds, outcome.images, trace)
         val snapshot =
             VisualSnapshot(
                 conversationId = scope.conversation.id,

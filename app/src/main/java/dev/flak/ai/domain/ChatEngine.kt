@@ -72,6 +72,7 @@ constructor(
     private val resolver: ConversationResolver,
     private val assembler: ContextAssembler,
     private val models: ModelResolver,
+    private val modelRepository: ModelRepository,
     private val runs: RunDao,
     private val continuity: ContinuityEngine,
     private val photos: CharacterPhotos,
@@ -531,12 +532,24 @@ constructor(
         val intent = dev.flak.ai.domain.visual.ImageIntent.of(failure.optString("intent").ifBlank { if (scope is ConversationScope.CharacterChat) "CHARACTER_PHOTO" else "GENERATE_IMAGE" })
         if (intent.isCharacter && scope !is ConversationScope.CharacterChat) return "Це не чат персонажа"
         val routed = dev.flak.ai.domain.visual.RoutedIntent(intent, 1.0, "retry", failure.optInt("count", 1), failure.optString("style").ifBlank { null }, failure.optBoolean("selfContained"))
+        // Retry keeps the original provider/model even if the user switched the picker meanwhile.
+        // A missing original model is an explicit error, never a silent reroute to the new model.
+        val previous = jobDao.forMessage(messageId)
+        val failedModel = failure.optString("imageModel")
+        val failedProviderId = failure.optString("imageProviderId").ifBlank {
+            previous?.takeIf { it.kind == GenerationJob.KIND_IMAGE && it.model == failedModel }?.providerId.orEmpty()
+        }
+        val currentRoute = models.imageResolution(scope)
+        val imageRoute = if (failedProviderId.isNotBlank() && failedModel.isNotBlank()) {
+            val original = modelRepository.resolve("$failedProviderId|$failedModel")
+                ?: return "Модель попередньої спроби більше недоступна. Оберіть модель явно."
+            currentRoute.copy(target = ModelResolver.Resolved(original.first, original.second, "retry original"),
+                availability = ModelResolver.imageCapability(modelRepository.info(original.second), currentRoute.mode))
+        } else currentRoute
         // A retry is a new provider execution. Preserve the failed attempt as an immutable
         // terminal job; reusing its id previously made a CHAT job restart as IMAGE in device logs.
-        val imageRoute = models.imageResolution(scope)
         val target = imageRoute.target?.takeIf { imageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
-        val visualBefore = visual.checkpoint(scope)
-        val previous = jobDao.forMessage(messageId)
+        val visualBefore = visual.checkpoint(scope, messageId)
         val job =
             (previous ?: GenerationJob(conversationId = message.conversationId, messageId = messageId, requestMessageId = user?.id.orEmpty(), prompt = user?.text.orEmpty().take(500), attachments = user?.images ?: "[]", arguments = failure.optString("arguments"), characterId = (scope as? ConversationScope.CharacterChat)?.character?.id.orEmpty()))
                 .copy(id = uid(), kind = GenerationJob.KIND_IMAGE, semanticRequestKind = intent.name, retryOfJobId = previous?.id.orEmpty(), childJobId = "", state = JobState.GENERATING.name, status = "Генерую зображення…", attempt = (previous?.attempt ?: 0) + 1, error = "", notified = false, providerId = target?.provider?.id.orEmpty(), provider = target?.provider?.name.orEmpty(), model = target?.model?.id.orEmpty(), created = System.currentTimeMillis(), updated = System.currentTimeMillis())
@@ -640,6 +653,7 @@ constructor(
                 put("providerAttempts", t.providerAttempts)
                 put("adaptationMode", t.adaptationMode)
                 put("imageModel", t.model)
+                put("imageProviderId", t.providerId)
                 put("originalIntent", t.userRequest)
                 put("compiledPrompt", t.initialPrompt)
                 put("finalPrompt", t.finalPrompt)
@@ -816,7 +830,7 @@ constructor(
                 dev.flak.ai.domain.background.JobLog.event("IMAGE_BLOCKED_CAPABILITY", jobId, "conversationId=$conversationId agentId=${(scopeNow as? ConversationScope.AgentChat)?.agent?.id.orEmpty()}")
             }
             if (imageRequested && ToolRegistry.imageAllowed(scopeNow)) {
-                visualCheckpoint = visual.checkpoint(scopeNow)
+                visualCheckpoint = visual.checkpoint(scopeNow, answer.id)
                 val imageTarget = turnImageRoute.target?.takeIf { turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
                 meta.put("mode", "image").put("route", routed.toJson()).put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
                 answer = answer.copy(status = GenerationState.ToolCall.name)
@@ -1091,7 +1105,7 @@ constructor(
                             else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
                                 "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
                             else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
-                                if (visualCheckpoint == null) visualCheckpoint = visual.checkpoint(scopeNow)
+                                if (visualCheckpoint == null) visualCheckpoint = visual.checkpoint(scopeNow, answer.id)
                                 // One execution state in place: this message shows "Створюю зображення…".
                                 val imageTarget = turnImageRoute.target?.takeIf { turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
                                 meta.put("mode", "image").put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
