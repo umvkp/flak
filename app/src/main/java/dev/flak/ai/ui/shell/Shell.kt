@@ -397,7 +397,7 @@ private fun Shell(shell: ShellViewModel) {
                                     }
                                 },
                                 navigate = ::go,
-                                openImage = { value -> nav.navigate("viewer?path=${java.net.URLEncoder.encode(value.substringAfter('|'), "UTF-8")}") },
+                                openImage = { value -> nav.navigate("viewer?path=${java.net.URLEncoder.encode(value.substringAfter('|'), "UTF-8")}&conversationId=${java.net.URLEncoder.encode(current.orEmpty(), "UTF-8")}") },
                                 rename = { renaming = c },
                                 togglePin = { c?.let(shell::togglePin) },
                                 duplicate = { c?.let(shell::duplicate) },
@@ -497,11 +497,11 @@ private fun Shell(shell: ShellViewModel) {
                             toChat = { go(Routes.CHAT) },
                         )
                     }
-                    composable("viewer?path={path}") { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), sharedScope = this@SharedTransitionLayout, animatedScope = this, onBack = { nav.popBackStack() }) }
+                    composable("viewer?path={path}&conversationId={conversationId}") { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), conversationId = e.arguments?.getString("conversationId").orEmpty(), sharedScope = this@SharedTransitionLayout, animatedScope = this, onBack = { nav.popBackStack() }) }
                     composable("library") {
                         LibraryRoute(
                             onBack = { nav.popBackStack() },
-                            openImage = { path -> nav.navigate("viewer?path=${java.net.URLEncoder.encode(path, "UTF-8")}") },
+                            openImage = { path -> nav.navigate("viewer?path=${java.net.URLEncoder.encode(path, "UTF-8")}&conversationId=") },
                             openChat = { id ->
                                 shell.open(Conversation(id = id))
                                 go(Routes.CHAT)

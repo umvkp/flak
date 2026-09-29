@@ -78,6 +78,17 @@ constructor(
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     val images = dao.images().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    fun conversationImagePaths(conversationId: String): Flow<List<String>> =
+        dao.messages(conversationId).map { messages ->
+            messages.filter { it.role == "user" || it.role == "assistant" && it.status == "Completed" }
+                .flatMap { message ->
+                    runCatching { JSONArray(message.images) }.getOrNull()?.let { array ->
+                        (0 until array.length()).mapNotNull { index ->
+                            array.optString(index).substringAfter('|').takeIf { it.isNotBlank() }
+                        }
+                    }.orEmpty()
+                }
+        }
     val draft = drafts.state.stateIn(viewModelScope, SharingStarted.Eagerly, ImageDraft())
     val model =
         combine(models.catalog, prefs.values) { catalog, s ->
@@ -493,6 +504,7 @@ fun paramTitle(name: String) =
 fun ImageViewerRoute(
     id: String = "",
     path: String = "",
+    conversationId: String = "",
     sharedScope: SharedTransitionScope? = null,
     animatedScope: AnimatedVisibilityScope? = null,
     onBack: () -> Unit,
@@ -502,30 +514,49 @@ fun ImageViewerRoute(
     val images by vm.images.collectAsStateWithLifecycle()
     val context = LocalContext.current
     if (path.isNotBlank()) {
+        val conversationPaths by remember(vm, conversationId) { if (conversationId.isBlank()) flowOf(emptyList()) else vm.conversationImagePaths(conversationId) }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
         // Chat image viewer: the original file, with its generation record when there is one.
         var chromeVisible by remember { mutableStateOf(true) }
         var details by remember { mutableStateOf(false) }
-        val record = images.find { it.path == path }
-        val shared = if (sharedScope != null && animatedScope != null)
-            with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), animatedScope) }
-        else Modifier
+        val validPaths = conversationPaths.takeIf { path in it }.orEmpty()
+        val pager = key(conversationId, path, validPaths.isEmpty()) {
+            rememberPagerState(initialPage = validPaths.indexOf(path).coerceAtLeast(0)) { validPaths.size.coerceAtLeast(1) }
+        }
+        val shownPath = validPaths.getOrNull(pager.currentPage) ?: path
+        val record = images.find { it.path == shownPath }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ZoomableImage(File(path), record?.prompt ?: "Зображення", Modifier.fillMaxSize().then(shared), onTap = { chromeVisible = !chromeVisible })
+            if (validPaths.isEmpty()) {
+                val shared = if (sharedScope != null && animatedScope != null)
+                    with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), animatedScope) }
+                else Modifier
+                ZoomableImage(File(path), record?.prompt ?: "Зображення", Modifier.fillMaxSize().then(shared), onTap = { chromeVisible = !chromeVisible })
+            } else {
+                HorizontalPager(pager, key = { "${it}:${validPaths[it]}" }, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                    val itemPath = validPaths[page]
+                    val shared = if (sharedScope != null && animatedScope != null && itemPath == path)
+                        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), animatedScope) }
+                    else Modifier
+                    ZoomableImage(File(itemPath), images.find { it.path == itemPath }?.prompt ?: "Зображення",
+                        Modifier.fillMaxSize().then(shared), onTap = { chromeVisible = !chromeVisible })
+                }
+            }
             AnimatedVisibility(chromeVisible, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = Color.White) }
                         Spacer(Modifier.weight(1f))
+                        if (validPaths.isNotEmpty()) Text("${pager.currentPage + 1} / ${validPaths.size}", color = Color.White)
                         if (record != null) IconButton({ details = true }) { Icon(Icons.Outlined.Info, "Деталі", tint = Color.White) }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).navigationBarsPadding().padding(12.dp)) {
                         record?.prompt?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ViewerAction(Icons.Outlined.Download, "Зберегти") { vm.save(path, record?.mime) }
-                            ViewerAction(Icons.Outlined.Share, "Поділитися") { dev.flak.ai.ui.components.shareImageFile(context, "${record?.mime ?: "image/png"}|$path") }
+                            ViewerAction(Icons.Outlined.Download, "Зберегти") { vm.save(shownPath, record?.mime) }
+                            ViewerAction(Icons.Outlined.Share, "Поділитися") { dev.flak.ai.ui.components.shareImageFile(context, "${record?.mime ?: "image/png"}|$shownPath") }
                             ViewerAction(Icons.Outlined.AdsClick, "Змінювати це") {
-                                vm.useInChat("${record?.mime ?: dev.flak.ai.ui.components.sniffImageMime(File(path))}|$path")
+                                vm.useInChat("${record?.mime ?: dev.flak.ai.ui.components.sniffImageMime(File(shownPath))}|$shownPath")
                                 onBack()
                             }
                             if (record != null) ViewerAction(Icons.Outlined.ContentCopy, "Копіювати запит") { vm.copyPrompt(record.prompt) }
