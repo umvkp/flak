@@ -64,6 +64,8 @@ import dev.flak.ai.ui.settings.SettingsSectionRoute
 import dev.flak.ai.ui.settings.UsageRoute
 import dev.flak.ai.ui.theme.FlakTheme
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.themedIcon
+import dev.flak.ai.domain.theme.ThemeSpec
 import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -74,6 +76,7 @@ class ShellViewModel
 constructor(
     private val dao: LumaDao,
     private val prefs: Preferences,
+    private val themes: ThemeRepository,
     private val session: Session,
     private val engine: ChatEngine,
     private val characters: CharacterDao,
@@ -163,9 +166,16 @@ constructor(
         combine(dao.agents(), characters.characters()) { agents, chars ->
             agents.associate { it.id to it.avatar.ifBlank { "🤖" } } + chars.associate { it.id to it.avatar.ifBlank { it.name.take(1).uppercase() } }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-    val appearance =
-        prefs.values.map { Triple(it["theme"] ?: "System", it["dynamic"] == "true", it["palette"] ?: "Default") }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, Triple("System", false, "Default"))
+    data class Appearance(val mode: String, val dynamic: Boolean, val palette: String, val imported: ThemeSpec?, val recover: Boolean)
+
+    val appearance: StateFlow<Appearance?> =
+        combine(prefs.values, themes.themes) { settings, installed ->
+            val requested = settings["palette"] ?: "Default"
+            val available = requested == "Default" || requested == "Mint" || requested in installed
+            val selected = if (available) requested else "Default"
+            Appearance(settings["theme"] ?: "System", settings["dynamic"] == "true", selected, installed[selected], !available)
+        }.onEach { if (it.recover) prefs.set("palette", "Default") }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** What a new conversation belongs to; this is the only way conversation types are created. */
     sealed interface Target {
@@ -263,7 +273,8 @@ object Routes {
 @Composable
 fun FlakApp(shell: ShellViewModel = hiltViewModel()) {
     val appearance by shell.appearance.collectAsStateWithLifecycle()
-    FlakTheme(appearance.first, appearance.second, appearance.third) {
+    val selected = appearance ?: return
+    FlakTheme(selected.mode, selected.dynamic, selected.palette, selected.imported) {
         val renderer = rememberMarkdownRenderer()
         CompositionLocalProvider(LocalMarkdown provides renderer) { ProvideWindowLayout { Shell(shell) } }
     }
@@ -584,13 +595,13 @@ private fun DrawerContent(
                     Spacer(Modifier.width(10.dp))
                     Text("FlaK", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, "Пошук", Modifier.size(22.dp)) }
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(themedIcon("search", Icons.Outlined.Search), "Пошук", Modifier.size(22.dp)) }
                     }
                 }
             }
             item { NavRow(Icons.Outlined.Folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
             item { NavRow(Icons.Outlined.SmartToy, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
-            item { NavRow(Icons.Outlined.Face, "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
+            item { NavRow(themedIcon("character", Icons.Outlined.Face), "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
             item(key = "secondary-navigation") {
                 Column(Modifier.animateContentSize()) {
                     Row(
@@ -605,7 +616,7 @@ private fun DrawerContent(
                     AnimatedVisibility(moreExpanded) {
                         Column {
                             NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") }
-                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.images, "Зображення", route.startsWith("image")) { onNavigate("images") }
+                            NavRow(themedIcon("image", dev.flak.ai.ui.components.ReferenceGlyphs.images), "Зображення", route.startsWith("image")) { onNavigate("images") }
                             NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
                         }
                     }
@@ -665,7 +676,7 @@ private fun DrawerContent(
                         DropdownMenuItem({ Text("Перейменувати") }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
                         DropdownMenuItem({ Text(if (c.pinned) "Відкріпити" else "Закріпити") }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
                         DropdownMenuItem({ Text("Дублювати") }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
                     }
                 }
             }
@@ -681,7 +692,7 @@ private fun DrawerContent(
                 }
             }
             IconButton(onNewIncognito) { Icon(Icons.Outlined.VisibilityOff, "Новий тимчасовий чат") }
-            IconButton({ onNavigate("settings") }) { Icon(Icons.Outlined.Settings, "Налаштування") }
+            IconButton({ onNavigate("settings") }) { Icon(themedIcon("settings", Icons.Outlined.Settings), "Налаштування") }
             IconButton({ onNavigate("usage") }) { Icon(Icons.Outlined.QueryStats, "Використання") }
         }
     }

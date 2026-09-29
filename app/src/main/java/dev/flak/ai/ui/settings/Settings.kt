@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.settings
 
+import android.net.Uri
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -49,6 +50,10 @@ import dev.flak.ai.domain.GenerationOptions
 import dev.flak.ai.network.ConnectionStatus
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.images.ImageParamsSheet
+import dev.flak.ai.domain.theme.ThemeSpec
+import dev.flak.ai.ui.theme.LocalThemeMetrics
+import dev.flak.ai.ui.theme.themedIcon
+import dev.flak.ai.data.ThemeImportResult
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -70,7 +75,7 @@ private data class Section(val id: String, val title: String, val subtitle: Stri
 private val sections =
     listOf(
         Section("general", "Загальні", "Ім’я для привітання", Icons.Outlined.Tune, Color(0xFF607D8B), "Основне"),
-        Section("appearance", "Вигляд", "Тема, динамічні кольори", Icons.Outlined.Palette, Color(0xFFE91E63), "Основне"),
+        Section("appearance", "Вигляд", "Теми, динамічні кольори", Icons.Outlined.Palette, Color(0xFFE91E63), "Основне"),
         Section("providers", "Провайдери", "API-ключі, endpoints, перевірка з’єднання", Icons.Outlined.Key, Color(0xFFFF9800), "Штучний інтелект"),
         Section("models", "Моделі", "Текст, зображення, дослідження, embeddings", Icons.Outlined.SmartToy, Color(0xFF3F51B5), "Штучний інтелект"),
         Section("chat", "Чат", "Контекст, streaming, параметри генерації", Icons.Outlined.ChatBubbleOutline, Color(0xFF2196F3), "Штучний інтелект"),
@@ -287,16 +292,89 @@ private fun LazyListScope.appearance(settings: Map<String, String>, vm: Settings
         }
     }
     item { SwitchRow("Динамічні кольори", "Кольори з шпалер (Android 12+). Вимкнено — фірмова палітра FlaK.", settings["dynamic"] == "true") { vm.set("dynamic", it.toString()) } }
-    item {
-        Text("Кольорова палітра", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Default" to "Типова", "Mint" to "FlaK Mint").forEach { (v, l) ->
-                FilterChip((settings["palette"] ?: "Default") == v, { vm.set("palette", v) }, { Text(l) })
+    item { AppearanceThemes(settings["palette"] ?: "Default", vm) }
+    item { Hint("Анімації автоматично вимикаються, якщо в системі ввімкнено «Вимкнути анімації» (Спеціальні можливості).") }
+}
+
+@Composable
+private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
+    val installed by vm.installedThemes.collectAsStateWithLifecycle()
+    val metrics = LocalThemeMetrics.current
+    var duplicate by remember { mutableStateOf<Pair<Uri, ThemeImportResult.Duplicate>?>(null) }
+    var details by remember { mutableStateOf<ThemeSpec?>(null) }
+    var deleting by remember { mutableStateOf<ThemeSpec?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importTheme(uri) { result -> if (result is ThemeImportResult.Duplicate) duplicate = uri to result }
+    }
+    Text("Теми", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("theme-list")) {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            ThemeListRow("Default", "Типова FlaK", "Вбудована", Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
+            ThemeListRow("Mint", "FlaK Mint", "Вбудована · темна", Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
+            installed.values.sortedWith(compareBy<ThemeSpec> { it.name.lowercase() }.thenBy { it.id }).forEach { theme ->
+                key(theme.id) {
+                    val swatch = theme.preview["primary"] ?: theme.colors["primary"] ?: "#82D5C8"
+                    ThemeListRow(theme.id, theme.name, theme.author.ifBlank { "Імпортована" }, Color((swatch.substring(1).toLong(16) or 0xFF000000L).toInt()), selected == theme.id, true,
+                        { vm.selectTheme(theme.id) }, { details = theme }, { deleting = theme })
+                }
             }
         }
-        if ((settings["palette"] ?: "Default") == "Mint") Hint("FlaK Mint наразі має лише темну палітру — у світлій темі й з увімкненими динамічними кольорами застосовується типова палітра.")
     }
-    item { Hint("Анімації автоматично вимикаються, якщо в системі ввімкнено «Вимкнути анімації» (Спеціальні можливості).") }
+    Spacer(Modifier.height(metrics.sectionSpacing))
+    OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.testTag("theme-import")) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Імпортувати тему") }
+    if (selected == "Mint") Hint("FlaK Mint має лише темну палітру; у світлій темі або з динамічними кольорами діє типова палітра.")
+    duplicate?.let { (uri, result) ->
+        AlertDialog(
+            onDismissRequest = { duplicate = null },
+            title = { Text("Оновити тему?") },
+            text = { Text("${result.existing.name}: ${result.existing.version} → ${result.candidate.version}. Поточна версія залишиться, якщо заміна не пройде перевірку.") },
+            confirmButton = { TextButton({ duplicate = null; vm.importTheme(uri, replace = true) {} }) { Text("Замінити") } },
+            dismissButton = { TextButton({ duplicate = null }) { Text("Скасувати") } },
+        )
+    }
+    details?.let { theme ->
+        AlertDialog(
+            onDismissRequest = { details = null },
+            title = { Text(theme.name) },
+            text = { Text("${theme.author.ifBlank { "Автор не вказаний" }} · ${theme.version}\n${theme.description.ifBlank { "Без опису" }}\nID: ${theme.id}\nСхема 1 · ${theme.capabilities.sorted().joinToString()}") },
+            confirmButton = { TextButton({ details = null; vm.selectTheme(theme.id) }) { Text("Застосувати") } },
+            dismissButton = { TextButton({ details = null }) { Text("Закрити") } },
+        )
+    }
+    deleting?.let { theme ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Видалити тему?") },
+            text = { Text(theme.name) },
+            confirmButton = { TextButton({ deleting = null; vm.deleteTheme(theme.id) }) { Text("Видалити", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ deleting = null }) { Text("Скасувати") } },
+        )
+    }
+}
+
+@Composable
+private fun ThemeListRow(id: String, name: String, subtitle: String, swatch: Color, selected: Boolean, imported: Boolean, apply: () -> Unit, details: () -> Unit, delete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = apply).testTag("theme-row-$id").padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(swatch))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        if (imported) Box {
+            IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Default.MoreVert), "Дії з темою") }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Застосувати") }, { menu = false; apply() })
+                DropdownMenuItem({ Text("Деталі") }, { menu = false; details() })
+                DropdownMenuItem({ Text("Видалити") }, { menu = false; delete() })
+            }
+        } else Spacer(Modifier.width(48.dp))
+    }
 }
 
 @Composable

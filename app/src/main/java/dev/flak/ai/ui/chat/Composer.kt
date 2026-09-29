@@ -40,6 +40,8 @@ import coil.compose.AsyncImage
 import dev.flak.ai.ui.components.ChatTextKeyboardOptions
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.LocalThemeShapes
+import dev.flak.ai.ui.theme.themedIcon
 import dev.flak.ai.ui.components.ToolGlyph
 import dev.flak.ai.ui.components.ToolGlyphIcon
 import java.io.File
@@ -70,7 +72,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
         modifier.fillMaxWidth().animateContentSize(motion.spring()),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(LocalThemeShapes.current.input),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 0.dp,
     ) {
@@ -130,7 +132,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     attachSheet = true
                 }) {
-                    Icon(Icons.Default.Add, "Додати файл, фото або вміст буфера")
+                    Icon(themedIcon("attach", Icons.Default.Add), "Додати файл, фото або вміст буфера")
                 }
                 IconButton({ toolsSheet = true }) { Icon(Icons.Outlined.Tune, "Інструменти і режими") }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -203,13 +205,13 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
             transitionSpec = { (scaleIn(motion.spring(stiffness = 800f)) + fadeIn(motion.quick(120))).togetherWith(scaleOut(motion.quick(120)) + fadeOut(motion.quick(120))) },
             label = "send",
         ) { isRunning ->
-            if (isRunning) Icon(Icons.Default.Stop, "Зупинити генерацію")
+            if (isRunning) Icon(themedIcon("stop", Icons.Default.Stop), "Зупинити генерацію")
             else
                 Icon(
                     when (mode) {
-                        ComposerMode.IMAGE -> Icons.Outlined.AutoAwesome
+                        ComposerMode.IMAGE -> themedIcon("image", Icons.Outlined.AutoAwesome)
                         ComposerMode.RESEARCH -> Icons.AutoMirrored.Filled.ArrowForward
-                        ComposerMode.CHAT -> Icons.Default.ArrowUpward
+                        ComposerMode.CHAT -> themedIcon("send", Icons.Default.ArrowUpward)
                     },
                     when (mode) {
                         ComposerMode.IMAGE -> "Створити зображення"

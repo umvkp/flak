@@ -42,6 +42,7 @@ import dev.flak.ai.data.Message
 import dev.flak.ai.domain.*
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.themedIcon
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -276,13 +277,15 @@ fun UserBubble(
         if (visibleText.isNotBlank())
             Box {
                 val bubble = dev.flak.ai.ui.theme.LocalUserBubbleColors.current
+                val bubbleRadius = dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble
+                val bubbleShape = RoundedCornerShape(topStart = bubbleRadius, topEnd = 6.dp, bottomStart = bubbleRadius, bottomEnd = bubbleRadius)
                 Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
+                    shape = bubbleShape,
                     color = bubble.background,
                     contentColor = bubble.content,
                     modifier =
                         Modifier.widthIn(max = 320.dp)
-                            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp))
+                            .clip(bubbleShape)
                             .combinedClickable(
                                 onClick = { menu = true },
                                 onLongClick = {
@@ -298,7 +301,7 @@ fun UserBubble(
                     DropdownMenuItem({ Text("Копіювати") }, {
                         copyToClipboard(context, message.text)
                         menu = false
-                    }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) })
+                    }, leadingIcon = { Icon(themedIcon("copy", Icons.Default.ContentCopy), null) })
                     DropdownMenuItem({ Text("Редагувати") }, {
                         onEdit(message)
                         menu = false
@@ -316,7 +319,7 @@ fun UserBubble(
                     DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, {
                         deleting = true
                         menu = false
-                    }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                    }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
                 }
             }
         if (deleting) ConfirmDialog("Видалити повідомлення?", "Цю дію неможливо скасувати.", dismiss = { deleting = false }) { onDelete(message) }
@@ -507,31 +510,31 @@ fun AssistantMessage(
                 val reading = LocalReadingMessageId.current == message.id
                 var menu by remember { mutableStateOf(false) }
                 if (imageResult) {
-                    Action(Icons.Outlined.ContentCopy, "Копіювати зображення") { copyImageFile(context, images.first()) }
+                    Action(themedIcon("copy", Icons.Outlined.ContentCopy), "Копіювати зображення") { copyImageFile(context, images.first()) }
                     LocalPhotoActions.current?.let { photo ->
-                        Action(Icons.Outlined.Refresh, "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
+                        Action(themedIcon("retry", Icons.Outlined.Refresh), "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
                     }
                     Action(Icons.Outlined.Share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
                 } else {
-                    Action(Icons.Outlined.ContentCopy, "Копіювати відповідь") { copyToClipboard(context, shown) }
-                    if (readAloud != null) Action(if (reading) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp, if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
+                    Action(themedIcon("copy", Icons.Outlined.ContentCopy), "Копіювати відповідь") { copyToClipboard(context, shown) }
+                    if (readAloud != null) Action(if (reading) themedIcon("stop", Icons.Outlined.StopCircle) else themedIcon("readAloud", Icons.Outlined.VolumeUp), if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
                     Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
                 }
                 Box {
-                    Action(Icons.Outlined.MoreVert, "Більше дій") { menu = true }
+                    Action(themedIcon("more", Icons.Outlined.MoreVert), "Більше дій") { menu = true }
                     DropdownMenu(menu, { menu = false }) {
-                        if (!imageResult && item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
+                        if (!imageResult && item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(themedIcon("retry", Icons.Outlined.Refresh), null) })
                         if (feedbackAction != null) {
                             DropdownMenuItem({ Text("Гарна відповідь") }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
                             DropdownMenuItem({ Text("Погана відповідь") }, { menu = false; feedbackAction(message, "down") }, leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) })
                         }
-                        if (imageResult && shown.isNotBlank()) DropdownMenuItem({ Text("Копіювати текст") }, { menu = false; copyToClipboard(context, shown) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                        if (imageResult && shown.isNotBlank()) DropdownMenuItem({ Text("Копіювати текст") }, { menu = false; copyToClipboard(context, shown) }, leadingIcon = { Icon(themedIcon("copy", Icons.Outlined.ContentCopy), null) })
                         if (!imageResult) DropdownMenuItem({ Text("Гілка з цієї відповіді") }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
                         LocalRememberMessage.current?.let { remember ->
                             DropdownMenuItem({ Text("Запам’ятати") }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
                         }
                         DropdownMenuItem({ Text("Деталі відповіді") }, { menu = false; info = true }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
-                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
                     }
                 }
                 if (meta.citations.isNotEmpty())

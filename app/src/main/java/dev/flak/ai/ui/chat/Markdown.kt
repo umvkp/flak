@@ -246,6 +246,7 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit) {
 @Composable
 fun CodeBlock(language: String, code: String) {
     val context = LocalContext.current
+    val codeText = dev.flak.ai.ui.theme.LocalThemeCodeText.current
     val renderer = LocalMarkdown.current ?: rememberMarkdownRenderer()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -275,12 +276,21 @@ fun CodeBlock(language: String, code: String) {
                     factory = {
                         TextView(it).apply {
                             typeface = android.graphics.Typeface.MONOSPACE
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, codeText?.sizeSp ?: 13.5f)
                             setTextIsSelectable(true)
                             setHorizontallyScrolling(true)
                         }
                     },
                     update = { view ->
+                        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, codeText?.sizeSp ?: 13.5f)
+                        if (codeText != null) {
+                            view.typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, codeText.weight, false)
+                            val desired = codeText.lineHeightSp * view.resources.displayMetrics.scaledDensity
+                            view.setLineSpacing((desired - view.paint.fontSpacing).coerceAtLeast(0f), 1f)
+                        } else {
+                            view.typeface = android.graphics.Typeface.MONOSPACE
+                            view.setLineSpacing(0f, 1f)
+                        }
                         view.setTextColor(color.toArgb())
                         val spans = highlighted
                         if (spans != null) {

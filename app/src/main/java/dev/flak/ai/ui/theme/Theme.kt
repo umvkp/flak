@@ -9,11 +9,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.flak.ai.domain.theme.ThemeSpec
+import dev.flak.ai.domain.theme.ThemeTextToken
 
 /** FlaK brand: glowing teal/emerald on deep ink, taken from the launcher art. */
 object Brand {
@@ -173,19 +176,36 @@ val FlakShapes =
 
 /** Motion honours the system animator scale (Settings → Accessibility → Remove animations). */
 @Immutable
-data class Motion(val reduced: Boolean) {
+data class Motion(val reduced: Boolean, val preset: String = "standard") {
+    private val still get() = reduced || preset == "none"
+    private fun safeDuration(value: Int) = (value * if (preset == "calm") 1.15f else 1f).toInt().coerceIn(0, 1000)
     fun <T> spring(stiffness: Float = Spring.StiffnessMediumLow, damping: Float = Spring.DampingRatioNoBouncy): FiniteAnimationSpec<T> =
-        if (reduced) snap() else androidx.compose.animation.core.spring(dampingRatio = damping, stiffness = stiffness)
+        if (still) snap() else androidx.compose.animation.core.spring(dampingRatio = damping, stiffness = if (preset == "calm") stiffness * 0.85f else stiffness)
 
     fun <T> quick(duration: Int = 180): FiniteAnimationSpec<T> =
-        if (reduced) snap() else tween(duration, easing = FastOutSlowInEasing)
+        if (still) snap() else tween(safeDuration(duration), easing = FastOutSlowInEasing)
 
     fun <T> emphasized(duration: Int = 300): FiniteAnimationSpec<T> =
-        if (reduced) snap() else tween(duration, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+        if (still) snap() else tween(safeDuration(duration), easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 }
 
 val LocalMotion = staticCompositionLocalOf { Motion(false) }
 val LocalDarkTheme = staticCompositionLocalOf { false }
+
+@Immutable
+data class ThemeShapes(val card: androidx.compose.ui.unit.Dp = 24.dp, val button: androidx.compose.ui.unit.Dp = 24.dp, val input: androidx.compose.ui.unit.Dp = 28.dp, val sheet: androidx.compose.ui.unit.Dp = 28.dp, val messageBubble: androidx.compose.ui.unit.Dp = 24.dp, val chip: androidx.compose.ui.unit.Dp = 12.dp)
+
+@Immutable
+data class ThemeMetrics(val cardPadding: androidx.compose.ui.unit.Dp = 12.dp, val sectionSpacing: androidx.compose.ui.unit.Dp = 8.dp)
+
+@Immutable
+data class ThemeSemanticColors(val success: Color = Color(0xFF2E9E5B), val warning: Color = Color(0xFFB57A16))
+
+val LocalThemeShapes = staticCompositionLocalOf { ThemeShapes() }
+val LocalThemeMetrics = staticCompositionLocalOf { ThemeMetrics() }
+val LocalThemeSemanticColors = staticCompositionLocalOf { ThemeSemanticColors() }
+val LocalThemeIconNames = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
+val LocalThemeCodeText = staticCompositionLocalOf<ThemeTextToken?> { null }
 
 @Composable
 fun rememberReducedMotion(): Boolean {
@@ -196,25 +216,85 @@ fun rememberReducedMotion(): Boolean {
 }
 
 @Composable
-fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String = "Default", content: @Composable () -> Unit) {
-    val dark =
+fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String = "Default", imported: ThemeSpec? = null, content: @Composable () -> Unit) {
+    val systemDark =
         when (mode) {
             "Light" -> false
             "Dark" -> true
             else -> isSystemInDarkTheme()
         }
+    val active = imported?.takeIf { it.id == palette }
+    val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
     val context = LocalContext.current
-    val useDynamic = dynamic && Build.VERSION.SDK_INT >= 31
+    val useDynamic = active == null && dynamic && Build.VERSION.SDK_INT >= 31
     val useMint = palette == "Mint" && dark && !useDynamic
-    val colors =
+    val baseColors =
         if (useDynamic) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else if (useMint) MintDarkColors
         else if (dark) DarkColors else LightColors
-    val bubble = if (useMint) ChatBubbleColors(MintUserBubble, MintUserBubbleContent) else ChatBubbleColors(colors.surfaceContainerHigh, colors.onSurface)
-    CompositionLocalProvider(LocalMotion provides Motion(rememberReducedMotion()), LocalDarkTheme provides dark, LocalUserBubbleColors provides bubble) {
-        MaterialTheme(colorScheme = colors, typography = FlakTypography, shapes = FlakShapes, content = content)
+    val colors = active?.let { importedColors(baseColors, it) } ?: baseColors
+    val bubble = when {
+        active?.colors?.containsKey("userMessage") == true -> active.colors.getValue("userMessage").asThemeColor().let { ChatBubbleColors(it, readableOn(it)) }
+        useMint -> ChatBubbleColors(MintUserBubble, MintUserBubbleContent)
+        else -> ChatBubbleColors(colors.surfaceContainerHigh, colors.onSurface)
     }
+    val typography = active?.let(::importedTypography) ?: FlakTypography
+    val semanticShapes = active?.let { spec -> ThemeShapes(
+        card = spec.shapes["card"]?.dp ?: 24.dp, button = spec.shapes["button"]?.dp ?: 24.dp,
+        input = spec.shapes["input"]?.dp ?: 28.dp, sheet = spec.shapes["sheet"]?.dp ?: 28.dp,
+        messageBubble = spec.shapes["messageBubble"]?.dp ?: 24.dp, chip = spec.shapes["chip"]?.dp ?: 12.dp,
+    ) } ?: ThemeShapes()
+    val shapes = if (active == null) FlakShapes else FlakShapes.copy(
+        small = RoundedCornerShape(semanticShapes.chip), medium = RoundedCornerShape(semanticShapes.card),
+        large = RoundedCornerShape(semanticShapes.button), extraLarge = RoundedCornerShape(semanticShapes.sheet),
+    )
+    val metrics = ThemeMetrics(active?.metrics?.get("cardPaddingDp")?.dp ?: 12.dp, active?.metrics?.get("sectionSpacingDp")?.dp ?: 8.dp)
+    val semanticColors = ThemeSemanticColors(active?.colors?.get("success")?.asThemeColor() ?: ThemeSemanticColors().success, active?.colors?.get("warning")?.asThemeColor() ?: ThemeSemanticColors().warning)
+    CompositionLocalProvider(
+        LocalMotion provides Motion(rememberReducedMotion() || active?.motionPreset == "none", active?.motionPreset ?: "standard"),
+        LocalDarkTheme provides dark, LocalUserBubbleColors provides bubble,
+        LocalThemeShapes provides semanticShapes, LocalThemeMetrics provides metrics,
+        LocalThemeSemanticColors provides semanticColors, LocalThemeIconNames provides (active?.icons ?: emptyMap()),
+        LocalThemeCodeText provides active?.typography?.get("code"),
+    ) {
+        MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+    }
+}
+
+private fun String.asThemeColor(): Color = Color((substring(1).toLong(16) or 0xFF000000L).toInt())
+private fun readableOn(background: Color): Color = if (background.luminance() > 0.179f) Color.Black else Color.White
+
+private fun importedColors(base: ColorScheme, theme: ThemeSpec): ColorScheme {
+    fun get(name: String, fallback: Color) = theme.colors[name]?.asThemeColor() ?: fallback
+    val primary = get("primary", base.primary)
+    val secondary = get("secondary", base.secondary)
+    val surface = get("surface", base.surface)
+    val background = get("background", base.background)
+    val elevated = get("surfaceElevated", base.surfaceContainerHigh)
+    val error = get("destructive", base.error)
+    return base.copy(
+        background = background, onBackground = get("textPrimary", base.onBackground),
+        surface = surface, onSurface = get("textPrimary", base.onSurface),
+        surfaceVariant = get("surfaceVariant", base.surfaceVariant),
+        surfaceContainerLow = get("assistantMessage", base.surfaceContainerLow),
+        surfaceContainerHigh = elevated, surfaceContainerHighest = elevated,
+        primary = primary, onPrimary = readableOn(primary),
+        secondary = secondary, onSecondary = readableOn(secondary),
+        outline = get("border", base.outline), onSurfaceVariant = get("textSecondary", base.onSurfaceVariant),
+        error = error, onError = readableOn(error),
+    )
+}
+
+private fun importedTypography(theme: ThemeSpec): Typography {
+    fun style(role: String, base: TextStyle): TextStyle = theme.typography[role]?.let {
+        base.copy(fontSize = it.sizeSp.sp, lineHeight = it.lineHeightSp.sp, fontWeight = FontWeight(it.weight))
+    } ?: base
+    return FlakTypography.copy(
+        bodyLarge = style("body", FlakTypography.bodyLarge), bodySmall = style("bodySmall", FlakTypography.bodySmall),
+        labelLarge = style("label", FlakTypography.labelLarge), titleLarge = style("title", FlakTypography.titleLarge),
+        headlineMedium = style("headline", FlakTypography.headlineMedium),
+    )
 }
 
 val codeTextStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)

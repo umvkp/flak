@@ -124,7 +124,7 @@ class ShellNewChatRaceTest {
         assertEquals("sanity: A is the active conversation before the switch", convA.id, session.current.value)
 
         characters.save(Character(id = "B", name = "B", memoryMode = "OFF"))
-        val shell = ShellViewModel(dao, prefs, session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility())
+        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility())
         val chatVm = chatViewModel()
 
         // The exact real-device sequence: "New Character" → open chat for B, done from the UI

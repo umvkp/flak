@@ -2,12 +2,14 @@ package dev.flak.ai.ui.settings
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.CatalogRefreshWorker
+import dev.flak.ai.domain.theme.ThemeFormatException
 import dev.flak.ai.domain.normalized
 import dev.flak.ai.network.ConnectionResult
 import dev.flak.ai.network.ConnectionStatus
@@ -29,6 +31,7 @@ class SettingsViewModel
 constructor(
     val dao: LumaDao,
     private val prefs: Preferences,
+    private val themes: ThemeRepository,
     private val credentials: Credentials,
     private val models: ModelRepository,
     val client: ProviderClient,
@@ -73,6 +76,7 @@ constructor(
     }
 
     val settings = prefs.values.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val installedThemes = themes.themes
     val providers = dao.providers().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val catalog = models.catalog.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val testing = MutableStateFlow<Set<String>>(emptySet())
@@ -96,6 +100,33 @@ constructor(
         }
 
     fun set(key: String, value: String) = launch { prefs.set(key, value) }
+
+    fun selectTheme(id: String) = launch {
+        if (!themes.select(id)) notices.post("Цю тему не знайдено; залишено поточну")
+    }
+
+    fun deleteTheme(id: String) = launch {
+        if (themes.delete(id)) notices.post("Імпортовану тему видалено")
+        else notices.post("Вбудовану або відсутню тему видалити не можна")
+    }
+
+    fun importTheme(uri: Uri, replace: Boolean = false, done: (ThemeImportResult) -> Unit) = launch {
+        try {
+            val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: throw ThemeFormatException("Не вдалося прочитати назву файлу теми")
+            val stream = context.contentResolver.openInputStream(uri) ?: throw ThemeFormatException("Не вдалося відкрити файл теми")
+            val result = themes.import(stream, name, replace)
+            done(result)
+            when (result) {
+                is ThemeImportResult.Installed -> notices.post(if (result.updated) "Тему оновлено" else "Тему імпортовано — торкніться її, щоб застосувати")
+                is ThemeImportResult.Unchanged -> notices.post("Ця версія теми вже встановлена")
+                is ThemeImportResult.Duplicate -> Unit
+            }
+        } catch (e: ThemeFormatException) {
+            notices.post(e.message ?: "Не вдалося імпортувати тему")
+        }
+    }
 
     fun notify(text: String) = notices.post(text)
 

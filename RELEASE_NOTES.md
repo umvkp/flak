@@ -1,4 +1,6 @@
-# FlaK 0.9.0-RC-9 — перевірка відновленого UI на пристрої
+# FlaK 0.9.0-RC-9
+
+Перевірка відновленого UI на пристрої.
 
 Повернуто візуальну мову FlaK з `931bbac` і історичний Mint. Новіші функціональні RC-8 механізми збережено. Окрема Universal Release APK має `versionCode 34` і призначена спочатку для пристроєвої перевірки UI; попередні RC-7/RC-8 артефакти залишаються історичними. Перевірити запуск, Default/Mint, drawer, Chat/composer/дії, Settings/Appearance, Character, Images/Library/ModelPicker, Projects/Agents/Deep Research, sheets, жести, IME/viewport, вкладення, STOP, Read Aloud, reduced motion і GenerationCanvas/reveal. Character import — **DEVICE FAIL / investigation pending**; Grok prompt, RAW/photo claim/Retry/context, T2, сповіщення та UI-плавність — **DEVICE RETEST REQUIRED**. Автоматична збірка не означає device PASS.
 

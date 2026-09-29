@@ -40,6 +40,7 @@ import dev.flak.ai.domain.OfficeDocumentParser
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.themedIcon
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -122,7 +123,7 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowS
                     )
             }
         },
-        navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+        navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(themedIcon("back", Icons.AutoMirrored.Filled.ArrowBack), "Назад") } },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
     )

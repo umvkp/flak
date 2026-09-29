@@ -76,6 +76,7 @@ class AppUiTest {
         runBlocking {
             listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft").forEach { prefs.set(it, "") }
             prefs.set("theme", "Light")
+            prefs.set("palette", "Default")
             // The contextual notification offer has its own test; elsewhere it would cover content.
             prefs.set("notificationsAsked", "true")
         }
@@ -222,6 +223,40 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Налаштування").performClick()
         seen("Провайдери")
         shot("settings_dark_reference")
+    }
+
+    @Test
+    fun importedThemeKeepsDrawerModelPickerComposerAndAppearsInSettings() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val bytes = java.io.ByteArrayOutputStream().also { output ->
+                java.util.zip.ZipOutputStream(output).use { zip ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+                    zip.write("""{"format":"FlaK Theme","schemaVersion":1,"id":"ui.control-theme","name":"Control Theme","version":"1","themeMode":"dark","capabilities":["icons"]}""".toByteArray())
+                    zip.closeEntry()
+                    zip.putNextEntry(java.util.zip.ZipEntry("icons/slots.json"))
+                    zip.write("""{"send":"send","stop":"stopCircle","attach":"attachFile","menu":"menu","model":"smartToy"}""".toByteArray())
+                    zip.closeEntry()
+                }
+            }.toByteArray()
+            val themes = dev.flak.ai.data.ThemeRepository(ApplicationProvider.getApplicationContext(), prefs)
+            themes.import(bytes.inputStream(), "control.flaktheme", replace = true)
+            themes.select("ui.control-theme")
+        }
+        launch()
+        compose.onNodeWithContentDescription("Додати файл, фото або вміст буфера").assertExists()
+        compose.onNodeWithContentDescription("Змінити модель").performClick()
+        seen("Модель", substring = true)
+        // The imported glyph changes presentation only; drawer and route callbacks remain FlaK-owned.
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        openDrawer()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
+        compose.onNodeWithText("Вигляд").performClick()
+        seen("Control Theme")
+        compose.onNodeWithTag("theme-row-ui.control-theme").assertExists()
+        compose.onNodeWithTag("theme-row-Default").assertExists()
+        compose.onNodeWithTag("theme-row-Mint").assertExists()
     }
 
     @Test

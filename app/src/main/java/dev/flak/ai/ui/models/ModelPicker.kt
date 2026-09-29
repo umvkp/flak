@@ -53,6 +53,7 @@ import dev.flak.ai.domain.ParamSpec
 import dev.flak.ai.domain.normalized
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.themedIcon
 import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -235,7 +236,7 @@ fun ModelPickerSheet(
                 { query = it },
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("model-search"),
                 placeholder = { Text("Пошук моделей і провайдерів") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
+                leadingIcon = { Icon(themedIcon("search", Icons.Default.Search), null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Очистити") } },
                 singleLine = true,
                 shape = CircleShape,
@@ -430,7 +431,7 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
             if (identity.hasDisplayName) ModelIdText(identity.id, Modifier.testTag("model-id"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box {
-            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з моделлю ${info.name}") }
+            IconButton({ menu = true }) { Icon(themedIcon("more", Icons.Default.MoreVert), "Дії з моделлю ${info.name}") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Деталі") }, { menu = false; onInfo() }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
                 DropdownMenuItem(

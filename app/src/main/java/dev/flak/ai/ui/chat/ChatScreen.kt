@@ -56,6 +56,7 @@ import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalDarkTheme
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.themedIcon
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -313,7 +314,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, lineHeightDp(typography.labelLarge) + lineHeightDp(typography.labelSmall) * 2 + SelectorPadding * 2 + 4.dp)
         }
     CenterAlignedTopAppBar(
-        navigationIcon = { callbacks.openDrawer?.let { open -> IconButton(open) { Icon(Icons.Default.Menu, "Відкрити меню") } } },
+        navigationIcon = { callbacks.openDrawer?.let { open -> IconButton(open) { Icon(themedIcon("menu", Icons.Default.Menu), "Відкрити меню") } } },
         title = {
             // Takes all the width the bar leaves between its icons (capped only for readability on
             // wide windows); the same width for short and long model names, so the bar never moves.

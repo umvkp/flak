@@ -55,6 +55,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.themedIcon
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.*
@@ -373,8 +374,8 @@ private fun ImageComposer(
                     (info?.param("quality") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Якість", spec, params.optString("quality"), onParam) }
                     (info?.param("resolution") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Роздільність", spec, params.optString("resolution"), onParam) }
                 }
-                if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(Icons.Default.Stop, "Зупинити") }
-                else FilledIconButton(onGenerate, enabled = prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(44.dp)) { Icon(Icons.Outlined.AutoAwesome, "Створити") }
+                if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(themedIcon("stop", Icons.Default.Stop), "Зупинити") }
+                else FilledIconButton(onGenerate, enabled = prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(44.dp)) { Icon(themedIcon("image", Icons.Outlined.AutoAwesome), "Створити") }
             }
         }
     }
