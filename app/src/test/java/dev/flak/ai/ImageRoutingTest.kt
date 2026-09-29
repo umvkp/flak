@@ -379,6 +379,10 @@ class ImageRoutingTest {
         assertEquals(1, trace.getInt("providerReferenceCount"))
         assertEquals(characters.let { runBlocking { it.references("mira").single().id } }, trace.getString("primaryReferenceId"))
         assertTrue(trace.getLong("prepMs") >= 0 && trace.getLong("providerMs") >= 0)
+        assertTrue(trace.getLong("requestUploadMs") >= 0)
+        assertTrue(trace.getLong("waitForHeadersMs") >= 0)
+        assertTrue(trace.getLong("responseBodyMs") >= 0)
+        assertTrue(trace.getLong("mediaFetchMs") >= 0)
         assertEquals(16, trace.getString("compiledPromptHash").length)
         assertTrue(trace.getJSONObject("sections").getString("REFERENCE IMAGES").contains("IDENTITY_PRIMARY_FACE"))
         val execution = runBlocking { generationJobs.forMessage(answer.id)!! }

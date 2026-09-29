@@ -381,10 +381,17 @@ constructor(
         trace?.let { it.materializedReferenceCount = encoded.size; it.sentReferenceCount = encoded.size }
         val sentAt = System.currentTimeMillis()
         trace?.let { it.prepMs = sentAt - it.started; it.referenceEncodeMs = sentAt - started }
+        val networkStage: ((String, Long) -> Unit)? = trace?.let { t -> { stage, ms ->
+            when (stage) {
+                "requestUploadMs" -> t.requestUploadMs = ms
+                "waitForHeadersMs" -> t.waitForHeadersMs = ms
+                "responseBodyMs" -> t.responseBodyMs = ms
+            }
+        } }
         val result =
             try {
                 try {
-                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, outgoingPrompt, encoded, params, raw))
+                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, outgoingPrompt, encoded, params, raw, networkStage))
                 } catch (failure: dev.flak.ai.domain.ApiFailure) {
                     val reason = providerMessage(failure.raw).ifBlank { failure.raw }
                     if (!dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(reason)) throw failure
@@ -400,7 +407,7 @@ constructor(
                         it.providerAttempts += 1; it.providerRejectionReason = reason.take(500)
                     }
                     dev.flak.ai.domain.visual.ImageDebug.line("PROMPT BUDGET RETRY", "before=$compiledPromptLength after=${shorter.length} limit=${dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: "unknown"}")
-                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, shorter, encoded, params, raw))
+                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, shorter, encoded, params, raw, networkStage))
                 }
             } catch (e: dev.flak.ai.domain.ApiFailure) {
                 // A route that refuses a parameter the metadata listed: remembered, so a Retry is
@@ -416,7 +423,10 @@ constructor(
             val createdImages = mutableListOf<GeneratedImage>()
             try {
                 result.images.map { (mime, url) ->
-                    val (storedMime, file) = media.store(url)
+                    val fetchStarted = System.currentTimeMillis()
+                    val (storedMime, file) = try { media.store(url) } finally {
+                        trace?.let { it.mediaFetchMs += System.currentTimeMillis() - fetchStarted }
+                    }
                     createdFiles += file
                     currentCoroutineContext().ensureActive()
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }

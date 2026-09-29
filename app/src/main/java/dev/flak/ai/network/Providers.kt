@@ -38,6 +38,8 @@ data class ImageRequest(
     /** Typed, capability-checked parameters (aspect_ratio, n, seed, …). */
     val parameters: JSONObject = JSONObject(),
     val rawParameters: String = "{}",
+    /** Elapsed network phase measurements; no payload, prompt or credentials. */
+    val networkStage: ((String, Long) -> Unit)? = null,
 )
 
 data class ImageResult(
@@ -193,10 +195,28 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         )
 
     @OptIn(InternalCoroutinesApi::class)
-    private suspend fun execute(p: ProviderEntity, req: Request, bodyText: String, model: String = ""): String =
+    private suspend fun execute(p: ProviderEntity, req: Request, bodyText: String, model: String = "",
+        networkStage: ((String, Long) -> Unit)? = null): String =
         withContext(Dispatchers.IO) {
             val start = System.currentTimeMillis()
-            val call = http.newCall(req)
+            var uploadStart = 0L
+            var bodySent = 0L
+            var headersStart = 0L
+            val measured = if (networkStage == null) http else http.newBuilder().eventListener(object : EventListener() {
+                override fun requestHeadersStart(call: Call) { uploadStart = System.currentTimeMillis() }
+                override fun requestBodyEnd(call: Call, byteCount: Long) {
+                    bodySent = System.currentTimeMillis()
+                    if (uploadStart > 0) networkStage("requestUploadMs", bodySent - uploadStart)
+                }
+                override fun responseHeadersStart(call: Call) {
+                    headersStart = System.currentTimeMillis()
+                    if (bodySent > 0) networkStage("waitForHeadersMs", headersStart - bodySent)
+                }
+                override fun responseBodyEnd(call: Call, byteCount: Long) {
+                    if (headersStart > 0) networkStage("responseBodyMs", System.currentTimeMillis() - headersStart)
+                }
+            }).build()
+            val call = measured.newCall(req)
             val handle =
                 currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) {
                     if (it != null) call.cancel()
@@ -230,9 +250,10 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         return jsonBody(execute(p, req, ""), p, path)
     }
 
-    private suspend fun post(p: ProviderEntity, path: String, body: JSONObject, model: String = ""): JSONObject {
+    private suspend fun post(p: ProviderEntity, path: String, body: JSONObject, model: String = "",
+        networkStage: ((String, Long) -> Unit)? = null): JSONObject {
         val req = request(p, path, body)
-        return jsonBody(execute(p, req, body.toString(), model), p, path)
+        return jsonBody(execute(p, req, body.toString(), model, networkStage), p, path)
     }
 
     override suspend fun models(config: ProviderEntity): List<CatalogModel> {
@@ -418,13 +439,13 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                         ),
                     )
                 params.keys().forEach { body.put(it, params.get(it)) }
-                parseImages(post(config, config.imagePath, body, info.id), config.name)
+                parseImages(post(config, config.imagePath, body, info.id, request.networkStage), config.name)
             }
             request.references.isNotEmpty() -> editImages(config, request, params)
             else -> {
                 val body = JSONObject().put("model", info.id).put("prompt", request.prompt)
                 params.keys().forEach { body.put(it, params.get(it)) }
-                parseImages(post(config, config.imagePath, body, info.id), config.name)
+                parseImages(post(config, config.imagePath, body, info.id, request.networkStage), config.name)
             }
         }
     }
@@ -464,7 +485,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         val path = config.imagePath.replace("generations", "edits").let { if (it == config.imagePath) "images/edits" else it }
         val b = Request.Builder().url(url(config, path)).post(multipart.build())
         headers(config, b)
-        val raw = execute(config, b.build(), "multipart: prompt + ${request.references.size} image(s)", request.model.id)
+        val raw = execute(config, b.build(), "multipart: prompt + ${request.references.size} image(s)", request.model.id, request.networkStage)
         return parseImages(jsonBody(raw, config, path), config.name)
     }
 

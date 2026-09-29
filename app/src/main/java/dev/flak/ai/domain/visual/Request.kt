@@ -198,6 +198,11 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
     var referenceEncodeMs = -1L
     var providerMs = -1L
     var storageMs = -1L
+    /** Network phases are -1 when the provider uses a streaming image-output API. */
+    var requestUploadMs = -1L
+    var waitForHeadersMs = -1L
+    var responseBodyMs = -1L
+    var mediaFetchMs = 0L
     var policyErrorSource = ""
     /** Actual paid image calls in this one turn; Enhanced is capped at two. */
     var providerAttempts = 0
@@ -289,6 +294,10 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
             .put("referenceEncodeMs", referenceEncodeMs)
             .put("providerMs", providerMs)
             .put("storageMs", storageMs)
+            .put("requestUploadMs", requestUploadMs)
+            .put("waitForHeadersMs", waitForHeadersMs)
+            .put("responseBodyMs", responseBodyMs)
+            .put("mediaFetchMs", mediaFetchMs)
             .put("totalMs", System.currentTimeMillis() - started)
             .put("sections", sections())
 
