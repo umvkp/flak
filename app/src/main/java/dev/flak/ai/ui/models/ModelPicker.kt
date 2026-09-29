@@ -344,7 +344,7 @@ private val ROW_HEIGHT = 64.dp
 
 @Composable
 private fun StatusDot(status: ModelAvailability) {
-    val available = androidx.compose.ui.graphics.Color(0xFF2E9E5B)
+    val available = dev.flak.ai.ui.theme.LocalThemeSemanticColors.current.success
     val color =
         when (status) {
             ModelAvailability.Available -> available

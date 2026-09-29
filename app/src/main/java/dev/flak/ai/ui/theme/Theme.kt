@@ -139,8 +139,12 @@ private val MintDarkColors =
  * `#032B23` — the user's own re-sampled hex from the reference screenshot (the first pass's
  * `#1E3D2C` read too olive/light and was corrected against this exact value, not re-guessed).
  */
-private val MintUserBubble = Color(0xFF032B23)
-private val MintUserBubbleContent = Color(0xFFE9EDE9)
+private val BuiltinMint = ThemeSpec(
+    id = "flak.mint", name = "FlaK Mint", author = "FlaK", version = "1", description = "",
+    themeMode = "dark", capabilities = setOf("colors"),
+    colors = mapOf("userMessage" to "#032B23"), typography = emptyMap(), shapes = emptyMap(),
+    metrics = emptyMap(), icons = emptyMap(), preview = emptyMap(),
+)
 
 /** Background + content color for the user's chat bubble; a theme owns both so contrast is never guessed per call site. */
 @Immutable
@@ -194,17 +198,31 @@ val LocalMotion = staticCompositionLocalOf { Motion(false) }
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
 @Immutable
-data class ThemeShapes(val card: androidx.compose.ui.unit.Dp = 24.dp, val button: androidx.compose.ui.unit.Dp = 24.dp, val input: androidx.compose.ui.unit.Dp = 28.dp, val sheet: androidx.compose.ui.unit.Dp = 28.dp, val messageBubble: androidx.compose.ui.unit.Dp = 24.dp, val chip: androidx.compose.ui.unit.Dp = 12.dp)
+data class ThemeShapes(val card: androidx.compose.ui.unit.Dp = 24.dp, val button: androidx.compose.ui.unit.Dp = 24.dp, val input: androidx.compose.ui.unit.Dp = 28.dp, val sheet: androidx.compose.ui.unit.Dp = 28.dp, val messageBubble: androidx.compose.ui.unit.Dp = 24.dp, val chip: androidx.compose.ui.unit.Dp = 12.dp, val row: androidx.compose.ui.unit.Dp = 18.dp, val media: androidx.compose.ui.unit.Dp = 18.dp, val notice: androidx.compose.ui.unit.Dp = 22.dp)
 
 @Immutable
-data class ThemeMetrics(val cardPadding: androidx.compose.ui.unit.Dp = 12.dp, val sectionSpacing: androidx.compose.ui.unit.Dp = 8.dp)
+data class ThemeMetrics(val cardPadding: androidx.compose.ui.unit.Dp = 12.dp, val sectionSpacing: androidx.compose.ui.unit.Dp = 8.dp, val messagePadding: androidx.compose.ui.unit.Dp = 12.dp, val rowHeight: androidx.compose.ui.unit.Dp = 48.dp, val iconSize: androidx.compose.ui.unit.Dp = 22.dp, val elevation: androidx.compose.ui.unit.Dp = 3.dp)
 
 @Immutable
 data class ThemeSemanticColors(val success: Color = Color(0xFF2E9E5B), val warning: Color = Color(0xFFB57A16))
 
+@Immutable
+data class ThemeVisualColors(
+    val mediaBackground: Color = Color.Black,
+    val mediaChrome: Color = Color.Black.copy(alpha = 0.55f),
+    val mediaText: Color = Color.White,
+    val generationBackground: Color = Color(0xFF081713),
+    val generationAccent: Color = Color(0xFF76C8B2),
+    val noticeBackground: Color = Color(0xFF303134),
+    val noticeText: Color = Color.White,
+    val selected: Color = Color(0xFF82D5C8),
+    val disabled: Color = Color(0xFF899391),
+)
+
 val LocalThemeShapes = staticCompositionLocalOf { ThemeShapes() }
 val LocalThemeMetrics = staticCompositionLocalOf { ThemeMetrics() }
 val LocalThemeSemanticColors = staticCompositionLocalOf { ThemeSemanticColors() }
+val LocalThemeVisualColors = staticCompositionLocalOf { ThemeVisualColors() }
 val LocalThemeIconNames = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 val LocalThemeCodeText = staticCompositionLocalOf<ThemeTextToken?> { null }
 
@@ -224,11 +242,11 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
             "Dark" -> true
             else -> isSystemInDarkTheme()
         }
-    val active = imported?.takeIf { it.id == palette }
+    val active = imported?.takeIf { it.id == palette } ?: if (palette == "Mint") BuiltinMint else null
     val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
     val context = LocalContext.current
     val useDynamic = active == null && dynamic && Build.VERSION.SDK_INT >= 31
-    val useMint = palette == "Mint" && dark && !useDynamic
+    val useMint = active === BuiltinMint && dark
     val baseColors =
         if (useDynamic) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -237,27 +255,48 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
     val colors = active?.let { importedColors(baseColors, it) } ?: baseColors
     val bubble = when {
         active?.colors?.containsKey("userMessage") == true -> active.colors.getValue("userMessage").asThemeColor().let { ChatBubbleColors(it, readableOn(it)) }
-        useMint -> ChatBubbleColors(MintUserBubble, MintUserBubbleContent)
         else -> ChatBubbleColors(colors.surfaceContainerHigh, colors.onSurface)
     }
-    val assistantBubble = colors.surfaceContainerLow.let { ChatBubbleColors(it, readableOn(it)) }
+    val assistantBubble = (active?.colors?.get("assistantMessage")?.asThemeColor() ?: colors.surfaceContainerLow)
+        .let { ChatBubbleColors(it, readableOn(it)) }
     val typography = active?.let(::importedTypography) ?: FlakTypography
     val semanticShapes = active?.let { spec -> ThemeShapes(
         card = spec.shapes["card"]?.dp ?: 24.dp, button = spec.shapes["button"]?.dp ?: 24.dp,
         input = spec.shapes["input"]?.dp ?: 28.dp, sheet = spec.shapes["sheet"]?.dp ?: 28.dp,
         messageBubble = spec.shapes["messageBubble"]?.dp ?: 24.dp, chip = spec.shapes["chip"]?.dp ?: 12.dp,
+        row = spec.shapes["row"]?.dp ?: 18.dp, media = spec.shapes["media"]?.dp ?: 18.dp,
+        notice = spec.shapes["notice"]?.dp ?: 22.dp,
     ) } ?: ThemeShapes()
     val shapes = if (active == null) FlakShapes else FlakShapes.copy(
         small = RoundedCornerShape(semanticShapes.chip), medium = RoundedCornerShape(semanticShapes.card),
         large = RoundedCornerShape(semanticShapes.button), extraLarge = RoundedCornerShape(semanticShapes.sheet),
     )
-    val metrics = ThemeMetrics(active?.metrics?.get("cardPaddingDp")?.dp ?: 12.dp, active?.metrics?.get("sectionSpacingDp")?.dp ?: 8.dp)
+    val metrics = ThemeMetrics(
+        active?.metrics?.get("cardPaddingDp")?.dp ?: 12.dp,
+        active?.metrics?.get("sectionSpacingDp")?.dp ?: 8.dp,
+        active?.metrics?.get("messagePaddingDp")?.dp ?: 12.dp,
+        active?.metrics?.get("rowHeightDp")?.dp ?: 48.dp,
+        active?.metrics?.get("iconSizeDp")?.dp ?: 22.dp,
+        active?.metrics?.get("elevationDp")?.dp ?: 3.dp,
+    )
     val semanticColors = ThemeSemanticColors(active?.colors?.get("success")?.asThemeColor() ?: ThemeSemanticColors().success, active?.colors?.get("warning")?.asThemeColor() ?: ThemeSemanticColors().warning)
+    fun visual(name: String, fallback: Color) = active?.colors?.get(name)?.asThemeColor() ?: fallback
+    val visuals = ThemeVisualColors(
+        mediaBackground = visual("mediaBackground", if (active == null) Color.Black else colors.surfaceContainerLowest),
+        mediaChrome = visual("mediaChrome", if (active == null) Color.Black.copy(alpha = 0.55f) else colors.surfaceContainerHigh),
+        mediaText = visual("mediaText", if (active == null) Color.White else colors.onSurface),
+        generationBackground = visual("generationBackground", if (active == null) Color(0xFF081713) else colors.surfaceContainerLowest),
+        generationAccent = visual("generationAccent", colors.primary),
+        noticeBackground = visual("noticeBackground", if (active == null) Color(0xFF303134) else colors.surfaceContainerHigh),
+        noticeText = visual("noticeText", if (active == null) Color.White else colors.onSurface),
+        selected = visual("selected", colors.primary), disabled = visual("disabled", colors.onSurfaceVariant),
+    )
     CompositionLocalProvider(
         LocalMotion provides Motion(rememberReducedMotion() || active?.motionPreset == "none", active?.motionPreset ?: "standard"),
         LocalDarkTheme provides dark, LocalUserBubbleColors provides bubble, LocalAssistantBubbleColors provides assistantBubble,
         LocalThemeShapes provides semanticShapes, LocalThemeMetrics provides metrics,
         LocalThemeSemanticColors provides semanticColors, LocalThemeIconNames provides (active?.icons ?: emptyMap()),
+        LocalThemeVisualColors provides visuals,
         LocalThemeCodeText provides active?.typography?.get("code"),
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
@@ -279,11 +318,15 @@ private fun importedColors(base: ColorScheme, theme: ThemeSpec): ColorScheme {
         background = background, onBackground = get("textPrimary", base.onBackground),
         surface = surface, onSurface = get("textPrimary", base.onSurface),
         surfaceVariant = get("surfaceVariant", base.surfaceVariant),
-        surfaceContainerLow = get("assistantMessage", base.surfaceContainerLow),
-        surfaceContainerHigh = elevated, surfaceContainerHighest = elevated,
+        surfaceContainerLowest = get("background", base.surfaceContainerLowest),
+        surfaceContainerLow = get("surfaceLow", get("assistantMessage", base.surfaceContainerLow)),
+        surfaceContainer = get("surfaceVariant", base.surfaceContainer),
+        surfaceContainerHigh = elevated, surfaceContainerHighest = get("surfaceHighest", elevated),
         primary = primary, onPrimary = readableOn(primary),
         secondary = secondary, onSecondary = readableOn(secondary),
-        outline = get("border", base.outline), onSurfaceVariant = get("textSecondary", base.onSurfaceVariant),
+        tertiary = get("tertiary", base.tertiary),
+        outline = get("border", base.outline), outlineVariant = get("borderSubtle", base.outlineVariant),
+        onSurfaceVariant = get("textSecondary", base.onSurfaceVariant),
         error = error, onError = readableOn(error),
     )
 }

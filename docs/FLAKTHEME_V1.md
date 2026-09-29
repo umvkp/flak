@@ -28,15 +28,15 @@ Minimal example (put `manifest.json` in a ZIP and name it `sample.flaktheme`):
 
 | File | Tokens | Values |
 | --- | --- | --- |
-| `colors.json` | `background`, `surface`, `surfaceVariant`, `surfaceElevated`, `primary`, `secondary`, `border`, `userMessage`, `assistantMessage`, `textPrimary`, `textSecondary`, `textMuted`, `destructive`, `success`, `warning` | `#RRGGBB`; text must maintain safe contrast against affected surfaces |
+| `colors.json` | `background`, `surface`, `surfaceVariant`, `surfaceElevated`, `surfaceLow`, `surfaceHighest`, `primary`, `secondary`, `tertiary`, `border`, `borderSubtle`, `userMessage`, `assistantMessage`, `textPrimary`, `textSecondary`, `textMuted`, `destructive`, `success`, `warning`, `selected`, `disabled`, `mediaBackground`, `mediaChrome`, `mediaText`, `generationBackground`, `generationAccent`, `noticeBackground`, `noticeText` | `#RRGGBB`; text must maintain safe contrast against affected surfaces |
 | `typography.json` | `body`, `bodySmall`, `label`, `title`, `headline`, `code` | object with `sizeSp` (10–24, headline to 32), `lineHeightSp` (size to 1.8×size), `weight` (400/500/600/700) |
-| `shapes.json` | `card`, `button`, `input`, `sheet`, `messageBubble`, `chip` | radius in dp, 0–32 |
-| `metrics.json` | `cardPaddingDp`, `sectionSpacingDp` | 8–20 dp, 4–16 dp respectively |
+| `shapes.json` | `card`, `button`, `input`, `sheet`, `messageBubble`, `chip`, `row`, `media`, `notice` | radius in dp, 0–32 |
+| `metrics.json` | `cardPaddingDp`, `sectionSpacingDp`, `messagePaddingDp`, `rowHeightDp`, `iconSizeDp`, `elevationDp` | bounded dp values: 8–20, 4–16, 6–18, 40–72, 16–32, 0–8 respectively |
 | `motion.json` | `preset` | `standard`, `calm`, or `none`; device reduced-motion always wins |
 | `icons/slots.json` | `send`, `stop`, `attach`, `menu`, `back`, `settings`, `copy`, `retry`, `readAloud`, `delete`, `character`, `image`, `model`, `search`, `close`, `more` | one of `arrowUp`, `send`, `stop`, `stopCircle`, `add`, `attachFile`, `menu`, `arrowBack`, `settings`, `contentCopy`, `refresh`, `volumeUp`, `delete`, `face`, `image`, `smartToy`, `search`, `close`, `moreVert`, `autoAwesome` |
 | `preview/swatch.json` | `background`, `surface`, `primary`, `userMessage` | `#RRGGBB` |
 
-The v1 renderer applies a bounded subset of these roles. Unused role values are validated and stored for format compatibility but do not alter a control. Missing optional tokens use the built-in FlaK values. Icon names select from curated vectors shipped with FlaK. Each slot has a narrower semantic allowlist in `ThemePackage.glyphsForSlot`: for example, STOP accepts only `stop` or `stopCircle`, not `send`. Icon slots do not control whether an action exists or which callback it calls. FlaK keeps touch target sizes and layout ownership.
+The renderer applies Material color and typography roles throughout the app, with separate semantic roles for chat bubbles, the media viewer, image generation, and transient notices. A few bounded shape and metric roles style those components; further fixed measurements remain app-owned for legibility and touch safety. Missing optional tokens use FlaK defaults. Icon names select from curated vectors shipped with FlaK. Each slot has a narrower semantic allowlist in `ThemePackage.glyphsForSlot`: for example, STOP accepts only `stop` or `stopCircle`, not `send`. Icon slots do not control whether an action exists or which callback it calls. FlaK keeps touch target sizes and layout ownership.
 
 Example `colors.json` for a dark theme:
 

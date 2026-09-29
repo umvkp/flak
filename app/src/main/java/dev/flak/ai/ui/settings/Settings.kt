@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
@@ -70,40 +71,48 @@ val providerPresets =
         ProviderEntity(name = "Custom Provider", baseUrl = "https://"),
     )
 
-private data class Section(val id: String, val title: String, val subtitle: String, val icon: ImageVector, val color: Color, val group: String)
+private data class Section(val id: String, val title: String, val subtitle: String, val icon: ImageVector, val accent: String, val group: String)
 
 private val sections =
     listOf(
-        Section("general", "Загальні", "Ім’я для привітання", Icons.Outlined.Tune, Color(0xFF607D8B), "Основне"),
-        Section("appearance", "Вигляд", "Теми, динамічні кольори", Icons.Outlined.Palette, Color(0xFFE91E63), "Основне"),
-        Section("providers", "Провайдери", "API-ключі, endpoints, перевірка з’єднання", Icons.Outlined.Key, Color(0xFFFF9800), "Штучний інтелект"),
-        Section("models", "Моделі", "Текст, зображення, дослідження, embeddings", Icons.Outlined.SmartToy, Color(0xFF3F51B5), "Штучний інтелект"),
-        Section("chat", "Чат", "Контекст, streaming, параметри генерації", Icons.Outlined.ChatBubbleOutline, Color(0xFF2196F3), "Штучний інтелект"),
-        Section("images", "Зображення", "Модель і параметри за замовчуванням", Icons.Outlined.Image, Color(0xFF9C27B0), "Штучний інтелект"),
-        Section("research", "Дослідження", "Пошуковий backend, джерела, бюджет", Icons.Outlined.TravelExplore, Color(0xFF00ACC1), "Штучний інтелект"),
-        Section("storage", "Сховище", "Резервні копії, місце, кеш", Icons.Outlined.Storage, Color(0xFF8D6E63), "Дані"),
-        Section("privacy", "Приватність", "Куди йдуть дані", Icons.Outlined.Shield, Color(0xFF26A69A), "Дані"),
-        Section("cleanup", "Очистка", "Чати, проєкти, агенти, персонажі, пам’ять", Icons.Outlined.CleaningServices, Color(0xFFE5534B), "Дані"),
-        Section("actions", "Дії на пристрої", "Будильники, карти, камера, дозволи", Icons.Outlined.PhoneAndroid, Color(0xFF43A047), "Система"),
-        Section("developer", "Для розробників", "Діагностика, Network Inspector, кеш", Icons.Outlined.Code, Color(0xFF546E7A), "Система"),
-        Section("about", "Про FlaK", "Версія, оновлення, що нового", Icons.Outlined.Info, Color(0xFF14B8A6), "Система"),
+        Section("general", "Загальні", "Ім’я для привітання", Icons.Outlined.Tune, "secondary", "Основне"),
+        Section("appearance", "Вигляд", "Теми, динамічні кольори", Icons.Outlined.Palette, "primary", "Основне"),
+        Section("providers", "Провайдери", "API-ключі, endpoints, перевірка з’єднання", Icons.Outlined.Key, "tertiary", "Штучний інтелект"),
+        Section("models", "Моделі", "Текст, зображення, дослідження, embeddings", Icons.Outlined.SmartToy, "secondary", "Штучний інтелект"),
+        Section("chat", "Чат", "Контекст, streaming, параметри генерації", Icons.Outlined.ChatBubbleOutline, "primary", "Штучний інтелект"),
+        Section("images", "Зображення", "Модель і параметри за замовчуванням", Icons.Outlined.Image, "tertiary", "Штучний інтелект"),
+        Section("research", "Дослідження", "Пошуковий backend, джерела, бюджет", Icons.Outlined.TravelExplore, "primary", "Штучний інтелект"),
+        Section("storage", "Сховище", "Резервні копії, місце, кеш", Icons.Outlined.Storage, "secondary", "Дані"),
+        Section("privacy", "Приватність", "Куди йдуть дані", Icons.Outlined.Shield, "primary", "Дані"),
+        Section("cleanup", "Очистка", "Чати, проєкти, агенти, персонажі, пам’ять", Icons.Outlined.CleaningServices, "error", "Дані"),
+        Section("actions", "Дії на пристрої", "Будильники, карти, камера, дозволи", Icons.Outlined.PhoneAndroid, "primary", "Система"),
+        Section("developer", "Для розробників", "Діагностика, Network Inspector, кеш", Icons.Outlined.Code, "secondary", "Система"),
+        Section("about", "Про FlaK", "Версія, оновлення, що нового", Icons.Outlined.Info, "primary", "Система"),
     )
+
+@Composable
+private fun sectionAccent(role: String): Color = when (role) {
+    "secondary" -> MaterialTheme.colorScheme.secondary
+    "tertiary" -> MaterialTheme.colorScheme.tertiary
+    "error" -> MaterialTheme.colorScheme.error
+    else -> MaterialTheme.colorScheme.primary
+}
 
 /** Colored icon tile: a gentle diagonal tone shift, a faint top highlight and a small shadow — subtle depth, not 3D. */
 @Composable
 fun SettingsIconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp = 40.dp) {
-    val shape = RoundedCornerShape(size * 0.3f)
+    val shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)
     val light = androidx.compose.ui.graphics.lerp(color, Color.White, 0.14f)
     val dark = androidx.compose.ui.graphics.lerp(color, Color.Black, 0.12f)
     Box(
         Modifier.size(size)
-            .shadow(1.5.dp, shape, ambientColor = color.copy(alpha = 0.4f), spotColor = color.copy(alpha = 0.4f))
+            .shadow(LocalThemeMetrics.current.elevation, shape, ambientColor = color.copy(alpha = 0.4f), spotColor = color.copy(alpha = 0.4f))
             .clip(shape)
             .background(Brush.linearGradient(listOf(light, dark)))
             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+        Icon(icon, null, tint = if (color.luminance() > 0.179f) Color.Black else Color.White, modifier = Modifier.size(LocalThemeMetrics.current.iconSize))
     }
 }
 
@@ -117,16 +126,16 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
                     Text(group, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 2.dp))
                 }
                 item(key = "c-$group") {
-                    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             list.forEach { s ->
                                 ListItem(
                                     headlineContent = { Text(s.title, style = MaterialTheme.typography.titleMedium) },
                                     supportingContent = { Text(s.subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                    leadingContent = { SettingsIconTile(s.icon, s.color) },
+                                    leadingContent = { SettingsIconTile(s.icon, sectionAccent(s.accent)) },
                                     trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(18.dp)).clickable { open(s.id) },
+                                    modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row)).clickable { open(s.id) },
                                 )
                             }
                         }
@@ -821,7 +830,7 @@ private fun CleanupSection(vm: SettingsViewModel) {
                     ListItem(
                         headlineContent = { Text(item.title, style = MaterialTheme.typography.titleMedium) },
                         supportingContent = { Text(cleanupSubtitle(item.action, counts)) },
-                        leadingContent = { SettingsIconTile(item.icon, Color(0xFFE5534B)) },
+                        leadingContent = { SettingsIconTile(item.icon, MaterialTheme.colorScheme.error) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable(enabled = !busy) { pending = item },
                     )

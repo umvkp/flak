@@ -59,6 +59,21 @@ class ThemePackageTest {
         assertEquals("arrowUp", spec.icons["send"])
     }
 
+    @Test fun appWideVisualTokensAreValidatedAndStored() {
+        val spec = parsed(archive(
+            "manifest.json" to manifest(capabilities = "[\"colors\",\"shapes\",\"metrics\"]"),
+            "colors.json" to """{"background":"#101010","surface":"#111111","textPrimary":"#FFFFFF","mediaChrome":"#202830","mediaText":"#FFFFFF","generationBackground":"#101828","generationAccent":"#90C0E0","noticeBackground":"#303134","noticeText":"#FFFFFF"}""",
+            "shapes.json" to """{"media":16,"notice":20,"row":14}""",
+            "metrics.json" to """{"messagePaddingDp":15,"rowHeightDp":52,"iconSizeDp":24,"elevationDp":4}""",
+        ))
+        val roundTrip = ThemePackage.readStored(ThemePackage.storedBytes(spec))
+        assertEquals("#101828", roundTrip.colors["generationBackground"])
+        assertEquals(16f, roundTrip.shapes["media"])
+        assertEquals(24f, roundTrip.metrics["iconSizeDp"])
+        rejects { parsed(archive("manifest.json" to manifest(capabilities = "[\"colors\"]"),
+            "colors.json" to """{"mediaChrome":"#FFFFFF","mediaText":"#FFFFFF"}""")) }
+    }
+
     @Test fun rejectsMalformedZipAndMissingManifest() {
         rejects { parsed("not a zip".toByteArray()) }
         rejects { parsed(archive("colors.json" to "{}")) }

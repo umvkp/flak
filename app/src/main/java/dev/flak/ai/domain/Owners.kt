@@ -100,7 +100,9 @@ constructor(
                 .put("format", FORMAT_CHARACTER)
                 .put("schemaVersion", SCHEMA)
                 .put("name", c.name)
-                .put("avatar", c.avatar)
+                // A local presentation photo is not a portable Character identity reference.
+                // Never export its private filesystem path into a shareable JSON file.
+                .put("avatar", c.avatar.takeUnless { it.startsWith("avatar:") }.orEmpty())
                 .put("description", c.description)
                 .put("instructions", c.instructions)
                 .put("instructionSections", JSONObject(c.instructionSections.ifBlank { "{}" }))
@@ -139,7 +141,7 @@ constructor(
         val c =
             Character(
                 name = o.getString("name").ifBlank { "Персонаж" },
-                avatar = o.optString("avatar"),
+                avatar = o.optString("avatar").takeUnless { it.startsWith("avatar:") }.orEmpty().take(2),
                 description = o.optString("description"),
                 projectId = projectId,
                 instructions = o.optString("instructions"),

@@ -55,6 +55,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.LocalThemeVisualColors
 import dev.flak.ai.ui.theme.themedIcon
 import java.io.File
 import javax.inject.Inject
@@ -513,6 +514,7 @@ fun ImageViewerRoute(
 ) {
     val images by vm.images.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val viewer = LocalThemeVisualColors.current
     if (path.isNotBlank()) {
         val conversationPaths by remember(vm, conversationId) { if (conversationId.isBlank()) flowOf(emptyList()) else vm.conversationImagePaths(conversationId) }
             .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -525,7 +527,7 @@ fun ImageViewerRoute(
         }
         val shownPath = validPaths.getOrNull(pager.currentPage) ?: path
         val record = images.find { it.path == shownPath }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(viewer.mediaBackground)) {
             if (validPaths.isEmpty()) {
                 val shared = if (sharedScope != null && animatedScope != null)
                     with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), animatedScope) }
@@ -543,14 +545,14 @@ fun ImageViewerRoute(
             }
             AnimatedVisibility(chromeVisible, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = Color.White) }
+                    Row(Modifier.fillMaxWidth().background(viewer.mediaChrome).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = viewer.mediaText) }
                         Spacer(Modifier.weight(1f))
-                        if (validPaths.isNotEmpty()) Text("${pager.currentPage + 1} / ${validPaths.size}", color = Color.White)
-                        if (record != null) IconButton({ details = true }) { Icon(Icons.Outlined.Info, "Деталі", tint = Color.White) }
+                        if (validPaths.isNotEmpty()) Text("${pager.currentPage + 1} / ${validPaths.size}", color = viewer.mediaText)
+                        if (record != null) IconButton({ details = true }) { Icon(Icons.Outlined.Info, "Деталі", tint = viewer.mediaText) }
                     }
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).navigationBarsPadding().padding(12.dp)) {
-                        record?.prompt?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(viewer.mediaChrome).navigationBarsPadding().padding(12.dp)) {
+                        record?.prompt?.takeIf { it.isNotBlank() }?.let { Text(it, color = viewer.mediaText, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ViewerAction(Icons.Outlined.Download, "Зберегти") { vm.save(shownPath, record?.mime) }
@@ -575,7 +577,7 @@ fun ImageViewerRoute(
     var chrome by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(viewer.mediaBackground)) {
         HorizontalPager(pager, key = { images[it].id }, modifier = Modifier.fillMaxSize()) { page ->
             val item = images[page]
             val shared =
@@ -586,14 +588,14 @@ fun ImageViewerRoute(
         }
         AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = Color.White) }
-                    Text("${pager.currentPage + 1} / ${images.size}", color = Color.White, modifier = Modifier.weight(1f))
-                    IconButton({ info = true }) { Icon(Icons.Outlined.Info, "Метадані", tint = Color.White) }
-                    IconButton({ delete = true }) { Icon(Icons.Outlined.Delete, "Видалити", tint = Color.White) }
+                Row(Modifier.fillMaxWidth().background(viewer.mediaChrome).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = viewer.mediaText) }
+                    Text("${pager.currentPage + 1} / ${images.size}", color = viewer.mediaText, modifier = Modifier.weight(1f))
+                    IconButton({ info = true }) { Icon(Icons.Outlined.Info, "Метадані", tint = viewer.mediaText) }
+                    IconButton({ delete = true }) { Icon(Icons.Outlined.Delete, "Видалити", tint = viewer.mediaText) }
                 }
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).navigationBarsPadding().padding(12.dp)) {
-                    Text(image.prompt, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(viewer.mediaChrome).navigationBarsPadding().padding(12.dp)) {
+                    Text(image.prompt, color = viewer.mediaText, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ViewerAction(Icons.Outlined.Download, "Зберегти") { vm.saveToGallery(image) }
@@ -666,11 +668,12 @@ private fun SelectionContainerText(text: String) {
 
 @Composable
 private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = Color.White.copy(alpha = 0.14f)) {
+    val viewer = LocalThemeVisualColors.current
+    Surface(onClick = onClick, shape = CircleShape, color = viewer.mediaChrome) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = viewer.mediaText, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+            Text(label, color = viewer.mediaText, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

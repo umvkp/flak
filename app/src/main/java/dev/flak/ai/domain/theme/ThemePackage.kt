@@ -39,10 +39,20 @@ object ThemePackage {
     const val MAX_ENTRIES = 12
     const val MAX_THEMES = 32
 
-    val colorRoles = setOf("background", "surface", "surfaceVariant", "surfaceElevated", "primary", "secondary", "border", "userMessage", "assistantMessage", "textPrimary", "textSecondary", "textMuted", "destructive", "success", "warning")
+    val colorRoles = setOf(
+        "background", "surface", "surfaceVariant", "surfaceElevated", "surfaceLow", "surfaceHighest",
+        "primary", "secondary", "tertiary", "border", "borderSubtle", "userMessage", "assistantMessage",
+        "textPrimary", "textSecondary", "textMuted", "destructive", "success", "warning",
+        "selected", "disabled", "mediaBackground", "mediaChrome", "mediaText",
+        "generationBackground", "generationAccent", "noticeBackground", "noticeText",
+    )
     val textRoles = setOf("body", "bodySmall", "label", "title", "headline", "code")
-    val shapeRoles = setOf("card", "button", "input", "sheet", "messageBubble", "chip")
-    val metricRanges = mapOf("cardPaddingDp" to (8f..20f), "sectionSpacingDp" to (4f..16f))
+    val shapeRoles = setOf("card", "button", "input", "sheet", "messageBubble", "chip", "row", "media", "notice")
+    val metricRanges = mapOf(
+        "cardPaddingDp" to (8f..20f), "sectionSpacingDp" to (4f..16f),
+        "messagePaddingDp" to (6f..18f), "rowHeightDp" to (40f..72f),
+        "iconSizeDp" to (16f..32f), "elevationDp" to (0f..8f),
+    )
     val iconSlots = setOf("send", "stop", "attach", "menu", "back", "settings", "copy", "retry", "readAloud", "delete", "character", "image", "model", "search", "close", "more")
     /** Prevent an untrusted theme from making STOP look like Send or Delete look like Back. */
     val glyphsForSlot = mapOf(
@@ -240,6 +250,14 @@ object ThemePackage {
                 contrast(primaryText, elevated) < 4.5 || contrast(primaryText, assistant) < 4.5 ||
                 contrast(secondaryText, surface) < 3.0 || contrast(secondaryText, assistant) < 3.0)
                 throw ThemeFormatException("Недостатній контраст тексту й поверхні")
+            val mediaChrome = colors["mediaChrome"] ?: if (dark) "#0E1514" else "#171D1C"
+            val mediaText = colors["mediaText"] ?: "#FFFFFF"
+            if (("mediaChrome" in colors || "mediaText" in colors) && contrast(mediaText, mediaChrome) < 4.5)
+                throw ThemeFormatException("Недостатній контраст елементів переглядача")
+            val noticeBackground = colors["noticeBackground"] ?: if (dark) "#303134" else "#303134"
+            val noticeText = colors["noticeText"] ?: "#FFFFFF"
+            if (("noticeBackground" in colors || "noticeText" in colors) && contrast(noticeText, noticeBackground) < 4.5)
+                throw ThemeFormatException("Недостатній контраст сповіщення")
         }
     }
 

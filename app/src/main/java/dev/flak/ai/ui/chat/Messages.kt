@@ -298,7 +298,8 @@ fun UserBubble(
                                 onClickLabel = "Дії з повідомленням",
                             ),
                 ) {
-                    Text(visibleText, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                    val pad = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding
+                    Text(visibleText, Modifier.padding(horizontal = pad, vertical = pad * (2f / 3f)), style = MaterialTheme.typography.bodyLarge)
                 }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Копіювати") }, {
@@ -414,7 +415,9 @@ fun AssistantMessage(
                 ) {
                     Markdown(
                         shown,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(
+                            horizontal = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding,
+                            vertical = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding * (2f / 3f)),
                         citations = meta.citations,
                         streaming = status == GenerationState.Streaming,
                         onCitation = { source = it },

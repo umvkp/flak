@@ -346,8 +346,24 @@ object Notifications {
         updateSummary(context)
     }
 
-    /** Character avatar is currently an emoji; render it into a bounded icon for SystemUI. */
+    /** Character photo or emoji, rendered into a bounded icon for SystemUI. */
     private fun avatarIcon(emoji: String): IconCompat {
+        dev.flak.ai.domain.character.CharacterAvatarStore.path(emoji)?.let { path ->
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth in 1..8192 && bounds.outHeight in 1..8192) {
+                val sample = (minOf(bounds.outWidth, bounds.outHeight) / 96).coerceAtLeast(1)
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                android.graphics.BitmapFactory.decodeFile(path, options)?.let { decoded ->
+                    val side = minOf(decoded.width, decoded.height)
+                    val square = android.graphics.Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
+                    val icon = android.graphics.Bitmap.createScaledBitmap(square, 96, 96, true)
+                    if (square !== decoded) square.recycle()
+                    decoded.recycle()
+                    return IconCompat.createWithBitmap(icon)
+                }
+            }
+        }
         val bitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -357,7 +373,7 @@ object Notifications {
         paint.color = android.graphics.Color.WHITE
         paint.textSize = 56f
         paint.textAlign = android.graphics.Paint.Align.CENTER
-        canvas.drawText(emoji.take(2), 48f, 67f, paint)
+        canvas.drawText(if (emoji.startsWith("avatar:")) "F" else emoji.take(2), 48f, 67f, paint)
         return IconCompat.createWithBitmap(bitmap)
     }
 

@@ -261,8 +261,13 @@ fun DeleteOwnerDialog(title: String, text: String, dismiss: () -> Unit, confirm:
 @Composable
 fun CharacterAvatar(c: Character, size: androidx.compose.ui.unit.Dp, primaryReference: String? = null) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.size(size)) {
-        if (primaryReference != null) AsyncImage(File(primaryReference), c.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else Box(contentAlignment = Alignment.Center) { Text(c.avatar.ifBlank { c.name.take(1).uppercase() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onTertiaryContainer) }
+        val avatarPhoto = CharacterAvatarStore.path(c.avatar)
+        if (avatarPhoto != null) AsyncImage(File(avatarPhoto), c.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else if (primaryReference != null) AsyncImage(File(primaryReference), c.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Box(contentAlignment = Alignment.Center) {
+            Text(if (c.avatar.startsWith("avatar:")) c.name.take(1).uppercase() else c.avatar.ifBlank { c.name.take(1).uppercase() },
+                style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onTertiaryContainer)
+        }
     }
 }
 
@@ -302,19 +307,38 @@ constructor(
     fun save(edited: Character, done: (Character) -> Unit = {}) =
         viewModelScope.launch {
             val old = characters.character(id) ?: return@launch
+            val avatar = try { CharacterAvatarStore.persist(context, edited.avatar) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { notices.post("Не вдалося зберегти аватар: ${e.message ?: e.javaClass.simpleName}"); return@launch }
             val instructionsChanged = old.instructions != edited.instructions || old.instructionSections != edited.instructionSections || old.instructionMode != edited.instructionMode
             val now = System.currentTimeMillis()
             val persisted =
                 edited.copy(
                     name = edited.name.trim().ifBlank { old.name },
+                    avatar = avatar,
                     instructionVersion = if (instructionsChanged) old.instructionVersion + 1 else old.instructionVersion,
                     instructionsUpdated = if (instructionsChanged) now else old.instructionsUpdated,
                     updated = now,
                 )
             characters.save(persisted)
+            if (old.avatar != persisted.avatar) CharacterAvatarStore.path(old.avatar)?.let { previous ->
+                if (File(previous).parentFile == File(context.filesDir, "character-avatars")) File(previous).delete()
+            }
             notices.post(if (instructionsChanged) "Збережено · інструкції v${old.instructionVersion + 1} діють з наступної відповіді" else "Збережено")
             done(persisted)
         }
+
+    fun prepareAvatar(uri: Uri, result: (String) -> Unit) = viewModelScope.launch {
+        runCatching { CharacterAvatarStore.prepare(context, uri) }
+            .onSuccess(result)
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else notices.post(it.message ?: "Не вдалося вибрати аватар") }
+    }
+
+    fun prepareAvatarFromReference(ref: CharacterReference, result: (String) -> Unit) = viewModelScope.launch {
+        runCatching { CharacterAvatarStore.prepareReference(context, File(ref.path)) }
+            .onSuccess(result)
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else notices.post(it.message ?: "Референс недоступний") }
+    }
 
     fun addMemory(content: String, type: String, certainty: String) =
         viewModelScope.launch { memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = type, certainty = certainty, content = content.trim(), importance = 4)) }
@@ -529,6 +553,33 @@ private fun Chips(options: List<Pair<String, String>>, selected: String, onSelec
 @Composable
 private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders: () -> Unit, focusActions: Boolean = false, update: (Character) -> Unit) {
     val projects by vm.projects.collectAsStateWithLifecycle()
+    val references by vm.references.collectAsStateWithLifecycle()
+    var choosingReference by remember { mutableStateOf(false) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { vm.prepareAvatar(it) { avatar -> update(c.copy(avatar = avatar)) } }
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.prepareAvatar(it) { avatar -> update(c.copy(avatar = avatar)) } }
+    }
+    if (choosingReference) AlertDialog(
+        onDismissRequest = { choosingReference = false },
+        title = { Text("Аватар з референсу") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                references.filterNot { it.isDocument }.forEach { ref ->
+                    ListItem(
+                        headlineContent = { Text(ref.name.ifBlank { "Фото" }) },
+                        leadingContent = { AsyncImage(File(ref.path), null, Modifier.size(40.dp).clip(CircleShape), contentScale = ContentScale.Crop) },
+                        modifier = Modifier.clickable {
+                            choosingReference = false
+                            vm.prepareAvatarFromReference(ref) { avatar -> update(c.copy(avatar = avatar)) }
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton({ choosingReference = false }) { Text("Закрити") } },
+    )
     val p = CharacterProfile.parse(c.profile)
     fun profile(next: CharacterProfile) = update(c.copy(profile = next.toJson().toString()))
     var picking by remember { mutableStateOf<ModelSlot?>(null) }
@@ -537,10 +588,21 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
     LazyColumn(state = list, contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(96.dp), label = { Text("Емодзі", maxLines = 1) }, singleLine = true)
+                CharacterAvatar(c, 48.dp)
                 Spacer(Modifier.width(12.dp))
                 OutlinedTextField(c.name, { update(c.copy(name = it)) }, Modifier.weight(1f), label = { Text("Ім’я") }, singleLine = true)
             }
+        }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Фото") }
+                OutlinedButton({ filePicker.launch(arrayOf("image/*")) }) { Text("Файл") }
+                OutlinedButton({ choosingReference = true }, enabled = references.any { !it.isDocument }) { Text("З референсу") }
+                if (c.avatar.isNotBlank()) TextButton({ update(c.copy(avatar = "")) }) { Text("Прибрати") }
+            }
+        }
+        if (CharacterAvatarStore.path(c.avatar) == null) item {
+            OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(120.dp), label = { Text("Емодзі", maxLines = 1) }, singleLine = true)
         }
         item { Field("Короткий опис (для списку)", c.description) { update(c.copy(description = it)) } }
         item { SectionLabel("Особистість") }

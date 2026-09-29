@@ -57,6 +57,8 @@ import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalDarkTheme
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.themedIcon
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -396,7 +398,12 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
                             color = if (state.ownerType == ConversationType.CHARACTER) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier.size(28.dp).semantics { contentDescription = if (state.ownerType == ConversationType.CHARACTER) "Персонаж" else "Агент" },
                         ) {
-                            Box(contentAlignment = Alignment.Center) { Text(state.ownerAvatar.ifBlank { state.agentName?.take(1)?.uppercase() ?: "?" }, style = MaterialTheme.typography.labelLarge) }
+                            val avatarPath = dev.flak.ai.domain.character.CharacterAvatarStore.path(state.ownerAvatar)
+                            if (avatarPath != null) AsyncImage(File(avatarPath), state.agentName ?: "Персонаж", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            else Box(contentAlignment = Alignment.Center) {
+                                Text(if (state.ownerAvatar.startsWith("avatar:")) state.agentName?.take(1)?.uppercase() ?: "?"
+                                    else state.ownerAvatar.ifBlank { state.agentName?.take(1)?.uppercase() ?: "?" }, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                     }

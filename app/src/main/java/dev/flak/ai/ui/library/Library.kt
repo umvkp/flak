@@ -353,8 +353,9 @@ private fun emptyHint(filter: LibraryFilter) =
 
 @Composable
 private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onDetails: () -> Unit) {
+    val media = dev.flak.ai.ui.theme.LocalThemeVisualColors.current
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.media)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         if (entry.kind == LibraryKind.PHOTO) AsyncImage(File(entry.path), entry.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else
@@ -365,19 +366,19 @@ private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boole
             Icon(
                 if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                 "Вибрано",
-                tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(2.dp),
+                tint = if (selected) MaterialTheme.colorScheme.primary else media.mediaText,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(media.mediaChrome).padding(2.dp),
             )
         else
             Icon(
                 Icons.Outlined.Info,
                 "Деталі",
-                tint = Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(4.dp).clickable(onClick = onDetails),
+                tint = media.mediaText,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(media.mediaChrome).padding(4.dp).clickable(onClick = onDetails),
             )
         if (entry.source == LibrarySource.GENERATED)
-            Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)) {
-                Icon(Icons.Outlined.PermMedia, "Згенеровано FlaK", tint = Color.White, modifier = Modifier.padding(4.dp))
+            Surface(shape = CircleShape, color = media.mediaChrome, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)) {
+                Icon(Icons.Outlined.PermMedia, "Згенеровано FlaK", tint = media.mediaText, modifier = Modifier.padding(4.dp))
             }
     }
 }

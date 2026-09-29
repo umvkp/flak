@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.LocalThemeShapes
+import dev.flak.ai.ui.theme.LocalThemeVisualColors
 import kotlin.math.max
 import kotlin.math.min
 
@@ -40,9 +42,6 @@ fun rememberImagePanelSide(available: Dp): Dp {
     return min(min(available.value, 360f), height.value * 0.42f).dp
 }
 
-private val Deep = Color(0xFF081713)
-private val DeepTeal = Color(0xFF10302A)
-private val Mint = Color(0xFF76C8B2)
 private val forms = arrayOf(
     floatArrayOf(0.17f, 0.23f, 0.19f, 0.12f, 0.09f, 0.14f, 0.3f),
     floatArrayOf(0.77f, 0.18f, 0.15f, 0.08f, 0.13f, 0.19f, 1.7f),
@@ -60,6 +59,8 @@ fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modi
 @Composable
 fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settling: Boolean = false) {
     val reduced = LocalMotion.current.reduced
+    val visuals = LocalThemeVisualColors.current
+    val panelRadius = LocalThemeShapes.current.card
     val time = remember { mutableFloatStateOf(0f) }
     val quiet = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(settling, reduced) {
@@ -84,20 +85,22 @@ fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settli
         }
     Canvas(
         modifier
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(panelRadius))
             .testTag("generation-canvas")
             .semantics { contentDescription = "Генерація зображення: ${phase.label}" }
     ) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.linearGradient(listOf(DeepTeal, Deep), start = Offset(0f, 0f), end = Offset(w, h)))
+        val backdrop = visuals.generationBackground
+        val accent = visuals.generationAccent
+        drawRect(Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(backdrop, accent, 0.16f), backdrop), start = Offset(0f, 0f), end = Offset(w, h)))
         val t = if (reduced) 0f else time.floatValue
         val drift = 1f - quiet.value * 0.35f
         forms.forEachIndexed { i, f ->
             val x = w * (f[0] + drift * f[3] * kotlin.math.sin(t * f[5] + f[6]))
             val y = h * (f[1] + drift * f[4] * kotlin.math.sin(t * (f[5] * 0.81f) + f[6] * 1.6f))
             val radius = kotlin.math.min(w, h) * f[2]
-            val color = if (i % 2 == 0) Mint else Color(0xFF4AA68F)
+            val color = if (i % 2 == 0) accent else androidx.compose.ui.graphics.lerp(accent, backdrop, 0.22f)
             drawCircle(
                 Brush.radialGradient(listOf(color.copy(alpha = 0.20f * richness), color.copy(alpha = 0.08f * richness), Color.Transparent), center = Offset(x, y), radius = radius),
                 radius = radius,
@@ -112,14 +115,14 @@ fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settli
             val speed = 0.11f + (i % 7) * 0.017f
             val x = w * (seedX + 0.026f * kotlin.math.sin(t * speed + i * 1.7f)).coerceIn(0.03f, 0.97f)
             val y = h * (seedY + 0.023f * kotlin.math.sin(t * speed * 0.8f + i * 2.3f)).coerceIn(0.03f, 0.97f)
-            drawCircle(Mint.copy(alpha = richness * (0.10f + (i % 4) * 0.025f)), radius = (0.5f + (i % 3) * 0.25f).dp.toPx(), center = Offset(x, y))
+            drawCircle(accent.copy(alpha = richness * (0.10f + (i % 4) * 0.025f)), radius = (0.5f + (i % 3) * 0.25f).dp.toPx(), center = Offset(x, y))
         }
         val stroke = 1.dp.toPx()
         drawRoundRect(
-            Mint.copy(alpha = 0.16f),
+            accent.copy(alpha = 0.16f),
             topLeft = Offset(stroke / 2f, stroke / 2f),
             size = androidx.compose.ui.geometry.Size(w - stroke, h - stroke),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx()),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(panelRadius.toPx()),
             style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
         )
     }

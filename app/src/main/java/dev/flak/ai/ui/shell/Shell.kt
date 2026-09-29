@@ -64,6 +64,8 @@ import dev.flak.ai.ui.settings.SettingsSectionRoute
 import dev.flak.ai.ui.settings.UsageRoute
 import dev.flak.ai.ui.theme.FlakTheme
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.LocalThemeShapes
+import dev.flak.ai.ui.theme.LocalThemeVisualColors
 import dev.flak.ai.ui.theme.themedIcon
 import dev.flak.ai.domain.theme.ThemeSpec
 import javax.inject.Inject
@@ -556,12 +558,14 @@ private fun Shell(shell: ShellViewModel) {
                 exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(160)) + slideOutVertically(tween(160)) { it / 3 },
             ) {
                 transient?.let { notice ->
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF303134), tonalElevation = 3.dp) {
+                    val visuals = LocalThemeVisualColors.current
+                    Surface(shape = RoundedCornerShape(LocalThemeShapes.current.notice), color = visuals.noticeBackground,
+                        tonalElevation = dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation) {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (notice.icon == Notices.Icon.IMAGE) Icon(Icons.Outlined.Image, contentDescription = null,
-                                tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text(notice.text, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                                tint = visuals.noticeText, modifier = Modifier.size(18.dp))
+                            Text(notice.text, color = visuals.noticeText, style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
