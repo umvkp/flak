@@ -16,6 +16,8 @@ import dev.flak.ai.domain.capabilityMatrix
 import dev.flak.ai.domain.character.CharacterImagePromptCompiler
 import dev.flak.ai.domain.character.ReferenceSelection
 import dev.flak.ai.ui.chat.PromptInspection
+import dev.flak.ai.ui.models.capabilityIcons
+import dev.flak.ai.ui.models.declaresAdultContent
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -191,6 +193,21 @@ class ProductFeaturesTest {
     }
 
     // ---- Capabilities ----
+
+    @Test
+    fun videoAndAdultIndicatorsRequireExplicitCatalogDeclarations() {
+        val declared = ModelInfo.parse(JSONObject().put("id", "vendor/camera")
+            .put("architecture", JSONObject().put("input_modalities", JSONArray(listOf("text")))
+                .put("output_modalities", JSONArray(listOf("video"))))
+            .put("tags", JSONArray(listOf("18+"))))
+        assertTrue(capabilityIcons(declared).any { it.second == "Генерація відео" })
+        assertTrue(declared.declaresAdultContent())
+
+        val unknown = ModelInfo.parse(JSONObject().put("id", "vendor/uncensored-video")
+            .put("description", "adult video creator"))
+        assertFalse(capabilityIcons(unknown).any { it.second == "Генерація відео" })
+        assertFalse(unknown.declaresAdultContent())
+    }
 
     @Test
     fun capabilitiesAreSupportedUnsupportedOrUnknownAndAudioVoiceVideoStaySeparate() {

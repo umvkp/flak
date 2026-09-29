@@ -330,6 +330,7 @@ fun ModelPickerSheet(
 internal fun capabilityIcons(info: ModelInfo): List<Pair<androidx.compose.ui.graphics.vector.ImageVector, String>> =
     buildList {
         val c = info.capabilities
+        if (info.modalitySource == "provider" && "video" in info.outputModalities) add(Icons.Outlined.Videocam to "Генерація відео")
         if (c.supportsImageGeneration) add(Icons.Outlined.Image to "Генерація зображень")
         if (c.supportsVision) add(Icons.Outlined.Visibility to "Розуміє зображення (vision)")
         if (c.supportsTools) add(Icons.Outlined.Build to "Інструменти")
@@ -425,6 +426,7 @@ private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean,
                         StatusDot(status)
                         if (e.entity.favorite) Icon(Icons.Default.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         caps.take(3).forEach { (icon, _) -> Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) }
+                        if (info.declaresAdultContent()) Text("18+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -458,6 +460,12 @@ fun capabilityBadges(info: ModelInfo): List<String> =
         if (info.capabilities.structuredOutput) add("JSON")
         if (info.userConfigured) add("Вручну")
     }
+
+/** An age hint is shown only when the provider explicitly declares the model category. */
+internal fun ModelInfo.declaresAdultContent(): Boolean {
+    val labels = raw.optJSONArray("tags")?.let { tags -> (0 until tags.length()).map { tags.optString(it).lowercase() } }.orEmpty()
+    return raw.optBoolean("adult", false) || raw.optBoolean("nsfw", false) || labels.any { it in setOf("adult", "18+", "nsfw") }
+}
 
 fun priceLine(info: ModelInfo): String? {
     val p = info.pricing
