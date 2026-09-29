@@ -304,7 +304,7 @@ fun ChatScreen(
                         follow.value = true
                         scope.launch { list.scrollToItem(0, 0) }
                     },
-                    modifier = Modifier.shadow(6.dp, CircleShape, clip = false),
+                    modifier = Modifier.shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false),
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
@@ -433,7 +433,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
             if (!compact) IconButton(callbacks.newChat) { Icon(Icons.Outlined.EditNote, "Новий чат") }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з чатом") }
-                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
                     if (compact) MenuRow(Icons.Outlined.EditNote, "Новий чат") { menu = false; callbacks.newChat() }
                     state.model?.let { MenuRow(Icons.Outlined.Info, "Деталі моделі") { menu = false; modelDetails = true } }
                     MenuRow(Icons.Outlined.Tune, "Налаштування чату") { menu = false; callbacks.openSettings() }
@@ -489,7 +489,7 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
         )
         Spacer(Modifier.height(28.dp))
         if (!state.hasProviders)
-            OutlinedCard(onClick = { callbacks.navigate("settings/providers") }, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedCard(onClick = { callbacks.navigate("settings/providers") }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(16.dp))
@@ -500,7 +500,7 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
                 }
             }
         else if (state.model == null)
-            OutlinedCard(onClick = { callbacks.pickModel("text") }, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedCard(onClick = { callbacks.pickModel("text") }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.SmartToy, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(16.dp))
@@ -521,7 +521,7 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
 
 @Composable
 private fun Suggestion(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))

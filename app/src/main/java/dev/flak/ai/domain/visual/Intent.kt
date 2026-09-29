@@ -151,7 +151,9 @@ object MultimodalIntentRouter {
      */
     private const val NEG_WORD = "(${B}не${B}|${B}ні${B}|${B}без${B}|${B}not${B}|don.t|${B}no${B})"
     private const val PHOTO_WORD = "(фот\\w*|селфі\\w*|селфи\\w*|знімо?к\\w*|photo\\w*|pics?${B}|selfie\\w*)"
-    private val negation = Regex("$F($NEG_WORD\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(\\S+\\W+){0,3}?$NEG_WORD)")
+    // A trailing "без" often describes an edit ("знімок без віньєтки"), not cancellation.
+    // Only a complete negative photo action may match after the photo noun.
+    private val negation = Regex("$F($NEG_WORD\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(не\\W*(треба|потрібно|роби|генеруй)|непотрібн\\w*|no\\W*(photo|picture)|not\\W*(needed|wanted)))")
     private val abandon = Regex("$F(${B}(забудь|скасуй|відміни|облиш|не потрібно|не треба|forget|cancel|drop|never mind)${B}\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(\\S+\\W+){0,3}?${B}(скасуй|відміни|cancel|drop)${B})")
 
     /** An explicit negative instruction about a photo/image ("не роби фото", "без фото", "no photo"). */

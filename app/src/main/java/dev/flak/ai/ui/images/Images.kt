@@ -290,7 +290,7 @@ fun ImagesRoute(
                                 Modifier.fillMaxWidth()
                                     .aspectRatio(if (image.width > 0 && image.height > 0) image.width.toFloat() / image.height else 1f)
                                     .sharedElement(rememberSharedContentState("image-${image.id}"), animatedScope)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
                                     .clickable(onClickLabel = "Відкрити") { open(image.id) },
                                 contentScale = ContentScale.Crop,
                             )
@@ -326,7 +326,7 @@ private fun aspect(parameters: String): Float =
 @Composable
 private fun GeneratingTile(ratio: Float) {
     Box(
-        Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(18.dp)),
+        Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row)),
         contentAlignment = Alignment.Center,
     ) {
         dev.flak.ai.ui.chat.GenerationFlow(dev.flak.ai.ui.chat.GenerationPhase.GENERATING, Modifier.fillMaxSize())
@@ -358,7 +358,7 @@ private fun ImageComposer(
     }
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding().padding(bottom = 8.dp),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.sheet),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(vertical = 8.dp)) {
@@ -366,7 +366,7 @@ private fun ImageComposer(
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(draft.references, key = { it.second }) { r ->
                         Box {
-                            AsyncImage(File(r.second.substringAfter('|')), r.first, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                            AsyncImage(File(r.second.substringAfter('|')), r.first, Modifier.size(56.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)), contentScale = ContentScale.Crop)
                             Surface(onClick = { onRemoveReference(r) }, shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface, modifier = Modifier.align(Alignment.TopEnd).size(20.dp)) {
                                 Icon(Icons.Default.Close, "Прибрати референс", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
                             }

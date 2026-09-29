@@ -119,7 +119,7 @@ fun PromptDisclosure(expanded: Boolean, onToggle: () -> Unit) {
     val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "prompt-chevron")
     Row(
         Modifier.height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip))
             .clickable(onClick = onToggle)
             .padding(horizontal = 8.dp)
             .alpha(0.6f)

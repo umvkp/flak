@@ -163,7 +163,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                 }
             items(list, key = { it.id }) { c ->
                 var menu by remember { mutableStateOf(false) }
-                Surface(onClick = { open(c.id) }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
+                Surface(onClick = { open(c.id) }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         CharacterAvatar(c, 48.dp)
                         Spacer(Modifier.width(14.dp))
@@ -220,7 +220,7 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
                     headlineContent = { Text(t.title) },
                     supportingContent = { Text(t.description) },
                     leadingContent = { RadioButton(template == t, null) },
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).selectable(template == t, role = Role.RadioButton) { template = t },
+                    modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).selectable(template == t, role = Role.RadioButton) { template = t },
                 )
             }
             if (projects.isNotEmpty())
@@ -245,7 +245,7 @@ fun DeleteOwnerDialog(title: String, text: String, dismiss: () -> Unit, confirm:
                 Text(text)
                 Spacer(Modifier.height(12.dp))
                 listOf(false to "Залишити чати як звичайні", true to "Видалити й усі чати").forEach { (value, label) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(deleteChats == value, role = Role.RadioButton) { deleteChats = value }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).selectable(deleteChats == value, role = Role.RadioButton) { deleteChats = value }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(deleteChats == value, null)
                         Spacer(Modifier.width(8.dp))
                         Text(label)
@@ -703,7 +703,7 @@ private fun InstructionsTab(c: Character, vm: CharacterDetailViewModel, update: 
         }
         if (conflicts.isNotEmpty())
             item {
-                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp)) {
+                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Можливі суперечності", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
                         conflicts.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer) }
@@ -802,7 +802,7 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
         if (shown.isEmpty()) item { Text(if (memories.isEmpty()) "Пам’ять порожня" else "Нічого не знайдено", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(shown, key = { it.id }) { m ->
             val disabled = m.status != "ACTIVE"
-            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
+            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
                 Column(Modifier.padding(start = 14.dp, top = 10.dp, end = 4.dp, bottom = 4.dp)) {
                     Text(m.content, style = MaterialTheme.typography.bodyMedium, color = if (disabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -880,13 +880,13 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
             var preview by remember(r.path) { mutableStateOf("") }
             if (r.isDocument) LaunchedEffect(r.path) { preview = vm.preview(r) }
             val index = photos.indexOfFirst { it.id == r.id }
-            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("character-reference")) {
+            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("character-reference")) {
                 Row(Modifier.padding(10.dp).alpha(if (r.enabled) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
                     if (r.isDocument)
-                        Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
                             Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
-                    else AsyncImage(File(r.path), "Референс: " + r.tagList.joinToString { it.label }, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)))
+                    else AsyncImage(File(r.path), "Референс: " + r.tagList.joinToString { it.label }, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(r.name.ifBlank { File(r.path).name }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -985,7 +985,7 @@ private fun ReferenceEditor(r: CharacterReference, dismiss: () -> Unit, save: (L
             Text("Що показує фото", style = MaterialTheme.typography.labelLarge)
             TagChips(tags) { tags = it }
             OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Нотатки (необов’язково)") }, minLines = 2)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { inDefault = !inDefault }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable { inDefault = !inDefault }, verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(inDefault, { inDefault = it })
                 Text("У наборі за замовчуванням (для чатів без власного вибору)", style = MaterialTheme.typography.bodyMedium)
             }
@@ -1044,7 +1044,7 @@ private fun PhotoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             var path by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(ph.imageId) { vm.imagePath(ph) { path = it } }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                path?.let { AsyncImage(File(it), ph.scene, contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp))) }
+                path?.let { AsyncImage(File(it), ph.scene, contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail))) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("${ph.photoType} · ${if (ph.initiatedBy == "character") "з ініціативи персонажа" else "на прохання"}", style = MaterialTheme.typography.labelLarge)
@@ -1159,7 +1159,7 @@ private fun moodUa(mood: String) =
 @Composable
 private fun SelectionContainerText(text: String) {
     androidx.compose.foundation.text.selection.SelectionContainer {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(12.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)) {
             Text(text, Modifier.padding(12.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -1167,7 +1167,7 @@ private fun SelectionContainerText(text: String) {
 
 @Composable
 private fun InfoCard(title: String, body: String) {
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(4.dp))
@@ -1187,7 +1187,7 @@ private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> U
                 headlineContent = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(c.updated))) },
                 leadingContent = { Icon(if (c.pinned) Icons.Filled.PushPin else Icons.Outlined.ChatBubbleOutline, null) },
-                modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { openChat(c) },
+                modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable { openChat(c) },
             )
         }
     }
@@ -1195,5 +1195,5 @@ private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> U
 
 @Composable
 private fun PickRow(label: String, value: String, onClick: () -> Unit) {
-    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Default.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick))
+    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Default.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick))
 }

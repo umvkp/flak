@@ -85,6 +85,7 @@ class VisualRouterTest {
         assertFalse(MultimodalIntentRouter.cancelsImageAction("передумав"))
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("передумав", character))
         assertFalse(MultimodalIntentRouter.cancelsImageAction("скасуй поїздку", hasPendingAction = true))
+        assertFalse(MultimodalIntentRouter.cancelsImageAction("Зроби нову версію цього знімка без віньєтки"))
     }
 
     @Test

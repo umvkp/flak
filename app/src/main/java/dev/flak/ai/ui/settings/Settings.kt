@@ -316,7 +316,7 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
         if (uri != null) vm.importTheme(uri) { result -> if (result is ThemeImportResult.Duplicate) duplicate = uri to result }
     }
     Text("Теми", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("theme-list")) {
+    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("theme-list")) {
         Column(Modifier.padding(vertical = 4.dp)) {
             ThemeListRow("Default", "Типова FlaK", "Вбудована", Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
             ThemeListRow("Mint", "FlaK Mint", "Вбудована · темна", Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
@@ -603,7 +603,7 @@ private fun ProvidersList(vm: SettingsViewModel, edit: (ProviderEntity) -> Unit)
         if (providers.isEmpty()) EmptyState("Немає провайдерів", "Додайте OpenRouter чи інший API. Рекомендуємо OpenRouter: один ключ — сотні моделей і генерація зображень.")
         providers.forEach { p ->
             val result = results[p.id]
-            Surface(onClick = { edit(p) }, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            Surface(onClick = { edit(p) }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -824,7 +824,7 @@ private fun CleanupSection(vm: SettingsViewModel) {
     var pending by remember { mutableStateOf<CleanupItem?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Hint("Кожна дія окрема й незворотна. Перед очищенням можна зробити резервну копію в розділі «Сховище».")
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 cleanupItems.forEach { item ->
                     ListItem(
@@ -933,7 +933,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
             Text("Network Inspector", style = MaterialTheme.typography.titleMedium)
             Hint("Останні ${inspections.size} запитів у пам’яті процесу. Секрети завжди замасковано.")
             inspections.forEach { i ->
-                Surface(onClick = { open = i }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Surface(onClick = { open = i }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Row {
                             Badge(if (i.status == 0) "ERR" else i.status.toString(), if (i.status in 200..299) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer)

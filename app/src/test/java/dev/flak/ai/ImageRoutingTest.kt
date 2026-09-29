@@ -585,7 +585,7 @@ class ImageRoutingTest {
     }
 
     @Test
-    fun enhancedAdultContinuationKeepsIntentAndReferencesAcrossOneCorrectiveAttempt() = runBlocking {
+    fun enhancedAdultContinuationDoesNotMakeHiddenPaidRetryAfterProviderRejection() = runBlocking {
         val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "ENHANCED").toJson()).also { dao.save(it) }
         val first = send(c, "Скинь селфі")
         assertEquals(1, JSONArray(first.images).length())
@@ -596,22 +596,17 @@ class ImageRoutingTest {
             if (calls == 1) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request: sexual or adult content policy.","metadata":{"provider_name":"xAI"}}}""") else null
         }
         val answer = send(c, "Тепер її в білизні")
-        assertEquals("one first call and at most one corrective call", 2, imageBodies().size)
-        assertEquals("Completed", answer.status)
-        assertEquals(1, JSONArray(answer.images).length())
-        val firstPayload = imageBodies()[0]
-        val secondPayload = imageBodies()[1]
+        assertEquals("manual request makes only one paid call", 1, imageBodies().size)
+        assertEquals("Failed", answer.status)
+        val firstPayload = imageBodies().single()
         val original = firstPayload.getString("prompt")
-        val corrected = secondPayload.getString("prompt")
         assertTrue(original, original.contains("lingerie", ignoreCase = true))
         assertFalse(original.contains("porn content", ignoreCase = true) || original.contains("sexual content", ignoreCase = true))
-        assertTrue(corrected.startsWith(original))
-        assertTrue(corrected.contains("lingerie", ignoreCase = true))
-        assertEquals("canonical identity and other references survive", references(firstPayload), references(secondPayload))
-        assertEquals(firstPayload.optString("aspect_ratio"), secondPayload.optString("aspect_ratio"))
-        val visualMeta = JSONObject(answer.meta).getJSONObject("visual")
-        assertTrue(visualMeta.getJSONObject("adaptation").getBoolean("afterBlock"))
-        assertEquals(2, visualMeta.getJSONObject("trace").getInt("providerAttempts"))
+        assertTrue(references(firstPayload).isNotEmpty())
+        val f = failure(answer)
+        assertEquals("CONTENT_POLICY", f.getString("imageKind"))
+        assertFalse(f.getBoolean("adaptationTried"))
+        assertEquals(1, f.getInt("providerAttempts"))
     }
 
     @Test
@@ -629,22 +624,21 @@ class ImageRoutingTest {
     }
 
     @Test
-    fun enhancedSecondRefusalIsFailedAndKeepsOriginalForModelSwitch() = runBlocking {
+    fun enhancedRefusalIsFailedAndKeepsOriginalForModelSwitch() = runBlocking {
         val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "ENHANCED").toJson()).also { dao.save(it) }
         send(c, "Скинь селфі")
         bodies.clear()
         imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request: sexual or adult content policy.","metadata":{"provider_name":"xAI"}}}""") }
         val answer = send(c, "Тепер її в білизні")
-        assertEquals(2, imageBodies().size)
+        assertEquals(1, imageBodies().size)
         assertEquals("Failed", answer.status)
         val f = failure(answer)
         assertEquals("CONTENT_POLICY", f.getString("imageKind"))
-        assertTrue(f.getBoolean("adaptationTried"))
-        assertEquals(2, f.getInt("providerAttempts"))
+        assertFalse(f.getBoolean("adaptationTried"))
+        assertEquals(1, f.getInt("providerAttempts"))
         assertTrue(f.getString("originalIntent").contains("білизні"))
         assertTrue(f.getString("compiledPrompt").contains("lingerie", ignoreCase = true))
-        assertTrue(f.getString("adaptationChanged").contains("adult apparel clarified"))
-        assertEquals("xAI", FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE, adaptationTried = true).downstream)
+        assertEquals("xAI", FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE, adaptationTried = false).downstream)
     }
 
     @Test

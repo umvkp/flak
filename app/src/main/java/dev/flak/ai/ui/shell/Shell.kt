@@ -65,6 +65,7 @@ import dev.flak.ai.ui.settings.UsageRoute
 import dev.flak.ai.ui.theme.FlakTheme
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.LocalThemeShapes
+import dev.flak.ai.ui.theme.LocalThemeMetrics
 import dev.flak.ai.ui.theme.LocalThemeVisualColors
 import dev.flak.ai.ui.theme.themedIcon
 import dev.flak.ai.domain.theme.ThemeSpec
@@ -620,7 +621,7 @@ private fun DrawerSheet(content: @Composable ColumnScope.() -> Unit) {
     if (layout.persistentNavigation) {
         val width = layout.fold?.takeIf { it.vertical && it.left > 240.dp }?.left?.coerceAtMost(ContentWidth.NavigationPane) ?: ContentWidth.NavigationPane
         PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
-    } else ModalDrawerSheet(Modifier.widthIn(max = 336.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), content = content)
+    } else ModalDrawerSheet(Modifier.widthIn(max = 336.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, drawerShape = RoundedCornerShape(topEnd = LocalThemeShapes.current.sheet, bottomEnd = LocalThemeShapes.current.sheet), content = content)
 }
 
 @Composable
@@ -645,11 +646,11 @@ private fun DrawerContent(
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             item {
                 Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FlakMark(size = 26.dp)
+                    FlakMark(size = 32.dp)
                     Spacer(Modifier.width(10.dp))
                     Text("FlaK", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(themedIcon("search", Icons.Outlined.Search), "Пошук", Modifier.size(22.dp)) }
+                        Box(Modifier.size(LocalThemeMetrics.current.rowHeight), contentAlignment = Alignment.Center) { Icon(themedIcon("search", Icons.Outlined.Search), "Пошук", Modifier.size(LocalThemeMetrics.current.iconSize)) }
                     }
                 }
             }
@@ -698,10 +699,10 @@ private fun DrawerContent(
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip),
                         color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
                         modifier =
-                            Modifier.fillMaxWidth().height(40.dp).testTag("drawer-chat").combinedClickable(
+                            Modifier.fillMaxWidth().height(LocalThemeMetrics.current.rowHeight).testTag("drawer-chat").combinedClickable(
                                 onClick = { onOpenChat(c) },
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -717,16 +718,16 @@ private fun DrawerContent(
                                 ConversationType.PROJECT -> Icons.Outlined.Folder
                                 else -> Icons.Outlined.ChatBubbleOutline
                             }
-                            Icon(chatIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(chatIcon, null, Modifier.size(LocalThemeMetrics.current.iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(10.dp))
                             if (c.pinned) {
                                 Icon(Icons.Outlined.PushPin, "Закріплено", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.width(6.dp))
                             }
-                            Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
-                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
                         DropdownMenuItem({ Text("Перейменувати") }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
                         DropdownMenuItem({ Text(if (c.pinned) "Відкріпити" else "Закріпити") }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
                         DropdownMenuItem({ Text("Дублювати") }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
@@ -738,7 +739,7 @@ private fun DrawerContent(
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = onNewChat, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).height(44.dp)) {
+            Surface(onClick = onNewChat, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).height(44.dp)) {
                 Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Icon(Icons.Outlined.EditNote, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(7.dp))
@@ -791,11 +792,11 @@ private fun DrawerLabel(text: String) {
 
 @Composable
 private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.height(42.dp), shape = RoundedCornerShape(12.dp), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
+    Surface(onClick = onClick, modifier = modifier.height(LocalThemeMetrics.current.rowHeight), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, null, Modifier.size(LocalThemeMetrics.current.iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

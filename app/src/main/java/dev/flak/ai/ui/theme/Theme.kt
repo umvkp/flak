@@ -102,38 +102,6 @@ private val DarkColors =
  * to pixel-sample an attached image), not values reinterpreted from a text description — see
  * `docs/TASKS.md` for the exact caveat to give the user before treating this as pixel-final.
  */
-private val MintDarkColors =
-    darkColorScheme(
-        primary = Color(0xFF4FB393),
-        onPrimary = Color(0xFF06211A),
-        primaryContainer = Color(0xFF17352C),
-        onPrimaryContainer = Color(0xFFB6E7D4),
-        secondary = Color(0xFFA8B0AB),
-        onSecondary = Color(0xFF23261F),
-        secondaryContainer = Color(0xFF2B2F2C),
-        onSecondaryContainer = Color(0xFFD8DED9),
-        tertiary = Color(0xFF7FA69B),
-        onTertiary = Color(0xFF0C2420),
-        tertiaryContainer = Color(0xFF213C36),
-        onTertiaryContainer = Color(0xFFC0E4DA),
-        background = Color(0xFF0A0C0B),
-        onBackground = Color(0xFFECEAE5),
-        surface = Color(0xFF0A0C0B),
-        onSurface = Color(0xFFECEAE5),
-        surfaceVariant = Color(0xFF262924),
-        onSurfaceVariant = Color(0xFF9B9C97),
-        surfaceContainerLowest = Color(0xFF060706),
-        surfaceContainerLow = Color(0xFF121413),
-        surfaceContainer = Color(0xFF171918),
-        surfaceContainerHigh = Color(0xFF1D201F),
-        surfaceContainerHighest = Color(0xFF262928),
-        outline = Color(0xFF55564F),
-        outlineVariant = Color(0xFF2B2D2B),
-        error = Color(0xFFFFB4AB),
-        errorContainer = Color(0xFF93000A),
-        onErrorContainer = Color(0xFFFFDAD6),
-    )
-
 /**
  * The defining Mint trait: the outgoing-message bubble, dark green rather than neutral graphite.
  * `#032B23` — the user's own re-sampled hex from the reference screenshot (the first pass's
@@ -142,7 +110,16 @@ private val MintDarkColors =
 private val BuiltinMint = ThemeSpec(
     id = "flak.mint", name = "FlaK Mint", author = "FlaK", version = "1", description = "",
     themeMode = "dark", capabilities = setOf("colors"),
-    colors = mapOf("userMessage" to "#032B23"), typography = emptyMap(), shapes = emptyMap(),
+    colors = mapOf(
+        "primary" to "#4FB393", "onPrimary" to "#06211A", "primaryContainer" to "#17352C", "onPrimaryContainer" to "#B6E7D4",
+        "secondary" to "#A8B0AB", "onSecondary" to "#23261F", "secondaryContainer" to "#2B2F2C", "onSecondaryContainer" to "#D8DED9",
+        "tertiary" to "#7FA69B", "onTertiary" to "#0C2420", "tertiaryContainer" to "#213C36", "onTertiaryContainer" to "#C0E4DA",
+        "background" to "#0A0C0B", "onBackground" to "#ECEAE5", "surface" to "#0A0C0B", "onSurface" to "#ECEAE5",
+        "surfaceVariant" to "#262924", "textSecondary" to "#9B9C97", "surfaceLowest" to "#060706",
+        "surfaceLow" to "#121413", "surfaceContainer" to "#171918", "surfaceElevated" to "#1D201F", "surfaceHighest" to "#262928",
+        "border" to "#55564F", "borderSubtle" to "#2B2D2B", "destructive" to "#FFB4AB", "errorContainer" to "#93000A",
+        "onErrorContainer" to "#FFDAD6", "userMessage" to "#032B23",
+    ), typography = emptyMap(), shapes = emptyMap(),
     metrics = emptyMap(), icons = emptyMap(), preview = emptyMap(),
 )
 
@@ -198,7 +175,7 @@ val LocalMotion = staticCompositionLocalOf { Motion(false) }
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
 @Immutable
-data class ThemeShapes(val card: androidx.compose.ui.unit.Dp = 24.dp, val button: androidx.compose.ui.unit.Dp = 24.dp, val input: androidx.compose.ui.unit.Dp = 28.dp, val sheet: androidx.compose.ui.unit.Dp = 28.dp, val messageBubble: androidx.compose.ui.unit.Dp = 24.dp, val chip: androidx.compose.ui.unit.Dp = 12.dp, val row: androidx.compose.ui.unit.Dp = 18.dp, val media: androidx.compose.ui.unit.Dp = 18.dp, val notice: androidx.compose.ui.unit.Dp = 22.dp)
+data class ThemeShapes(val card: androidx.compose.ui.unit.Dp = 24.dp, val button: androidx.compose.ui.unit.Dp = 24.dp, val input: androidx.compose.ui.unit.Dp = 28.dp, val sheet: androidx.compose.ui.unit.Dp = 28.dp, val messageBubble: androidx.compose.ui.unit.Dp = 24.dp, val chip: androidx.compose.ui.unit.Dp = 12.dp, val row: androidx.compose.ui.unit.Dp = 18.dp, val media: androidx.compose.ui.unit.Dp = 18.dp, val notice: androidx.compose.ui.unit.Dp = 22.dp, val compact: androidx.compose.ui.unit.Dp = 16.dp, val thumbnail: androidx.compose.ui.unit.Dp = 14.dp, val panel: androidx.compose.ui.unit.Dp = 20.dp, val micro: androidx.compose.ui.unit.Dp = 8.dp)
 
 @Immutable
 data class ThemeMetrics(val cardPadding: androidx.compose.ui.unit.Dp = 12.dp, val sectionSpacing: androidx.compose.ui.unit.Dp = 8.dp, val messagePadding: androidx.compose.ui.unit.Dp = 12.dp, val rowHeight: androidx.compose.ui.unit.Dp = 48.dp, val iconSize: androidx.compose.ui.unit.Dp = 22.dp, val elevation: androidx.compose.ui.unit.Dp = 3.dp)
@@ -246,12 +223,10 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
     val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
     val context = LocalContext.current
     val useDynamic = active == null && dynamic && Build.VERSION.SDK_INT >= 31
-    val useMint = active === BuiltinMint && dark
     val baseColors =
         if (useDynamic) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        } else if (useMint) MintDarkColors
-        else if (dark) DarkColors else LightColors
+        } else if (dark) DarkColors else LightColors
     val colors = active?.let { importedColors(baseColors, it) } ?: baseColors
     val bubble = when {
         active?.colors?.containsKey("userMessage") == true -> active.colors.getValue("userMessage").asThemeColor().let { ChatBubbleColors(it, readableOn(it)) }
@@ -266,6 +241,10 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         messageBubble = spec.shapes["messageBubble"]?.dp ?: 24.dp, chip = spec.shapes["chip"]?.dp ?: 12.dp,
         row = spec.shapes["row"]?.dp ?: 18.dp, media = spec.shapes["media"]?.dp ?: 18.dp,
         notice = spec.shapes["notice"]?.dp ?: 22.dp,
+        compact = spec.shapes["compact"]?.dp ?: 16.dp,
+        thumbnail = spec.shapes["thumbnail"]?.dp ?: 14.dp,
+        panel = spec.shapes["panel"]?.dp ?: 20.dp,
+        micro = spec.shapes["micro"]?.dp ?: 8.dp,
     ) } ?: ThemeShapes()
     val shapes = if (active == null) FlakShapes else FlakShapes.copy(
         small = RoundedCornerShape(semanticShapes.chip), medium = RoundedCornerShape(semanticShapes.card),
@@ -315,19 +294,24 @@ private fun importedColors(base: ColorScheme, theme: ThemeSpec): ColorScheme {
     val elevated = get("surfaceElevated", base.surfaceContainerHigh)
     val error = get("destructive", base.error)
     return base.copy(
-        background = background, onBackground = get("textPrimary", base.onBackground),
-        surface = surface, onSurface = get("textPrimary", base.onSurface),
+        background = background, onBackground = get("onBackground", get("textPrimary", base.onBackground)),
+        surface = surface, onSurface = get("onSurface", get("textPrimary", base.onSurface)),
         surfaceVariant = get("surfaceVariant", base.surfaceVariant),
-        surfaceContainerLowest = get("background", base.surfaceContainerLowest),
+        surfaceContainerLowest = get("surfaceLowest", get("background", base.surfaceContainerLowest)),
         surfaceContainerLow = get("surfaceLow", get("assistantMessage", base.surfaceContainerLow)),
-        surfaceContainer = get("surfaceVariant", base.surfaceContainer),
+        surfaceContainer = get("surfaceContainer", get("surfaceVariant", base.surfaceContainer)),
         surfaceContainerHigh = elevated, surfaceContainerHighest = get("surfaceHighest", elevated),
-        primary = primary, onPrimary = readableOn(primary),
-        secondary = secondary, onSecondary = readableOn(secondary),
+        primary = primary, onPrimary = get("onPrimary", readableOn(primary)),
+        primaryContainer = get("primaryContainer", base.primaryContainer), onPrimaryContainer = get("onPrimaryContainer", base.onPrimaryContainer),
+        secondary = secondary, onSecondary = get("onSecondary", readableOn(secondary)),
+        secondaryContainer = get("secondaryContainer", base.secondaryContainer), onSecondaryContainer = get("onSecondaryContainer", base.onSecondaryContainer),
         tertiary = get("tertiary", base.tertiary),
+        onTertiary = get("onTertiary", base.onTertiary), tertiaryContainer = get("tertiaryContainer", base.tertiaryContainer),
+        onTertiaryContainer = get("onTertiaryContainer", base.onTertiaryContainer),
         outline = get("border", base.outline), outlineVariant = get("borderSubtle", base.outlineVariant),
         onSurfaceVariant = get("textSecondary", base.onSurfaceVariant),
-        error = error, onError = readableOn(error),
+        error = error, onError = get("onError", if (error == base.error) base.onError else readableOn(error)), errorContainer = get("errorContainer", base.errorContainer),
+        onErrorContainer = get("onErrorContainer", base.onErrorContainer),
     )
 }
 

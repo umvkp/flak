@@ -29,9 +29,9 @@ object AutonomousPhotoSafety {
 }
 
 /**
- * First sends the user's visual intent with only ordinary clarity edits. Enhanced mode may make
- * one meaning-preserving clarification after an actual provider refusal of a benign adult scene.
- * Both attempts use the same model, parameters and reference bytes; a second refusal is terminal.
+ * Manual requests make exactly one paid provider call. A provider refusal is returned to the
+ * action card for explicit Retry or generator change. Autonomous Character photos alone may make
+ * one corrective attempt, as their separate policy permits.
  */
 suspend fun generateAdapted(
     images: ImageService,
@@ -64,8 +64,8 @@ suspend fun generateAdapted(
         val normalized = refusal.normalized(target.first.name)
         if (FailurePresenter.imageKind(normalized) != ImageFailureKind.CONTENT_POLICY) throw refusal
         trace?.providerRejectionReason = normalized.message.take(500)
-        val corrected = if (autonomousPhoto) AutonomousPhotoSafety.afterRejection(first)
-            else PromptAdapter.afterProviderBlock(first, signals, normalized.message + " " + refusal.raw) ?: throw refusal
+        if (!autonomousPhoto) throw refusal
+        val corrected = AutonomousPhotoSafety.afterRejection(first)
         if (!ephemeral) ImageDebug.line("POST-REJECTION CLARIFICATION", corrected.adapted)
         trace?.let { it.providerAttempts = 2; it.finalPrompt = corrected.adapted; it.adaptationChanged = corrected.reasons.lastOrNull().orEmpty() }
         // A failed second attempt is propagated as a provider refusal; never as completed image.

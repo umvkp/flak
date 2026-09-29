@@ -45,9 +45,12 @@ object ThemePackage {
         "textPrimary", "textSecondary", "textMuted", "destructive", "success", "warning",
         "selected", "disabled", "mediaBackground", "mediaChrome", "mediaText",
         "generationBackground", "generationAccent", "noticeBackground", "noticeText",
+        "onPrimary", "primaryContainer", "onPrimaryContainer", "onSecondary", "secondaryContainer", "onSecondaryContainer",
+        "onTertiary", "tertiaryContainer", "onTertiaryContainer", "onBackground", "onSurface", "surfaceLowest", "surfaceContainer",
+        "onError", "errorContainer", "onErrorContainer",
     )
     val textRoles = setOf("body", "bodySmall", "label", "title", "headline", "code")
-    val shapeRoles = setOf("card", "button", "input", "sheet", "messageBubble", "chip", "row", "media", "notice")
+    val shapeRoles = setOf("card", "button", "input", "sheet", "messageBubble", "chip", "row", "media", "notice", "compact", "thumbnail", "panel", "micro")
     val metricRanges = mapOf(
         "cardPaddingDp" to (8f..20f), "sectionSpacingDp" to (4f..16f),
         "messagePaddingDp" to (6f..18f), "rowHeightDp" to (40f..72f),

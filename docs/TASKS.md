@@ -1,5 +1,12 @@
 # FlaK — Master Task Ledger
 
+## RC-13 device-test — DEVICE RETEST REQUIRED
+
+- Версія `0.9.0-rc.13` / `versionCode 38`: пакування вже внесених UI/theme, message bubble/notification та image-reference/cancellation-routing змін. Нові анімація, Model Picker video/audio output та Character Voice відкладені до enterprise-stability gate.
+- Останній повний JVM/Robolectric прогін: **678/679**, один тест `ModelPickerStabilityTest` не стартував через асинхронний `WorkManager is not initialized properly` із попереднього Robolectric-застосунку; окремий прогін тесту PASS. `lintDebug`: 0 помилок, 59 попереджень, 2 підказки. Це відома нестабільність тестового середовища, не повний зелений suite.
+- **STOP/process survival — DEVICE FAIL:** без підключеного телефону немає нового `PROCESS_EXIT`/fatal evidence; source-тести не закривають це питання. Потрібні два послідовні повні text STOP і image STOP прогони та один довгий image job із фазами й перевіркою STOP.
+- **Image latency, транзакційність turn state, UI/notification/recovery** — відкриті до окремої перевірки; не позначати PASS за збіркою APK.
+
 ## RC-12 device-test — SOURCE VERIFICATION PASS / DEVICE RETEST REQUIRED
 
 - Версія `0.9.0-rc.12` / `versionCode 37`: source-виправлення STOP recovery, компактних notices, позиції над композером і вимірювання image network/media фаз. Повний JVM/Robolectric прогін: **668/668**; `lintDebug`: **0 помилок, 70 попереджень, 2 підказки**. Вихід із застосунку та затримка фото залишаються відкритими до пристроєвих доказів.

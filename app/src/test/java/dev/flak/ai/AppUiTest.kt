@@ -462,13 +462,14 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
         compose.onNodeWithText("Персонажі").performClick()
         compose.onNodeWithText("Міра").performClick()
-        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Міра нова")
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("Міра нова")
         compose.onNodeWithText("Зберегти").performClick()
         waitFor { runBlocking { characterDao.character("dirty-char")?.name == "Міра нова" } }
         compose.onNodeWithContentDescription("Назад").performClick()
         assertTrue("saved character can be left without false dirty warning", compose.onAllNodesWithText("Вийти без збереження?").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Міра нова").performClick()
-        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Ще одна зміна")
+        waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("Ще одна зміна")
         compose.onNodeWithContentDescription("Назад").performClick()
         seen("Вийти без збереження?")
     }
@@ -1621,7 +1622,8 @@ class AppUiTest {
             session.open(c.id)
         }
         launch()
-        compose.onNodeWithTag("chat-list").performScrollToNode(hasText("Якір перегляду"))
+        waitFor { compose.onAllNodesWithTag("chat-list", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("chat-list", useUnmergedTree = true).performScrollToNode(hasText("Якір перегляду"))
         val before = compose.onNodeWithText("Якір перегляду").fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithContentDescription("Вкладене зображення").performClick()
         seen("1 / 1")
@@ -1841,6 +1843,7 @@ class AppUiTest {
             session.open(c.id)
         }
         launch()
+        waitFor { compose.onAllNodesWithTag("prompt-disclosure").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("prompt-disclosure").assertIsDisplayed()
         // Collapsed by default: no prompt text, no extra row.
         assertTrue(compose.onAllNodesWithText("Фінальний промпт").fetchSemanticsNodes().isEmpty())

@@ -104,7 +104,7 @@ private fun chatEffortLabel(v: String?) =
 @Composable
 private fun ModelLink(title: String, entry: dev.flak.ai.data.CatalogEntry?, empty: String, onClick: () -> Unit) {
     val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(identity?.let { "${it.title} · ${it.provider}" } ?: empty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -193,7 +193,7 @@ private fun ReferencePicker(all: List<CharacterReference>, selected: List<String
             counters[primary] = n
             val checked = r.id in effective
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onChange(if (checked) effective - r.id else effective + r.id) }.padding(vertical = 4.dp).testTag("ref-${r.id}"),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable { onChange(if (checked) effective - r.id else effective + r.id) }.padding(vertical = 4.dp).testTag("ref-${r.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked, { onChange(if (it) effective + r.id else effective - r.id) })

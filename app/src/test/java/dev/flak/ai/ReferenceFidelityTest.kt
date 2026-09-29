@@ -258,7 +258,7 @@ class ReferenceFidelityTest {
         val c = Conversation().also { runBlocking { dao.save(it) } }
         send(c, "намалюй мене так само, як на фото", attach = true)
         val prompt = imageBodies().single()
-        assertTrue(prompt.contains("Match the attached reference: light grey sleeveless tank top, short denim shorts; bright home kitchen"))
+        assertTrue(prompt.contains("Match the selected reference: light grey sleeveless tank top, short denim shorts; bright home kitchen"))
         assertTrue(prompt.contains("white mug"))
     }
 }

@@ -72,6 +72,7 @@ class VisualEngineTest {
     @Volatile private var characterReply = "Добре."
     @Volatile private var runtimeClaim = false
     @Volatile private var failImages = false
+    @Volatile private var uploadDecision = JSONObject().put("kind", "NONE")
 
     private fun png(): ByteArray {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
@@ -89,6 +90,7 @@ class VisualEngineTest {
         characterReply = "Добре."
         runtimeClaim = false
         failImages = false
+        uploadDecision = JSONObject().put("kind", "NONE")
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
@@ -100,6 +102,7 @@ class VisualEngineTest {
                     val default = Fixtures.characterDecision(body)
                     plain((worldDecision ?: if (body.contains("Successful active Character photo: true")) continuationDecision ?: default else default).toString())
                 }
+                body.contains("CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION") -> plain(uploadDecision.toString())
                 body.contains("RUNTIME_TRUTH_CHECK") -> plain(JSONObject().put("unsupported_runtime_claim", runtimeClaim).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(sceneBrief.toString())
                 body.contains("VISUAL_BRIEF") -> plain(visualBrief.toString())
@@ -334,6 +337,59 @@ class VisualEngineTest {
         assertEquals("USER_ATTACHMENT", trace.getString("referentResolutionSource"))
         assertEquals(1, trace.getInt("providerReferenceCount"))
         assertEquals(1, imageBodies().size)
+    }
+
+    @Test
+    fun priorUserUploadBecomesNativeIdentityReferenceForContextualNewScene() = runBlocking {
+        val c = chat(Conversation())
+        val photo = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "partner-source.png").apply { writeBytes(png()) }
+        val source = "image/png|${photo.absolutePath}"
+        val discussion = send(c, "Це моя кохана. Що бачиш на фото?", attachments = listOf(source))
+        assertEquals("Completed", discussion.status)
+        assertTrue(imageBodies().isEmpty())
+        uploadDecision = JSONObject().put("kind", "IDENTITY").put("index", 1)
+        val generated = send(c, "Зобрази її на узбережжі на світанку", force = true)
+        assertEquals("Completed", generated.status)
+        val snapshot = visual.snapshotFor(generated.id)!!
+        assertEquals("USER_REFERENCE", JSONArray(snapshot.references).getString(0))
+        assertTrue(snapshot.prompt.contains("identity only"))
+        val trace = meta(generated).getJSONObject("visual").getJSONObject("trace")
+        assertEquals("CONVERSATIONAL_IDENTITY", trace.getString("referentResolutionSource"))
+        assertEquals(1, trace.getInt("providerReferenceCount"))
+        assertEquals(1, imageBodies().size)
+        assertTrue(imageBodies().single().contains("name=\"image\"; filename=\"reference-0.png\""))
+        assertFalse(snapshot.prompt.contains("Що бачиш на фото"))
+    }
+
+    @Test
+    fun priorUserUploadCannotLeakAcrossChatsOrContextReset() = runBlocking {
+        val first = chat(Conversation())
+        val second = chat(Conversation())
+        val photo = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "chat-only.png").apply { writeBytes(png()) }
+        send(first, "Це людина, яку я знаю", attachments = listOf("image/png|${photo.absolutePath}"))
+        uploadDecision = JSONObject().put("kind", "IDENTITY").put("index", 1)
+        val independent = send(second, "Зобрази людину на причалі", force = true)
+        assertEquals("Completed", independent.status)
+        assertFalse(imageBodies().last().contains("input_references"))
+        dao.save(Message(conversationId = first.id, role = Message.CONTEXT_RESET, text = "Контекст очищено"))
+        val afterReset = send(first, "Зобрази людину на причалі", force = true)
+        assertEquals("Completed", afterReset.status)
+        assertFalse(imageBodies().last().contains("input_references"))
+    }
+
+    @Test
+    fun previouslyUploadedPhotoCanBeChosenAsEditBaseWithoutBecomingCharacterCanon() = runBlocking {
+        val c = chat(Conversation())
+        val photo = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "edit-original.png").apply { writeBytes(png()) }
+        send(c, "Ось знімок", attachments = listOf("image/png|${photo.absolutePath}"))
+        uploadDecision = JSONObject().put("kind", "EDIT_BASE").put("index", 1)
+        val edited = send(c, "Зроби нову версію цього знімка без віньєтки", force = true)
+        assertEquals("Completed", edited.status)
+        val snapshot = visual.snapshotFor(edited.id) ?: error("Image result missing: ${edited.text}; ${edited.meta}")
+        assertEquals("PRIMARY_BASE", JSONArray(snapshot.references).getString(0))
+        assertTrue(snapshot.prompt.contains("exact photo to edit"))
+        assertEquals("CONVERSATIONAL_EDIT_BASE", meta(edited).getJSONObject("visual").getJSONObject("trace").getString("referentResolutionSource"))
+        assertTrue(imageBodies().last().contains("name=\"image\"; filename=\"reference-0.png\""))
     }
 
     @Test

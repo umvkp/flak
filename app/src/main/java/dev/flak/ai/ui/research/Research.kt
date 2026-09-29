@@ -206,7 +206,7 @@ private fun date(ms: Long?) = ms?.let { DateFormat.getDateInstance(DateFormat.ME
 fun ResearchCard(researchId: String, openReport: (String) -> Unit, vm: ResearchViewModel = hiltViewModel()) {
     val research by remember(researchId) { vm.research(researchId) }.collectAsStateWithLifecycle(null)
     val r = research ?: return
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateContentSize(LocalMotion.current.spring())) {
+    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateContentSize(LocalMotion.current.spring())) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.TravelExplore, null, tint = MaterialTheme.colorScheme.primary)
@@ -266,7 +266,7 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
             Text(r.question, style = MaterialTheme.typography.titleMedium)
             if (r.summary.isNotBlank()) Markdown(r.summary)
             val counts by remember(r.id) { vm.counts(r.id) }.collectAsStateWithLifecycle(emptyList())
-            Surface(onClick = { openReport(r.id) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+            Surface(onClick = { openReport(r.id) }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Outlined.Article, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     Spacer(Modifier.width(12.dp))
@@ -406,7 +406,7 @@ fun ResearchListRoute(onBack: () -> Unit, open: (String) -> Unit, pickModel: () 
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, top = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             keyless?.let { name ->
                 item {
-                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.errorContainer) {
                         Text(dev.flak.ai.domain.research.keylessBackendMessage(name), Modifier.padding(14.dp).testTag("search-config-error"), color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
@@ -422,7 +422,7 @@ fun ResearchListRoute(onBack: () -> Unit, open: (String) -> Unit, pickModel: () 
                         if (status.active) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         else Icon(if (status == ResearchStatus.COMPLETED) Icons.AutoMirrored.Outlined.Article else Icons.Outlined.TravelExplore, null, tint = MaterialTheme.colorScheme.primary)
                     },
-                    modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { open(r.id) }.animateItem(),
+                    modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row)).clickable { open(r.id) }.animateItem(),
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
             }
@@ -565,7 +565,7 @@ private fun ReportPane(r: Research, sources: List<ResearchSource>, vm: ResearchV
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Report, top = 12.dp, minSide = 20.dp)) {
         if (r.summary.isNotBlank())
             item {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Коротко", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(6.dp))
@@ -643,7 +643,7 @@ private fun SourceRow(s: ResearchSource, vm: ResearchViewModel, onCite: () -> Un
                 }
             }
         },
-        modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onCite),
+        modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onCite),
     )
 }
 
@@ -661,7 +661,7 @@ private fun SourceDetailSheet(s: ResearchSource, vm: ResearchViewModel, dismiss:
             }
             if (evidence.isEmpty() && s.snippet.isNotBlank()) item { Text("Фрагмент із пошуку (лише для виявлення): ${s.snippet}", style = MaterialTheme.typography.bodySmall) }
             items(evidence, key = { it.id }) { e ->
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(12.dp)) {
                         Text(when (e.stance) { "CONTRADICTS" -> "Суперечить твердженню"; "CONTEXT" -> "Контекст"; else -> "Підтверджує" } + (e.page?.let { " · стор. $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         SelectionContainer { Text("“${e.passage}”", style = MaterialTheme.typography.bodyMedium) }

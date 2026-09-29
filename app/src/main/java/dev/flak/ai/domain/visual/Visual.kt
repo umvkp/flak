@@ -393,6 +393,42 @@ constructor(
 
     private fun exists(value: String) = value.isNotBlank() && File(value.substringAfter('|')).exists()
 
+    /** User uploads are conversation references, not generated-image history or Character canon. */
+    private suspend fun conversationalUpload(
+        scope: ConversationScope, user: Message?, textTarget: Pair<ProviderEntity, ModelEntity>?,
+    ): Pair<String, String>? {
+        if (user == null || textTarget == null) return null
+        val recent = dao.recentHistory(scope.conversation.id, 48)
+        val history = recent.drop(recent.indexOfLast { it.role == Message.CONTEXT_RESET } + 1)
+            .filter { it.role == "user" && it.id != user.id && it.created <= user.created }
+            .flatMap { message -> imagesOf(message).filter(::exists).map { image -> message to image } }
+            .takeLast(8)
+        if (history.isEmpty()) return null
+        val candidates = JSONArray().apply {
+            history.forEachIndexed { index, (message, _) ->
+                put(JSONObject().put("index", index + 1).put("caption", message.text.take(350)))
+            }
+        }
+        val decision = json(complete(textTarget, """
+            CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION
+            Decide whether the CURRENT image request refers to a photo previously uploaded by this user in this conversation.
+            Choose NONE for an unrelated new subject or scene. Choose IDENTITY when the uploaded person's identity is needed in a new scene. Choose EDIT_BASE only when changing that very photo while retaining its composition. Choose AMBIGUOUS if several uploads match and the user did not distinguish them. Do not infer image contents from a caption.
+            Current request: ${user.text.take(600)}
+            Earlier user uploads, oldest first: $candidates
+            Return only JSON: {"kind":"NONE|IDENTITY|EDIT_BASE|AMBIGUOUS","index":1}
+        """.trimIndent())) ?: return null
+        return when (decision.optString("kind")) {
+            "NONE" -> null
+            "AMBIGUOUS" -> throw ImageReferentMissing("Уточніть, яке із завантажених фото використати", ambiguous = true)
+            "IDENTITY", "EDIT_BASE" -> {
+                val chosen = history.getOrNull(decision.optInt("index") - 1)
+                    ?: throw ImageReferentMissing("Не знайдено вибраного фото в цьому чаті")
+                chosen.second to decision.optString("kind")
+            }
+            else -> null
+        }
+    }
+
     /** Router inputs from this conversation only. */
     suspend fun routerContext(scope: ConversationScope, user: Message?, force: Boolean): RouterContext {
         val history = dao.recentHistory(scope.conversation.id, 16).filter { it.role != "tool" }
@@ -621,8 +657,13 @@ constructor(
         val userAttachments = user?.let(::imagesOf).orEmpty()
         val attachedEdit = intent in setOf(ImageIntent.EDIT_IMAGE, ImageIntent.CHARACTER_IMAGE_EDIT) && userAttachments.isNotEmpty()
         val deicticAttachment = attachedEdit && ImageReferentResolver.pointsToAttachedImage(user?.text.orEmpty())
+        val priorUpload = if (!intent.isCharacter && userAttachments.isEmpty() && replay == null &&
+            intent in setOf(ImageIntent.GENERATE_IMAGE, ImageIntent.EDIT_IMAGE)) conversationalUpload(scope, user, text) else null
         val historySelection = if (deicticAttachment) VisualSelection(null, emptyList(), false, "USER_ATTACHMENT")
-            else referenceHistory.resolve(scope.conversation, user?.text.orEmpty(), characterOnly = intent.isCharacter)
+            else try { referenceHistory.resolve(scope.conversation, user?.text.orEmpty(), characterOnly = intent.isCharacter) }
+            catch (missing: ImageReferentMissing) {
+                if (priorUpload == null) throw missing else VisualSelection(null, emptyList(), false, "NONE")
+            }
         // An attached photo explicitly being edited is this turn's base. A deictic "this photo"
         // must not silently bind to an older delivered artifact just because one exists. An
         // explicit numbered/semantic history selection remains authoritative when the attached
@@ -631,6 +672,9 @@ constructor(
         val selection = if (attachmentBase) historySelection.copy(
             primary = VisualCandidate(userAttachments.first(), "", "{}", user?.text.orEmpty(), (scope as? ConversationScope.CharacterChat)?.character?.id),
             explicit = true, source = "USER_ATTACHMENT",
+        ) else if (priorUpload != null && (!historySelection.explicit || historySelection.source == "DEICTIC_DELIVERED")) VisualSelection(
+            VisualCandidate(priorUpload.first, "", "{}", user?.text.orEmpty()), emptyList(), true,
+            if (priorUpload.second == "EDIT_BASE") "CONVERSATIONAL_EDIT_BASE" else "CONVERSATIONAL_IDENTITY",
         ) else historySelection
         val referent = selection.primary?.image
         val workingState = if (selection.primary?.snapshotId?.isNotBlank() == true && selection.primary.snapshotId != state.activeSnapshotId)
@@ -718,8 +762,10 @@ constructor(
         imageRoute: ModelResolver.ImageResolution?,
     ): VisualOutcome {
         val referent = selection.primary?.image
+        val conversationalIdentity = selection.source == "CONVERSATIONAL_IDENTITY"
+        val conversationalBase = selection.source == "CONVERSATIONAL_EDIT_BASE"
         val intent = routed.intent
-        val target = models.requireImage(scope, edit = intent == ImageIntent.EDIT_IMAGE, frozen = imageRoute)
+        val target = models.requireImage(scope, edit = intent == ImageIntent.EDIT_IMAGE || conversationalBase, frozen = imageRoute)
         val info = repository.info(target.model)
         // An explicit older image is the edit base in both the provider references AND the
         // compiled text brief. The most recent image's scene must not quietly override it.
@@ -758,14 +804,16 @@ constructor(
             }
         // Follow-ups preserve the current task and change only what was asked; a new request starts a new task.
         val next =
-            if (intent.isFollowUp) current.merge(brief).let { merged ->
+            if (conversationalIdentity || conversationalBase) VisualContext(subject = userText)
+            else if (intent.isFollowUp) current.merge(brief).let { merged ->
                 // Never silently reuse an old object's identity when this turn did not resolve
                 // its target. The operation/destination may still carry over for "same way".
                 if (intent == ImageIntent.EDIT_IMAGE && brief.editTarget.isBlank()) merged.copy(editTarget = "") else merged
             } else brief
         val constrained = TurnConstraints.from(userText).visual(next)
         val styled = routed.style?.let { constrained.copy(style = styleText(it)) } ?: constrained
-        val prompt = literal ?: ImagePromptCompiler.compile(styled, intent, change).ifBlank { toolArgs?.optString("prompt").orEmpty().ifBlank { userText } }
+        val prompt = if (conversationalIdentity || conversationalBase) userText
+            else literal ?: ImagePromptCompiler.compile(styled, intent, change).ifBlank { toolArgs?.optString("prompt").orEmpty().ifBlank { userText } }
         val attached = user?.let { imagesOf(it) }.orEmpty()
         // Whether this route can take an input image, from the model's published reference support.
         val acceptsImages = info.referenceInput() != dev.flak.ai.domain.Support.UNSUPPORTED
@@ -778,7 +826,7 @@ constructor(
             throw ReferenceNotSupported(target.model.id, photos.compatibleImageModel(target.provider.id), if (referent == null) ReferenceNotSupported.NO_PREVIOUS else ReferenceNotSupported.PREVIOUS)
         val selectedRefs =
             if (selection.explicit && referent != null)
-                (listOf(referent to "PRIMARY_BASE") + selection.sources.filter { it.candidate.image != referent }.map { it.candidate.image to "SUPPORT_${it.field}" }).distinctBy { it.first }
+                (listOf(referent to if (conversationalIdentity) "USER_REFERENCE" else "PRIMARY_BASE") + selection.sources.filter { it.candidate.image != referent }.map { it.candidate.image to "SUPPORT_${it.field}" }).distinctBy { it.first }
             else emptyList()
         val refs =
             when {
@@ -796,14 +844,18 @@ constructor(
         if (nativeCount) params.put("n", wanted)
         // Reference fidelity: an attached photo's outfit / place / light / framing / props are locked,
         // and the latest request's explicit attributes win over everything else.
-        val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
+        val userReferences = attached + listOfNotNull(referent?.takeIf { conversationalIdentity || conversationalBase })
+        val fidelityMode = fidelity(scope.conversation).forReferences(userReferences.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
-        val roles = if (attached.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = false) else emptyList()
-        val referenceBrief = if (attached.isNotEmpty() && intent != ImageIntent.EDIT_IMAGE) describeReference(attached, text) else null
+        val roles = if (conversationalIdentity) listOf(ReferenceRole.IDENTITY)
+            else if (userReferences.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = false) else emptyList()
+        val referenceBrief = if (userReferences.isNotEmpty() && intent != ImageIntent.EDIT_IMAGE && !conversationalIdentity) describeReference(userReferences, text) else null
         val lock =
-            if (attached.isEmpty()) null
+            if (userReferences.isEmpty()) null
             else AttributeLock.build(ExplicitAttributes.extract(userText), referenceBrief, roles, StoredScene(styled.clothing, styled.environment, styled.lighting, styled.time), "", strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED)
-        val sourceGuide = if (selection.explicit && referent != null) selection.sources.joinToString(" ", prefix = " Reference image 1 is the primary edit base. ") { source ->
+        val sourceGuide = if (conversationalIdentity) " Reference image 1 supplies the person's identity only; create the newly requested scene. "
+        else if (conversationalBase) " Reference image 1 is the exact photo to edit; preserve its identity and scene except for the requested changes. "
+        else if (selection.explicit && referent != null) selection.sources.joinToString(" ", prefix = " Reference image 1 is the primary edit base. ") { source ->
             val index = refs.indexOfFirst { it.first == source.candidate.image } + 1
             "Take ${source.field.lowercase()} only from reference image $index; keep other features from the primary base."
         } else ""
@@ -815,7 +867,7 @@ constructor(
             else
                 buildString {
                     append(base.trimEnd())
-                    append("\nMatch the attached reference: ").append(lock.preserveList().joinToString("; ")).append('.')
+                    append("\nMatch the selected reference: ").append(lock.preserveList().joinToString("; ")).append('.')
                     if (lock.avoid.isNotEmpty()) append(" Do not show: ").append(lock.avoid.joinToString(", ")).append('.')
                     if (fidelityMode == FidelityMode.STRICT) append(" Follow the request and the reference literally.")
                     append(sourceGuide)
@@ -860,7 +912,7 @@ constructor(
                 .put("subject", styled.subject.take(300))
                 .put("briefSource", source)
                 .put("visualContext", styled.toJson())
-                .put("referent", if (refs.any { it.second == "previous" }) "previous image" else if (attached.isNotEmpty()) "attached image" else "none")
+                .put("referent", if (selection.source.startsWith("CONVERSATIONAL_")) "prior user upload" else if (refs.any { it.second == "previous" }) "previous image" else if (attached.isNotEmpty()) "attached image" else "none")
                 .put("referentResolutionSource", trace.referentResolutionSource)
                 .apply { if (trace.referentOwnerConversationId.isNotBlank()) put("referentOwnerConversationId", trace.referentOwnerConversationId) }
                 .put("references", JSONArray(refs.map { it.second }))
@@ -871,7 +923,7 @@ constructor(
                 .put("prompt", adaptationUsed?.adapted ?: locked)
                 .put("snapshotId", snapshot.id)
                 .put("rawRequest", userText.take(500))
-                .put("referenceImages", attached.size)
+                .put("referenceImages", userReferences.size)
                 .put("referenceTags", JSONObject().apply { refs.groupingBy { if (it.second == "previous") "PREVIOUS_IMAGE" else "USER_REFERENCE" }.eachCount().forEach { (k, v) -> put(k, v) } })
                 .put("referenceMode", JSONArray(roles.map { it.name }))
                 .put("fidelity", fidelityMode.name)

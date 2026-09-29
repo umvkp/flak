@@ -33,7 +33,7 @@ fun AboutSection(vm: SettingsViewModel) {
     val current = remember { vm.appInfo.currentNotes }
     var allNotes by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 FlakMark(size = 52.dp)
                 Spacer(Modifier.width(16.dp))
@@ -55,7 +55,7 @@ fun AboutSection(vm: SettingsViewModel) {
             Text("Копіювати версію")
         }
         UpdatesCard(vm)
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Що нового в ${build.versionName}", style = MaterialTheme.typography.titleMedium)
                 if (current != null) ReleaseNoteBody(current) else Text("Для цієї збірки немає опису змін.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -84,7 +84,7 @@ fun DiagnosticsSection(vm: SettingsViewModel) {
         rows = vm.diagnostics.rows()
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 rows.forEach { r ->
                     Row(Modifier.testTag("diag-${r.key}")) {
@@ -124,7 +124,7 @@ private fun UpdatesCard(vm: SettingsViewModel) {
         if (state?.configured == true) state = vm.updates.checkIfDue()
     }
     val s = state ?: return
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Оновлення", style = MaterialTheme.typography.titleMedium)
             listOf(
@@ -217,7 +217,7 @@ fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, on
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.82f).testTag("whats-new"),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.sheet),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(Modifier.fillMaxSize()) {

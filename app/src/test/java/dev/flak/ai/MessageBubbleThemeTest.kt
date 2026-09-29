@@ -33,13 +33,15 @@ class MessageBubbleThemeTest {
             colors = mapOf("userMessage" to "#134A83", "assistantMessage" to "#242B34",
                 "generationBackground" to "#101828", "generationAccent" to "#90C0E0",
                 "mediaBackground" to "#080C12", "mediaChrome" to "#1D2938", "mediaText" to "#FFFFFF"),
-            typography = emptyMap(), shapes = mapOf("messageBubble" to 18f),
+            typography = emptyMap(), shapes = mapOf("messageBubble" to 18f, "card" to 10f, "compact" to 9f),
             metrics = mapOf("messagePaddingDp" to 15f), icons = emptyMap(), preview = emptyMap(),
         )
         var palette by mutableStateOf("Default")
         var user = Color.Unspecified
         var assistant = Color.Unspecified
         var radius = 0.dp
+        var cardRadius = 0.dp
+        var compactRadius = 0.dp
         var mediaBackground = Color.Unspecified
         var generationAccent = Color.Unspecified
         var messagePadding = 0.dp
@@ -48,6 +50,8 @@ class MessageBubbleThemeTest {
                 user = LocalUserBubbleColors.current.background
                 assistant = LocalAssistantBubbleColors.current.background
                 radius = LocalThemeShapes.current.messageBubble
+                cardRadius = LocalThemeShapes.current.card
+                compactRadius = LocalThemeShapes.current.compact
                 mediaBackground = LocalThemeVisualColors.current.mediaBackground
                 generationAccent = LocalThemeVisualColors.current.generationAccent
                 messagePadding = LocalThemeMetrics.current.messagePadding
@@ -61,6 +65,8 @@ class MessageBubbleThemeTest {
         assertEquals(Color(0xFF134A83), user)
         assertEquals(Color(0xFF242B34), assistant)
         assertEquals(18.dp, radius)
+        assertEquals(10.dp, cardRadius)
+        assertEquals(9.dp, compactRadius)
         assertEquals(Color(0xFF080C12), mediaBackground)
         assertEquals(Color(0xFF90C0E0), generationAccent)
         assertEquals(15.dp, messagePadding)
@@ -72,6 +78,8 @@ class MessageBubbleThemeTest {
         compose.waitForIdle()
         assertEquals(builtInUser, user)
         assertEquals(builtInAssistant, assistant)
+        assertEquals(24.dp, cardRadius)
+        assertEquals(16.dp, compactRadius)
         assertNotEquals(Color(0xFF080C12), mediaBackground)
     }
 }

@@ -181,7 +181,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
             if (visible.isEmpty())
                 item { EmptyState(if (archived) "Архів порожній" else "Ще немає проєктів", "Проєкт об’єднує інструкції, файли-базу знань, чати, агентів і дослідження.") }
             items(visible, key = { it.id }) { p ->
-                Surface(onClick = { open(p.id) }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
+                Surface(onClick = { open(p.id) }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                         ProjectGlyph(p, 44.dp)
                         Spacer(Modifier.width(14.dp))
@@ -378,7 +378,7 @@ private fun Overview(p: Project, chats: Int, files: List<ProjectFile>, agents: I
             }
         }
         item {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth(), onClick = { go(5) }) {
+            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth(), onClick = { go(5) }) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Інструкції проєкту", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(6.dp))
@@ -388,7 +388,7 @@ private fun Overview(p: Project, chats: Int, files: List<ProjectFile>, agents: I
         }
         if (p.memoryEnabled)
             item {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Пам’ять проєкту", style = MaterialTheme.typography.titleSmall)
                         Text(p.memory.ifBlank { "Порожньо" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6)
@@ -400,7 +400,7 @@ private fun Overview(p: Project, chats: Int, files: List<ProjectFile>, agents: I
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
         Column(Modifier.padding(12.dp)) {
             Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -482,6 +482,6 @@ private fun ModelRefRow(label: String, ref: String, onClick: () -> Unit) {
         headlineContent = { Text(label) },
         supportingContent = { Text(dev.flak.ai.ui.models.modelRefLabel(ref, "Глобальний вибір")) },
         trailingContent = { Icon(Icons.Default.ChevronRight, null) },
-        modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+        modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick),
     )
 }

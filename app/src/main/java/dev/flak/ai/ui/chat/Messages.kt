@@ -256,7 +256,7 @@ fun UserBubble(
                     AsyncImage(
                         File(path),
                         "Вкладене зображення",
-                        Modifier.size(w, h).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = "Відкрити зображення") { onOpenImage(value) },
+                        Modifier.size(w, h).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = "Відкрити зображення") { onOpenImage(value) },
                         contentScale = ContentScale.Fit,
                     )
                 }
@@ -264,7 +264,7 @@ fun UserBubble(
         if (meta.files.isNotEmpty())
             Column(Modifier.padding(bottom = 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 meta.files.forEach { f ->
-                    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 280.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(if (f.label.startsWith("PDF")) Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(10.dp))
@@ -602,7 +602,7 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
                     "Згенероване зображення",
                     Modifier.size(w, side)
                         .then(shared)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .blur(imageBlur)
                         .combinedClickable(
@@ -688,7 +688,7 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
     var expanded by remember { mutableStateOf(false) }
     val ok = status == "SUCCESS" || status == "OPENED_UI"
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact),
         color = if (!running && !ok && status.isNotBlank()) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth().animateContentSize(LocalMotion.current.spring()),
         onClick = { expanded = !expanded },
@@ -737,7 +737,7 @@ fun ToolCard(message: Message) {
     var expanded by remember { mutableStateOf(false) }
     val motion = LocalMotion.current
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth().animateContentSize(motion.spring()),
@@ -780,7 +780,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact),
         color = if (cancelled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
         modifier = Modifier.fillMaxWidth().testTag("failure-card"),
     ) {
@@ -860,7 +860,7 @@ fun ErrorCard(error: NormalizedError, diagnostics: String, onRetry: (() -> Unit)
     var details by remember { mutableStateOf(false) }
     val motion = LocalMotion.current
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row),
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
         modifier = Modifier.fillMaxWidth().animateContentSize(motion.spring()),
     ) {

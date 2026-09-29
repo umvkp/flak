@@ -63,12 +63,16 @@ class ThemePackageTest {
         val spec = parsed(archive(
             "manifest.json" to manifest(capabilities = "[\"colors\",\"shapes\",\"metrics\"]"),
             "colors.json" to """{"background":"#101010","surface":"#111111","textPrimary":"#FFFFFF","mediaChrome":"#202830","mediaText":"#FFFFFF","generationBackground":"#101828","generationAccent":"#90C0E0","noticeBackground":"#303134","noticeText":"#FFFFFF"}""",
-            "shapes.json" to """{"media":16,"notice":20,"row":14}""",
+            "shapes.json" to """{"media":16,"notice":20,"row":14,"compact":11,"thumbnail":10,"panel":19,"micro":5}""",
             "metrics.json" to """{"messagePaddingDp":15,"rowHeightDp":52,"iconSizeDp":24,"elevationDp":4}""",
         ))
         val roundTrip = ThemePackage.readStored(ThemePackage.storedBytes(spec))
         assertEquals("#101828", roundTrip.colors["generationBackground"])
         assertEquals(16f, roundTrip.shapes["media"])
+        assertEquals(11f, roundTrip.shapes["compact"])
+        assertEquals(10f, roundTrip.shapes["thumbnail"])
+        assertEquals(19f, roundTrip.shapes["panel"])
+        assertEquals(5f, roundTrip.shapes["micro"])
         assertEquals(24f, roundTrip.metrics["iconSizeDp"])
         rejects { parsed(archive("manifest.json" to manifest(capabilities = "[\"colors\"]"),
             "colors.json" to """{"mediaChrome":"#FFFFFF","mediaText":"#FFFFFF"}""")) }

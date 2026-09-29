@@ -81,7 +81,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.attachments, key = { it.value }) { a -> AttachmentPreview(a, { actions.onRemoveAttachment(a) }, Modifier.animateItem()) }
                     if (state.attaching) item(key = "loading") {
-                        Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                         }
                     }
@@ -227,9 +227,9 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
 private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier) {
         if (a.isImage)
-            AsyncImage(File(a.path), a.name, Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+            AsyncImage(File(a.path), a.name, Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)), contentScale = ContentScale.Crop)
         else
-            Surface(Modifier.height(64.dp).widthIn(min = 64.dp, max = 180.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+            Surface(Modifier.height(64.dp).widthIn(min = 64.dp, max = 180.dp), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
@@ -263,7 +263,7 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
                             dismiss()
                             action()
                         },
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.weight(1f).height(92.dp),
                     ) {
