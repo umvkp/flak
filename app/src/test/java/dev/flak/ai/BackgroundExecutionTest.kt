@@ -416,6 +416,7 @@ class BackgroundExecutionTest {
         val assistants = runBlocking { dao.history(c.id).filter { it.role == "assistant" } }
         assertEquals("Cancelled", assistants.first().status)
         assertEquals("Completed", assistants.last().status)
+        assertTrue(JobLog.events.any { it.startsWith("JOB_CANCEL_REQUESTED") && it.contains("conversation=${c.id}") })
         assertTrue(c.id !in engine.active.value)
     }
 
@@ -457,6 +458,27 @@ class BackgroundExecutionTest {
         assertEquals(2, job.attempt)
         assertEquals("dead-image", job.retryOfJobId)
         assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
+    }
+
+    @Test
+    fun acceptedStopSurvivesProcessDeathAsCancelledForTextAndImageChild() = runBlocking {
+        val c = chat()
+        val card = Message(conversationId = c.id, role = "assistant", status = "ToolCall", created = 1_001,
+            meta = JSONObject().put("mode", "image").put("route", JSONObject().put("intent", "GENERATE_IMAGE")).toString())
+        dao.save(card)
+        jobs.save(GenerationJob(id = "stop-parent", conversationId = c.id, messageId = card.id,
+            kind = GenerationJob.KIND_CHAT, childJobId = "stop-child", state = JobState.GENERATING.name,
+            created = 1_000, updated = 1_000))
+        jobs.save(GenerationJob(id = "stop-child", conversationId = c.id, messageId = card.id,
+            kind = GenerationJob.KIND_IMAGE, parentJobId = "stop-parent", state = JobState.GENERATING.name,
+            created = 1_001, updated = 1_001))
+        assertEquals(2, jobs.requestCancel(c.id, System.currentTimeMillis()))
+        assertEquals(0, jobs.requestCancel(c.id, System.currentTimeMillis()))
+        engine.reconcileInterrupted()
+        assertEquals("Cancelled", dao.message(card.id)!!.status)
+        assertEquals(JobState.CANCELLED.name, jobs.job("stop-parent")!!.state)
+        assertEquals(JobState.CANCELLED.name, jobs.job("stop-child")!!.state)
+        assertTrue(TestServer.requests.isEmpty())
     }
 
     @Test

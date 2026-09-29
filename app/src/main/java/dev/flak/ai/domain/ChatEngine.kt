@@ -12,6 +12,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.*
 
 private const val BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION =
@@ -115,6 +117,7 @@ constructor(
     // (the message itself records the error for the user).
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Chat engine background failure", e) })
     private val jobs = mutableMapOf<String, Job>()
+    private val jobStateMutex = Mutex()
     private val _active = MutableStateFlow<Set<String>>(emptySet())
 
     /**
@@ -198,7 +201,9 @@ constructor(
         val unfinished = jobDao.unfinished()
         for (job in unfinished) {
             if (job.created >= bootTime || job.id in runtime.running.value) continue
-            val err = NormalizedError(ErrorKind.Interrupted, ErrorKind.Interrupted.title, job.provider)
+            val stopRequested = job.state == JobState.CANCEL_REQUESTED.name
+            val err = NormalizedError(if (stopRequested) ErrorKind.Cancelled else ErrorKind.Interrupted,
+                if (stopRequested) ErrorKind.Cancelled.title else ErrorKind.Interrupted.title, job.provider)
             val message = job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it) }
             // A CHAT parent and its IMAGE child share one assistant card. The child owns that
             // card's image failure; the parent must not overwrite it with a generic text error.
@@ -210,21 +215,24 @@ constructor(
                     val intent = route?.optString("intent")?.ifBlank { null } ?: if (job.characterId.isNotBlank()) "CHARACTER_PHOTO" else "GENERATE_IMAGE"
                     val routed = route?.let { dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.of(intent), 1.0, "recovered", it.optInt("count", 1), it.optString("style").ifBlank { null }, it.optBoolean("selfContained")) }
                     meta.put("imageFailure", failureJson(err, intent, job.requestMessageId, job.arguments, routed))
-                    dao.save(message.copy(status = GenerationState.Failed.name, meta = meta.toString()))
+                    dao.save(message.copy(status = if (stopRequested) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
                 } else {
                     meta.put("error", err.toJson())
-                    dao.save(message.copy(status = GenerationState.Failed.name, meta = meta.toString()))
+                    dao.save(message.copy(status = if (stopRequested) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
                 }
             }
-            jobDao.save(job.copy(state = JobState.INTERRUPTED.name, status = "Перервано", error = err.toJson().toString(), updated = System.currentTimeMillis()))
-            dev.flak.ai.domain.background.JobLog.event("JOB_RECOVERED", job.id, "was=${job.state} -> INTERRUPTED remoteJobId=${job.remoteJobId.ifBlank { "none" }} resent=false")
+            val terminal = if (stopRequested) JobState.CANCELLED else JobState.INTERRUPTED
+            jobDao.save(job.copy(state = terminal.name, status = if (stopRequested) "" else "Перервано", error = err.toJson().toString(), updated = System.currentTimeMillis()))
+            dev.flak.ai.domain.background.JobLog.event("JOB_RECOVERED", job.id, "was=${job.state} -> ${terminal.name} remoteJobId=${job.remoteJobId.ifBlank { "none" }} resent=false")
         }
     }
 
     private suspend fun track(id: String, transform: (GenerationJob) -> GenerationJob): GenerationJob? {
-        val current = jobDao.job(id) ?: return null
-        val next = transform(current).copy(updated = System.currentTimeMillis())
-        jobDao.save(next)
+        val next = jobStateMutex.withLock {
+            val current = jobDao.job(id) ?: return@withLock null
+            if (current.jobState.terminal || current.jobState == JobState.CANCEL_REQUESTED) return@withLock current
+            transform(current).copy(updated = System.currentTimeMillis()).also { jobDao.save(it) }
+        } ?: return null
         val activeChild = next.childJobId.takeIf { it.isNotBlank() }?.let { jobDao.job(it) }?.takeUnless { it.jobState.terminal }
         runtime.update(id) { it.copy(kind = if (activeChild != null) GenerationJob.KIND_IMAGE else next.kind,
             status = activeChild?.status ?: next.status, provider = activeChild?.provider ?: next.provider,
@@ -497,12 +505,29 @@ constructor(
 
     suspend fun cancelAndJoin(id: String) {
         val job = synchronized(this) { jobs[id] }
-        job?.cancelAndJoin()
+        if (job != null) {
+            try { requestCancellation(id) }
+            catch (failure: Exception) {
+                dev.flak.ai.domain.background.JobLog.event("JOB_CANCEL_MARK_FAILED", detail = "conversation=$id reason=${failure.javaClass.simpleName}")
+            } finally { job.cancelAndJoin() }
+        }
     }
 
-    @Synchronized
     fun cancel(id: String) {
-        jobs[id]?.cancel()
+        val job = synchronized(this) { jobs[id] } ?: return
+        // Persist before cancelling so process recovery can distinguish a STOP from a system kill.
+        // This runs on the application scope, not the cancellable provider coroutine.
+        scope.launch {
+            try { requestCancellation(id) }
+            catch (failure: Exception) {
+                dev.flak.ai.domain.background.JobLog.event("JOB_CANCEL_MARK_FAILED", detail = "conversation=$id reason=${failure.javaClass.simpleName}")
+            } finally { job.cancel() }
+        }
+    }
+
+    private suspend fun requestCancellation(conversationId: String) {
+        val count = jobStateMutex.withLock { jobDao.requestCancel(conversationId, System.currentTimeMillis()) }
+        dev.flak.ai.domain.background.JobLog.event("JOB_CANCEL_REQUESTED", detail = "conversation=$conversationId rows=$count")
     }
 
     @Synchronized

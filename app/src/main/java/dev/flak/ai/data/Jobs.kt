@@ -13,6 +13,8 @@ enum class JobState(val terminal: Boolean = false) {
     /** Connection failed before the request was sent; waiting before a controlled retry. */
     WAITING_NETWORK,
     GENERATING,
+    /** STOP was accepted and persisted before the coroutine/provider is cancelled. */
+    CANCEL_REQUESTED,
     COMPLETED(true),
     FAILED(true),
     CANCELLED(true),
@@ -88,6 +90,10 @@ data class GenerationJob(
 @Dao
 interface GenerationJobDao {
     @Upsert suspend fun save(job: GenerationJob)
+
+    /** Atomic, idempotent STOP marker for the parent and any active image child. */
+    @Query("UPDATE GenerationJob SET state='CANCEL_REQUESTED', status='Скасовую…', updated=:now WHERE conversationId=:conversationId AND state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED','CANCEL_REQUESTED')")
+    suspend fun requestCancel(conversationId: String, now: Long): Int
 
     @Query("SELECT * FROM GenerationJob WHERE id=:id") suspend fun job(id: String): GenerationJob?
 
