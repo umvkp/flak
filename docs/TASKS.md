@@ -1,5 +1,11 @@
 # FlaK — Master Task Ledger
 
+## Нові device-звіти після RC-11 — OPEN (2026-09-29)
+
+- **P0 / DEVICE FAIL — STOP/CANCEL chat + image:** на пристрої натискання STOP викидало FlaK на головний екран; після повторного відкриття завдання позначалось `INTERRUPTED`, а для image-випадку в експорті немає `JOB_CANCELLED`. Причина смерті процесу не доведена. Простежити спільний UI → `ChatEngine` → `GenerationRuntime` → provider → DB/service шлях, зібрати `ApplicationExitInfo`/fatal evidence, записувати `CANCEL_REQUESTED` перед teardown і відрізняти його під час recovery; перевірити обидва випадки на телефоні. Не маскувати це зміною тексту recovery.
+- **P1 / DEVICE FAIL — повільна image-генерація на різних моделях:** розділити локальну підготовку, референси, upload/connect, очікування/генерацію/опитування провайдера, download, збереження та UI reveal; знайти фактичну фазу затримки й встановити відповідні можливостям провайдера обмеження. Наявні `ImageTrace` prep/reference/provider/storage не дають повного розподілу. Не припускати Seedream як єдину причину і не додавати прихованих платних повторів.
+- **UI — короткі повідомлення:** поточний `Notices` → `SnackbarHost` показує і просту інформацію, і дії одним великим snackbar. Потрібен компактний тимчасовий overlay (заміна/дедуплікація, без X для звичайних повідомлень, reduced motion, без зміни viewport) та окреме збереження actionable помилок. Не позначати реалізованим за документацією.
+
 ## RC-11 source / device-test (2026-09-29)
 
 - Source: прив’язка image retry і результату до запиту/моделі; пріоритет явного Character image intent над model lookup, структуроване уточнення й відновлення невдалого image intent; одноразовий відкладений Character action з прямим переходом у налаштування; сповіщення з inline reply/read; гортання фото чату; bounded Character import; metadata-only індикатори video/18+; нова launcher-іконка. Схема тем: `docs/FLAKTHEME_V1.md`.
