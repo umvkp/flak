@@ -553,7 +553,7 @@ constructor(
     fun chooseImageModel(entry: CatalogEntry) = launch {
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
-        notices.post("Модель зображень ${entry.info.name} — для цього чату")
+        notices.imageModel(entry.info.name)
     }
 
     fun chooseImageRoutingMode(value: ImageRoutingMode?) = updateConfig { it.copy(imageRoutingMode = value?.name) }
@@ -600,7 +600,7 @@ constructor(
         val entry = models.catalog.first().find { it.ref == ref } ?: return@launch notices.post("Модель більше недоступна. Оберіть іншу.")
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
-        notices.post("Модель зображень ${entry.info.name.ifBlank { entry.entity.id }} — для цього чату")
+        notices.imageModel(entry.info.name.ifBlank { entry.entity.id })
         engine.retryImageAsync(message.id, message.conversationId) {}
     }
 

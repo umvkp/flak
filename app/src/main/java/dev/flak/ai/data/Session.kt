@@ -9,16 +9,23 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-/** Short user-visible notices (snackbars) posted by any feature. */
+/** Short user-visible notices posted by any feature. */
 @Singleton
 class Notices @Inject constructor() {
-    data class Notice(val text: String, val details: String = "", val id: Long = System.nanoTime(), val actionLabel: String? = null, val action: (() -> Unit)? = null)
+    enum class Icon { IMAGE }
+    data class Notice(val text: String, val details: String = "", val id: Long = System.nanoTime(), val actionLabel: String? = null, val action: (() -> Unit)? = null, val icon: Icon? = null) {
+        val transient get() = action == null && details.isBlank() && text.length <= 60
+    }
 
     private val _events = MutableSharedFlow<Notice>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val events = _events.asSharedFlow()
 
     fun post(text: String, details: String = "") {
         _events.tryEmit(Notice(text, details))
+    }
+
+    fun imageModel(name: String) {
+        _events.tryEmit(Notice(name, icon = Icon.IMAGE))
     }
 
     /** Snackbar with one action (e.g. "Відкрити", "Повторити"). */

@@ -69,6 +69,7 @@ import dev.flak.ai.domain.theme.ThemeSpec
 import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 @HiltViewModel
 class ShellViewModel
@@ -287,6 +288,8 @@ private fun Shell(shell: ShellViewModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    var transient by remember { mutableStateOf<Notices.Notice?>(null) }
+    var transientVisible by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val chatVm: ChatViewModel = hiltViewModel()
     val modelsVm: ModelsViewModel = hiltViewModel()
@@ -298,12 +301,29 @@ private fun Shell(shell: ShellViewModel) {
     var deleting by remember { mutableStateOf<Conversation?>(null) }
     LaunchedEffect(Unit) {
         shell.notices.events.collect { n ->
+            if (n.transient) {
+                if (transientVisible && transient?.text == n.text && transient?.icon == n.icon) return@collect
+                snackbar.currentSnackbarData?.dismiss()
+                transient = n
+                transientVisible = true
+                return@collect
+            }
+            transientVisible = false
             scope.launch {
                 snackbar.currentSnackbarData?.dismiss()
-                val result = snackbar.showSnackbar(n.text, actionLabel = n.actionLabel, withDismissAction = true, duration = if (n.action != null || n.details.isNotBlank() || n.text.length > 60) SnackbarDuration.Long else SnackbarDuration.Short)
+                val result = snackbar.showSnackbar(n.text, actionLabel = n.actionLabel,
+                    withDismissAction = n.action != null || n.details.isNotBlank(),
+                    duration = if (n.action != null || n.details.isNotBlank() || n.text.length > 60) SnackbarDuration.Long else SnackbarDuration.Short)
                 if (result == SnackbarResult.ActionPerformed) n.action?.invoke()
             }
         }
+    }
+    LaunchedEffect(transient?.id) {
+        if (transient == null) return@LaunchedEffect
+        delay(2_400)
+        transientVisible = false
+        if (!reducedMotion) delay(180)
+        transient = null
     }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: Routes.CHAT
@@ -526,6 +546,24 @@ private fun Shell(shell: ShellViewModel) {
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 96.dp))
+            AnimatedVisibility(
+                visible = transientVisible && transient != null,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 96.dp),
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 },
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(160)) + slideOutVertically(tween(160)) { it / 3 },
+            ) {
+                transient?.let { notice ->
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF303134), tonalElevation = 3.dp) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (notice.icon == Notices.Icon.IMAGE) Icon(Icons.Outlined.Image, contentDescription = null,
+                                tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(notice.text, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
         }
     }
     if (layout.persistentNavigation) {
