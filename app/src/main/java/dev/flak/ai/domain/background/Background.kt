@@ -14,6 +14,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -27,9 +29,16 @@ import dev.flak.ai.MainActivity
 import dev.flak.ai.R
 import dev.flak.ai.data.GenerationJob
 import dev.flak.ai.data.GenerationJobDao
+import dev.flak.ai.data.LumaDao
+import dev.flak.ai.data.Message
+import dev.flak.ai.data.Preferences
+import dev.flak.ai.data.ChatConfig
 import dev.flak.ai.data.JobState
 import dev.flak.ai.data.Session
 import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.context.ConversationResolver
+import dev.flak.ai.domain.context.ModelResolver
 import dev.flak.ai.domain.FailureOperation
 import dev.flak.ai.domain.FailurePresenter
 import dev.flak.ai.domain.NormalizedError
@@ -46,8 +55,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /**
@@ -121,6 +133,7 @@ constructor(
     private val visibility: AppVisibility,
     private val jobs: GenerationJobDao,
     private val session: Session,
+    private val dao: LumaDao,
 ) {
     private val _running = MutableStateFlow<Map<String, RunningJob>>(emptyMap())
     val running: StateFlow<Map<String, RunningJob>> = _running.asStateFlow()
@@ -185,11 +198,13 @@ constructor(
         // user is foregrounded but knowably looking at a *different* chat, this job's result is just
         // as invisible to them as if the app were backgrounded, and must still be announced.
         if (job.notified || !shouldNotifyResult(visibility.visible.value, visibility.visibleChat.value, job.conversationId)) return
+        val conversation = dao.conversation(job.conversationId) ?: return
+        if (conversation.incognito) return
         if (!notificationsAllowed()) {
             JobLog.event("NOTIFICATION_SKIPPED", job.id, "permission")
             return
         }
-        Notifications.result(context, job)
+        Notifications.result(context, job, conversation.title, job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }.orEmpty())
         jobs.save(job.copy(notified = true))
         JobLog.event("NOTIFICATION_POSTED", job.id, "state=${state.name}")
     }
@@ -211,6 +226,8 @@ object Notifications {
     const val EXTRA_CONVERSATION = "dev.flak.ai.conversation"
     const val EXTRA_MESSAGE = "dev.flak.ai.message"
     const val ACTION_OPEN_CHAT = "dev.flak.ai.OPEN_CHAT"
+    const val EXTRA_JOB = "dev.flak.ai.job"
+    const val EXTRA_REPLY = "dev.flak.ai.inlineReply"
 
     /** Stable group key for every result notification, so Android collapses them in the shade. */
     const val GROUP_AI_MESSAGES = "flak_ai_messages"
@@ -255,6 +272,11 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+    private fun actionIntent(context: Context, action: String, conversationId: String, jobId: String, mutable: Boolean): PendingIntent =
+        PendingIntent.getBroadcast(context, (conversationId + jobId + action).hashCode(),
+            Intent(context, GenerationActionReceiver::class.java).setAction(action).putExtra(EXTRA_CONVERSATION, conversationId).putExtra(EXTRA_JOB, jobId),
+            (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE) or PendingIntent.FLAG_UPDATE_CURRENT)
+
     fun ongoing(context: Context, jobs: Collection<RunningJob>, deferForVisibleChat: Boolean = false): Notification {
         channels(context)
         val first = jobs.firstOrNull()
@@ -287,7 +309,7 @@ object Notifications {
             .build()
     }
 
-    fun result(context: Context, job: GenerationJob) {
+    fun result(context: Context, job: GenerationJob, conversationTitle: String = "FlaK", visibleText: String = "") {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channels(context)
         val image = job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()
@@ -307,7 +329,7 @@ object Notifications {
         // Names the conversation in the group summary without a DB lookup here (job.prompt is
         // already the short user request that started it).
         val summaryLine = job.prompt.trim().ifBlank { title }.let { if (it.length > 60) it.take(57) + "…" else it }
-        val notification =
+        val builder =
             NotificationCompat.Builder(context, RESULTS)
                 .setSmallIcon(R.drawable.ic_luma)
                 .setContentTitle(title)
@@ -319,7 +341,19 @@ object Notifications {
                 .setContentIntent(openChat(context, job.conversationId, job.messageId, id))
                 .setGroup(GROUP_AI_MESSAGES)
                 .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, summaryLine) })
-                .build()
+        if (ok && !image && visibleText.isNotBlank()) {
+            val sender = Person.Builder().setName(conversationTitle.ifBlank { "FlaK" }).setKey("flak:${job.conversationId}").build()
+            builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("Ви").build())
+                    .addMessage(visibleText.take(800), job.updated, sender))
+                .addAction(NotificationCompat.Action.Builder(0, "Прочитано",
+                    actionIntent(context, GenerationActionReceiver.ACTION_READ, job.conversationId, job.id, false)).build())
+                .addAction(NotificationCompat.Action.Builder(0, "Відповісти",
+                    actionIntent(context, GenerationActionReceiver.ACTION_REPLY, job.conversationId, job.id, true))
+                    .addRemoteInput(RemoteInput.Builder(EXTRA_REPLY).setLabel("Відповідь").build())
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build())
+        }
+        val notification = builder.build()
         runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
         updateSummary(context)
     }
@@ -375,6 +409,46 @@ interface BackgroundDependencies {
     fun visibility(): AppVisibility
 
     fun engine(): ChatEngine
+
+    fun replies(): NotificationReplies
+}
+
+/** Inline notification replies enter the same conversation and provider pipeline as Send. */
+@Singleton
+class NotificationReplies @Inject constructor(
+    private val dao: LumaDao,
+    private val jobs: GenerationJobDao,
+    private val prefs: Preferences,
+    private val resolver: ConversationResolver,
+    private val models: ModelResolver,
+    private val engine: ChatEngine,
+) {
+    private val mutex = Mutex()
+
+    suspend fun send(conversationId: String, sourceJobId: String, text: String): Boolean = mutex.withLock {
+        val body = text.trim().take(4000)
+        if (body.isBlank() || sourceJobId.isBlank()) return@withLock false
+        val conversation = dao.conversation(conversationId)?.takeUnless { it.incognito } ?: return@withLock false
+        val source = jobs.job(sourceJobId)?.takeIf {
+            it.conversationId == conversationId && it.kind == GenerationJob.KIND_CHAT && it.jobState == JobState.COMPLETED
+        } ?: return@withLock false
+        if (source.messageId.isBlank()) return@withLock false
+        if (dao.recentHistory(conversationId, 100).any { message ->
+                message.role == "user" && runCatching { JSONObject(message.meta).optString("notificationReplyJobId") }.getOrDefault("") == sourceJobId
+            }) return@withLock false
+        val scope = resolver.resolve(conversation)
+        val target = models.text(scope) ?: return@withLock false
+        if (conversationId in engine.active.value) engine.cancelAndJoin(conversationId)
+        val message = Message(conversationId = conversationId, role = "user", text = body,
+            meta = JSONObject().put("notificationReplyJobId", sourceJobId).toString())
+        dao.save(message)
+        val settings = ChatSettings.resolve(prefs.values.first(), ChatConfig.of(conversation), canWeb = true)
+        if (engine.generate(conversation, target.provider, target.model, settings) == null) {
+            dao.delete(message)
+            return@withLock false
+        }
+        true
+    }
 }
 
 /**
@@ -473,6 +547,25 @@ class GenerationActionReceiver : BroadcastReceiver() {
         // Hilt's entry point not being resolvable, or anything cancel() itself does — would crash
         // the whole app process on a plain STOP tap. It must never do that.
         try {
+            if (intent.action == ACTION_READ) {
+                intent.getStringExtra(Notifications.EXTRA_CONVERSATION)?.let { Notifications.cancelResult(context, it) }
+                return
+            }
+            if (intent.action == ACTION_REPLY) {
+                val body = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifications.EXTRA_REPLY)?.toString().orEmpty()
+                val conversation = intent.getStringExtra(Notifications.EXTRA_CONVERSATION).orEmpty()
+                val job = intent.getStringExtra(Notifications.EXTRA_JOB).orEmpty()
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        val deps = EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java)
+                        if (deps.replies().send(conversation, job, body)) Notifications.cancelResult(context, conversation)
+                    } catch (e: Exception) {
+                        JobLog.event("NOTIFICATION_REPLY_FAILED", detail = e.javaClass.simpleName)
+                    } finally { pending.finish() }
+                }
+                return
+            }
             if (intent.action != ACTION_CANCEL) return
             val conversationIds = intent.getStringExtra(Notifications.EXTRA_CONVERSATION)?.split(",")?.filter { it.isNotBlank() } ?: return
             val engine = EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java).engine()
@@ -489,5 +582,7 @@ class GenerationActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_CANCEL = "dev.flak.ai.CANCEL_GENERATION"
+        const val ACTION_READ = "dev.flak.ai.MARK_READ"
+        const val ACTION_REPLY = "dev.flak.ai.INLINE_REPLY"
     }
 }

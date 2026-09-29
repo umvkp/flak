@@ -19,6 +19,7 @@ import dev.flak.ai.domain.background.GenerationRuntime
 import dev.flak.ai.domain.background.GenerationService
 import dev.flak.ai.domain.background.JobLog
 import dev.flak.ai.domain.background.Notifications
+import dev.flak.ai.domain.background.NotificationReplies
 import dev.flak.ai.domain.background.RunningJob
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
@@ -63,6 +64,7 @@ class BackgroundExecutionTest {
     @Inject lateinit var runtime: GenerationRuntime
     @Inject lateinit var visibility: AppVisibility
     @Inject lateinit var session: dev.flak.ai.data.Session
+    @Inject lateinit var replies: NotificationReplies
 
     @Test fun foregroundServiceOnlyOwnsRequestsOutsideTheirVisibleOrigin() {
         val first = dev.flak.ai.domain.background.RunningJob("one", "chat-a", GenerationJob.KIND_CHAT, "p", "m")
@@ -87,6 +89,7 @@ class BackgroundExecutionTest {
     @Before
     fun setUp() {
         hilt.inject()
+        app.getSystemService(NotificationManager::class.java).cancelAll()
         TestServer.reset()
         JobLog.events.clear()
         engine.networkRetryDelays = emptyList()
@@ -111,6 +114,7 @@ class BackgroundExecutionTest {
         // Leave the app "in background" for the next test.
         visibility.showingChat(null)
         while (visibility.visible.value) visibility.stopped()
+        app.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
     private fun manager() = shadowOf(app.getSystemService(NotificationManager::class.java))
@@ -217,6 +221,26 @@ class BackgroundExecutionTest {
 
         assertTrue("the conversation's own notification is gone", results().isEmpty())
         assertNull("no orphaned summary once the last child is cancelled", summary())
+    }
+
+    @Test
+    fun completedTextNotificationSupportsOneInlineReplyAndReadAction() = runBlocking {
+        val c = chat()
+        finish(generate(c, "Привіт", image = false))
+        val first = jobs.forConversation(c.id).last()
+        assertEquals(2, results().single().actions.size)
+        assertTrue(replies.send(c.id, first.id, "Як справи?"))
+        withTimeout(20_000) {
+            while (jobs.forConversation(c.id).firstOrNull { it.id != first.id }?.notified != true) {
+                kotlinx.coroutines.delay(20)
+            }
+            engine.background.first { it == 0 }
+        }
+        assertFalse(replies.send(c.id, first.id, "Дубль"))
+        assertEquals(1, dao.history(c.id).count { it.role == "user" && JSONObject(it.meta).optString("notificationReplyJobId") == first.id })
+        GenerationActionReceiver().onReceive(app, Intent(app, GenerationActionReceiver::class.java)
+            .setAction(GenerationActionReceiver.ACTION_READ).putExtra(Notifications.EXTRA_CONVERSATION, c.id))
+        assertTrue(results().isEmpty())
     }
 
     @Test

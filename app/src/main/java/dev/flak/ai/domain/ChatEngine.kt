@@ -136,7 +136,7 @@ constructor(
      * Controlled retry for failures before the request reached the provider (DNS, connect, no
      * route): nothing was sent, so repeating cannot duplicate a generation or a charge.
      */
-    var networkRetryDelays: List<Long> = listOf(2_000L, 5_000L, 10_000L)
+    var networkRetryDelays: List<Long> = listOf(2_000L, 5_000L)
 
     /** Bound every context stage; tests may shorten it to exercise stalled preparation. */
     var contextPreparationTimeoutMs: Long = 45_000
