@@ -47,31 +47,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** FlaK mark: a static rounded glyph; loading feedback belongs to its own content surface. */
+/** App-owned brand mark from the production adaptive launcher assets. */
 @Composable
 fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
-    val ink = MaterialTheme.colorScheme.surface
-    Canvas(modifier.size(size).semantics { contentDescription = "FlaK" }) {
-        val s = this.size.minDimension
-        drawCircle(Brush.sweepGradient(Brand.gradient + Brand.gradient.first()), radius = s / 2f)
-        drawCircle(ink, radius = s / 2f - s * 0.09f)
-        val body = s * 0.62f
-        val topLeft = Offset((s - body) / 2f, (s - body) / 2f + s * 0.02f)
-        drawRoundRect(
-            Brush.linearGradient(listOf(Brand.Cyan, Brand.Emerald), topLeft, topLeft + Offset(body, body)),
-            topLeft,
-            Size(body, body),
-            androidx.compose.ui.geometry.CornerRadius(body * 0.42f),
+    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).semantics { contentDescription = "FlaK" }) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(dev.flak.ai.R.drawable.ic_launcher_background),
+            contentDescription = null, modifier = Modifier.matchParentSize(),
         )
-        val eye = Size(body * 0.14f, body * 0.26f)
-        listOf(0.33f, 0.58f).forEach { x ->
-            drawRoundRect(
-                ink,
-                Offset(topLeft.x + body * x, topLeft.y + body * 0.34f),
-                eye,
-                androidx.compose.ui.geometry.CornerRadius(eye.width),
-            )
-        }
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(dev.flak.ai.R.drawable.ic_launcher_foreground),
+            contentDescription = null, modifier = Modifier.matchParentSize(),
+        )
     }
 }
 

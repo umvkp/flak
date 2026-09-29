@@ -201,7 +201,7 @@ fun Markdown(
 @Composable
 private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit) {
     val renderer = LocalMarkdown.current ?: rememberMarkdownRenderer()
-    val color = MaterialTheme.colorScheme.onSurface
+    val color = LocalContentColor.current
     val link = MaterialTheme.colorScheme.primary
     val handler by rememberUpdatedState(onCitation)
     // Parse off the main thread; keep the last rendered text while the next one is prepared.
@@ -239,7 +239,7 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit) {
             view.setLinkTextColor(link.toArgb())
             rendered?.let { renderer.markwon.setParsedMarkdown(view, it) }
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier,
     )
 }
 

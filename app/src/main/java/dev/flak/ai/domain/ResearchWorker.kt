@@ -24,6 +24,7 @@ import org.json.*
 @InstallIn(SingletonComponent::class)
 interface ResearchDependencies {
     fun dao(): LumaDao
+    fun visibility(): dev.flak.ai.domain.background.AppVisibility
 
     fun client(): ProviderClient
 
@@ -121,14 +122,23 @@ class ResearchWorker(context: Context, params: WorkerParameters) :
             val dao = deps.dao()
             val task = dao.research(taskId) ?: return@withContext Result.failure()
             try {
-                // Foreground promotion can be refused (background-start limits, notification
-                // permission); the work then continues within WorkManager's execution window.
-                try {
-                    setForeground(getForegroundInfo())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {}
-                deps.research().engine(task).run(taskId)
+                withTimeout(8 * 60_000L) { deps.research().engine(task).run(taskId) }
+                val finished = dao.research(taskId)
+                if (finished != null && dev.flak.ai.domain.research.ResearchStatus.of(finished.state) == dev.flak.ai.domain.research.ResearchStatus.COMPLETED) {
+                    val chatId = finished.conversationId
+                    if (chatId == null || dev.flak.ai.domain.background.shouldNotifyResult(
+                            deps.visibility().visible.value, deps.visibility().visibleChat.value, chatId,
+                        )) {
+                        dev.flak.ai.domain.background.Notifications.researchResult(applicationContext, finished)
+                    }
+                }
+                Result.success()
+            } catch (_: TimeoutCancellationException) {
+                // Continue the checkpointed research in a new WorkManager window without FGS.
+                withContext(NonCancellable) {
+                    if (dao.research(taskId)?.let { dev.flak.ai.domain.research.ResearchStatus.of(it.state).active } == true)
+                        ResearchScheduler.continueCheckpoint(applicationContext, taskId)
+                }
                 Result.success()
             } catch (e: CancellationException) {
                 // Pause/cancel/stop: progress is already checkpointed; the user's status stays.
@@ -147,29 +157,19 @@ class ResearchWorker(context: Context, params: WorkerParameters) :
             }
         }
 
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        dev.flak.ai.domain.background.Notifications.channels(applicationContext)
-        val notification =
-            NotificationCompat.Builder(applicationContext, dev.flak.ai.domain.background.Notifications.TASKS)
-                .setSmallIcon(dev.flak.ai.R.drawable.ic_luma)
-                .setContentTitle("FlaK · Deep Research")
-                .setContentText("Дослідження виконується")
-                .setOngoing(true)
-                .addAction(
-                    0,
-                    "Скасувати",
-                    WorkManager.getInstance(applicationContext).createCancelPendingIntent(id),
-                )
-                .build()
-        return ForegroundInfo(
-            id.hashCode(),
-            notification,
-            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-        )
-    }
 }
 
 object ResearchScheduler {
+    fun continueCheckpoint(context: Context, id: String) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "research-$id", ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<ResearchWorker>()
+                .setInputData(workDataOf("id" to id))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build(),
+        )
+    }
+
     fun enqueue(context: Context, id: String) {
         WorkManager.getInstance(context)
             .enqueueUniqueWork(

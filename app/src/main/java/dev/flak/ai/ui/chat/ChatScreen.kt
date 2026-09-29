@@ -13,8 +13,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -177,6 +177,8 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             onFocused = vm::focused,
             onLoadEarlier = vm::loadEarlier,
             onComposerHeight = onComposerHeight,
+            savedViewport = vm.viewport(state.conversation?.id),
+            onViewportChange = { id, viewport -> vm.saveViewport(id, viewport) },
         )
     }
 }
@@ -198,17 +200,56 @@ fun ChatScreen(
     onFocused: (String) -> Unit = {},
     onLoadEarlier: () -> Unit = {},
     onComposerHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
+    savedViewport: ChatViewport? = null,
+    onViewportChange: (String?, ChatViewport) -> Unit = { _, _ -> },
 ) {
-    val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val items = remember(state.messages) { chatItems(state.messages) }
+    val conversationId = state.conversation?.id
+    val list = remember(conversationId) {
+        val reversed = items.asReversed()
+        val anchoredIndex = savedViewport?.itemKey?.let { key -> reversed.indexOfFirst { it.key == key } } ?: -1
+        val index = if (anchoredIndex >= 0) anchoredIndex else savedViewport?.index ?: 0
+        LazyListState(index.coerceIn(0, (items.size - 1).coerceAtLeast(0)), savedViewport?.offset ?: 0)
+    }
+    val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<Message?>(null) }
     val motion = LocalMotion.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     // Real measured composer height (grows with multiline input, attachments, Send↔Stop never changes it).
     var composerHeight by remember { mutableIntStateOf(0) }
     // Whether the thread follows its end (new text stays visible above the composer).
-    val follow = remember { mutableStateOf(true) }
+    // Navigation to the media viewer disposes this screen. Preserve the user's scrolled-away
+    // choice alongside LazyListState, or the initial size effect will snap back to the newest item.
+    val follow = remember(conversationId) { mutableStateOf(savedViewport?.follow ?: true) }
+    var viewportRestored by remember(conversationId) { mutableStateOf(savedViewport == null || savedViewport.follow) }
+    LaunchedEffect(conversationId, composerHeight, items.size) {
+        if (!viewportRestored && composerHeight > 0 && items.isNotEmpty()) {
+            val reversed = items.asReversed()
+            val keyIndex = savedViewport?.itemKey?.let { key -> reversed.indexOfFirst { it.key == key } } ?: -1
+            val index = if (keyIndex >= 0) keyIndex else savedViewport?.index ?: 0
+            list.scrollToItem(index.coerceIn(0, reversed.lastIndex), savedViewport?.offset ?: 0)
+            androidx.compose.runtime.withFrameNanos { }
+            val actualPosition = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == savedViewport?.itemKey }?.offset
+            if (actualPosition != null && savedViewport?.anchorPosition != null) {
+                list.scrollBy((savedViewport.anchorPosition - actualPosition).toFloat())
+            }
+            viewportRestored = true
+        }
+    }
+    var leavingForViewer by remember(conversationId) { mutableStateOf(false) }
+    fun currentViewport(): ChatViewport {
+        val index = list.firstVisibleItemIndex
+        // Accessibility/programmatic scrolling does not emit a drag interaction. The measured
+        // position is authoritative when leaving for the viewer.
+        val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        return ChatViewport(items.asReversed().getOrNull(index)?.key, index, list.firstVisibleItemScrollOffset,
+            follow.value && isNearEnd(list, with(density) { 56.dp.roundToPx() }), anchor?.offset)
+    }
+    LaunchedEffect(conversationId, list, items) {
+        snapshotFlow { currentViewport() }.distinctUntilChanged().collect { viewport ->
+            if (!leavingForViewer) onViewportChange(conversationId, viewport)
+        }
+    }
     val composerDp = with(density) { composerHeight.toDp() }
     Scaffold(
         topBar = { ChatTopBar(state, callbacks) },
@@ -230,7 +271,11 @@ fun ChatScreen(
                         onContinue,
                         onEdit = { editing = it },
                         onBranch,
-                        callbacks.openImage,
+                        { path ->
+                            onViewportChange(conversationId, currentViewport())
+                            leavingForViewer = true
+                            callbacks.openImage(path)
+                        },
                         onDelete,
                         bottomInset = composerDp,
                         focus = focus,
@@ -553,9 +598,13 @@ private fun MessageList(
     // A new user-authored message is the one unambiguous "take me to the bottom" signal (the user
     // just acted, expecting a reply); any other new item (an assistant reply, a tool card, an image)
     // only keeps the thread pinned if it was ALREADY following — it never steals the reading position.
-    LaunchedEffect(items.size) {
-        if (shouldForceFollow(items.lastOrNull())) follow = true
-        if (follow) list.scrollToItem(0, 0)
+    var lastObservedKey by rememberSaveable(state.conversation?.id) { mutableStateOf(items.lastOrNull()?.key) }
+    LaunchedEffect(items.lastOrNull()?.key) {
+        val newest = items.lastOrNull()
+        val inserted = lastObservedKey != null && newest?.key != lastObservedKey
+        lastObservedKey = newest?.key
+        if (inserted && shouldForceFollow(newest)) follow = true
+        if (inserted && follow) list.scrollToItem(0, 0)
     }
     // Opened from a notification: show that result (its end, when it is the last item).
     LaunchedEffect(focus, items.size) {

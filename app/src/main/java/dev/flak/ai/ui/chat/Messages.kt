@@ -280,13 +280,14 @@ fun UserBubble(
             Box {
                 val bubble = dev.flak.ai.ui.theme.LocalUserBubbleColors.current
                 val bubbleRadius = dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble
-                val bubbleShape = RoundedCornerShape(topStart = bubbleRadius, topEnd = 6.dp, bottomStart = bubbleRadius, bottomEnd = bubbleRadius)
+                val bubbleShape = RoundedCornerShape(bubbleRadius)
                 Surface(
                     shape = bubbleShape,
                     color = bubble.background,
                     contentColor = bubble.content,
                     modifier =
                         Modifier.widthIn(max = 320.dp)
+                            .testTag("user-bubble")
                             .clip(bubbleShape)
                             .combinedClickable(
                                 onClick = { menu = true },
@@ -297,7 +298,7 @@ fun UserBubble(
                                 onClickLabel = "Дії з повідомленням",
                             ),
                 ) {
-                    Text(visibleText, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text(visibleText, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyLarge)
                 }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Копіювати") }, {
@@ -402,12 +403,24 @@ fun AssistantMessage(
         }
         if (shown.isNotEmpty() || status == GenerationState.Streaming) {
             Spacer(Modifier.height(8.dp))
-            Markdown(
-                shown,
-                citations = meta.citations,
-                streaming = status == GenerationState.Streaming,
-                onCitation = { source = it },
-            )
+            val bubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
+            val bubbleShape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble)
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                Surface(
+                    shape = bubbleShape,
+                    color = bubble.background,
+                    contentColor = bubble.content,
+                    modifier = Modifier.widthIn(max = maxWidth * 0.86f).testTag("assistant-bubble"),
+                ) {
+                    Markdown(
+                        shown,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        citations = meta.citations,
+                        streaming = status == GenerationState.Streaming,
+                        onCitation = { source = it },
+                    )
+                }
+            }
         }
         val images = remember(message.images) { JSONArray(message.images).strings() }
         val generatingImage = meta.mode == "image" && images.isEmpty() && (status == GenerationState.Connecting || status == GenerationState.Preparing || status == GenerationState.ToolCall)

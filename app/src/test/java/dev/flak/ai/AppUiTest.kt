@@ -783,6 +783,7 @@ class AppUiTest {
         shot("32_waiting_above_composer")
         release.countDown()
         waitFor { runBlocking { dao.search("ПЕРШИЙ ФРАГМЕНТ").isNotEmpty() } && lastAssistant()?.status == "Streaming" }
+        compose.onNodeWithTag("assistant-bubble").assertIsDisplayed()
         repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
         // The whole streaming message (text + its reserved action row) ends above the composer.
@@ -1563,6 +1564,71 @@ class AppUiTest {
         compose.onNode(hasText("Точно") and hasAnyAncestor(hasTestTag("choice-Точність генерації"))).performClick()
         waitFor { runBlocking { prefs.values.first().let { it["promptAdaptation"] == "OFF" && it["imageFidelity"] == "STRICT" } } }
         shot("45_adaptation_info")
+    }
+
+    @Test
+    fun ordinaryAndCharacterRepliesUseCompactOppositeSideBubbles() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val character = Character(id = "bubble-character", name = "Юля", avatar = "🌿")
+            characters.save(character)
+            val c = Conversation.character(character)
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Привіт", created = System.currentTimeMillis() - 5000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Привіт!", status = "Completed", created = System.currentTimeMillis() - 4000))
+            session.open(c.id)
+        }
+        launch()
+        waitFor { compose.onAllNodesWithTag("assistant-bubble").fetchSemanticsNodes().isNotEmpty() }
+        val incoming = compose.onNodeWithTag("assistant-bubble").fetchSemanticsNode().boundsInRoot
+        val outgoing = compose.onNodeWithTag("user-bubble").fetchSemanticsNode().boundsInRoot
+        val screenWidth = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+        assertTrue("incoming bubble is on the left", incoming.left < outgoing.left)
+        assertTrue("outgoing bubble is on the right", outgoing.right > incoming.right)
+        assertTrue("short reply wraps content", incoming.width < screenWidth * 0.6f)
+        assertTrue("short user turn wraps content", outgoing.width < screenWidth * 0.6f)
+        assertTrue(markdownTexts().any { it.contains("Привіт!") })
+        shot("assistant_bubbles_character")
+        runBlocking {
+            val c = Conversation(id = "ordinary-bubble", title = "Звичайний чат")
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Так", created = System.currentTimeMillis() - 3000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Гаразд", status = "Completed", created = System.currentTimeMillis() - 2000))
+            session.open(c.id)
+        }
+        waitFor { markdownTexts().any { it.contains("Гаразд") } }
+        assertTrue(compose.onNodeWithTag("assistant-bubble").fetchSemanticsNode().boundsInRoot.width < screenWidth * 0.6f)
+    }
+
+    @Test
+    fun closingImageViewerKeepsScrolledAwayChatAnchor() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val path = File(context.filesDir, "media/viewer-anchor-test.png").apply {
+            parentFile!!.mkdirs()
+            val bitmap = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888)
+            outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+        }.absolutePath
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val c = Conversation(id = "viewer-anchor", title = "Фото")
+            dao.save(c)
+            val start = System.currentTimeMillis() - 60_000
+            repeat(22) { i ->
+                dao.save(Message(conversationId = c.id, role = "user", text = if (i == 8) "Якір перегляду" else "Повідомлення $i",
+                    images = if (i == 8) JSONArray().put("test|$path").toString() else "[]", created = start + i * 1000L))
+            }
+            session.open(c.id)
+        }
+        launch()
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasText("Якір перегляду"))
+        val before = compose.onNodeWithText("Якір перегляду").fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithContentDescription("Вкладене зображення").performClick()
+        seen("1 / 1")
+        compose.onNodeWithContentDescription("Назад").performClick()
+        waitFor { compose.onAllNodesWithText("Якір перегляду").fetchSemanticsNodes().isNotEmpty() }
+        val after = compose.onNodeWithText("Якір перегляду").fetchSemanticsNode().boundsInRoot.top
+        assertEquals("viewer close must preserve the visible chat anchor", before, after, 2f)
     }
 
     /** Texts of the Android TextViews (Markdown is rendered by TextView, outside Compose semantics). */

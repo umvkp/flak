@@ -70,6 +70,9 @@ data class ChatUiState(
     val config: ChatConfig = ChatConfig(),
 )
 
+/** Ephemeral viewport for returning from the media viewer to the same conversation. */
+data class ChatViewport(val itemKey: String?, val index: Int, val offset: Int, val follow: Boolean, val anchorPosition: Int?)
+
 /** Display and model-override info for the conversation owner. Pure; unit-tested. */
 data class OwnerInfo(
     val type: ConversationType = ConversationType.MAIN,
@@ -138,6 +141,14 @@ constructor(
     private val deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
+    private val chatViewports = mutableMapOf<String, ChatViewport>()
+
+    fun viewport(conversationId: String?): ChatViewport? = conversationId?.let(chatViewports::get)
+
+    fun saveViewport(conversationId: String?, viewport: ChatViewport) {
+        if (conversationId != null) chatViewports[conversationId] = viewport
+    }
+
     fun resumeDeviceAction(token: String) = launch {
         val result = deviceActions.resume(token)
         notices.post(result.message)

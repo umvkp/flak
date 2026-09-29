@@ -2,6 +2,7 @@ package dev.flak.ai
 
 import android.app.NotificationManager
 import android.content.Intent
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -58,6 +59,7 @@ class BackgroundExecutionTest {
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
 
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
     @Inject lateinit var jobs: GenerationJobDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
@@ -155,8 +157,9 @@ class BackgroundExecutionTest {
         assertEquals("OpenRouter", job.provider)
         assertEquals("openai/gpt-image-2.5-flare", job.model)
         assertEquals("", job.remoteJobId)
-        // Started as a foreground service at the user's action.
-        assertEquals(GenerationService::class.java.name, shadowOf(app).nextStartedService.component?.className)
+        // Normal generation has no system progress notification or foreground service.
+        assertNull(shadowOf(app).nextStartedService)
+        assertTrue(manager().allNotifications.none { it.channelId == Notifications.TASKS })
         val trail = JobLog.events.map { it.substringBefore(' ') }
         assertEquals(listOf("JOB_CREATED", "JOB_STARTED", "PROVIDER_REQUEST_STARTED", "JOB_COMPLETED"), trail.filter { it in setOf("JOB_CREATED", "JOB_STARTED", "PROVIDER_REQUEST_STARTED", "JOB_COMPLETED") })
         assertTrue("nothing secret in the log", JobLog.events.none { it.contains("sk-") || it.contains("base64") || it.contains(b64.take(12)) })
@@ -178,6 +181,21 @@ class BackgroundExecutionTest {
         assertEquals(done.id, intent.getStringExtra(Notifications.EXTRA_MESSAGE))
         assertTrue(runBlocking { jobs.forMessage(done.id)!! }.notified)
         assertEquals(1, JobLog.events.count { it.startsWith("NOTIFICATION_POSTED") })
+    }
+
+    @Test
+    fun characterCompletionUsesConversationIdentityPreviewAndAvatar() {
+        val character = Character(id = "notification-yulia", name = "Юля", avatar = "🌿")
+        val c = Conversation.character(character)
+        runBlocking { characters.save(character); dao.save(c) }
+        finish(generate(c, "Привіт", image = false))
+        val posted = results().single()
+        assertEquals("Юля", posted.extras.getString("android.subText"))
+        val message = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted)!!.messages.single()
+        assertTrue(message.text.toString().isNotBlank())
+        assertEquals("Юля", message.person?.name)
+        assertNotNull(message.person?.icon)
+        assertEquals(c.id, shadowOf(posted.contentIntent).savedIntent.getStringExtra(Notifications.EXTRA_CONVERSATION))
     }
 
     @Test
@@ -297,17 +315,29 @@ class BackgroundExecutionTest {
     }
 
     @Test
-    fun failureInBackgroundIsOneNotificationWithTheRootCause() {
+    fun failureInBackgroundStaysInTheChatWithoutACompletionNotification() {
         TestServer.networkDown = true
         val c = chat()
         finish(generate(c, "намалюй кота на даху"))
-        val posted = results().single()
-        assertEquals("Не вдалося створити зображення", posted.extras.getString("android.title"))
-        assertEquals("Немає з’єднання з OpenRouter", posted.extras.getString("android.text"))
+        assertTrue(results().isEmpty())
         val job = runBlocking { jobs.forConversation(c.id) }.single()
         assertEquals("FAILED", job.state)
         assertEquals("NetworkError", JSONObject(job.error).getString("kind"))
         assertFalse(JSONObject(answer(c).meta).has("error"))
+    }
+
+    @Test
+    fun generationNeverPublishesProgressButStopStillCancels() {
+        imageDelaySeconds = 30
+        val c = chat()
+        val job = generate(c, "намалюй кота")
+        runBlocking { withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(20) } }
+        assertNull("ordinary generation does not start a foreground service", shadowOf(app).nextStartedService)
+        assertTrue("no progress notification while running", manager().allNotifications.none { it.channelId == Notifications.TASKS })
+        engine.cancel(c.id)
+        finish(job)
+        assertEquals("Cancelled", answer(c).status)
+        assertTrue(results().isEmpty())
     }
 
     @Test

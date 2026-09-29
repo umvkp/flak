@@ -147,6 +147,7 @@ private val MintUserBubbleContent = Color(0xFFE9EDE9)
 data class ChatBubbleColors(val background: Color, val content: Color)
 
 val LocalUserBubbleColors = staticCompositionLocalOf { ChatBubbleColors(Color.Unspecified, Color.Unspecified) }
+val LocalAssistantBubbleColors = staticCompositionLocalOf { ChatBubbleColors(Color.Unspecified, Color.Unspecified) }
 
 private val base = Typography()
 
@@ -239,6 +240,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         useMint -> ChatBubbleColors(MintUserBubble, MintUserBubbleContent)
         else -> ChatBubbleColors(colors.surfaceContainerHigh, colors.onSurface)
     }
+    val assistantBubble = colors.surfaceContainerLow.let { ChatBubbleColors(it, readableOn(it)) }
     val typography = active?.let(::importedTypography) ?: FlakTypography
     val semanticShapes = active?.let { spec -> ThemeShapes(
         card = spec.shapes["card"]?.dp ?: 24.dp, button = spec.shapes["button"]?.dp ?: 24.dp,
@@ -253,7 +255,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
     val semanticColors = ThemeSemanticColors(active?.colors?.get("success")?.asThemeColor() ?: ThemeSemanticColors().success, active?.colors?.get("warning")?.asThemeColor() ?: ThemeSemanticColors().warning)
     CompositionLocalProvider(
         LocalMotion provides Motion(rememberReducedMotion() || active?.motionPreset == "none", active?.motionPreset ?: "standard"),
-        LocalDarkTheme provides dark, LocalUserBubbleColors provides bubble,
+        LocalDarkTheme provides dark, LocalUserBubbleColors provides bubble, LocalAssistantBubbleColors provides assistantBubble,
         LocalThemeShapes provides semanticShapes, LocalThemeMetrics provides metrics,
         LocalThemeSemanticColors provides semanticColors, LocalThemeIconNames provides (active?.icons ?: emptyMap()),
         LocalThemeCodeText provides active?.typography?.get("code"),

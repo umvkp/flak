@@ -18,6 +18,7 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.content.ContextCompat
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -33,6 +34,7 @@ import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.Message
 import dev.flak.ai.data.Preferences
 import dev.flak.ai.data.ChatConfig
+import dev.flak.ai.data.CharacterDao
 import dev.flak.ai.data.JobState
 import dev.flak.ai.data.Session
 import dev.flak.ai.domain.ChatEngine
@@ -121,8 +123,7 @@ data class RunningJob(val id: String, val conversationId: String, val kind: Stri
  * Keeps generation alive and visible outside the chat screen:
  * - the request runs in [ChatEngine]'s application scope (not a ViewModel/Activity/Composable);
  * - while the origin chat is visible, the app-owned coroutine runs with in-chat progress only;
- * - leaving that chat or the app promotes active work to [GenerationService], with its required
- *   dataSync notification;
+ * - ordinary generation never starts a foreground service or a progress notification;
  * - when a request ends while FlaK is in the background, one result notification is posted.
  */
 @Singleton
@@ -134,22 +135,12 @@ constructor(
     private val jobs: GenerationJobDao,
     private val session: Session,
     private val dao: LumaDao,
+    private val characters: CharacterDao,
 ) {
     private val _running = MutableStateFlow<Map<String, RunningJob>>(emptyMap())
     val running: StateFlow<Map<String, RunningJob>> = _running.asStateFlow()
-    private val lifecycle = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    init {
-        lifecycle.launch {
-            kotlinx.coroutines.flow.combine(running, visibility.visible, visibility.visibleChat) { active, appVisible, chat ->
-                shouldRunForegroundService(active.values, appVisible, chat)
-            }.distinctUntilChanged().collect { needed ->
-                if (needed) startService()
-            }
-        }
-    }
-
-    /** Registers the request. Foreground service ownership follows the actual visible route. */
+    /** Registers the request without publishing an in-progress system notification. */
     fun begin(job: RunningJob) {
         _running.update { it + (job.id to job) }
         JobLog.event("JOB_STARTED", job.id, "kind=${job.kind} provider=${job.provider} model=${job.model} visible=${visibility.visible.value}")
@@ -161,16 +152,6 @@ constructor(
 
     fun end(id: String) {
         _running.update { it - id }
-    }
-
-    private fun startService() {
-        try {
-            ContextCompat.startForegroundService(context, Intent(context, GenerationService::class.java))
-        } catch (e: Exception) {
-            // Background-start limits: the request still runs in the app process, just without the
-            // foreground guarantee. Logged so lifecycle problems are distinguishable from network ones.
-            JobLog.event("SERVICE_START_REFUSED", detail = e.javaClass.simpleName)
-        }
     }
 
     fun notificationsAllowed(): Boolean =
@@ -189,7 +170,7 @@ constructor(
             JobState.CANCELLED -> JobLog.event("JOB_CANCELLED", job.id)
             else -> JobLog.event("JOB_FAILED", job.id, "state=${state.name} error=${runCatching { JSONObject(job.error).optString("kind") }.getOrDefault("")}")
         }
-        if (state == JobState.CANCELLED || state == JobState.INTERRUPTED) {
+        if (state != JobState.COMPLETED) {
             Notifications.cancelResult(context, job.conversationId)
             return
         }
@@ -204,7 +185,11 @@ constructor(
             JobLog.event("NOTIFICATION_SKIPPED", job.id, "permission")
             return
         }
-        Notifications.result(context, job, conversation.title, job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }.orEmpty())
+        Notifications.result(
+            context, job, conversation.title,
+            job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }.orEmpty(),
+            conversation.characterId?.let { characters.character(it)?.avatar },
+        )
         jobs.save(job.copy(notified = true))
         JobLog.event("NOTIFICATION_POSTED", job.id, "state=${state.name}")
     }
@@ -218,7 +203,7 @@ fun shouldNotifyResult(appVisible: Boolean, visibleChat: String?, jobChat: Strin
     !appVisible || visibleChat != jobChat
 
 object Notifications {
-    /** Ongoing progress of AI tasks (quiet). Research uses it too. */
+    /** Legacy FGS channel, retained only for Android-managed service compatibility. */
     const val TASKS = "ai_tasks"
     /** Finished AI tasks while FlaK is in the background. */
     const val RESULTS = "ai_results"
@@ -309,7 +294,7 @@ object Notifications {
             .build()
     }
 
-    fun result(context: Context, job: GenerationJob, conversationTitle: String = "FlaK", visibleText: String = "") {
+    fun result(context: Context, job: GenerationJob, conversationTitle: String = "FlaK", visibleText: String = "", characterAvatar: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channels(context)
         val image = job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()
@@ -323,7 +308,8 @@ object Notifications {
             }
         // One root cause → one line (e.g. "Немає з’єднання з OpenRouter"), no raw exception text.
         val text =
-            if (ok) "Натисніть, щоб відкрити чат"
+            if (ok && !image) visibleText.trim().take(160).ifBlank { "Відповідь готова" }
+            else if (ok) "Натисніть, щоб відкрити чат"
             else NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull())?.let { FailurePresenter.present(it, if (image) FailureOperation.IMAGE else FailureOperation.ANSWER).title } ?: "Натисніть, щоб переглянути"
         val id = resultId(job.conversationId)
         // Names the conversation in the group summary without a DB lookup here (job.prompt is
@@ -334,6 +320,7 @@ object Notifications {
                 .setSmallIcon(R.drawable.ic_luma)
                 .setContentTitle(title)
                 .setContentText(text)
+                .setSubText(conversationTitle)
                 .setAutoCancel(true)
                 .setCategory(if (ok) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -342,7 +329,8 @@ object Notifications {
                 .setGroup(GROUP_AI_MESSAGES)
                 .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, summaryLine) })
         if (ok && !image && visibleText.isNotBlank()) {
-            val sender = Person.Builder().setName(conversationTitle.ifBlank { "FlaK" }).setKey("flak:${job.conversationId}").build()
+            val sender = Person.Builder().setName(conversationTitle.ifBlank { "FlaK" }).setKey("flak:${job.conversationId}")
+                .apply { characterAvatar?.takeIf { it.isNotBlank() }?.let { setIcon(avatarIcon(it)) } }.build()
             builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("Ви").build())
                     .addMessage(visibleText.take(800), job.updated, sender))
@@ -356,6 +344,40 @@ object Notifications {
         val notification = builder.build()
         runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
         updateSummary(context)
+    }
+
+    /** Character avatar is currently an emoji; render it into a bounded icon for SystemUI. */
+    private fun avatarIcon(emoji: String): IconCompat {
+        val bitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(36, 51, 48)
+        }
+        canvas.drawCircle(48f, 48f, 48f, paint)
+        paint.color = android.graphics.Color.WHITE
+        paint.textSize = 56f
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        canvas.drawText(emoji.take(2), 48f, 67f, paint)
+        return IconCompat.createWithBitmap(bitmap)
+    }
+
+    fun researchResult(context: Context, research: dev.flak.ai.data.Research) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        channels(context)
+        val chatId = research.conversationId
+        val open = if (chatId != null) openChat(context, chatId, "", research.id.hashCode())
+            else PendingIntent.getActivity(context, research.id.hashCode(), Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val preview = research.summary.ifBlank { research.question }
+        val notification = NotificationCompat.Builder(context, RESULTS)
+            .setSmallIcon(R.drawable.ic_luma)
+            .setContentTitle("Дослідження готове")
+            .setContentText(preview.take(160))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(preview.take(500)))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(research.id.hashCode(), notification) }
     }
 
     /** Cancels the one result notification for [conversationId] (e.g. the chat was opened/read). */
