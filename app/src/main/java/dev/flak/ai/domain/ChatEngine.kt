@@ -91,6 +91,26 @@ constructor(
             else -> "Чат"
         }
 
+    private fun logMediaRoute(jobId: String, routed: dev.flak.ai.domain.visual.RoutedIntent?, direct: Boolean) {
+        dev.flak.ai.domain.background.JobLog.event("JOB_ROUTED", jobId,
+            "action=${routed?.action?.name ?: "TEXT_ONLY"} intent=${routed?.intent?.name ?: "TEXT_RESPONSE"} reason=${routed?.reason.orEmpty().take(90)} execution=${if (direct) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT}")
+    }
+
+    private suspend fun clarifiedAnswer(conversationId: String, userId: String?, routed: dev.flak.ai.domain.visual.RoutedIntent, answer: Message, meta: JSONObject): Message {
+        meta.put("route", routed.toJson())
+        if (userId != null) visual.rememberImageClarification(conversationId, userId)
+        return answer.copy(text = "Уточни, будь ласка: створити нове фото чи відповісти текстом?",
+            status = GenerationState.Completed.name, meta = meta.toString())
+    }
+
+    private suspend fun existingMediaAnswer(scope: ConversationScope, user: Message, answer: Message): Message =
+        try {
+            val image = visual.lookup(scope, user.text)
+            answer.copy(text = "Ось зображення з цього чату.", images = JSONArray().put(image).toString(), status = GenerationState.Completed.name)
+        } catch (missing: dev.flak.ai.domain.visual.ImageReferentMissing) {
+            answer.copy(text = missing.message.orEmpty(), status = GenerationState.Completed.name)
+        }
+
     // A failure in background work must never take the whole app down; it is logged instead
     // (the message itself records the error for the user).
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Chat engine background failure", e) })
@@ -781,9 +801,10 @@ constructor(
             val routeAndContext = if (lastUser != null) boundedStage(jobId, answer.id, "RESOLVE_IMAGE_INTENT") { visual.route(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute) } else null
             trace.mark(RequestTrace.SEMANTIC_READY)
             val routed = routeAndContext?.first
+            if (routed != null) meta.put("route", routed.toJson())
             val directImageAction = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage) && ToolRegistry.imageAllowed(scopeNow)
             track(jobId) { it.copy(kind = if (directImageAction) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, semanticRequestKind = routed?.intent?.name ?: "TEXT_RESPONSE") }
-            dev.flak.ai.domain.background.JobLog.event("JOB_ROUTED", jobId, "action=${routed?.intent?.name ?: "TEXT_RESPONSE"} execution=${if (directImageAction) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT}")
+            logMediaRoute(jobId, routed, directImageAction)
             // Character text is provisional until the provider step is complete. A model can
             // append a tool call after apparent prose even when no tool was offered; publishing
             // those early tokens leaked its private plan before the protocol violation was known.
@@ -799,24 +820,14 @@ constructor(
                 // An unresolved contextual photo request stays a local clarification. Letting the
                 // Character text model answer here would allow it to invent provider failures or
                 // silently turn an image instruction into roleplay prose.
-                meta.put("route", routed.toJson())
-                answer = answer.copy(
-                    text = "Уточни, будь ласка: створити нове фото чи відповісти текстом?",
-                    status = GenerationState.Completed.name,
-                    meta = meta.toString(),
-                )
+                answer = clarifiedAnswer(conversationId, lastUser?.id, routed, answer, meta)
                 persist()
                 return
             }
-            if (routed?.intent == dev.flak.ai.domain.visual.ImageIntent.IMAGE_LOOKUP) {
+            if (routed?.action == dev.flak.ai.domain.visual.MediaAction.FIND_EXISTING_MEDIA) {
                 // Retrieval is a local artifact action. It neither calls an image provider nor
                 // fabricates a new successful generation/snapshot in visual history.
-                answer = try {
-                    val image = visual.lookup(scopeNow, lastUser!!.text)
-                    answer.copy(text = "Ось зображення з цього чату.", images = JSONArray().put(image).toString(), status = GenerationState.Completed.name)
-                } catch (missing: dev.flak.ai.domain.visual.ImageReferentMissing) {
-                    answer.copy(text = missing.message.orEmpty(), status = GenerationState.Completed.name)
-                }
+                answer = existingMediaAnswer(scopeNow, lastUser!!, answer).copy(meta = meta.toString())
                 persist()
                 return
             }

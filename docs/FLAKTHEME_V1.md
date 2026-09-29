@@ -44,6 +44,30 @@ Example `colors.json` for a dark theme:
 {"background":"#101716","surface":"#101716","primary":"#82D5C8","textPrimary":"#F1F5F3"}
 ```
 
+## Make your own theme
+
+Create a new directory with these three UTF-8 files. The ID must be unique among themes you have already imported.
+
+`manifest.json`:
+
+```json
+{"format":"FlaK Theme","schemaVersion":1,"id":"example.quiet-mint","name":"Quiet Mint","author":"Your name","version":"1.0","description":"Soft dark mint colors","themeMode":"dark","capabilities":["colors","motion"]}
+```
+
+`colors.json`:
+
+```json
+{"background":"#101716","surface":"#101716","primary":"#82D5C8","textPrimary":"#F1F5F3"}
+```
+
+`motion.json`:
+
+```json
+{"preset":"calm"}
+```
+
+Run `zip -j Quiet-Mint.flaktheme manifest.json colors.json motion.json` from that directory, then import the file through Settings → Appearance → Themes. Keep every JSON file at the ZIP root, except `icons/slots.json` and `preview/swatch.json`. For more controls, add a token file from the table above and list its capability in `manifest.json`. The app validates the entire package before installing it; invalid packages do not replace the active theme.
+
 ## Import and recovery
 
 Settings → Appearance → Themes opens Android's document picker. FlaK copies the selected document into temporary storage, checks it, and atomically writes one normalized internal record per theme ID. The original document may then be moved or deleted. Imported themes stay in the Appearance list until removed, including after process restart and ordinary app upgrades. Import does not select the theme automatically.

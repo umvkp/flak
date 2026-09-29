@@ -1,3 +1,8 @@
+# FlaK RC-11 — поточний device-test source
+
+- Версія `0.9.0-rc.11` / `versionCode 36`. У цьому source: надійніше image lineage/retry; явний Character image intent не перекидається в пошук медіа; уточнення має структурований стан, а невдалий image intent можна повторити/продовжити; нова launcher-іконка; підказка й повернення до вимкнених дій Character; inline reply/read у сповіщенні; гортання фото поточного чату; обмежений імпорт Character. Схема `.flaktheme`: `docs/FLAKTHEME_V1.md`. APK і ZIP треба перевіряти за фінальним SHA/комітом.
+- **OPEN:** проактивні текстові повідомлення Character й відеогенерація ще не реалізовані, бо потребують окремих background/message і async video job шляхів. Годинник Android не підтверджує, що будильник збережений. **DEVICE RETEST REQUIRED** для імпорту, STOP, сповіщень, image fidelity, viewport, анімації, T2 й решти відкритих device пунктів.
+
 # FlaK RC-10 — device-test системи тем
 
 - Версія `0.9.0-rc.10` / `versionCode 35`: локальний імпорт `.flaktheme` v1, постійна бібліотека тем, атомарне оновлення, Default/Mint fallback. Universal Release APK для тестування тем на пристрої; підпис — той самий GriM release-сертифікат. Схема: `docs/FLAKTHEME_V1.md`.

@@ -78,6 +78,7 @@ class ImageRoutingTest {
     @Volatile private var imageAnswer: (String) -> MockResponse? = { null }
     /** Chat answer for a normal turn (default: plain text). */
     @Volatile private var chatAnswer: () -> MockResponse = { TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]") }
+    @Volatile private var decisionAnswer: (String) -> JSONObject = { Fixtures.characterDecision(it) }
 
     /** Real OpenRouter images-API metadata of the model from the device repro (captured 2026-09). */
     private val grok =
@@ -120,7 +121,7 @@ class ImageRoutingTest {
             when {
                 r.path!!.contains("/images") -> imageAnswer(body) ?: MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> sceneBrief(body)
-                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.characterDecision(body).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(decisionAnswer(body).toString())
                 body.contains("REFERENCE_BRIEF") -> plain("{}")
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
                 r.path!!.endsWith("/chat/completions") -> chatAnswer()
@@ -155,6 +156,141 @@ class ImageRoutingTest {
     private fun briefBodies() = bodies.filter { it.second.contains("CHARACTER_SCENE_BRIEF") }.map { it.second }
 
     private fun failure(m: Message) = JSONObject(m.meta).getJSONObject("imageFailure")
+
+    @Test
+    fun rejectedPhotoThenOrdinaryAddressStaysTextAndExplicitNewPhotoCreatesFreshImageJob() = runBlocking {
+        val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "SAFE").toJson()).also { dao.save(it) }
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""") }
+        val failed = send(c, "Скинь селфі")
+        assertEquals("Failed", failed.status)
+        assertEquals(1, imageBodies().size)
+        decisionAnswer = { JSONObject().put("action", "IMAGE_LOOKUP") } // Bad model choice cannot veto current intent.
+        val prose = send(c, "Киця")
+        assertEquals("Completed", prose.status)
+        assertEquals("Добре.", prose.text)
+        assertEquals(1, imageBodies().size)
+        imageAnswer = { null }
+        val photo = send(c, "Нове фото звісно!")
+        assertEquals("Completed", photo.status)
+        assertEquals(1, JSONArray(photo.images).length())
+        assertEquals(2, imageBodies().size)
+        assertEquals("NEW_IMAGE", JSONObject(photo.meta).getJSONObject("route").getString("action"))
+        assertEquals(GenerationJob.KIND_IMAGE, generationJobs.forMessage(photo.id)?.kind)
+        assertNull(dao.latestDeliveredImage(c.id)?.takeIf { it.id == failed.id })
+    }
+
+    @Test
+    fun clarificationIsStructuredAndItsExplicitAnswerCannotBecomeMediaLookup() = runBlocking {
+        val c = chat()
+        decisionAnswer = { JSONObject().put("action", "CLARIFY") }
+        val question = send(c, "Може щось інакше?")
+        assertEquals("Completed", question.status)
+        assertTrue(JSONObject(question.meta).getJSONObject("route").getBoolean("clarify"))
+        assertEquals("IMAGE_OR_TEXT", JSONObject(visual.state(c.id)!!.pendingProposal).getString("kind"))
+        decisionAnswer = { JSONObject().put("action", "IMAGE_LOOKUP") }
+        val photo = send(c, "Нове фото звісно!")
+        assertEquals("Completed", photo.status)
+        assertEquals(1, imageBodies().size)
+        assertEquals("NEW_IMAGE", JSONObject(photo.meta).getJSONObject("route").getString("action"))
+        assertEquals("{}", visual.state(c.id)!!.pendingProposal)
+    }
+
+    @Test
+    fun explicitRetryUsesFailedJobSnapshotAndFreshRequestIdentity() = runBlocking {
+        val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "SAFE").toJson()).also { dao.save(it) }
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""") }
+        val failed = send(c, "Зроби фото на кухні")
+        assertEquals("Failed", failed.status)
+        val failedRequest = failure(failed).getString("imageRequestId")
+        imageAnswer = { null }
+        decisionAnswer = { JSONObject().put("action", "RETRY_FAILED") }
+        val completed = send(c, "Спробуй ще раз")
+        assertEquals("Completed", completed.status)
+        assertEquals(JSONObject(completed.meta).optJSONObject("route")?.toString(), 2, imageBodies().size)
+        val trace = JSONObject(completed.meta).getJSONObject("visual").getJSONObject("trace")
+        assertEquals(failedRequest, trace.getString("retryOf"))
+        assertNotEquals(failedRequest, trace.getString("imageRequestId"))
+        assertEquals("RETRY_IMAGE", JSONObject(completed.meta).getJSONObject("route").getString("action"))
+    }
+
+    @Test
+    fun continuedFailedImageUsesTypedFailedSceneOnlyForThisAttempt() = runBlocking {
+        val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "SAFE").toJson()).also { dao.save(it) }
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""") }
+        val failed = send(c, "Зроби фото на кухні")
+        assertEquals("Failed", failed.status)
+        assertTrue(visual.state(c.id)?.scene.orEmpty().let { it == "{}" || !it.contains("home kitchen") })
+        imageAnswer = { null }
+        decisionAnswer = { JSONObject().put("action", "CONTINUE_FAILED") }
+        val completed = send(c, "Зроби трохи інакше")
+        assertEquals("Completed", completed.status)
+        assertEquals(2, imageBodies().size)
+        assertEquals(JSONObject(completed.meta).getJSONObject("route").toString(), "CONTINUE_IMAGE", JSONObject(completed.meta).getJSONObject("route").getString("action"))
+        assertTrue("failed=${failure(failed).optJSONObject("request")} sent=${imageBodies().last().getString("prompt")}", imageBodies().last().getString("prompt").contains("home kitchen"))
+    }
+
+    @Test
+    fun bareNewCharacterPhotoUsesIdentityAndCurrentSuccessfulSceneWithoutLookup() {
+        val c = chat()
+        val first = send(c, "Зроби фото на кухні")
+        assertEquals("Completed", first.status)
+        bodies.clear()
+        val next = send(c, "Нове фото")
+        assertEquals("Completed", next.status)
+        assertEquals("NEW_IMAGE", JSONObject(next.meta).getJSONObject("route").getString("action"))
+        assertEquals(1, imageBodies().size)
+        assertEquals(faceDataUri(), references(imageBodies().single()).first())
+        assertTrue(imageBodies().single().getString("prompt").contains("home kitchen"))
+    }
+
+    @Test
+    fun explicitExistingMediaRetrievalNeverCallsTheImageProvider() {
+        val c = chat()
+        send(c, "Скинь селфі")
+        send(c, "Зроби ще одне фото")
+        bodies.clear()
+        val shown = send(c, "Покажи попереднє фото")
+        assertEquals("Completed", shown.status)
+        assertEquals("FIND_EXISTING_MEDIA", JSONObject(shown.meta).getJSONObject("route").getString("action"))
+        assertEquals(1, JSONArray(shown.images).length())
+        assertTrue(imageBodies().isEmpty())
+    }
+
+    @Test
+    fun attachedImageEditIsAnEditOperationRatherThanNewOrLookup() {
+        val photo = File(context.cacheDir, "edit-source.png").apply { writeBytes(png(12)) }
+        val c = chat()
+        val edited = send(c, "Зміни це фото", JSONArray().put("image/png|${photo.absolutePath}").toString())
+        assertEquals(JSONObject(edited.meta).toString(), "Completed", edited.status)
+        assertEquals("EDIT_EXISTING_IMAGE", JSONObject(edited.meta).getJSONObject("route").getString("action"))
+        assertEquals(1, imageBodies().size)
+    }
+
+    @Test
+    fun photoDiscussionAndExplicitTextAnswerDoNotStartImageActions() {
+        val c = chat()
+        send(c, "Скинь селфі")
+        bodies.clear()
+        val discussion = send(c, "Чому це фото виглядає натурально?")
+        val text = send(c, "Відповідай лише текстом")
+        assertEquals("TEXT_ONLY", JSONObject(discussion.meta).getJSONObject("route").getString("action"))
+        assertEquals("TEXT_ONLY", JSONObject(text.meta).getJSONObject("route").getString("action"))
+        assertTrue(imageBodies().isEmpty())
+    }
+
+    @Test
+    fun semanticVisualFollowupsOutsideLocalVocabularyStillReachImagePipeline() {
+        val c = chat()
+        send(c, "Скинь селфі")
+        bodies.clear()
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true) }
+        for (utterance in listOf("Une autre prise, s'il te plaît", "Mehr davon, anderer Blickwinkel")) {
+            val next = send(c, utterance)
+            assertEquals("Completed", next.status)
+            assertEquals("NEW_IMAGE", JSONObject(next.meta).getJSONObject("route").getString("action"))
+        }
+        assertEquals(2, imageBodies().size)
+    }
 
     @Test
     fun grok2PreflightCompactsActualOutboundPromptWithoutDroppingCurrentRequest() = runBlocking {

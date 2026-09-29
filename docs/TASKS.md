@@ -1,5 +1,11 @@
 # FlaK — Master Task Ledger
 
+## RC-11 source / device-test (2026-09-29)
+
+- Source: прив’язка image retry і результату до запиту/моделі; пріоритет явного Character image intent над model lookup, структуроване уточнення й відновлення невдалого image intent; одноразовий відкладений Character action з прямим переходом у налаштування; сповіщення з inline reply/read; гортання фото чату; bounded Character import; metadata-only індикатори video/18+; нова launcher-іконка. Схема тем: `docs/FLAKTHEME_V1.md`.
+- **OPEN:** проактивні текстові Character-повідомлення і виконувана відеогенерація (наявний лише індикатор моделі) потребують окремої архітектури background/async media. Android Clock intent не підтверджує збереження будильника. Не вважати функції завершеними.
+- **DEVICE RETEST REQUIRED:** імпорт, STOP, сповіщення/inline reply, фото/референси, T2, viewport/IME, анімація й мікрофризи; source-тести не є device PASS.
+
 ## RC-9: пристроєва перевірка повернутого вигляду FlaK (2026-09-29)
 
 - Візуальний RC-7/RC-8 редизайн відхилено. Базовий вигляд — Git `931bbac`; відновлено його палітри, Mint, іконографіку та екрани. Функціональні RC-8 шляхи, pager, Read Aloud, image failure details, reduced motion і `GenerationFlow` лишаються в поточному source.

@@ -790,3 +790,11 @@ Room schema: v10 → v12 (`MIGRATION_10_11` — `Research.agentId`; `MIGRATION_1
 - Зменшено зайві рекомпозиції чату (кеш Markdown-блоків).
 - Оновлення стрімінгу пакетуються (запис не частіше ніж раз на 50 мс).
 - Покращена стабільність LazyColumn.
+
+## [0.9.0-rc.11] — 2026-09-29
+
+- Character photo dispatch now prioritizes the current explicit action over the text model's media guess; a new photo cannot become an existing-media search. Clarifications are structured one-turn state, and failed image snapshots can be retried or continued without making the failed scene canonical.
+- Replaced launcher artwork with the supplied FlaK production icon pack, including adaptive, round, monochrome, and legacy density assets.
+- Прив’язано image retry до окремого request ID і первісної моделі; недоставлений або чужий артефакт не стає результатом. Вимкнені дії Character показують прямий шлях до потрібного налаштування й тимчасово зберігають намір для одноразового повторного підтвердження.
+- Текстові сповіщення підтримують швидку відповідь і позначення прочитаним; тимчасові чати не надсилають результатні сповіщення. Фото в чаті можна гортати в межах його розмови. Імпорт Character показує прогрес і обмежує розмір/час.
+- **OPEN / DEVICE RETEST REQUIRED:** проактивні повідомлення й відеогенерація потребують окремих фонового та асинхронного медіаконвеєрів. Системний Clock не надає підтвердження запису будильника; UI повідомляє лише про відкриття Clock. Імпорт, сповіщення, STOP, фото, T2 та плавність потребують тесту на пристрої.

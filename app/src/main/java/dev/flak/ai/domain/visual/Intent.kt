@@ -27,6 +27,15 @@ enum class ImageIntent {
     }
 }
 
+/** Executable media operation. The route owns this decision; the text model cannot turn a
+ * resolved generation into a read-only search of conversation media. */
+enum class MediaAction {
+    NEW_IMAGE, RETRY_IMAGE, CONTINUE_IMAGE, EDIT_EXISTING_IMAGE,
+    USE_EXISTING_IMAGE_AS_REFERENCE, FIND_EXISTING_MEDIA, TEXT_ONLY, CHANGE_IMAGE_GENERATOR;
+
+    val needsImageProvider get() = this in setOf(NEW_IMAGE, RETRY_IMAGE, CONTINUE_IMAGE, EDIT_EXISTING_IMAGE, USE_EXISTING_IMAGE_AS_REFERENCE)
+}
+
 /** Relationship to the last successful shot; independent of scene and Character identity. */
 enum class ShotRelation { UNSPECIFIED, ANOTHER_FRAME, SAME_SHOT, EDIT }
 
@@ -79,14 +88,23 @@ data class RoutedIntent(
     /** Exact current-state phrase from the latest successful Character prose, only when the user
      * explicitly refers to how the Character is now. Never a durable world or memory mutation. */
     val liveCharacterQuote: String = "",
+    /** When absent, the legacy intent maps to one canonical media operation. */
+    val resolvedAction: MediaAction? = null,
 ) {
+    val action: MediaAction get() = resolvedAction ?: when (intent) {
+        ImageIntent.TEXT_RESPONSE -> MediaAction.TEXT_ONLY
+        ImageIntent.IMAGE_LOOKUP -> MediaAction.FIND_EXISTING_MEDIA
+        ImageIntent.GENERATE_IMAGE, ImageIntent.CHARACTER_PHOTO -> MediaAction.NEW_IMAGE
+        ImageIntent.CONTINUE_IMAGE -> MediaAction.CONTINUE_IMAGE
+        ImageIntent.EDIT_IMAGE, ImageIntent.CHARACTER_IMAGE_EDIT -> MediaAction.EDIT_EXISTING_IMAGE
+    }
     /** High-confidence image turns go straight to the image pipeline; the rest to the text model with tools. */
     val direct
         get() = intent.isImage && confidence >= DIRECT
 
     fun toJson(): JSONObject =
         JSONObject().put("intent", intent.name).put("confidence", confidence).put("reason", reason).put("count", count).put("style", style ?: "").put("selfContained", selfContained)
-            .put("shotRelation", shotRelation.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote) }
+            .put("shotRelation", shotRelation.name).put("action", action.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote) }
 
     companion object {
         const val DIRECT = 0.8
@@ -331,6 +349,10 @@ object MultimodalIntentRouter {
     /** "ще одне", "з іншого ракурсу", "та сама"… — the request continues the previous shot. */
     fun continues(text: String) = strongContinuation.containsMatchIn(text) || modifyVerb.containsMatchIn(text)
 
+    /** Reuse the existing subject grammar when deciding whether a bare Character photo request
+     * has an explicit Character subject. No new language-specific trigger list is introduced. */
+    fun explicitlyNamesCharacterAsSubject(text: String) = self.containsMatchIn(text)
+
     fun route(text: String, ctx: RouterContext): RoutedIntent {
         val t = text.trim()
         // Deterministic safety net, checked before any positive rule: an explicit negative photo/
@@ -362,6 +384,12 @@ object MultimodalIntentRouter {
             !edit.containsMatchIn(t) && !drawVerb.containsMatchIn(t))
             return r(ImageIntent.IMAGE_LOOKUP, 1.0, "shows an existing successful image")
 
+        // A selected/attached image is the edit base. It outranks the generic Character-photo
+        // noun and the latest delivered image; a deictic edit cannot become NEW_IMAGE or search.
+        if (ctx.attachedImages > 0 && isEdit && ImageReferentResolver.pointsToAttachedImage(t))
+            return r(if (character && self.containsMatchIn(t)) ImageIntent.CHARACTER_IMAGE_EDIT else ImageIntent.EDIT_IMAGE,
+                1.0, "edits the attached image")
+
         if (ctx.forceImage)
             return when {
                 character && !generic && isEdit && ctx.activeImageIsCharacter -> r(ImageIntent.CHARACTER_IMAGE_EDIT, 1.0, "image mode; edit of the character photo")
@@ -387,6 +415,12 @@ object MultimodalIntentRouter {
         if (ctx.hasActiveImage && ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) &&
             Regex("(?iu)(візьми|використай|зміни|редагуй|перероби|поверни|зроби|як на|use|take|edit|change|make|back)").containsMatchIn(t))
             return r(if (character && !generic) ImageIntent.CHARACTER_IMAGE_EDIT else ImageIntent.EDIT_IMAGE, 0.95, "explicit successful-image reference")
+
+        // A referent without an executable action is a discussion of the existing image.
+        // Fresh scene descriptions and explicit edit/return instructions above stay executable.
+        if (ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) &&
+            !imperative && !edit.containsMatchIn(t) && !drawVerb.containsMatchIn(t) && !previousImage)
+            return r(ImageIntent.TEXT_RESPONSE, 0.9, "discusses an existing image without requesting an action")
 
         // "Оце твоє фото. Люблю його" + an attached photo: a statement that the photo IS the
         // character (it becomes a canonical reference), not a request to generate a new one.

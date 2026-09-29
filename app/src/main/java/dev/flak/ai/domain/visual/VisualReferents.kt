@@ -39,7 +39,7 @@ object ImageReferentResolver {
     private val penultimate = Regex("(?iu)(?<![\\p{L}])(передостанн[\\p{L}]*|penultimate|second[- ]to[- ]last)(?![\\p{L}])")
     private val ago = Regex("(?iu)(\\d+|one|two|three|four|five|одне|два|дві|три|чотири|п.ять)\\s+(?:images?|photos?|pictures?|зображенн[\\p{L}]*|фото|кадр[\\p{L}]*)\\s+(?:ago|тому|назад)")
     private val fieldSource = Regex("(?iu)(pose|posture|clothes|clothing|outfit|lighting|background|style|face(?:/style)?|поз[уаи]|одяг|вбрання|освітлення|фон|стиль|обличчя(?:/стиль)?)\\s+(?:from|з|із)\\s+([^,;]+)")
-    private val semanticCue = Regex("(?iu)($imageWord\\s+(?:from|in|with|at|з|із|у|в|на)|(?:the|that|той|те|ту|це)\\s+(?:[\\p{L}]+\\s+){0,3}$imageWord|selfie\\s+(?:from|in|at)|селфі\\s+(?:з|із|у|в|на)|one\\s+(?:in|with|at|from)|(?:той|те|ту)\\s*,?\\s*де)")
+    private val semanticCue = Regex("(?iu)($imageWord\\s+(?:from|in|with|at|з|із|у|в|на)(?![\\p{L}])|(?:the|that|той|те|ту|це)\\s+(?:[\\p{L}]+\\s+){0,3}$imageWord|selfie\\s+(?:from|in|at)(?![\\p{L}])|селфі\\s+(?:з|із|у|в|на)(?![\\p{L}])|one\\s+(?:in|with|at|from)(?![\\p{L}])|(?:той|те|ту)\\s*,?\\s*де)")
     private val deicticImage = Regex("(?iu)(?<![\\p{L}\\p{N}])(це|цей|ця|цю|цього|цьому|цієї|цім|те|той|та|ту|того|тому|тієї|this|that|these|those)\\s+(?:(?:саме|самий|сама|саму|самого|same|exact)\\s+)?$imageWord(?![\\p{L}\\p{N}])")
     private val visualQualifier = Regex("(?iu)(?<![\\p{L}])(де|where|with|in|at|from|з|із|у|в|на)(?![\\p{L}])")
     private val selfie = Regex("(?iu)(selfie|селфі)")

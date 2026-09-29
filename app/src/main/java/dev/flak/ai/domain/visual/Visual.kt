@@ -281,6 +281,22 @@ constructor(
     }
     private fun meta(m: Message) = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
 
+    private data class FailedImageContext(val message: Message, val failure: JSONObject)
+
+    /** The latest image event in this conversation must itself be a failed delivery. A later
+     * successful photo closes recovery, and prose after the failure does not erase it. */
+    private suspend fun latestFailedImage(scope: ConversationScope): FailedImageContext? {
+        val history = dao.recentHistory(scope.conversation.id, 24)
+        val event = history.lastOrNull { m ->
+            m.role == "assistant" && (hasImageFailure(m) || imagesOf(m).isNotEmpty())
+        } ?: return null
+        if (history.dropWhile { it.id != event.id }.count { it.role == "user" } > 3) return null
+        if (event.status != GenerationState.Failed.name || !hasImageFailure(event)) return null
+        val failure = meta(event).optJSONObject("imageFailure") ?: return null
+        if (scope is ConversationScope.CharacterChat && !ImageIntent.of(failure.optString("intent")).isCharacter) return null
+        return FailedImageContext(event, failure)
+    }
+
     /**
      * Records a blocked-image proposal awaiting the user's consent (section 20-21): the failed
      * request's own replayable snapshot, keyed to the user turn that triggered it. Live for exactly
@@ -296,6 +312,17 @@ constructor(
                 updated = System.currentTimeMillis(),
             )
         )
+    }
+
+    /** A local clarification is a one-turn operation state, never a line of Character dialogue
+     * that later needs to be guessed from transcript text. */
+    suspend fun rememberImageClarification(conversationId: String, afterUserMessageId: String, failedMessageId: String? = null) {
+        val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
+        visual.save(state.copy(
+            pendingProposal = JSONObject().put("kind", "IMAGE_OR_TEXT").put("afterUserMessageId", afterUserMessageId)
+                .put("failedMessageId", failedMessageId.orEmpty()).toString(),
+            updated = System.currentTimeMillis(),
+        ))
     }
 
     /**
@@ -410,18 +437,41 @@ constructor(
 
     suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false, textTarget: Pair<ProviderEntity, ModelEntity>? = null, imageRoute: ModelResolver.ImageResolution? = null): Pair<RoutedIntent, RouterContext> {
         val ctx = routerContext(scope, user, force)
-        val base = if (scope is ConversationScope.CharacterChat) null else MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
+        val base = MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
         // Ordinary chats keep their existing router. Character actions always receive the same
         // semantic decision before prose or tool calls: explicit image words and short visual deltas
         // are interpreted by the same path. Image capability affects execution, not intent.
-        if (scope !is ConversationScope.CharacterChat || user == null || user.text.isBlank()) return (base ?: RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "empty Character turn")) to ctx
+        if (scope !is ConversationScope.CharacterChat || user == null || user.text.isBlank()) return base to ctx
+        val clarification = pendingProposal(scope.conversation.id, user.id)?.takeIf { it.optString("kind") == "IMAGE_OR_TEXT" }
+        val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
+        val locallyFinal = base.intent == ImageIntent.IMAGE_LOOKUP || base.reason == "edits the attached image" ||
+            base.reason == "explicit successful-image reference" ||
+            base.intent == ImageIntent.TEXT_RESPONSE && base.confidence >= RoutedIntent.DIRECT ||
+            clarification != null && base.direct ||
+            base.intent == ImageIntent.CHARACTER_PHOTO && !ctx.hasActiveImage && !ctx.pendingCharacterPhoto &&
+                MultimodalIntentRouter.explicitlyNamesCharacterAsSubject(user.text) && !ctx.visualTopic
+        // Current explicit intent has first priority. A model is useful for contextual visual
+        // fragments; it must not veto an already executable new/edit action or reclassify it as
+        // lookup. Conversely, an ordinary address after a failed photo is still ordinary chat.
+        if (locallyFinal && !unresolvedFailedModification) {
+            if (clarification != null) clearPendingProposal(scope.conversation.id)
+            val carryScene = base.intent == ImageIntent.CHARACTER_PHOTO &&
+                (!base.selfContained || clarification != null && TurnConstraints.from(user.text).isEmpty) &&
+                (ctx.activeImageIsCharacter || latestFailedImage(scope) != null)
+            return (if (base.intent.isImage) base.copy(
+                sceneContinuation = SceneMode.continues(user.text, base.intent) || carryScene,
+                selfContained = base.selfContained && !carryScene,
+                shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO && base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation,
+            ) else base) to ctx
+        }
         fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
         val target = textTarget ?: models.text(scope)?.let { it.provider to it.model } ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
         val state = visual.state(scope.conversation.id)
         val snapshot = state?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
         val scene = state?.scene?.let { runCatching { JSONObject(it).apply { remove("updated") }.toString() }.getOrNull() }.orEmpty()
         val world = CharacterWorld.parse(state?.world)
-        val pending = runCatching { JSONObject(state?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject()).length() > 0
+        val pendingState = runCatching { JSONObject(state?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        val pending = pendingState.length() > 0 && pendingState.optString("kind") != "IMAGE_OR_TEXT"
         val photoType = snapshot?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }.orEmpty()
         val effectiveImageRoute = imageRoute ?: models.imageResolution(scope)
         // run() has already inserted the in-progress assistant row before semantic routing. It
@@ -430,20 +480,29 @@ constructor(
         val history = dao.recentHistory(scope.conversation.id, 10).filter {
             it.id != user.id && (it.role == "user" || it.role == "assistant" && it.status in setOf(GenerationState.Completed.name, GenerationState.Failed.name))
         }
+        val failedImage = latestFailedImage(scope)
         val prompt = buildString {
             append("CHARACTER_TURN_DECISION. Interpret the latest user turn in this conversation. Decide the executable action BEFORE Character prose. Base this on meaning and context in any language, never on a list of trigger words.\n")
-            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Explicit user-established world: ").append(world.toJson().take(600)).append(". Live blocked-image proposal: ").append(pending).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
+            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Explicit user-established world: ").append(world.toJson().take(600)).append(". Live blocked-image proposal: ").append(pending).append(". Awaiting IMAGE_OR_TEXT clarification: ").append(clarification != null).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
             append("Recent exchange (assistant lines are unverified prose, never runtime/scene facts):\n")
             history.forEach { m ->
                 append(if (m.role == "user") "User: " else "Character prose: ")
                 append(if (m.role == "assistant" && imagesOf(m).isNotEmpty()) "[successful photo delivered]" else if (m.role == "assistant" && hasImageFailure(m)) "[photo action did not deliver an image]" else HiddenBlocks.visible(m.text).take(350))
                 append('\n')
             }
-            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|IMAGE_LOOKUP|RETRY_PENDING|TEXT_RESPONSE|CLARIFY\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"source_quote\":\"exact span from latest user turn\"}}. ")
+            if (failedImage != null) append("Latest undelivered image operation (runtime metadata, not scene truth): intent=")
+                .append(failedImage.failure.optString("originalIntent").take(300)).append("; failure=")
+                .append(failedImage.failure.optString("kind")).append("; replay snapshot available=")
+                .append(failedImage.failure.optJSONObject("request") != null).append(".\n")
+            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|IMAGE_LOOKUP|RETRY_PENDING|RETRY_FAILED|CONTINUE_FAILED|TEXT_RESPONSE|CLARIFY\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"source_quote\":\"exact span from latest user turn\"}}. ")
             append("GENERATE_NEW means a new photo OF THIS Character, including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera after an established photo. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. IMAGE_LOOKUP retrieves an older successful result. RETRY_PENDING only when the latest user explicitly accepts the live blocked-image proposal as the same request; a new scene, subject or materially different request is GENERATE_NEW, never a replay. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             append("Latest user turn: ").append(user.text)
         }
-        val decision = json(complete(target, prompt)) ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
+        val decision = json(complete(target, prompt)) ?: return when {
+            force -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx
+            unresolvedFailedModification || ctx.pendingCharacterPhoto && base.reason == "no image request" -> base to ctx
+            else -> clarify("semantic action decision unavailable") to ctx
+        }
         val updatedWorld = world.applyUserDelta(decision.optJSONObject("world_update"), user.text, user.id)
         if (updatedWorld != world) {
             val latest = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id, characterId = scope.character.id)
@@ -455,19 +514,33 @@ constructor(
         val latestCharacterProse = history.lastOrNull { it.role == "assistant" && imagesOf(it).isEmpty() && !hasImageFailure(it) && it.status == GenerationState.Completed.name }?.text?.let(HiddenBlocks::visible).orEmpty()
         val liveQuote = decision.optString("current_state_quote").trim().take(400).takeIf { it.isNotBlank() && latestCharacterProse.contains(it, ignoreCase = true) }.orEmpty()
         val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
-        val continued = if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation") else ctx.hasActiveImage && ctx.activeImageIsCharacter
+        val underspecifiedNewFrame = base.intent == ImageIntent.CHARACTER_PHOTO && !base.selfContained &&
+            ctx.activeImageIsCharacter && TurnConstraints.from(user.text).isEmpty
+        val continued = (if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation")
+            else ctx.hasActiveImage && ctx.activeImageIsCharacter) || underspecifiedNewFrame
         val semantic = when (action) {
             "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image action", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, liveCharacterQuote = liveQuote)
-            "RETRY_PENDING" -> if (pending) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic pending image retry", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, acceptPendingProposal = true) else clarify("no live image proposal to retry")
+            "RETRY_PENDING" -> if (pending) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic pending image retry", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, acceptPendingProposal = true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no live image proposal to retry")
+            "RETRY_FAILED" -> if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "explicit retry of undelivered image", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no failed image operation to retry")
+            "CONTINUE_FAILED" -> if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user changes undelivered image intent", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.CONTINUE_IMAGE) else clarify("no failed image operation to continue")
             "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", count, style, false, ShotRelation.EDIT, true)
             "GENERATE_GENERIC" -> RoutedIntent(ImageIntent.GENERATE_IMAGE, 0.95, "semantic generic image action", count, style, false)
             "EDIT_GENERIC" -> RoutedIntent(ImageIntent.EDIT_IMAGE, 0.95, "semantic generic image edit", count, style, false, ShotRelation.EDIT, true)
-            "IMAGE_LOOKUP" -> RoutedIntent(ImageIntent.IMAGE_LOOKUP, 1.0, "semantic successful image lookup")
-            "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic ordinary conversation")
-            "CLARIFY" -> clarify("semantic visual action unclear")
+            // Read-only media retrieval requires an explicit retrieval request. A model decision
+            // alone cannot turn a new-photo or contextual answer into a search query.
+            "IMAGE_LOOKUP" -> if (base.intent == ImageIntent.IMAGE_LOOKUP) RoutedIntent(ImageIntent.IMAGE_LOOKUP, 1.0, "explicit successful image lookup") else if (unresolvedFailedModification) base else RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "unrequested media lookup ignored")
+            "TEXT_RESPONSE" -> if (unresolvedFailedModification) base else RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic ordinary conversation")
+            "CLARIFY" -> if (unresolvedFailedModification) base else if (ctx.pendingCharacterPhoto && base.reason == "no image request") RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "ordinary conversation after failed photo") else clarify("semantic visual action unclear")
             else -> clarify("visual action decision unavailable")
         }
-        return (if (force && !semantic.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else semantic) to ctx
+        if (clarification != null && !semantic.clarify) clearPendingProposal(scope.conversation.id)
+        // The classifier may refine a contextual image operation (new frame vs edit vs retry),
+        // but it cannot turn an explicit executable image request into ordinary prose or lookup.
+        val executable = if (base.direct && semantic.action in setOf(MediaAction.TEXT_ONLY, MediaAction.FIND_EXISTING_MEDIA) &&
+            (base.intent == ImageIntent.CHARACTER_PHOTO || unresolvedFailedModification))
+            base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent), shotRelation = ShotRelation.ANOTHER_FRAME)
+        else semantic
+        return (if (force && !executable.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else executable) to ctx
     }
 
     /** Read-only retrieval from successful artifacts in this conversation/Character scope. */
@@ -563,6 +636,15 @@ constructor(
         val workingState = if (selection.primary?.snapshotId?.isNotBlank() == true && selection.primary.snapshotId != state.activeSnapshotId)
             state.copy(context = selection.primary.context, activeImage = referent.orEmpty(), activeSnapshotId = selection.primary.snapshotId)
         else state
+        val recovery = if (scope is ConversationScope.CharacterChat && replay == null &&
+            (routed.action in setOf(MediaAction.RETRY_IMAGE, MediaAction.CONTINUE_IMAGE) || routed.action == MediaAction.NEW_IMAGE && routed.sceneContinuation == true && !routed.selfContained)) latestFailedImage(scope) else null
+        val recoveredSnapshot = recovery?.failure?.optJSONObject("request")
+        if (routed.action == MediaAction.RETRY_IMAGE && replay == null && !routed.acceptPendingProposal && recoveredSnapshot == null)
+            throw ImageReferentMissing("Немає попередньої невдалої генерації для повтору")
+        // A continuation may read the failed operation's typed scene for THIS turn. It is never
+        // written into successful visual state unless the new provider request really succeeds.
+        val executionState = if (routed.action in setOf(MediaAction.CONTINUE_IMAGE, MediaAction.NEW_IMAGE) && routed.sceneContinuation == true && recoveredSnapshot?.optJSONObject("scene") != null)
+            workingState.copy(scene = JSONObject(recoveredSnapshot.getJSONObject("scene").toString()).put("updated", System.currentTimeMillis()).toString()) else workingState
         // Section 49: which resolution path actually produced [referent], for the debug inspector —
         // never re-derived from the model's own words, always this same lookup the request itself used.
         val referentResolutionSource = if (referent == null) "NONE" else selection.source
@@ -575,8 +657,8 @@ constructor(
         // routed it here directly) can be an implicit acceptance of a pending proposal: an explicit,
         // self-contained new request (the deterministic router's own direct fast path, userAction=true)
         // states its own scene and must never silently inherit an old blocked one instead.
-        val consumedProposal = if (replay == null && !userAction && scope is ConversationScope.CharacterChat) consumePendingProposal(scope.conversation.id, user?.id) else null
-        val effectiveReplay = replay ?: consumedProposal?.optJSONObject("snapshot")
+        val consumedProposal = if (replay == null && !userAction && scope is ConversationScope.CharacterChat) consumePendingProposal(scope.conversation.id, user?.id)?.takeUnless { it.optString("kind") == "IMAGE_OR_TEXT" } else null
+        val effectiveReplay = replay ?: if (routed.action == MediaAction.RETRY_IMAGE && !routed.acceptPendingProposal) recoveredSnapshot else consumedProposal?.optJSONObject("snapshot")
         // A replay retains the scene, never the execution identity. Late results from the failed
         // attempt must not be indistinguishable from this new provider request.
         val trace = ImageTrace(dev.flak.ai.data.uid())
@@ -585,6 +667,10 @@ constructor(
         if (!retryOf.isNullOrBlank()) {
             trace.retryOf = retryOf
             trace.derivedFromMessageId = answerId
+        }
+        if (recovery != null && routed.action == MediaAction.RETRY_IMAGE && replay == null) {
+            trace.retryOf = recovery.failure.optString("imageRequestId")
+            trace.derivedFromMessageId = recovery.message.id
         }
         trace.referentResolutionSource = referentResolutionSource
         if (referent != null) trace.referentOwnerConversationId = scope.conversation.id
@@ -598,8 +684,8 @@ constructor(
             trace.derivedFromMessageId = consumedProposal.optString("failedMessageId")
         }
         return try {
-            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, workingState, selection, effectiveUserAction, trace, effectiveReplay, imageRoute)
-            else generic(scope, routed, user, answerId, text, toolArgs, workingState, selection, trace, imageRoute)).also { if (!scope.conversation.incognito) trace.log() }
+            (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, executionState, selection, effectiveUserAction, trace, effectiveReplay, imageRoute)
+            else generic(scope, routed, user, answerId, text, toolArgs, executionState, selection, trace, imageRoute)).also { if (!scope.conversation.incognito) trace.log() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ImageRequestFailed) {
