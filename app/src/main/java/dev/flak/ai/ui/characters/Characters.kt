@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -418,7 +419,7 @@ constructor(
 private val tabs = listOf("Профіль", "Інструкції", "Канон", "Пам’ять", "Зовнішність", "Фото", "Стан", "Чати")
 
 @Composable
-fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, newChat: (String) -> Unit, openProviders: () -> Unit, vm: CharacterDetailViewModel = hiltViewModel()) {
+fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, newChat: (String) -> Unit, openProviders: () -> Unit, focusActions: Boolean = false, vm: CharacterDetailViewModel = hiltViewModel()) {
     val loaded by vm.character.collectAsStateWithLifecycle()
     val c0 = loaded ?: return
     val context = LocalContext.current
@@ -482,7 +483,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     ) { padding ->
         HorizontalPager(pager, Modifier.padding(padding).imePadding().fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
             when (page) {
-                0 -> ProfileTab(edit, vm, openProviders) { edit = it }
+                0 -> ProfileTab(edit, vm, openProviders, focusActions) { edit = it }
                 1 -> InstructionsTab(edit, vm) { edit = it }
                 2 -> CanonTab(edit) { edit = it }
                 3 -> MemoryTab(vm, edit) { edit = it }
@@ -509,12 +510,14 @@ private fun Chips(options: List<Pair<String, String>>, selected: String, onSelec
 }
 
 @Composable
-private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders: () -> Unit, update: (Character) -> Unit) {
+private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders: () -> Unit, focusActions: Boolean = false, update: (Character) -> Unit) {
     val projects by vm.projects.collectAsStateWithLifecycle()
     val p = CharacterProfile.parse(c.profile)
     fun profile(next: CharacterProfile) = update(c.copy(profile = next.toJson().toString()))
     var picking by remember { mutableStateOf<ModelSlot?>(null) }
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val list = rememberLazyListState()
+    LaunchedEffect(focusActions) { if (focusActions) list.scrollToItem(21) }
+    LazyColumn(state = list, contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(96.dp), label = { Text("Емодзі", maxLines = 1) }, singleLine = true)

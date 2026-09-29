@@ -878,7 +878,7 @@ constructor(
                     structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
                 )
             // Device actions: only groups allowed for this owner and supported by this device.
-            val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow) else emptyList()
+            val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow, includeDisabledForGuidance = scopeNow is ConversationScope.CharacterChat) else emptyList()
             // Deep Research tools only for agents that have them enabled.
             val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
             // "Інструменти" off in this chat's settings: the model gets no tools at all.
@@ -1113,7 +1113,7 @@ constructor(
                             } else if (call.name in ActionCatalog.names) {
                                 // Real device action: validated, confirmed, executed; the model
                                 // only ever sees the actual ActionResult.
-                                val outcome = androidActions.execute(call.name, call.arguments, scopeNow, requesterName(scopeNow))
+                                val outcome = androidActions.execute(call.name, call.arguments, scopeNow, requesterName(scopeNow), record.id)
                                 if (outcome.attachments.isNotEmpty()) {
                                     answer = answer.copy(images = JSONArray(answer.images).apply { outcome.attachments.forEach { put(it) } }.toString())
                                     dao.save(answer)

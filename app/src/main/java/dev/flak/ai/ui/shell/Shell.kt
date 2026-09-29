@@ -467,6 +467,15 @@ private fun Shell(shell: ShellViewModel) {
                             openProviders = { go("settings/providers") },
                         )
                     }
+                    composable("character-actions/{id}") {
+                        CharacterDetailRoute(
+                            onBack = { nav.popBackStack() },
+                            openChat = { conversation -> shell.open(conversation); go(Routes.CHAT) },
+                            newChat = { id -> shell.newChat(ShellViewModel.Target.Character(id)); go(Routes.CHAT) },
+                            openProviders = { go("settings/providers") },
+                            focusActions = true,
+                        )
+                    }
                     composable("research") { ResearchListRoute(onBack = { nav.popBackStack() }, open = { nav.navigate("research/$it") }, pickModel = { picker = ModelSlot.RESEARCH }) }
                     composable("research/{id}") { e -> ResearchDetailRoute(e.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() }) }
                     composable("images") {

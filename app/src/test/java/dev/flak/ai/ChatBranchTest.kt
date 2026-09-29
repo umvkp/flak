@@ -68,6 +68,7 @@ class ChatBranchTest {
     @Inject lateinit var visual: dev.flak.ai.domain.visual.VisualEngine
     @Inject lateinit var visualDao: VisualDao
     @Inject lateinit var jobDao: GenerationJobDao
+    @Inject lateinit var deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor
 
     private val mainDispatcher = UnconfinedTestDispatcher()
 
@@ -83,7 +84,7 @@ class ChatBranchTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun chatViewModel() =
-        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, ApplicationProvider.getApplicationContext())
+        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, ApplicationProvider.getApplicationContext())
 
     @Test
     fun aTypedCancellationStopsTheActiveImageBeforeItCanRevealAndAllowsTheNextTurn() = runBlocking {

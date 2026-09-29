@@ -111,6 +111,8 @@ fun ContextResetDivider(modifier: Modifier = Modifier) {
 
 /** "Remember this" action; provided only in chats whose owner has long-term memory. */
 val LocalRememberMessage = staticCompositionLocalOf<((Message) -> Unit)?> { null }
+val LocalDeviceActionSettings = staticCompositionLocalOf<((String) -> Unit)?> { null }
+val LocalResumeDeviceAction = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /** Renders the research card for a research message (provided by the chat route). */
 val LocalResearchCard = staticCompositionLocalOf<(@Composable (String) -> Unit)?> { null }
@@ -661,6 +663,11 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
     val args = remember(arguments) { runCatching { JSONObject(arguments) }.getOrDefault(JSONObject()) }
     val outcome = remember(result) { runCatching { JSONObject(result) }.getOrNull() }
     val status = outcome?.optString("status").orEmpty()
+    val data = outcome?.optJSONObject("data")
+    val disabledToken = data?.takeIf { it.optString("reason") == "TOOL_DISABLED" }?.optString("token").orEmpty()
+    val settingsRoute = data?.optString("settingsRoute").orEmpty()
+    val openSettings = LocalDeviceActionSettings.current
+    val resume = LocalResumeDeviceAction.current
     val (title, detail, _) = remember(name, arguments) { action?.confirmation?.invoke(dev.flak.ai.domain.android.ActionArgs(args)) ?: Triple(name, "", "") }
     var expanded by remember { mutableStateOf(false) }
     val ok = status == "SUCCESS" || status == "OPENED_UI"
@@ -687,7 +694,15 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
             if (expanded && outcome != null) {
                 Spacer(Modifier.height(6.dp))
                 Text(outcome.optString("message"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                outcome.optJSONObject("data")?.takeIf { it.length() > 0 }?.let { Text(it.toString(2).take(2000), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                outcome.optJSONObject("data")?.takeIf { it.length() > 0 && disabledToken.isBlank() }?.let { Text(it.toString(2).take(2000), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+            }
+            if (disabledToken.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(outcome?.optString("message").orEmpty(), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { openSettings?.invoke(settingsRoute) }) { Text("Увімкнути") }
+                    TextButton(onClick = { resume?.invoke(disabledToken) }) { Text("Продовжити після увімкнення") }
+                }
             }
         }
     }

@@ -19,11 +19,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.Preferences
+import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.uid
 import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.ToolSpec
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.domain.context.ConversationScope
+import dev.flak.ai.domain.context.ConversationResolver
+import dev.flak.ai.domain.toolRecord
+import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -44,6 +48,19 @@ enum class ActionRisk { PASSIVE, LOW, EXTERNAL, SENSITIVE }
 enum class ActionStatus { SUCCESS, OPENED_UI, CANCELLED, PERMISSION_DENIED, UNAVAILABLE, INVALID_ARGUMENTS, FAILED }
 
 enum class Availability { AVAILABLE, NEEDS_PERMISSION, NEEDS_SYSTEM_CONSENT, UNSUPPORTED, DISABLED_BY_USER }
+
+internal data class DeferredDeviceAction(val name: String, val arguments: String, val conversationId: String, val recordId: String, val requester: String, val created: Long = System.currentTimeMillis())
+
+/** Short lived, process local intent. A token is consumed once, only after the setting is enabled. */
+@Singleton
+class DeferredDeviceActions @Inject constructor() {
+    private val actions = ConcurrentHashMap<String, DeferredDeviceAction>()
+    fun add(name: String, arguments: String, conversationId: String, recordId: String, requester: String): String = uid().also {
+        actions[it] = DeferredDeviceAction(name, arguments, conversationId, recordId, requester)
+    }
+    internal fun peek(token: String): DeferredDeviceAction? = actions[token]?.takeIf { System.currentTimeMillis() - it.created < 15 * 60_000 }
+    internal fun take(token: String, expected: DeferredDeviceAction): Boolean = actions.remove(token, expected)
+}
 
 /** User-facing capability groups; each agent/character has its own allowlist of groups. */
 enum class ActionGroup(val label: String) {
@@ -297,10 +314,12 @@ class AndroidToolRegistry @Inject constructor(@ApplicationContext private val co
     }
 
     /** Tool schemas for this conversation: allowed groups ∩ supported on this device. */
-    suspend fun specs(scope: ConversationScope?): List<ToolSpec> {
+    suspend fun specs(scope: ConversationScope?, includeDisabledForGuidance: Boolean = false): List<ToolSpec> {
         val allowed = allowedGroups(scope)
-        if (allowed.isEmpty()) return emptyList()
-        return ActionCatalog.all.filter { availability(it, allowed) !in setOf(Availability.UNSUPPORTED, Availability.DISABLED_BY_USER) }.map { it.spec() }
+        return ActionCatalog.all.filter { supported(it) && (includeDisabledForGuidance || it.group in allowed) }.map { action ->
+            if (action.group in allowed) action.spec()
+            else ToolSpec(action.name, action.description + " If this action is disabled, call it only for an explicit user request; FlaK will show an enable-setting control and will not execute it.", action.schema)
+        }
     }
 }
 
@@ -315,12 +334,22 @@ constructor(
     private val gate: ConfirmationGate,
     private val prefs: Preferences,
     private val capture: ScreenCapture,
+    private val deferred: DeferredDeviceActions,
+    private val resolver: ConversationResolver,
+    private val dao: LumaDao,
 ) {
-    suspend fun execute(name: String, arguments: String, scope: ConversationScope?, requester: String): ActionResult {
+    suspend fun execute(name: String, arguments: String, scope: ConversationScope?, requester: String, recordId: String? = null): ActionResult {
         val action = ActionCatalog.find(name) ?: return ActionResult(ActionStatus.UNAVAILABLE, "Unknown device action $name")
         val allowed = registry.allowedGroups(scope)
         when (registry.availability(action, allowed)) {
-            Availability.DISABLED_BY_USER -> return ActionResult(ActionStatus.UNAVAILABLE, "This action is not enabled for this chat")
+            Availability.DISABLED_BY_USER -> {
+                val owner = scope?.conversation
+                val token = if (owner != null && recordId != null) deferred.add(name, arguments, owner.id, recordId, requester) else ""
+                val characterId = (scope as? ConversationScope.CharacterChat)?.character?.id.orEmpty()
+                val route = if (prefs.values.first()["androidActions"] == "false" || characterId.isBlank()) "settings/actions" else "character-actions/$characterId"
+                return ActionResult(ActionStatus.UNAVAILABLE, "Дія «${action.group.label}» вимкнена для «$requester». Увімкніть її в налаштуваннях персонажа.",
+                    JSONObject().put("reason", "TOOL_DISABLED").put("group", action.group.name).put("token", token).put("characterId", characterId).put("settingsRoute", route))
+            }
             Availability.UNSUPPORTED -> return ActionResult(ActionStatus.UNAVAILABLE, "This device cannot perform $name")
             else -> Unit
         }
@@ -344,6 +373,19 @@ constructor(
         }
     }
 
+    /** Re-check current owner settings, then consume the intent atomically before confirmation. */
+    suspend fun resume(token: String): ActionResult {
+        val pending = deferred.peek(token) ?: return ActionResult(ActionStatus.UNAVAILABLE, "Термін дії запиту минув. Повторіть запит.")
+        val scope = resolver.resolve(pending.conversationId)
+        val action = ActionCatalog.find(pending.name) ?: return ActionResult(ActionStatus.UNAVAILABLE, "Дія недоступна")
+        if (registry.availability(action, registry.allowedGroups(scope)) == Availability.DISABLED_BY_USER)
+            return ActionResult(ActionStatus.UNAVAILABLE, "Спочатку увімкніть «${action.group.label}» в налаштуваннях персонажа.", JSONObject().put("reason", "TOOL_DISABLED").put("token", token).put("characterId", (scope as? ConversationScope.CharacterChat)?.character?.id.orEmpty()))
+        if (!deferred.take(token, pending)) return ActionResult(ActionStatus.UNAVAILABLE, "Цей запит уже оброблено")
+        val result = execute(pending.name, pending.arguments, scope, pending.requester)
+        dao.message(pending.recordId)?.let { record -> dao.save(record.copy(text = toolRecord(pending.name, pending.arguments, result.toJson().toString(), if (result.success) "done" else "failed"))) }
+        return result
+    }
+
     private suspend fun needsConfirmation(action: AndroidAction): Boolean {
         if (action.risk == ActionRisk.PASSIVE) return false
         return when (prefs.values.first()["androidConfirm"]) {
@@ -361,12 +403,12 @@ constructor(
                     Intent(AlarmClock.ACTION_SET_ALARM)
                         .putExtra(AlarmClock.EXTRA_HOUR, a.int("hour")!!)
                         .putExtra(AlarmClock.EXTRA_MINUTES, a.int("minute")!!)
-                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                        .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 a.str("label").takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
                 a.o.optJSONArray("days")?.let { d -> intent.putExtra(AlarmClock.EXTRA_DAYS, ArrayList((0 until d.length()).map { d.getInt(it) })) }
                 if (a.o.has("vibrate")) intent.putExtra(AlarmClock.EXTRA_VIBRATE, a.bool("vibrate"))
                 bridge.start(intent)
-                ActionResult(ActionStatus.SUCCESS, "Alarm request accepted by the clock app for %02d:%02d".format(a.int("hour"), a.int("minute")), JSONObject().put("hour", a.int("hour")).put("minute", a.int("minute")).put("label", a.str("label")))
+                ActionResult(ActionStatus.OPENED_UI, "Clock opened with %02d:%02d; confirm the alarm there. FlaK cannot verify that Clock saved it. Do not claim the alarm was set.".format(a.int("hour"), a.int("minute")), JSONObject().put("hour", a.int("hour")).put("minute", a.int("minute")).put("label", a.str("label")))
             }
             "show_alarms" -> { bridge.start(Intent(AlarmClock.ACTION_SHOW_ALARMS)); opened("Alarm list") }
             "set_timer" -> {

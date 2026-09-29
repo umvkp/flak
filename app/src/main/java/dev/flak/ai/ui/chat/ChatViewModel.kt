@@ -135,8 +135,13 @@ constructor(
     private val research: dev.flak.ai.domain.research.ResearchService,
     private val visual: dev.flak.ai.domain.visual.VisualEngine,
     private val jobDao: GenerationJobDao,
+    private val deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
+    fun resumeDeviceAction(token: String) = launch {
+        val result = deviceActions.resume(token)
+        notices.post(result.message)
+    }
     /** Draft text is its own flow so typing never recomposes the message list. */
     val draft = MutableStateFlow("")
 

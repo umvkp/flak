@@ -56,6 +56,7 @@ class AndroidActionsTest {
     @Before
     fun setUp() {
         hilt.inject()
+        runBlocking { prefs.set("androidActions", "true") }
         TestServer.reset()
         // Pretend a clock app and a dialer are installed.
         val pm = shadowOf(app.packageManager)
@@ -94,6 +95,7 @@ class AndroidActionsTest {
         assertTrue(registry.specs(resolver.resolve(Conversation.agent(dao.agent("a")!!))).isEmpty())
         characters.save(Character(id = "c", name = "C"))
         assertTrue(registry.specs(resolver.resolve(Conversation.character(characters.character("c")!!))).isEmpty())
+        assertTrue(registry.specs(resolver.resolve(Conversation.character(characters.character("c")!!)), includeDisabledForGuidance = true).any { it.name == "set_alarm" })
         characters.save(characters.character("c")!!.copy(autonomyConfig = """{"androidTools":["TIMERS"]}"""))
         assertEquals(listOf("set_timer"), registry.specs(resolver.resolve(Conversation.character(characters.character("c")!!))).map { it.name })
         // Master switch.
@@ -113,12 +115,53 @@ class AndroidActionsTest {
     fun confirmedAlarmUsesSystemClockIntent() = runBlocking {
         gate.autoAnswer = true
         val r = executor.execute("set_alarm", """{"hour":7,"minute":15,"label":"Робота"}""", resolver.resolve(Conversation.main()), "Чат")
-        assertEquals(ActionStatus.SUCCESS, r.status)
+        assertEquals(ActionStatus.OPENED_UI, r.status)
         val intent = nextStarted()!!
         assertEquals(AlarmClock.ACTION_SET_ALARM, intent.action)
         assertEquals(7, intent.getIntExtra(AlarmClock.EXTRA_HOUR, -1))
         assertEquals(15, intent.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
         assertEquals("Робота", intent.getStringExtra(AlarmClock.EXTRA_MESSAGE))
+        assertFalse(intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, true))
+    }
+
+    @Test
+    fun disabledCharacterActionKeepsIntentUntilEnabledThenExecutesOnce() = runBlocking {
+        gate.autoAnswer = true
+        val character = Character(id = "pending-character", name = "Юля")
+        characters.save(character)
+        val conversation = Conversation.character(character)
+        dao.save(conversation)
+        val record = Message(conversationId = conversation.id, role = "tool", text = "pending")
+        dao.save(record)
+        val denied = executor.execute("set_alarm", """{"hour":7,"minute":15}""", resolver.resolve(conversation), "Юля", record.id)
+        assertEquals("TOOL_DISABLED", denied.data.getString("reason"))
+        assertEquals(character.id, denied.data.getString("characterId"))
+        assertEquals("character-actions/${character.id}", denied.data.getString("settingsRoute"))
+        assertNull(nextStarted())
+        val token = denied.data.getString("token")
+        assertEquals(ActionStatus.UNAVAILABLE, executor.resume(token).status)
+        assertNull(nextStarted())
+        characters.save(character.copy(autonomyConfig = """{"androidTools":["ALARMS"]}"""))
+        assertEquals(ActionStatus.OPENED_UI, executor.resume(token).status)
+        assertNotNull(nextStarted())
+        assertEquals(ActionStatus.UNAVAILABLE, executor.resume(token).status)
+        assertNull(nextStarted())
+        assertTrue(dao.message(record.id)!!.text.contains("OPENED_UI"))
+    }
+
+    @Test
+    fun cancelledDeferredActionDoesNotOpenClock() = runBlocking {
+        val character = Character(id = "cancel-character", name = "Юля")
+        characters.save(character)
+        val conversation = Conversation.character(character)
+        dao.save(conversation)
+        val record = Message(conversationId = conversation.id, role = "tool", text = "pending")
+        dao.save(record)
+        val denied = executor.execute("set_alarm", """{"hour":8,"minute":0}""", resolver.resolve(conversation), "Юля", record.id)
+        characters.save(character.copy(autonomyConfig = """{"androidTools":["ALARMS"]}"""))
+        gate.autoAnswer = false
+        assertEquals(ActionStatus.CANCELLED, executor.resume(denied.data.getString("token")).status)
+        assertNull(nextStarted())
     }
 
     @Test
@@ -148,6 +191,36 @@ class AndroidActionsTest {
         val r = executor.execute("set_alarm", """{"hour":1,"minute":0}""", resolver.resolve(Conversation.agent(dao.agent("a")!!)), "A")
         assertEquals(ActionStatus.UNAVAILABLE, r.status)
         assertNull(nextStarted())
+    }
+
+    @Test
+    fun disabledCharacterActionIsAdvertisedForGuidanceButNeverExecutes() = runBlocking {
+        val provider = Fixtures.seedProvider(dao, prefs)
+        val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        val character = Character(id = "guided-character", name = "Юля")
+        characters.save(character)
+        val conversation = Conversation.character(character)
+        dao.save(conversation)
+        dao.save(Message(conversationId = conversation.id, role = "user", text = "Постав будильник на 7:15"))
+        val bodies = mutableListOf<String>()
+        TestServer.handler = { request ->
+            val body = request.body.clone().readUtf8()
+            synchronized(bodies) { bodies += body }
+            if (body.contains("CHARACTER_TURN_DECISION")) MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", JSONObject().put("action", "TEXT_RESPONSE").toString())))).toString())
+            else if (body.contains("RUNTIME_TRUTH_CHECK")) MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", JSONObject().put("unsupported_runtime_claim", false).toString())))).toString())
+            else if (body.contains("\"role\":\"tool\"")) TestServer.sse(Fixtures.chunk("Увімкніть дії персонажа в налаштуваннях."), Fixtures.finish(), "[DONE]")
+            else TestServer.sse(
+                JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                    JSONObject().put("index", 0).put("id", "call_disabled").put("function", JSONObject().put("name", "set_alarm").put("arguments", """{"hour":7,"minute":15}"""))))))).toString(),
+                Fixtures.finish("tool_calls"), "[DONE]",
+            )
+        }
+        withTimeout(15_000) { engine.generate(conversation, provider, model, ChatSettings())!!.join() }
+        assertTrue(bodies.joinToString("\n").take(3000), bodies.any { it.contains("set_alarm") })
+        assertTrue(bodies.last().contains("TOOL_DISABLED"))
+        assertNull(nextStarted())
+        val tool = JSONObject(dao.history(conversation.id).single { it.role == "tool" }.text)
+        assertEquals("character-actions/${character.id}", JSONObject(tool.getString("result")).getJSONObject("data").getString("settingsRoute"))
     }
 
     @Test
