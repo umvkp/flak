@@ -81,7 +81,7 @@ data class ChatCallbacks(
 )
 
 @Composable
-fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
+fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (androidx.compose.ui.unit.Dp) -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val draft by vm.draft.collectAsStateWithLifecycle()
     val draftGeneration by vm.draftGeneration.collectAsStateWithLifecycle()
@@ -176,6 +176,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks) {
             focus = focus,
             onFocused = vm::focused,
             onLoadEarlier = vm::loadEarlier,
+            onComposerHeight = onComposerHeight,
         )
     }
 }
@@ -196,6 +197,7 @@ fun ChatScreen(
     focus: String? = null,
     onFocused: (String) -> Unit = {},
     onLoadEarlier: () -> Unit = {},
+    onComposerHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -267,7 +269,12 @@ fun ChatScreen(
             Box(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .onSizeChanged { composerHeight = it.height }
+                    .onSizeChanged {
+                        if (composerHeight != it.height) {
+                            composerHeight = it.height
+                            onComposerHeight(with(density) { it.height.toDp() })
+                        }
+                    }
                     // Soft fade above an opaque base: text scrolling under it never shows through the input.
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to surface.copy(alpha = 0f), 0.18f to surface, 1f to surface))
                     .padding(top = 12.dp)

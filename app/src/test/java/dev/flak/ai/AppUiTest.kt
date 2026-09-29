@@ -589,6 +589,21 @@ class AppUiTest {
     }
 
     @Test
+    fun transientNoticeStaysAboveMeasuredMultilineComposer() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val c = Conversation(title = "Notice layout", draft = (1..7).joinToString("\n") { "чернетка $it" })
+            dao.save(c)
+            session.open(c.id)
+        }
+        launch()
+        notices.post("Коротке повідомлення")
+        waitFor { compose.onAllNodesWithText("Коротке повідомлення").fetchSemanticsNodes().isNotEmpty() }
+        val notice = compose.onNodeWithText("Коротке повідомлення").fetchSemanticsNode().boundsInRoot
+        assertTrue("notice must clear the grown composer", notice.bottom <= composerTop())
+    }
+
+    @Test
     fun modelChipKeepsItsWidthForShortAndLongNames() {
         val (short, long) =
             runBlocking {

@@ -290,6 +290,7 @@ private fun Shell(shell: ShellViewModel) {
     val snackbar = remember { SnackbarHostState() }
     var transient by remember { mutableStateOf<Notices.Notice?>(null) }
     var transientVisible by remember { mutableStateOf(false) }
+    var chatComposerHeight by remember { mutableStateOf(96.dp) }
     val context = LocalContext.current
     val chatVm: ChatViewModel = hiltViewModel()
     val modelsVm: ModelsViewModel = hiltViewModel()
@@ -434,6 +435,7 @@ private fun Shell(shell: ShellViewModel) {
                                     )
                                 },
                             ),
+                            onComposerHeight = { chatComposerHeight = it },
                         ) }
                     }
                     composable("projects") { ProjectsRoute(onBack = { nav.popBackStack() }, open = { nav.navigate("project/$it") }) }
@@ -545,10 +547,11 @@ private fun Shell(shell: ShellViewModel) {
                     composable("usage") { UsageRoute(onBack = { nav.popBackStack() }) }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 96.dp))
+            val noticeBottom = if (route == Routes.CHAT) chatComposerHeight + 8.dp else 24.dp
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = noticeBottom))
             AnimatedVisibility(
                 visible = transientVisible && transient != null,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 96.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = noticeBottom),
                 enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 },
                 exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(160)) + slideOutVertically(tween(160)) { it / 3 },
             ) {
