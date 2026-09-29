@@ -1,3 +1,8 @@
+# FlaK RC-10 — device-test системи тем
+
+- Версія `0.9.0-rc.10` / `versionCode 35`: локальний імпорт `.flaktheme` v1, постійна бібліотека тем, атомарне оновлення, Default/Mint fallback. Universal Release APK для тестування тем на пристрої; підпис — той самий GriM release-сертифікат. Схема: `docs/FLAKTHEME_V1.md`.
+- Source verification: 645/645 JVM/Robolectric тестів; після захисту вибору/видалення теми — цільові тести PASS; `lintDebug`: 0 errors, 52 warnings, 2 hints. **DEVICE RETEST REQUIRED** для системи тем і всіх відкритих RC9 пунктів. Задача автономного фото окрема й до цього APK не входить.
+
 # FlaK RC-9 — device-test відновленого UI
 
 - Візуальну систему повернуто до Git `931bbac`: фірмові кольори FlaK, історичний Mint (`#032B23` для user bubble), іконки, drawer, верхні панелі, composer, Settings, Character/Agent/Research/Images, компактні дії й Material 3 sheets. RC-7/RC-8 нейтральний редизайн відхилено. Поточний pager у Library/ModelPicker, `GenerationFlow`, Read Aloud, деталі image failure, reduced motion і функціональні RC-8 виправлення залишено.
