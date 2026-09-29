@@ -184,7 +184,7 @@ class ImageRoutingTest {
         val b64 = java.util.Base64.getEncoder().encodeToString(png(4))
         imageAnswer = {
             calls++
-            if (calls == 1) MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"Prompt length exceeds the maximum allowed length of 8000.\"}}")
+            if (calls == 1) MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"Input exceeds the limit of 8000 characters.\"}}")
             else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
         }
         val prompt = "Subject: Mira. Scene continuity: same room. Action: remove clothing. Camera: " + "phone photo realism ".repeat(100) + "Latest user request: Роздягнися"
@@ -523,8 +523,9 @@ class ImageRoutingTest {
             else TestServer.sse(Fixtures.chunk("Не вийшло."), Fixtures.finish(), "[DONE]")
         }
         val answer = send(chat(), "розкажи, що ти зараз робиш")
-        assertEquals("opt-in autonomous photo may attempt once, but not repeat after a refusal", 1, imageBodies().size)
-        assertEquals("Failed", answer.status)
+        assertEquals("autonomous safety rejection gets one corrective attempt, then no further image call", 2, imageBodies().size)
+        assertEquals("Completed", answer.status)
+        assertFalse(JSONObject(answer.meta).has("imageFailure"))
     }
 
     // ---- 6: a neutral new request does not inherit earlier context ----

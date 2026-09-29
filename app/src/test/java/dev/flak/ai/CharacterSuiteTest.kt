@@ -419,11 +419,8 @@ class CharacterSuiteTest {
         val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
         assertEquals("[]", answer.images)
         assertEquals(1, toolResults.size)
-        assertTrue(
-            // The captured body is the raw JSON request text, where org.json escapes "/" as "\/".
-            "a provider-side failure must carry the same correction back to the model",
-            toolResults.single().contains("If your reply already said or implied a photo was taken") && toolResults.single().contains("that was incorrect"),
-        )
+        assertTrue("autonomous failure must request a natural text fallback",
+            toolResults.single().contains("No photo was sent") && toolResults.single().contains("Continue the conversation naturally in text"))
     }
 
     /**
@@ -590,11 +587,11 @@ class CharacterSuiteTest {
      * a real device — this pins the failure side of the same contract.)
      */
     @Test
-    fun aFailedAutonomousPhotoAttemptNeverLetsTheCharacterClaimItWasSent() {
+    fun aFailedAutonomousPhotoFallsBackToTextWithoutAUserFacingFailure() {
         serve { r, body ->
             when {
                 r.path!!.contains("/images") -> MockResponse().setResponseCode(500).setBody(JSONObject().put("error", JSONObject().put("message", "provider down")).toString())
-                body.contains("\"role\":\"tool\"") -> sse("Ой, не вийшло надіслати фото.")
+                body.contains("\"role\":\"tool\"") -> sse("Розповідай, як у тебе минув день.")
                 else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","purpose":"character decided to show","outfit":"casual","location":"home","user_requested":false}""")
             }
         }
@@ -611,7 +608,10 @@ class CharacterSuiteTest {
         }
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("no image may attach to a failed autonomous attempt", "[]", answer.images)
-        assertTrue("a failed autonomous attempt must be recorded as a failure, not silently dropped", JSONObject(answer.meta).has("imageFailure"))
+        assertEquals("Completed", answer.status)
+        assertEquals("Розповідай, як у тебе минув день.", answer.text)
+        assertFalse(JSONObject(answer.meta).has("imageFailure"))
+        assertTrue("diagnostics retain the actual failure", JSONObject(answer.meta).has("autonomousImageFailure"))
         val executions = runBlocking { generationJobs.forConversation(c.id) }
         val parent = executions.single { it.parentJobId.isBlank() }
         val child = executions.single { it.parentJobId == parent.id }
@@ -619,12 +619,105 @@ class CharacterSuiteTest {
         assertEquals(GenerationJob.KIND_IMAGE, child.kind)
         assertEquals(child.id, parent.childJobId)
         assertEquals("FAILED", child.state)
-        assertEquals("FAILED", parent.state)
-        // Deliberately avoids the word "фото" here: that alone would route this turn straight back
-        // into a NEW direct photo request (a different, already-covered path) instead of testing
-        // what a plain text reply is grounded on.
-        val nextRequest = chat(c, "ну і що сталось далі?")
-        assertTrue("the model must be told no photo actually went out for the autonomous attempt, so it cannot repeat/confirm a false claim", nextRequest.contains("No photo was actually sent"))
+        assertEquals("COMPLETED", parent.state)
+        assertTrue(runBlocking { dao.history(c.id).none { it.role == "tool" } })
+    }
+
+    @Test
+    fun autoPhotoOffIgnoresUnsolicitedToolCallAndProducesOnlyText() {
+        var textCalls = 0
+        var imageCalls = 0
+        serve { r, _ ->
+            if (r.path!!.contains("/images")) { imageCalls++; MockResponse().setResponseCode(500) }
+            else {
+                textCalls++
+                if (textCalls == 1) toolCall("""{"photo_type":"SELFIE","scene_intent":"at home","purpose":"offer","user_requested":false}""")
+                else sse("Я рада тебе чути.")
+            }
+        }
+        listOf(
+            "autonomyoff" to ("OFF" to "{}"),
+            "customoff" to ("CUSTOM" to "{\"allowSpontaneousPhotos\":false}"),
+        ).forEach { (id, setting) ->
+            textCalls = 0
+            val c = runBlocking {
+                characters.save(Character(id = id, name = "Yulia", memoryMode = "OFF", photoAutonomy = setting.first, photoConfig = setting.second))
+                Conversation.character(characters.character(id)!!).also { dao.save(it) }
+            }
+            chat(c, "як минув день?")
+            val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+            assertEquals("Completed", answer.status)
+            assertEquals("Я рада тебе чути.", answer.text)
+            assertFalse(JSONObject(answer.meta).has("imageFailure"))
+            assertEquals(0, imageCalls)
+            assertEquals(2, textCalls)
+            assertEquals(1, runBlocking { generationJobs.forConversation(c.id) }.size)
+            assertTrue(engine.active.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun autonomousPhotoSafetyRejectionGetsExactlyOneScenePreservingCorrection() {
+        val prompts = mutableListOf<String>()
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    prompts += JSONObject(body).getString("prompt")
+                    if (prompts.size == 1) MockResponse().setResponseCode(400)
+                        .setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""")
+                    else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Мені тепло від нашої розмови.")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"sitting by the window","purpose":"share this quiet moment","outfit":"blue cardigan","location":"living room","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "autosafety", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL",
+                visualIdentity = dev.flak.ai.domain.character.VisualIdentity(face = "distinctive cheek freckles").toJson().toString()))
+            Conversation.character(characters.character("autosafety")!!).also { dao.save(it) }
+        }
+        chat(c, "як минув день?")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("Completed", answer.status)
+        assertEquals(1, JSONArray(answer.images).length())
+        assertEquals(2, prompts.size)
+        assertTrue(prompts[0].contains("warm, private, affectionate snapshot"))
+        assertTrue(prompts[1].contains("same person, relationship mood, place and action"))
+        assertTrue(prompts.all { it.contains("Subject: Yulia") && it.contains("distinctive cheek freckles") &&
+            it.contains("sitting by the window") && it.contains("living room") })
+    }
+
+    @Test
+    fun secondAutonomousSafetyRejectionEndsInTextWithoutImageFailureUi() {
+        var imageCalls = 0
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imageCalls++
+                    MockResponse().setResponseCode(400)
+                        .setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""")
+                }
+                body.contains("\"role\":\"tool\"") -> sse("Я рада побути з тобою.")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"sitting by the window","purpose":"share this quiet moment","outfit":"blue cardigan","location":"living room","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "autotwoblocks", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("autotwoblocks")!!).also { dao.save(it) }
+        }
+        chat(c, "як минув день?")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals(2, imageCalls)
+        assertEquals("Completed", answer.status)
+        assertEquals("[]", answer.images)
+        assertEquals("Я рада побути з тобою.", answer.text)
+        assertFalse(JSONObject(answer.meta).has("imageFailure"))
+        assertTrue(JSONObject(answer.meta).has("autonomousImageFailure"))
+        val jobs = runBlocking { generationJobs.forConversation(c.id) }
+        assertEquals("FAILED", jobs.single { it.parentJobId.isNotBlank() }.state)
+        assertEquals("COMPLETED", jobs.single { it.parentJobId.isBlank() }.state)
+        assertTrue(engine.active.value.isEmpty())
     }
 
     @Test
@@ -867,7 +960,8 @@ class CharacterSuiteTest {
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertFalse("tool planning must never become a visible reply", answer.text.contains("Let me call the image tool"))
         assertTrue("the later, genuine reactive reply must still be appended, not replace the earlier text", answer.text.contains("Ой, не вийшло."))
-        assertTrue(JSONObject(answer.meta).has("imageFailure"))
+        assertTrue(JSONObject(answer.meta).has("autonomousImageFailure"))
+        assertFalse(JSONObject(answer.meta).has("imageFailure"))
     }
 
     /**
@@ -921,11 +1015,12 @@ class CharacterSuiteTest {
         chat(c, "як пройшов твій день?")
         val failed = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("[]", failed.images)
-        assertTrue(JSONObject(failed.meta).has("imageFailure"))
+        assertTrue(JSONObject(failed.meta).has("autonomousImageFailure"))
+        assertFalse(JSONObject(failed.meta).has("imageFailure"))
         assertFalse("unsupported physical excuse is held back before display", failed.text.contains("Wi-Fi", ignoreCase = true))
         assertTrue(JSONObject(failed.meta).optBoolean("suppressedUnsupportedProse"))
 
-        chat(c, "Перероби")
+        chat(c, "Зроби нове фото")
         val second = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("the retry itself must still succeed", 1, JSONArray(second.images).length())
         assertFalse("recentScene grounding must never see the invented excuse", sceneBriefPrompt.contains("Wi-Fi", ignoreCase = true) || sceneBriefPrompt.contains("роутер", ignoreCase = true))

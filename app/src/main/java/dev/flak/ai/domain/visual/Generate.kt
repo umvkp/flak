@@ -12,6 +12,22 @@ import org.json.JSONObject
 
 data class AdaptedResult(val images: List<GeneratedImage>, val adaptation: Adaptation, val finalPrompt: String)
 
+/** Only for Character-initiated photos; manual requests keep the user's chosen visual intent. */
+object AutonomousPhotoSafety {
+    fun initial(prompt: String, clothingSpecified: Boolean): String = prompt.trimEnd() +
+        "\nMood: a warm, private, affectionate snapshot for someone close; natural expression and body language, soft atmosphere." +
+        if (clothingSpecified) "" else " Clothing: comfortable everyday clothing appropriate to the scene."
+
+    fun afterRejection(first: Adaptation): Adaptation = Adaptation(
+        first.original,
+        first.adapted.trimEnd() +
+            "\nKeep the same person, relationship mood, place and action. Use conventional opaque everyday clothing suitable to that scene; frame the face, gesture and atmosphere rather than body details.",
+        first.mode,
+        first.reasons + "one provider-safe autonomous correction",
+        afterBlock = true,
+    )
+}
+
 /**
  * First sends the user's visual intent with only ordinary clarity edits. Enhanced mode may make
  * one meaning-preserving clarification after an actual provider refusal of a benign adult scene.
@@ -30,6 +46,7 @@ suspend fun generateAdapted(
     /** Made in a temporary chat: kept out of the gallery and deleted with the chat. */
     ephemeral: Boolean = false,
     trace: ImageTrace? = null,
+    autonomousPhoto: Boolean = false,
 ): AdaptedResult {
     val first = PromptAdapter.adapt(prompt, mode, signals, lock)
     if (!ephemeral) ImageDebug.log(first, references.size)
@@ -47,7 +64,8 @@ suspend fun generateAdapted(
         val normalized = refusal.normalized(target.first.name)
         if (FailurePresenter.imageKind(normalized) != ImageFailureKind.CONTENT_POLICY) throw refusal
         trace?.providerRejectionReason = normalized.message.take(500)
-        val corrected = PromptAdapter.afterProviderBlock(first, signals, normalized.message + " " + refusal.raw) ?: throw refusal
+        val corrected = if (autonomousPhoto) AutonomousPhotoSafety.afterRejection(first)
+            else PromptAdapter.afterProviderBlock(first, signals, normalized.message + " " + refusal.raw) ?: throw refusal
         if (!ephemeral) ImageDebug.line("POST-REJECTION CLARIFICATION", corrected.adapted)
         trace?.let { it.providerAttempts = 2; it.finalPrompt = corrected.adapted; it.adaptationChanged = corrected.reasons.lastOrNull().orEmpty() }
         // A failed second attempt is propagated as a provider refusal; never as completed image.

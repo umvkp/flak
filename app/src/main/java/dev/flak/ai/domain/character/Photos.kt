@@ -248,14 +248,11 @@ data class PhotoPolicy(
 }
 
 object PhotoDecisionEngine {
-    private val explicit = Regex("(?iu)(фот|селфі|селфи|знімок|покажи себе|скинь (себе|фот)|photo|selfie|pic(ture)?|show me (you|yourself|what))")
-
-    fun isExplicitRequest(userText: String) = explicit.containsMatchIn(userText)
-
     fun decide(character: Character, request: PhotoRequest, latestUserText: String, recent: List<CharacterPhoto>, inConversation: Int, now: Long = System.currentTimeMillis(), userAction: Boolean = false): PhotoDecision {
         val policy = PhotoPolicy.of(character)
-        // userAction: the user pressed a control (e.g. Retry) — as explicit as asking in words.
-        val userAsked = userAction || isExplicitRequest(latestUserText)
+        // The multimodal router or explicit UI action sets userAction. Merely mentioning a photo
+        // in the user's text does not turn a Character-initiated offer into a manual request.
+        val userAsked = userAction
         val typeAllowed =
             when (request.type) {
                 "SELFIE",
@@ -783,6 +780,11 @@ constructor(
                     .toString(),
             )
         val initiatedBy = (decision as PhotoDecision.Generate).initiatedBy
+        // A Character's own impulse cannot authorize an explicit scene. Keep manual image
+        // requests separate: this guard applies only when the Character initiated the photo.
+        if (initiatedBy == "character" && dev.flak.ai.domain.visual.Signals.of(request.scene, request.outfit.orEmpty()).explicitContent)
+            return PhotoOutcome(emptyList(), JSONObject().put("status", "not_sent")
+                .put("reason", "autonomous photo stayed in text because its proposed scene was too explicit").toString())
         val target = models.requireImage(scope, edit = context.edit, frozen = imageRoute)
         val info = repository.info(target.model)
         val state = characters.state(character.id)
@@ -956,10 +958,11 @@ constructor(
         val providerPrompt = prompt + sourceGuide + if (userAction && latestUserText.isNotBlank())
             "\nLatest user request: $latestUserText"
         else ""
+        val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(providerPrompt, scene.clothing.isNotBlank()) else providerPrompt
         val result =
             dev.flak.ai.domain.visual.generateAdapted(
                 images,
-                providerPrompt,
+                autonomousPrompt,
                 sent.map { it.first },
                 CharacterImagePromptCompiler.parameters(character.photoQuality, request.type, info).also { p -> controls.keys().forEach { k -> p.put(k, controls.get(k)) } },
                 sent.map { it.second },
@@ -970,6 +973,7 @@ constructor(
                 lock,
                 ephemeral = scope.conversation.incognito,
                 trace = context.trace,
+                autonomousPhoto = initiatedBy == "character",
             )
         val generated = result.images
         generated.forEach { g ->

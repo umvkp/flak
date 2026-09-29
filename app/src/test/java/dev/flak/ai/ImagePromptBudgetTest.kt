@@ -40,7 +40,13 @@ class ImagePromptBudgetTest {
 
     @Test fun providerLengthFailureHasSpecificClassifier() {
         assertTrue(ImagePromptBudget.isLengthRejection("Prompt length exceeds the maximum allowed length of 8000."))
+        assertTrue(ImagePromptBudget.isLengthRejection("Input exceeds the limit of 8000 characters"))
+        assertTrue(ImagePromptBudget.isLengthRejection("Request is too long; maximum 8000 chars"))
+        assertEquals(8000, ImagePromptBudget.reportedLimit("Input exceeds the limit of 8000 characters"))
+        assertEquals(8000, ImagePromptBudget.reportedLimit("Request is too long; maximum 8000 chars"))
+        assertEquals(8000, ImagePromptBudget.reportedLimit("HTTP 400: Prompt length 12000 exceeds max 8000 characters"))
         assertFalse(ImagePromptBudget.isLengthRejection("content policy blocked"))
+        assertNull(ImagePromptBudget.reportedLimit("content policy blocked at 8000"))
     }
 
     @Test fun currentRequestContainingFieldLikeWordsSurvivesExactly() {

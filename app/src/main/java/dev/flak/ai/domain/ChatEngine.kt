@@ -14,6 +14,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.*
 
+private const val BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION =
+    "Automatic photos are disabled in this conversation. No photo was generated or sent. Answer the user's message naturally in text without mentioning an image attempt."
+private const val AUTONOMOUS_PHOTO_TEXT_FALLBACK =
+    "No photo was sent. Continue the conversation naturally in text; do not describe the provider error or claim that an image was delivered."
+
 /** Snapshot of chat settings taken when a generation starts. */
 data class ChatSettings(
     val strategy: ContextStrategy = ContextStrategy.LAST_N_MESSAGES,
@@ -223,7 +228,7 @@ constructor(
     }
 
     private suspend fun finishImageChild(child: GenerationJob, meta: JSONObject) {
-        val failure = meta.optJSONObject("imageFailure")
+        val failure = meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure")
         val evidence = meta.optJSONObject("visual")
         val trace = failure?.optJSONObject("trace") ?: evidence?.optJSONObject("trace")
         val terminal = if (failure == null) JobState.COMPLETED else JobState.FAILED
@@ -247,10 +252,47 @@ constructor(
         dev.flak.ai.domain.background.JobLog.event("IMAGE_CHILD_CANCELLED", child.id, "parent=${child.parentJobId}")
     }
 
+    private fun imageTool(name: String) = name == ToolRegistry.CHARACTER_IMAGE_TOOL || name == "generate_image"
+
+    private fun blockedAutonomousPhoto(scopeNow: ConversationScope, enabled: Boolean,
+        routed: dev.flak.ai.domain.visual.RoutedIntent?, calls: List<ToolCall>): Boolean =
+        scopeNow is ConversationScope.CharacterChat && !enabled &&
+            routed?.intent == dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE && calls.any { imageTool(it.name) }
+
+    private fun autonomousPhotoCall(scopeNow: ConversationScope, enabled: Boolean,
+        routed: dev.flak.ai.domain.visual.RoutedIntent?, call: ToolCall): Boolean =
+        scopeNow is ConversationScope.CharacterChat && enabled &&
+            routed?.intent == dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE && imageTool(call.name)
+
+    private suspend fun recordAutonomousPhotoFailure(e: Throwable, owner: ConversationScope,
+        userId: String?, arguments: String, meta: JSONObject, jobId: String) {
+        val failure = imageFailureJson(e, owner, "AUTONOMOUS_CHARACTER_PHOTO", userId, arguments, null)
+        meta.put("autonomousImageFailure", failure)
+        dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_IMAGE_FAILED", jobId,
+            "kind=${failure.optString("kind")} conversationId=${owner.conversation.id}")
+    }
+
+    private suspend fun recordManualImageToolFailure(e: Throwable, owner: ConversationScope,
+        call: ToolCall, userId: String?, answerId: String, meta: JSONObject): String {
+        val intent = if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL) "CHARACTER_PHOTO" else "GENERATE_IMAGE"
+        val n = imageError(e, owner)
+        val failure = imageFailureJson(e, owner, intent, userId, call.arguments, null)
+        meta.put("imageFailure", failure)
+        if (owner is ConversationScope.CharacterChat && FailurePresenter.imageKind(n) == ImageFailureKind.CONTENT_POLICY)
+            visual.proposeRetry(owner.conversation.id, answerId, failure.optString("imageRequestId"), failure.optJSONObject("request"), userId)
+        val correction =
+            "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it. " +
+                "Do not invent a cause beyond the reason given above (no Wi-Fi/network/camera/phone/upload problem, no \"I pressed send\", no claim the photo sent/arrived/didn't save, no asking whether the user received it) unless this reason actually says so. " +
+                "Do not say you will try again or are about to — you cannot start another attempt yourself; only the user can ask for one."
+        val reason = FailurePresenter.present(n, FailureOperation.IMAGE).title
+        return if (imageTerminal(n)) "Tool failed: $reason. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
+        else "Tool failed: $reason. No image was created. Do not call an image tool again in this turn. $correction"
+    }
+
     private suspend fun executeToolImage(call: ToolCall, scopeNow: ConversationScope, user: Message?,
         answerId: String, parentId: String, textTarget: Pair<ProviderEntity, ModelEntity>,
         imageRoute: ModelResolver.ImageResolution, onChild: (GenerationJob) -> Unit,
-        onWait: suspend (Long?) -> Unit): dev.flak.ai.domain.visual.VisualOutcome {
+        onWait: suspend (Long?) -> Unit, userAction: Boolean = false): dev.flak.ai.domain.visual.VisualOutcome {
         val args = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrElse { throw IllegalArgumentException("Tool arguments are not valid JSON") }
         val request = user?.text.orEmpty()
         val route = if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL)
@@ -276,7 +318,7 @@ constructor(
             track(parentId) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name,
                 status = wait?.let(::waitingText) ?: "Генерую зображення…") }
             onWait(wait)
-        }) { visual.execute(scopeNow, route, user, answerId, textTarget, toolArgs = args, userAction = false, imageRoute = imageRoute) }
+        }) { visual.execute(scopeNow, route, user, answerId, textTarget, toolArgs = args, userAction = userAction, imageRoute = imageRoute) }
         if (outcome.images.isEmpty()) throw dev.flak.ai.domain.visual.ImageEmptyResult(
             runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrDefault("").ifBlank { "Провайдер не повернув зображення" })
         return outcome
@@ -825,7 +867,7 @@ constructor(
             // A user-requested image action is resolved before prose. Character photo autonomy is
             // a separate, opt-in capability: the non-OFF modes may offer an unsolicited
             // photo during an ordinary text turn, subject to PhotoDecisionEngine at execution.
-            val characterAutonomy = scopeNow is ConversationScope.CharacterChat && dev.flak.ai.data.PhotoAutonomy.of(scopeNow.character.photoAutonomy) != dev.flak.ai.data.PhotoAutonomy.OFF
+            val characterAutonomy = scopeNow is ConversationScope.CharacterChat && PhotoPolicy.of(scopeNow.character).let { it.allowSpontaneous && !it.requireExplicit }
             val imageAvailable = turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE && (scopeNow !is ConversationScope.CharacterChat || routed?.intent?.isImage == true || characterAutonomy)
             var selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable)
             val agentConfig = selection.agentConfig
@@ -854,7 +896,9 @@ constructor(
             // guaranteed next step to react to (and correct any false claim about) the real outcome.
             var imageRefused = false
             var finishReason = ""
-            val maxSteps = agent?.maxSteps?.coerceAtLeast(1) ?: if (tools.isNotEmpty()) 12 else 1
+            // A provider can emit an image tool call even when no image tool was offered. Leave
+            // one text-only step to recover without creating an image job or showing a failure.
+            val maxSteps = agent?.maxSteps?.coerceAtLeast(1) ?: if (tools.isNotEmpty()) 12 else if (scopeNow is ConversationScope.CharacterChat && !characterAutonomy) 2 else 1
             val usage = JSONObject()
             if (agent != null || tools.isNotEmpty()) {
                 run = AgentRun(agentId = agent?.id, conversationId = conversationId, messageId = answer.id, model = model.id)
@@ -984,6 +1028,17 @@ constructor(
                             StreamEvent.Done -> Unit
                         }
                     }
+                val blockedAutonomousCall = blockedAutonomousPhoto(scopeNow, characterAutonomy, routed, calls)
+                if (blockedAutonomousCall) {
+                    calls.clear()
+                    if (step + 1 < maxSteps) {
+                        messages.put(JSONObject().put("role", "system").put("content",
+                            BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION))
+                        continue
+                    }
+                    text.clear()
+                    text.append("Я тут. Розкажи мені трохи більше.")
+                }
                 if (calls.isEmpty() && (tools.isNotEmpty() || guardCharacterProse)) {
                     raw.append(text)
                     if (!guardCharacterProse) applyRaw(complete = true)
@@ -996,13 +1051,11 @@ constructor(
                     done = true
                     break
                 }
-                if (scopeNow is ConversationScope.CharacterChat && !characterAutonomy && routed?.intent == dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE &&
-                    calls.any { it.name == ToolRegistry.CHARACTER_IMAGE_TOOL || it.name == "generate_image" })
-                    throw IllegalStateException("Модель викликала генерацію зображення після завершеного рішення відповісти текстом")
                 messages.put(assistantToolTurn(dialect, "", calls, opaque))
                 val results = mutableListOf<Pair<ToolCall, String>>()
                 for (call in calls) {
                     currentCoroutineContext().ensureActive()
+                    val autonomousTool = autonomousPhotoCall(scopeNow, characterAutonomy, routed, call)
                     answer = answer.copy(status = GenerationState.ToolCall.name)
                     persist()
                     val record = Message(conversationId = conversationId, role = "tool", text = toolRecord(call.name, call.arguments, "", "running"))
@@ -1013,7 +1066,8 @@ constructor(
                         try {
                             if (call.name !in tools.map { it.name }) throw ToolNotEnabled(call.name)
                             if (imageRefused && (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"))
-                                "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
+                                if (autonomousTool) "No photo was sent. Continue the conversation naturally in text; do not attempt another photo in this turn."
+                                else "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
                             // Deterministic guarantee, independent of the model's own judgement: an explicit
                             // "не роби фото" / "без фото" / "no photo" in THIS turn's own latest message must
                             // result in ZERO provider call, even if the model decided to call the tool anyway
@@ -1046,10 +1100,10 @@ constructor(
                                 track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую зображення…") }
                                 // A text-model tool call owns an explicit image child execution.
                                 val outcome = executeToolImage(call, scopeNow, lastUser, answer.id, jobId,
-                                    activeProvider to activeModel, turnImageRoute, { imageChild = it }) { wait ->
+                                    activeProvider to activeModel, turnImageRoute, { imageChild = it }, { wait ->
                                     answer = answer.copy(diagnostics = wait?.let(::waitingText).orEmpty())
                                     dao.save(answer)
-                                }
+                                }, userAction = routed?.intent?.isImage == true)
                                 if (outcome.images.isNotEmpty()) {
                                     answer = answer.copy(images = JSONArray(answer.images).apply { outcome.images.forEach { put(it) } }.toString())
                                     meta.put("visual", outcome.inspector)
@@ -1079,45 +1133,14 @@ constructor(
                             "Tool failed: ${e.message}"
                         } catch (e: Throwable) {
                             if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
-                                // Shown as "image failed" with retry/change model/details; never a fake image.
-                                val intent = if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL) "CHARACTER_PHOTO" else "GENERATE_IMAGE"
-                                val n = imageError(e, scopeNow)
-                                val failureJson = imageFailureJson(e, scopeNow, intent, lastUser?.id, call.arguments, null)
-                                meta.put("imageFailure", failureJson)
-                                // Sections 20-21: a content-policy block is the one failure kind where a
-                                // compatible-alternative proposal makes sense — record it as a real,
-                                // conversational referent (never a global "waitingForYes") so the model can
-                                // resolve the user's own next-turn consent through ordinary context, not a
-                                // keyword classifier.
-                                if (scopeNow is ConversationScope.CharacterChat && FailurePresenter.imageKind(n) == ImageFailureKind.CONTENT_POLICY)
-                                    visual.proposeRetry(conversationId, answer.id, failureJson.optString("imageRequestId"), failureJson.optJSONObject("request"), lastUser?.id)
-                                // section 22 runtime hardening: EVERY image failure — including a network/
-                                // timeout one, previously handled by ending the turn immediately
-                                // (`imageUnreachable`) before the model ever got a corrective step — now
-                                // deterministically blocks a same-turn repeat (`imageRefused`, already free:
-                                // no real provider call) AND still lets the model take its one guaranteed
-                                // next step. The image provider being unreachable says nothing about the
-                                // TEXT provider (often a different account/endpoint entirely), and this is
-                                // the model's only chance, in that next step, to see the real outcome and
-                                // correct itself — the same text/tool-call step may already have claimed or
-                                // implied a photo was taken/sent before this result came back; that claim
-                                // must never stand uncorrected within its own turn merely because the
-                                // specific failure was a network one rather than a policy refusal.
-                                imageRefused = true
-                                val correction =
-                                    "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it. " +
-                                        "Do not invent a cause beyond the reason given above (no Wi-Fi/network/camera/phone/upload problem, no \"I pressed send\", no claim the photo sent/arrived/didn't save, no asking whether the user received it) unless this reason actually says so. " +
-                                        "Do not say you will try again or are about to — you cannot start another attempt yourself; only the user can ask for one."
-                                // The REAL, classified failure — never the raw exception message — is what
-                                // the model gets to react to, whether or not this specific kind allows a
-                                // same-turn retry with different arguments (imageTerminal only gates that,
-                                // never which reason the model is told): the invariant is the same one
-                                // imageEventNote() already enforces for the NEXT turn's own history — the
-                                // model must never be left to invent a physical/technical cause ("камера
-                                // забастувала", "телефон глючить") just because it wasn't told the real one.
-                                val reason = FailurePresenter.present(n, FailureOperation.IMAGE).title
-                                if (imageTerminal(n)) "Tool failed: $reason. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
-                                else "Tool failed: $reason. No image was created. Do not call an image tool again in this turn. $correction"
+                                if (autonomousTool) {
+                                    recordAutonomousPhotoFailure(e, scopeNow, lastUser?.id, call.arguments, meta, jobId)
+                                    imageRefused = true
+                                    AUTONOMOUS_PHOTO_TEXT_FALLBACK
+                                } else {
+                                    imageRefused = true
+                                    recordManualImageToolFailure(e, scopeNow, call, lastUser?.id, answer.id, meta)
+                                }
                             } else "Tool failed: ${e.message}"
                         }
                     imageChild?.let {
@@ -1129,7 +1152,8 @@ constructor(
                             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> citations.putIfAbsent(c.url, c) } }
                         }
                     val failed = result.startsWith("Tool failed") || call.id in actionFailures
-                    dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
+                    if (autonomousTool && meta.has("autonomousImageFailure")) dao.delete(record)
+                    else dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
                     toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
                     results += call to result
                 }
@@ -1147,10 +1171,13 @@ constructor(
                 if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
             }
             if (guardCharacterProse && raw.isNotBlank() && JSONArray(answer.images).length() == 0) {
-                val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(), meta.optJSONObject("imageFailure"))
+                val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(),
+                    meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"))
                 if (changed) { raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true) }
             }
             applyRaw(complete = true)
+            if (meta.has("autonomousImageFailure") && answer.text.isBlank() && JSONArray(answer.images).length() == 0)
+                answer = answer.copy(text = "Я тут. Розкажи мені, як ти?", diagnostics = "")
             val latency = System.currentTimeMillis() - start
             meta.put("latencyMs", latency).put("ttftMs", firstToken)
             if (finishReason.isNotBlank()) meta.put("finishReason", finishReason)

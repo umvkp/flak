@@ -20,8 +20,14 @@ internal object ImagePromptBudget {
     fun sections(prompt: String): List<String> = labels.split(prompt).map(String::trim).filter(String::isNotBlank)
         .map { it.substringBefore(':').take(32) }.filter { it.matches(Regex("[A-Za-z ]+")) }
 
-    fun reportedLimit(message: String): Int? = Regex("(?i)(?:maximum allowed length of|max(?:imum)? prompt (?:length|size)(?: is|:)?|limit(?: is| of|:))\\s*(\\d{3,6})")
-        .find(message)?.groupValues?.get(1)?.toIntOrNull()
+    fun reportedLimit(message: String): Int? {
+        if (!isLengthRejection(message)) return null
+        val nearLimit = Regex("(?i)(?:limit|max(?:imum)?|allowed length of)\\D{0,25}(\\d{3,6})")
+            .find(message)?.groupValues?.get(1)?.toIntOrNull()
+        if (nearLimit != null) return nearLimit
+        return Regex("(?i)(?<!\\d)(\\d{3,6})\\s*(?:characters?|chars?|symbols?)\\b")
+            .findAll(message).mapNotNull { it.groupValues[1].toIntOrNull() }.minOrNull()
+    }
 
     fun prepare(prompt: String, info: ModelInfo, stronger: Boolean = false, ceilingOverride: Int? = null,
         identityReferenceAvailable: Boolean = false): String {
@@ -56,7 +62,12 @@ internal object ImagePromptBudget {
         return result
     }
 
-    fun isLengthRejection(message: String): Boolean = Regex("(?i)(prompt.{0,45}(length|characters|chars).{0,65}(exceeds|maximum|limit|too long)|max(?:imum)? prompt (?:length|size)|prompt too long)").containsMatchIn(message)
+    fun isLengthRejection(message: String): Boolean {
+        val prompt = Regex("(?i)\\b(prompt|input|request)\\b").containsMatchIn(message)
+        val length = Regex("(?i)\\b(length|characters?|chars?|symbols?)\\b").containsMatchIn(message)
+        val limit = Regex("(?i)\\b(exceeds?|maximum|max|limit|too long|longer than|at most|more than)\\b").containsMatchIn(message)
+        return prompt && length && limit
+    }
 }
 
 class PromptTooLong(message: String) : IllegalArgumentException(message)

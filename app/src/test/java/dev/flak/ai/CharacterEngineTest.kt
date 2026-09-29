@@ -7,12 +7,23 @@ import dev.flak.ai.domain.context.ContextPart
 import dev.flak.ai.domain.context.PartKind
 import dev.flak.ai.domain.context.TokenBudget
 import dev.flak.ai.domain.visual.TurnConstraints
+import dev.flak.ai.domain.visual.AutonomousPhotoSafety
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class CharacterEngineTest {
     private val hour = 3_600_000L
+
+    @Test
+    fun autonomousPhotoDefaultsAreAffectionateAndDoNotInjectExplicitContent() {
+        val prompt = AutonomousPhotoSafety.initial("Subject: Yulia. Place: living room. Action: reading.", clothingSpecified = false)
+        assertTrue(prompt.contains("warm, private, affectionate snapshot"))
+        assertTrue(prompt.contains("comfortable everyday clothing"))
+        assertFalse(Regex("(?i)sexual|porn|nude|genital|fetish").containsMatchIn(prompt))
+        val specified = AutonomousPhotoSafety.initial("Clothing: blue cardigan.", clothingSpecified = true)
+        assertFalse(specified.contains("everyday clothing"))
+    }
 
     @Test
     fun selfieCaptureIsDistinctFromAnOrdinaryPhotoAndAPhoneProp() {
@@ -165,8 +176,9 @@ class CharacterEngineTest {
         val off = Character(name = "A", photoAutonomy = "OFF")
         val req = PhotoRequest("SELFIE", "show outfit", "sitting on the sofa", null, null, false)
         assertTrue(PhotoDecisionEngine.decide(off, req, "як минув день?", emptyList(), 0) is PhotoDecision.NoPhoto)
-        val explicit = PhotoDecisionEngine.decide(off, req, "зроби селфі, будь ласка", emptyList(), 0)
+        val explicit = PhotoDecisionEngine.decide(off, req, "зроби селфі, будь ласка", emptyList(), 0, userAction = true)
         assertEquals("user", (explicit as PhotoDecision.Generate).initiatedBy)
+        assertTrue(PhotoDecisionEngine.decide(off, req, "Це фото виглядає як RAW", emptyList(), 0) is PhotoDecision.NoPhoto)
     }
 
     @Test
@@ -381,8 +393,11 @@ class CharacterEngineTest {
     }
 
     @Test
-    fun explicitPhotoRequestDetectionIsMultilingual() {
-        listOf("скинь фото", "зроби селфі", "send me a selfie", "show me what you're wearing", "Покажи себе").forEach { assertTrue(it, PhotoDecisionEngine.isExplicitRequest(it)) }
-        listOf("як справи", "what's up", "розкажи про себе").forEach { assertFalse(it, PhotoDecisionEngine.isExplicitRequest(it)) }
+    fun resolvedUserActionRatherThanPhotoWordsControlsManualPhotoPath() {
+        val off = Character(name = "Yulia", photoAutonomy = "OFF")
+        val request = PhotoRequest("SELFIE", "show a moment", "at home", null, null, false)
+        assertTrue(PhotoDecisionEngine.decide(off, request, "Це фото виглядає як RAW", emptyList(), 0) is PhotoDecision.NoPhoto)
+        assertEquals("user", (PhotoDecisionEngine.decide(off, request, "Зроби кадр з іншого боку", emptyList(), 0,
+            userAction = true) as PhotoDecision.Generate).initiatedBy)
     }
 }
