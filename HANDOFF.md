@@ -1,4 +1,8 @@
-# FlaK RC-11 — поточний device-test source
+# FlaK RC-12 — поточний device-test source
+
+- Версія `0.9.0-rc.12` / `versionCode 37`. Повний JVM/Robolectric прогін **668/668**; `lintDebug`: **0 помилок, 70 попереджень, 2 підказки**. Перевірити на телефоні STOP під час тексту й фото, повторний запуск і запис `PROCESS_EXIT`, компактні notices з відкритою клавіатурою, image timing у різних провайдерів. **DEVICE FAIL** для STOP і затримки фото не закривати автотестами. APK і source ZIP мають походити з одного фінального Git-коміту й мати постійний GriM release-підпис.
+
+# FlaK RC-11 — попередній device-test source
 
 - Версія `0.9.0-rc.11` / `versionCode 36`. У цьому source: надійніше image lineage/retry; явний Character image intent не перекидається в пошук медіа; уточнення має структурований стан, а невдалий image intent можна повторити/продовжити; нова launcher-іконка; підказка й повернення до вимкнених дій Character; inline reply/read у сповіщенні; гортання фото поточного чату; обмежений імпорт Character. Схема `.flaktheme`: `docs/FLAKTHEME_V1.md`. APK і ZIP треба перевіряти за фінальним SHA/комітом.
 - **OPEN:** проактивні текстові повідомлення Character й відеогенерація ще не реалізовані, бо потребують окремих background/message і async video job шляхів. Годинник Android не підтверджує, що будильник збережений. **DEVICE RETEST REQUIRED** для імпорту, STOP, сповіщень, image fidelity, viewport, анімації, T2 й решти відкритих device пунктів.

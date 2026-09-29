@@ -1,5 +1,9 @@
 # FlaK — Master Task Ledger
 
+## RC-12 device-test — SOURCE VERIFICATION PASS / DEVICE RETEST REQUIRED
+
+- Версія `0.9.0-rc.12` / `versionCode 37`: source-виправлення STOP recovery, компактних notices, позиції над композером і вимірювання image network/media фаз. Повний JVM/Robolectric прогін: **668/668**; `lintDebug`: **0 помилок, 70 попереджень, 2 підказки**. Вихід із застосунку та затримка фото залишаються відкритими до пристроєвих доказів.
+
 ## Нові device-звіти після RC-11 — OPEN (2026-09-29)
 
 Поточний source progress: `CANCEL_REQUESTED` і recovery-розрізнення реалізовано; додано `PROCESS_EXIT` діагностику. Компактні інформаційні повідомлення відділено від snackbar з діями та поставлено над виміряною висотою композера. Image trace тепер має фази upload, очікування заголовків, читання відповіді та media fetch. UI/STOP і затримка потребують перевірки на телефоні; STOP лишається **DEVICE FAIL**.
