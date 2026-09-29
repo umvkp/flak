@@ -68,9 +68,11 @@ import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 // ------------------------------------------------------------------ list
@@ -87,6 +89,7 @@ constructor(
 ) : ViewModel() {
     val list = characters.characters().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val importing = MutableStateFlow(false)
 
     fun create(template: Templates.CharacterTemplate, name: String, projectId: String?, done: (String) -> Unit) =
         viewModelScope.launch {
@@ -107,36 +110,50 @@ constructor(
             notices.post(if (deleteChats) "Персонажа та його чати видалено" else "Персонажа видалено; чати збережено як звичайні")
         }
 
-    fun import(uri: Uri, done: (String) -> Unit) =
+    fun import(uri: Uri, done: (String) -> Unit) {
+        if (importing.value) return
+        importing.value = true
         viewModelScope.launch {
             try {
-                val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } } ?: error("Не вдалося прочитати файл")
-                require(text.length < 4_000_000) { "Файл завеликий" }
-                val c = owners.importCharacter(text)
+                val c = withTimeout(45_000) {
+                    val text = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBounded(4_000_000).decodeToString() }
+                    } ?: error("Не вдалося прочитати файл")
+                    owners.importCharacter(text)
+                }
                 notices.post("Персонажа «${c.name}» імпортовано")
                 done(c.id)
+            } catch (_: TimeoutCancellationException) {
+                notices.post("Імпорт триває надто довго. Спробуйте вибрати файл ще раз")
+            } catch (e: IllegalArgumentException) {
+                notices.post(if (e.message?.startsWith("File exceeds") == true) "Файл персонажа завеликий" else "Імпорт не вдався: ${e.message}")
             } catch (e: Exception) {
                 notices.post("Імпорт не вдався: ${e.message}")
+            } finally {
+                importing.value = false
             }
         }
+    }
 }
 
 @Composable
 fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) -> Unit, vm: CharactersViewModel = hiltViewModel()) {
     val list by vm.list.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
+    val importing by vm.importing.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Character?>(null) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.import(it, open) } }
     Scaffold(
         topBar = {
             ScreenTopBar("Персонажі", onBack, actions = {
-                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, "Імпортувати персонажа") }
+                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = !importing) { Icon(Icons.Outlined.FileOpen, "Імпортувати персонажа") }
             })
         },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий персонаж") }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (importing) item { LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Імпорт персонажа" }) }
             if (list.isEmpty())
                 item {
                     EmptyState(
