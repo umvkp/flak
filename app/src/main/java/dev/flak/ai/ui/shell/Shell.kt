@@ -513,7 +513,9 @@ private fun Shell(shell: ShellViewModel) {
                             toChat = { go(Routes.CHAT) },
                         )
                     }
-                    composable("image/{id}") { e ->
+                    composable("image/{id}",
+                        enterTransition = { fadeIn(tween(if (reducedMotion) 0 else 220)) },
+                        popExitTransition = { fadeOut(tween(if (reducedMotion) 0 else 180)) }) { e ->
                         ImageViewerRoute(
                             e.arguments?.getString("id").orEmpty(),
                             sharedScope = this@SharedTransitionLayout,
@@ -522,7 +524,9 @@ private fun Shell(shell: ShellViewModel) {
                             toChat = { go(Routes.CHAT) },
                         )
                     }
-                    composable("viewer?path={path}&conversationId={conversationId}") { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), conversationId = e.arguments?.getString("conversationId").orEmpty(), sharedScope = this@SharedTransitionLayout, animatedScope = this, onBack = { nav.popBackStack() }) }
+                    composable("viewer?path={path}&conversationId={conversationId}",
+                        enterTransition = { fadeIn(tween(if (reducedMotion) 0 else 220)) },
+                        popExitTransition = { fadeOut(tween(if (reducedMotion) 0 else 180)) }) { e -> ImageViewerRoute(path = e.arguments?.getString("path").orEmpty(), conversationId = e.arguments?.getString("conversationId").orEmpty(), sharedScope = this@SharedTransitionLayout, animatedScope = this, onBack = { nav.popBackStack() }) }
                     composable("library") {
                         LibraryRoute(
                             onBack = { nav.popBackStack() },
@@ -621,7 +625,14 @@ private fun DrawerSheet(content: @Composable ColumnScope.() -> Unit) {
     if (layout.persistentNavigation) {
         val width = layout.fold?.takeIf { it.vertical && it.left > 240.dp }?.left?.coerceAtMost(ContentWidth.NavigationPane) ?: ContentWidth.NavigationPane
         PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
-    } else ModalDrawerSheet(Modifier.widthIn(max = 336.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, drawerShape = RoundedCornerShape(topEnd = LocalThemeShapes.current.sheet, bottomEnd = LocalThemeShapes.current.sheet), content = content)
+    } else {
+        // Reference drawer leaves roughly one fifth of the chat visible on a phone.
+        val phoneWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+        ModalDrawerSheet(Modifier.width((phoneWidth * 0.8f).coerceAtMost(320.dp)),
+            drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            drawerShape = RoundedCornerShape(topEnd = LocalThemeShapes.current.sheet,
+                bottomEnd = LocalThemeShapes.current.sheet), content = content)
+    }
 }
 
 @Composable
@@ -664,8 +675,6 @@ private fun DrawerContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Spacer(Modifier.width(12.dp))
-                        Icon(if (moreExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
                         Text("Інше", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     AnimatedVisibility(moreExpanded) {
@@ -702,7 +711,7 @@ private fun DrawerContent(
                         shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip),
                         color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
                         modifier =
-                            Modifier.fillMaxWidth().height(LocalThemeMetrics.current.rowHeight).testTag("drawer-chat").combinedClickable(
+                            Modifier.fillMaxWidth().height((LocalThemeMetrics.current.rowHeight - 4.dp).coerceAtLeast(40.dp)).testTag("drawer-chat").combinedClickable(
                                 onClick = { onOpenChat(c) },
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -792,7 +801,7 @@ private fun DrawerLabel(text: String) {
 
 @Composable
 private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.height(LocalThemeMetrics.current.rowHeight), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
+    Surface(onClick = onClick, modifier = modifier.height((LocalThemeMetrics.current.rowHeight - 4.dp).coerceAtLeast(40.dp)), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(LocalThemeMetrics.current.iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))

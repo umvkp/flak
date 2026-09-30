@@ -147,6 +147,49 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         return b.build()
     }
 
+    /** One OpenRouter speech request. Call cancellation follows the owning coroutine; no retries. */
+    @OptIn(InternalCoroutinesApi::class)
+    suspend fun synthesizeSpeech(provider: ProviderEntity, model: String, voice: String, input: String,
+        instructions: String? = null): ByteArray = withContext(Dispatchers.IO) {
+        require(provider.baseUrl.contains("openrouter.ai")) { "Character speech transport is unsupported for this provider" }
+        val body = JSONObject().put("model", model).put("input", input).put("voice", voice).put("response_format", "mp3")
+        // OpenRouter's speech endpoint accepts delivery instructions through the OpenAI
+        // provider options. A top-level `instructions` field is not part of its TTS schema.
+        instructions?.takeIf { it.isNotBlank() && model.startsWith("openai/") }?.let {
+            body.put("provider", JSONObject().put("options", JSONObject().put("openai",
+                JSONObject().put("instructions", it))))
+        }
+        val req = request(provider, "audio/speech", body)
+        val call = http.newCall(req)
+        val handle = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) {
+            if (it != null) call.cancel()
+        }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    val error = response.body?.string().orEmpty().take(2000)
+                    throw failure(provider, req, response, error)
+                }
+                val stream = response.body?.byteStream() ?: throw ApiFailure("EmptyResponse", "No speech body", provider = provider.name)
+                val out = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = stream.read(chunk)
+                    if (read < 0) break
+                    if (out.size() + read > 25 * 1024 * 1024) throw ApiFailure("InvalidRequest", "Speech output exceeds 25 MB", provider = provider.name)
+                    out.write(chunk, 0, read)
+                }
+                out.toByteArray()
+            }
+        } catch (e: IOException) {
+            if (!currentCoroutineContext().isActive) throw CancellationException("Speech synthesis cancelled")
+            throw e
+        } finally {
+            handle.dispose()
+        }
+    }
+
     private fun secrets(p: ProviderEntity): List<String> {
         val headers = JSONObject(credentials.get(p.id + ".headers").ifBlank { "{}" })
         return listOf(credentials.get(p.id)) +

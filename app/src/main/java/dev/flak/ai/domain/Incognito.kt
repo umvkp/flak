@@ -74,7 +74,8 @@ constructor(
     private fun filesOf(m: Message): List<String> {
         val images = runCatching { JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it).substringAfter('|') } } }.getOrDefault(emptyList())
         val docs = runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("files")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("path")?.takeIf(String::isNotBlank) } } }.getOrNull().orEmpty()
-        return images + docs
+        val audio = runCatching { JSONObject(m.audio).optString("path") }.getOrDefault("").takeIf(String::isNotBlank)
+        return images + docs + listOfNotNull(audio)
     }
 
     private fun attachmentPaths(json: String): List<String> =

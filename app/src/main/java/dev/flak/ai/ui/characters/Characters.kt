@@ -10,6 +10,7 @@ import dev.flak.ai.ui.adaptive.adaptivePadding
 
 import android.content.Context
 import android.net.Uri
+import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -289,6 +290,9 @@ constructor(
     private val notices: Notices,
     val deviceTools: dev.flak.ai.domain.android.AndroidToolRegistry,
     private val referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore,
+    private val models: ModelRepository,
+    private val preferences: Preferences,
+    private val voiceMedia: CharacterVoiceMedia,
 ) : ViewModel() {
     val id: String = savedState["id"] ?: ""
     val character = characters.characterFlow(id).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -299,6 +303,69 @@ constructor(
     val chats = dao.ownerChats(ConversationType.CHARACTER.name, id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val photos = MutableStateFlow<List<CharacterPhoto>>(emptyList())
+    val voiceModels = models.catalog.map { catalog ->
+        val providers = dao.providers().first().associateBy { it.id }
+        catalog.mapNotNull { entry ->
+            val provider = providers[entry.entity.providerId] ?: return@mapNotNull null
+            val voices = CharacterVoiceSupport.voices(provider, entry.info)
+            if (voices.isEmpty()) null else Triple(provider, entry.entity, voices)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val voiceGlobal = preferences.values.map { it["characterVoiceEnabled"] == "true" }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val voicePreviewBusy = MutableStateFlow(false)
+    private var voicePreviewPlayer: MediaPlayer? = null
+    private var voicePreviewAsset: VoiceAsset? = null
+
+    fun setVoiceGlobal(enabled: Boolean) = viewModelScope.launch { preferences.set("characterVoiceEnabled", enabled.toString()) }
+
+    fun previewVoice(provider: ProviderEntity, model: ModelEntity, voice: VoiceOption, instructions: String) {
+        if (voicePreviewBusy.value) return
+        voicePreviewBusy.value = true
+        viewModelScope.launch {
+            try {
+                voicePreviewPlayer?.release()
+                voicePreviewAsset?.path?.let { File(it).delete() }
+                val asset = voiceMedia.synthesize(provider, model.id, voice.id,
+                    "Привіт! Це короткий зразок мого голосу українською.",
+                    instructions.takeIf { it.isNotBlank() && models.info(model).capabilities.parameters.contains("instructions") }, preview = true)
+                voicePreviewAsset = asset
+                val player = MediaPlayer()
+                voicePreviewPlayer = player
+                player.setDataSource(asset.path)
+                player.setOnCompletionListener {
+                    it.release()
+                    if (voicePreviewPlayer === it) voicePreviewPlayer = null
+                    File(asset.path).delete()
+                    if (voicePreviewAsset == asset) voicePreviewAsset = null
+                }
+                player.setOnErrorListener { failed, _, _ ->
+                    failed.release()
+                    if (voicePreviewPlayer === failed) voicePreviewPlayer = null
+                    File(asset.path).delete()
+                    if (voicePreviewAsset == asset) voicePreviewAsset = null
+                    notices.post("Не вдалося програти зразок голосу")
+                    true
+                }
+                player.setOnPreparedListener { it.start() }
+                player.prepareAsync()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                voicePreviewPlayer?.release()
+                voicePreviewPlayer = null
+                voicePreviewAsset?.path?.let { File(it).delete() }
+                voicePreviewAsset = null
+                notices.post("Прослухати голос не вдалося: ${failure.message ?: failure.javaClass.simpleName}")
+            }
+            finally { voicePreviewBusy.value = false }
+        }
+    }
+
+    override fun onCleared() {
+        voicePreviewPlayer?.release()
+        voicePreviewAsset?.path?.let { File(it).delete() }
+        super.onCleared()
+    }
 
     init {
         viewModelScope.launch { photos.value = characters.recentPhotos(id, 30) }
@@ -457,7 +524,71 @@ constructor(
     fun delete(deleteChats: Boolean, done: () -> Unit) = viewModelScope.launch { owners.deleteCharacter(id, deleteChats); done() }
 }
 
-private val tabs = listOf("Профіль", "Інструкції", "Канон", "Пам’ять", "Зовнішність", "Фото", "Стан", "Чати")
+private val tabs = listOf("Профіль", "Інструкції", "Канон", "Пам’ять", "Зовнішність", "Фото", "Стан", "Чати", "Голос")
+
+@Composable
+private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
+    val available by vm.voiceModels.collectAsStateWithLifecycle()
+    val global by vm.voiceGlobal.collectAsStateWithLifecycle()
+    val busy by vm.voicePreviewBusy.collectAsStateWithLifecycle()
+    val config = remember(c.voiceConfig) { runCatching { JSONObject(c.voiceConfig) }.getOrDefault(JSONObject()) }
+    val selected = available.firstOrNull { (provider, model) ->
+        provider.id == config.optString("providerId") && model.id == config.optString("modelId")
+    }
+    val voices = selected?.third.orEmpty()
+    val voiceId = config.optString("voice")
+    val valid = voices.any { it.id == voiceId }
+    var modelMenu by remember { mutableStateOf(false) }
+    fun setConfig(key: String, value: String) = update(c.copy(voiceConfig = JSONObject(c.voiceConfig).put(key, value).toString()))
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Голос персонажа", style = MaterialTheme.typography.titleMedium) }
+        item { Text("Синтез голосу використовує збережену модель і голос цього персонажа. Прослуховування робить один платний запит.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { ListItem(headlineContent = { Text("Увімкнути голосові повідомлення у FlaK") },
+            trailingContent = { Switch(global, vm::setVoiceGlobal) }) }
+        item { ListItem(headlineContent = { Text("Голосові для цього персонажа") },
+            trailingContent = { Switch(c.voiceEnabled, { update(c.copy(voiceEnabled = it)) }) }) }
+        item { ListItem(headlineContent = { Text("Самостійно вирішувати, коли відповісти голосом") },
+            supportingContent = { Text("Пряме прохання про голосове не потребує цього перемикача") },
+            trailingContent = { Switch(c.autonomousVoice, { update(c.copy(autonomousVoice = it)) }) }) }
+        item {
+            Box {
+                OutlinedButton({ modelMenu = true }) {
+                    Text(selected?.let { "${it.first.name} · ${it.second.name}" } ?: "Вибрати голосову модель")
+                }
+                DropdownMenu(modelMenu, { modelMenu = false }) {
+                    available.forEach { (provider, model, _) ->
+                        DropdownMenuItem(text = { Text("${provider.name} · ${model.name}") }, onClick = {
+                            modelMenu = false
+                            update(c.copy(voiceConfig = JSONObject().put("providerId", provider.id)
+                                .put("modelId", model.id).put("voice", "").toString()))
+                        })
+                    }
+                }
+            }
+        }
+        if (available.isEmpty()) item { Text("Немає моделей із підтвердженим speech output і списком голосів. Оновіть каталог провайдера.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (selected != null && !valid) item { Text("Виберіть доступний голос. Раніше збережений голос більше не використовується автоматично.",
+            color = MaterialTheme.colorScheme.error) }
+        if (selected != null) {
+            item { Text("Доступні голоси", style = MaterialTheme.typography.titleSmall) }
+            items(voices, key = { it.id }) { option ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(valid && voiceId == option.id, { setConfig("voice", option.id) })
+                    Text(option.label, Modifier.weight(1f).clickable { setConfig("voice", option.id) })
+                    TextButton(onClick = {
+                        vm.previewVoice(selected.first, selected.second, option, config.optString("instructions"))
+                    }, enabled = !busy) { Text("Прослухати") }
+                }
+            }
+            item { OutlinedTextField(config.optString("instructions"), { setConfig("instructions", it) },
+                Modifier.fillMaxWidth(), label = { Text("Постійні інструкції голосу") },
+                supportingText = { Text("Передаються лише якщо вибрана модель підтримує цей параметр") }) }
+        }
+    }
+}
 
 @Composable
 fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, newChat: (String) -> Unit, openProviders: () -> Unit, focusActions: Boolean = false, vm: CharacterDetailViewModel = hiltViewModel()) {
@@ -531,7 +662,8 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                 4 -> VisualTab(edit, vm) { edit = it }
                 5 -> PhotoTab(edit, vm) { edit = it }
                 6 -> StateTab(vm)
-                else -> ChatsTab(vm, openChat) { newChat(c0.id) }
+                7 -> ChatsTab(vm, openChat) { newChat(c0.id) }
+                else -> VoiceTab(edit, vm) { edit = it }
             }
         }
     }

@@ -293,7 +293,11 @@ fun ModelInfo.capabilityMatrix(): Map<Capability, Support> {
         Capability.TOOLS to when { capabilities.tools -> Support.SUPPORTED; params -> Support.UNSUPPORTED; else -> Support.UNKNOWN },
         Capability.REASONING to when { reasoning.supported -> Support.SUPPORTED; params -> Support.UNSUPPORTED; else -> Support.UNKNOWN },
         Capability.AUDIO_INPUT to fromInput("audio"),
-        Capability.AUDIO_OUTPUT to fromOutput("audio"),
+        Capability.AUDIO_OUTPUT to when {
+            outputModalities.any { it == "audio" || it == "speech" } -> Support.SUPPORTED
+            modalities -> Support.UNSUPPORTED
+            else -> Support.UNKNOWN
+        },
         // No provider list publishes realtime sessions; only realtime models name themselves so.
         Capability.REALTIME_VOICE to if (lowerId.contains("realtime")) Support.SUPPORTED else Support.UNKNOWN,
         Capability.VIDEO_INPUT to fromInput("video"),

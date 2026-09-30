@@ -94,6 +94,7 @@ constructor(
                 for (i in 0 until drafts.length()) drafts.optJSONObject(i)?.let { allowAttachment(it.optString("value")) }
             }
             each("Message") { row ->
+                runCatching { JSONObject(row.optString("audio", "{}")).optString("path") }.getOrNull()?.let(::allow)
                 val images = runCatching { JSONArray(row.optString("images", "[]")) }.getOrNull() ?: JSONArray()
                 for (i in 0 until images.length()) allowAttachment(images.optString(i))
                 val files = runCatching { JSONObject(row.optString("meta", "{}")).optJSONArray("files") }.getOrNull()

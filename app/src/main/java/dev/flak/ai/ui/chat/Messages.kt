@@ -3,6 +3,7 @@
 package dev.flak.ai.ui.chat
 
 import androidx.compose.runtime.saveable.rememberSaveable
+import android.media.MediaPlayer
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -40,12 +41,79 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import dev.flak.ai.data.Message
 import dev.flak.ai.domain.*
+import dev.flak.ai.domain.character.VoicePayload
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.themedIcon
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** A single active message player; leaving a chat releases its audio resources. */
+private object VoicePlayback {
+    private var player: MediaPlayer? = null
+    var owner by mutableStateOf<String?>(null)
+        private set
+
+    @Synchronized fun stop(id: String? = null) {
+        if (id != null && owner != id) return
+        player?.runCatching { stop(); release() }
+        player = null
+        owner = null
+    }
+
+    @Synchronized fun play(id: String, path: String) {
+        stop()
+        val next = MediaPlayer()
+        try {
+            next.setDataSource(path)
+            next.setOnCompletionListener { stop(id) }
+            next.setOnErrorListener { _, _, _ -> stop(id); true }
+            next.setOnPreparedListener { it.start() }
+            owner = id
+            player = next
+            next.prepareAsync()
+        } catch (failure: Exception) {
+            next.release()
+            owner = null
+            player = null
+            throw failure
+        }
+    }
+}
+
+@Composable
+private fun VoiceMessage(message: Message) {
+    val context = LocalContext.current
+    val raw = remember(message.audio) { runCatching { JSONObject(message.audio) }.getOrNull() }
+    val path = raw?.optString("path").orEmpty()
+    val file = remember(path) { File(path) }
+    val safe = remember(path, message.audio) {
+        raw?.optString("status") == "ready" && raw.optLong("durationMs") > 0 && path.isNotBlank() &&
+            runCatching { file.canonicalFile.parentFile == File(context.filesDir, "media").canonicalFile &&
+                file.isFile && file.inputStream().use { stream ->
+                    val header = ByteArray(128)
+                    stream.read(header) == 128 && VoicePayload.mp3(header)
+                } }.getOrDefault(false)
+    }
+    val playing = VoicePlayback.owner == message.id
+    DisposableEffect(message.id) { onDispose { VoicePlayback.stop(message.id) } }
+    if (raw == null) return
+    Row(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(20.dp))
+        .background(dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current.background)
+        .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = {
+            if (playing) VoicePlayback.stop(message.id)
+            else if (safe) runCatching { VoicePlayback.play(message.id, path) }
+        }, enabled = safe) {
+            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (playing) "Зупинити голосове" else "Прослухати голосове")
+        }
+        Text(if (safe) "Голосове · ${raw.optLong("durationMs") / 1000} с" else "Голосове недоступне",
+            color = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current.content,
+            style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 /** Tool activity is grouped under the answer it belongs to, above the answer text. */
 sealed interface ChatItem {
@@ -360,6 +428,9 @@ fun AssistantMessage(
     // Only the user-visible reply: service blocks (<internal_state>, <thinking>…) are never shown,
     // also in messages stored before they were split off.
     val shown = remember(message.text, status) { dev.flak.ai.domain.HiddenBlocks.split(message.text, complete = status != GenerationState.Streaming).visible }
+    // Context preparation is internal work. Keep STOP in the composer, but do not render a
+    // separate assistant status message before ordinary text or Character output exists.
+    if (status == GenerationState.Preparing && meta.mode != "image" && shown.isBlank()) return
     // Prompt inspector: only where an image prompt was built (and possibly adapted); collapsed by default.
     val inspection = remember(message.meta) { PromptInspection.from(meta.visual, runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull()) }
     var promptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
@@ -374,7 +445,7 @@ fun AssistantMessage(
             Spacer(Modifier.width(10.dp))
             when (status) {
                 GenerationState.Connecting -> Text(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.CONNECTING.label } else message.diagnostics.ifBlank { "Підключення…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                GenerationState.Preparing -> Text(message.diagnostics.ifBlank { "Готую контекст…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                GenerationState.Preparing -> Unit
                 GenerationState.Thinking -> Text("Міркую…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 GenerationState.ToolCall -> Text(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.GENERATING.label } else "Працюю з інструментами…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 else ->
@@ -425,6 +496,7 @@ fun AssistantMessage(
                 }
             }
         }
+        if (message.audio.isNotBlank()) VoiceMessage(message)
         val images = remember(message.images) { JSONArray(message.images).strings() }
         val generatingImage = meta.mode == "image" && images.isEmpty() && (status == GenerationState.Connecting || status == GenerationState.Preparing || status == GenerationState.ToolCall)
         var generationSeen by rememberSaveable(message.id) { mutableStateOf(false) }
@@ -458,7 +530,8 @@ fun AssistantMessage(
                         if (generatingImage || canvasAlpha > 0.001f)
                             GenerationCanvas(
                                 when {
-                                    images.isNotEmpty() -> GenerationPhase.FINISHING
+                                    images.isNotEmpty() && loaded -> GenerationPhase.FINISHING
+                                    images.isNotEmpty() -> GenerationPhase.GENERATING
                                     status == GenerationState.Connecting -> GenerationPhase.CONNECTING
                                     status == GenerationState.ToolCall -> GenerationPhase.GENERATING
                                     else -> GenerationPhase.START
@@ -593,15 +666,11 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
             var menu by remember { mutableStateOf(false) }
             val path = value.substringAfter('|')
             val w = if (single) side else side * 0.72f
-            val shared = if (sharedScope != null && visibilityScope != null)
-                with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), visibilityScope) }
-            else Modifier
             Box {
                 AsyncImage(
                     File(path),
                     "Згенероване зображення",
                     Modifier.size(w, side)
-                        .then(shared)
                         .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .blur(imageBlur)

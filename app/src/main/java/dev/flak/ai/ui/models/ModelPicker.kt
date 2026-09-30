@@ -3,6 +3,8 @@
 package dev.flak.ai.ui.models
 
 import dev.flak.ai.domain.capabilityMatrix
+import dev.flak.ai.domain.Capability
+import dev.flak.ai.domain.Support
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -121,6 +123,8 @@ enum class PickerFilter(val label: String) {
     ALL("Усі"),
     AVAILABLE("Доступні"),
     IMAGE("Зображення"),
+    VIDEO("Відео"),
+    AUDIO("Аудіо"),
     LOCAL("Локальні"),
     FAVORITES("Обрані"),
 }
@@ -150,6 +154,8 @@ private fun buildSnapshot(
                     PickerFilter.ALL -> true
                     PickerFilter.AVAILABLE -> status(e) == ModelAvailability.Available
                     PickerFilter.IMAGE -> e.info.capabilities.supportsImageGeneration
+                    PickerFilter.VIDEO -> e.info.capabilityMatrix()[Capability.VIDEO_GENERATION] == Support.SUPPORTED
+                    PickerFilter.AUDIO -> e.info.capabilityMatrix()[Capability.AUDIO_OUTPUT] == Support.SUPPORTED
                     PickerFilter.LOCAL -> e.entity.providerId in local
                     PickerFilter.FAVORITES -> e.entity.favorite
                 }
@@ -330,13 +336,14 @@ fun ModelPickerSheet(
 internal fun capabilityIcons(info: ModelInfo): List<Pair<androidx.compose.ui.graphics.vector.ImageVector, String>> =
     buildList {
         val c = info.capabilities
-        if (info.modalitySource == "provider" && "video" in info.outputModalities) add(Icons.Outlined.Videocam to "Генерація відео")
+        val matrix = info.capabilityMatrix()
         if (c.supportsImageGeneration) add(Icons.Outlined.Image to "Генерація зображень")
         if (c.supportsVision) add(Icons.Outlined.Visibility to "Розуміє зображення (vision)")
+        if (matrix[Capability.VIDEO_GENERATION] == Support.SUPPORTED) add(Icons.Outlined.Videocam to "Генерація відео")
+        if (matrix[Capability.AUDIO_OUTPUT] == Support.SUPPORTED) add(Icons.Outlined.GraphicEq to "Генерація аудіо")
         if (c.supportsTools) add(Icons.Outlined.Build to "Інструменти")
         if (info.reasoning.supported) add(Icons.Outlined.Psychology to "Міркування")
         if (c.supportsFiles) add(Icons.Outlined.Description to "Файли")
-        if (c.supportsAudio) add(Icons.Outlined.GraphicEq to "Аудіо")
     }
 
 /** Minimum row height; rows with long names or ids grow (their content never changes while open). */

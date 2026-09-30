@@ -10,6 +10,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.OwnerRepository
 import dev.flak.ai.domain.android.AndroidToolRegistry
 import dev.flak.ai.domain.character.CharacterReferenceStore
+import dev.flak.ai.domain.character.CharacterVoiceMedia
 import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.domain.context.ConversationResolver
 import dev.flak.ai.testing.FakeCredentials
@@ -66,6 +67,9 @@ class CharacterEffectiveContextPreviewTest {
     @Inject lateinit var notices: Notices
     @Inject lateinit var deviceTools: AndroidToolRegistry
     @Inject lateinit var referenceStore: CharacterReferenceStore
+    @Inject lateinit var models: ModelRepository
+    @Inject lateinit var preferences: Preferences
+    @Inject lateinit var voiceMedia: CharacterVoiceMedia
 
     private val mainDispatcher = UnconfinedTestDispatcher()
 
@@ -95,6 +99,9 @@ class CharacterEffectiveContextPreviewTest {
             notices,
             deviceTools,
             referenceStore,
+            models,
+            preferences,
+            voiceMedia,
         )
 
     /** Bounded: a real regression must fail with a clear timeout, never hang. */

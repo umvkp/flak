@@ -101,6 +101,12 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 optional(row, "projectId", "Project")
                                 row.put("textModel", modelRef(row.optString("textModel")))
                                 row.put("imageModel", modelRef(row.optString("imageModel")))
+                                if (row.has("voiceConfig")) {
+                                    val voice = JSONObject(row.optString("voiceConfig", "{}"))
+                                    val old = voice.optString("providerId")
+                                    if (old.isNotBlank()) voice.put("providerId", ref("ProviderEntity", old).orEmpty())
+                                    row.put("voiceConfig", voice.toString())
+                                }
                                 true
                             }
                             "Conversation" -> {
@@ -122,6 +128,13 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 true
                             }
                             "Message" -> {
+                                if (row.has("audio")) {
+                                    val audio = JSONObject(row.optString("audio", "{}"))
+                                    audio.optString("path").takeIf { it.isNotBlank() }?.let { audio.put("path", mediaPath(it)) }
+                                    audio.optString("providerId").takeIf { it.isNotBlank() }?.let { audio.put("providerId", ref("ProviderEntity", it).orEmpty()) }
+                                    if (audio.has("jobId")) audio.put("jobId", "") // execution jobs are intentionally not exported
+                                    row.put("audio", audio.toString())
+                                }
                                 val images = JSONArray(row.getString("images"))
                                 for (i in 0 until images.length()) images.put(i, attachment(images.getString(i)))
                                 row.put("images", images.toString())

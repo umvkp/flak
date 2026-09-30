@@ -1,5 +1,7 @@
 package dev.flak.ai.domain.character
 
+import androidx.room.withTransaction
+
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.context.ConversationScope
@@ -11,6 +13,64 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.json.JSONArray
 import org.json.JSONObject
+
+enum class ResponseModality { TEXT, VOICE }
+enum class VoiceIntent { NONE, EXPLICIT, AUTONOMOUS }
+
+object CharacterVoicePolicy {
+    fun mayRender(globalEnabled: Boolean, character: Character, transcript: String, hasImage: Boolean) =
+        globalEnabled && character.voiceEnabled && transcript.isNotBlank() && !hasImage
+
+    fun intent(character: Character, userText: String): VoiceIntent =
+        CharacterVoiceIntent.explicit(userText).takeIf { it == VoiceIntent.EXPLICIT }
+            ?: if (character.autonomousVoice) VoiceIntent.AUTONOMOUS else VoiceIntent.NONE
+}
+
+data class VoiceOption(val id: String, val label: String)
+
+/** Output capability alone does not prove that FlaK can call this speech endpoint. */
+object CharacterVoiceSupport {
+    fun label(id: String): String = id.substringAfterLast('/')
+        .split(Regex("[-_]+"))
+        .filter { it.isNotBlank() }
+        .joinToString(" ") { word -> if (word.length <= 2) word.uppercase() else word.replaceFirstChar { it.uppercase() } }
+
+    fun voices(provider: ProviderEntity, info: ModelInfo): List<VoiceOption> {
+        if (!provider.baseUrl.contains("openrouter.ai") ||
+            !info.outputModalities.any { it.equals("speech", true) }) return emptyList()
+        // OpenRouter advertises speech output and the model's authoritative voice IDs in
+        // `architecture.output_modalities` and `supported_voices` respectively.
+        val options = info.raw.optJSONArray("supported_voices")
+            ?: info.raw.optJSONArray("voices") ?: info.raw.optJSONObject("speech")?.optJSONArray("voices")
+            ?: return emptyList()
+        return (0 until options.length()).mapNotNull { index ->
+            when (val option = options.opt(index)) {
+                is String -> option.takeIf { it.isNotBlank() }?.let { VoiceOption(it, label(it)) }
+                is JSONObject -> option.optString("id").takeIf { it.isNotBlank() }?.let { id ->
+                    VoiceOption(id, option.optString("label").ifBlank { option.optString("name") }.ifBlank { label(id) })
+                }
+                else -> null
+            }
+        }.distinctBy { it.id }
+    }
+
+    fun configured(character: Character, provider: ProviderEntity, info: ModelInfo): VoiceOption? {
+        val config = runCatching { JSONObject(character.voiceConfig) }.getOrNull() ?: return null
+        if (config.optString("providerId") != provider.id || config.optString("modelId") != info.id) return null
+        return voices(provider, info).firstOrNull { it.id == config.optString("voice") }
+    }
+}
+
+/** Only direct requests to answer with a voice message bypass autonomous gating. */
+object CharacterVoiceIntent {
+    private val direct = listOf(
+        Regex("(?iu)(?<![\\p{L}])(?:скинь|надішли|відправ|запиши)\\s+(?:мені\\s+)?голосов(?:е|им|у)(?![\\p{L}])"),
+        Regex("(?iu)(?<![\\p{L}])(?:скажи|відповідай|прочитай)\\s+(?:це\\s+)?голосом(?![\\p{L}])"),
+    )
+
+    fun explicit(userText: String): VoiceIntent =
+        if (direct.any { it.containsMatchIn(userText) }) VoiceIntent.EXPLICIT else VoiceIntent.NONE
+}
 
 /** Parsed output of one extraction pass. */
 data class Extraction(
@@ -129,6 +189,7 @@ object QualityChecker {
 class ContinuityEngine
 @Inject
 constructor(
+    private val database: LumaDatabase,
     private val dao: LumaDao,
     private val characters: CharacterDao,
     private val memory: MemoryDao,
@@ -238,25 +299,29 @@ constructor(
         val parsed = ExtractionParser.parse(out.toString())
         val lastUser = recent.lastOrNull { it.role == "user" }
         val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content }).filter { candidate -> ownerType != "CHARACTER" || CharacterMemoryAuthority.source(candidate, recent) != null }
-        accepted.forEach {
-            val source = if (ownerType == "CHARACTER") CharacterMemoryAuthority.source(it, recent) else lastUser
-            memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
-        }
-        if (withState && ownerType == "CHARACTER") {
-            val now = System.currentTimeMillis()
-            val character = characters.character(ownerId)
-            parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)) } }
-            parsed.openLoops.filterNot { (summary, _) -> isDuplicateMemory(summary, loops.map { it.summary }, 0.5) }.take(3).forEach { (summary, type) ->
-                characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary))
+        // The provider request and parsing above are outside Room. Apply the accepted facts,
+        // resolved/open loops and state delta as one durable transition.
+        database.withTransaction {
+            accepted.forEach {
+                val source = if (ownerType == "CHARACTER") CharacterMemoryAuthority.source(it, recent) else lastUser
+                memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
             }
-            val state = characters.state(ownerId)
-            if (state != null) {
-                val snap = state.snapshot().nudge(StateDelta.parse(parsed.state)).let { it.copy(stances = StanceBook.merge(it.stances, parsed.stances, now)) }
-                val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
-                characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))
+            if (withState && ownerType == "CHARACTER") {
+                val now = System.currentTimeMillis()
+                val character = characters.character(ownerId)
+                parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)) } }
+                parsed.openLoops.filterNot { (summary, _) -> isDuplicateMemory(summary, loops.map { it.summary }, 0.5) }.take(3).forEach { (summary, type) ->
+                    characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary))
+                }
+                val state = characters.state(ownerId)
+                if (state != null) {
+                    val snap = state.snapshot().nudge(StateDelta.parse(parsed.state)).let { it.copy(stances = StanceBook.merge(it.stances, parsed.stances, now)) }
+                    val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
+                    characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))
+                }
             }
+            if (accepted.isNotEmpty()) consolidate(ownerType, ownerId)
         }
-        if (accepted.isNotEmpty()) consolidate(ownerType, ownerId)
         return accepted.size
     }
 

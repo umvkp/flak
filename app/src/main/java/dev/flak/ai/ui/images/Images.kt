@@ -283,18 +283,15 @@ fun ImagesRoute(
                     if (generating > 0)
                         items(generating, key = { "pending$it" }) { GeneratingTile(aspect(draft.parameters)) }
                     items(images, key = { it.id }) { image ->
-                        with(sharedScope) {
-                            AsyncImage(
+                        AsyncImage(
                                 File(image.path),
                                 image.prompt,
                                 Modifier.fillMaxWidth()
                                     .aspectRatio(if (image.width > 0 && image.height > 0) image.width.toFloat() / image.height else 1f)
-                                    .sharedElement(rememberSharedContentState("image-${image.id}"), animatedScope)
                                     .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
                                     .clickable(onClickLabel = "Відкрити") { open(image.id) },
                                 contentScale = ContentScale.Crop,
                             )
-                        }
                     }
                 }
             }
@@ -521,27 +518,22 @@ fun ImageViewerRoute(
         // Chat image viewer: the original file, with its generation record when there is one.
         var chromeVisible by remember { mutableStateOf(true) }
         var details by remember { mutableStateOf(false) }
-        val validPaths = conversationPaths.takeIf { path in it }.orEmpty()
-        val pager = key(conversationId, path, validPaths.isEmpty()) {
-            rememberPagerState(initialPage = validPaths.indexOf(path).coerceAtLeast(0)) { validPaths.size.coerceAtLeast(1) }
+        // Keep one pager and one image hierarchy from first frame. The DB path list arrives
+        // asynchronously; replacing a standalone image with a new pager caused a visible jump.
+        val validPaths = conversationPaths.takeIf { path in it } ?: listOf(path)
+        val pager = rememberPagerState { validPaths.size }
+        LaunchedEffect(validPaths, path) {
+            val selected = validPaths.indexOf(path).coerceAtLeast(0)
+            if (pager.currentPage != selected && pager.currentPage == 0) pager.scrollToPage(selected)
         }
         val shownPath = validPaths.getOrNull(pager.currentPage) ?: path
+        val shownFileAvailable = File(shownPath).isFile
         val record = images.find { it.path == shownPath }
         Box(Modifier.fillMaxSize().background(viewer.mediaBackground)) {
-            if (validPaths.isEmpty()) {
-                val shared = if (sharedScope != null && animatedScope != null)
-                    with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), animatedScope) }
-                else Modifier
-                ZoomableImage(File(path), record?.prompt ?: "Зображення", Modifier.fillMaxSize().then(shared), onTap = { chromeVisible = !chromeVisible })
-            } else {
-                HorizontalPager(pager, key = { "${it}:${validPaths[it]}" }, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-                    val itemPath = validPaths[page]
-                    val shared = if (sharedScope != null && animatedScope != null && itemPath == path)
-                        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("chat-image-$path"), animatedScope) }
-                    else Modifier
-                    ZoomableImage(File(itemPath), images.find { it.path == itemPath }?.prompt ?: "Зображення",
-                        Modifier.fillMaxSize().then(shared), onTap = { chromeVisible = !chromeVisible })
-                }
+            HorizontalPager(pager, key = { validPaths[it] }, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                val itemPath = validPaths[page]
+                ZoomableImage(File(itemPath), images.find { it.path == itemPath }?.prompt ?: "Зображення",
+                    Modifier.fillMaxSize(), onTap = { chromeVisible = !chromeVisible })
             }
             AnimatedVisibility(chromeVisible, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
@@ -554,7 +546,7 @@ fun ImageViewerRoute(
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(viewer.mediaChrome).navigationBarsPadding().padding(12.dp)) {
                         record?.prompt?.takeIf { it.isNotBlank() }?.let { Text(it, color = viewer.mediaText, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
                         Spacer(Modifier.height(8.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (shownFileAvailable) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ViewerAction(Icons.Outlined.Download, "Зберегти") { vm.save(shownPath, record?.mime) }
                             ViewerAction(Icons.Outlined.Share, "Поділитися") { dev.flak.ai.ui.components.shareImageFile(context, "${record?.mime ?: "image/png"}|$shownPath") }
                             ViewerAction(Icons.Outlined.AdsClick, "Змінювати це") {
@@ -580,11 +572,7 @@ fun ImageViewerRoute(
     Box(Modifier.fillMaxSize().background(viewer.mediaBackground)) {
         HorizontalPager(pager, key = { images[it].id }, modifier = Modifier.fillMaxSize()) { page ->
             val item = images[page]
-            val shared =
-                if (sharedScope != null && animatedScope != null && page == start)
-                    with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("image-${item.id}"), animatedScope) }
-                else Modifier
-            ZoomableImage(File(item.path), item.prompt, Modifier.fillMaxSize().then(shared), onTap = { chrome = !chrome })
+            ZoomableImage(File(item.path), item.prompt, Modifier.fillMaxSize(), onTap = { chrome = !chrome })
         }
         AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
@@ -680,6 +668,12 @@ private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 
 @Composable
 fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier, onTap: () -> Unit = {}) {
+    if (!file.isFile) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("Зображення більше недоступне", color = LocalThemeVisualColors.current.mediaText)
+        }
+        return
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var x by remember { mutableFloatStateOf(0f) }
     var y by remember { mutableFloatStateOf(0f) }

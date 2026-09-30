@@ -17,6 +17,26 @@ class MigrationTest {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), LumaDatabase::class.java)
 
     @Test
+    fun migrateFrom18PreservesMessagesAndDefaultsVoiceOff() {
+        helper.createDatabase("m18voice", 18).apply {
+            execSQL("INSERT INTO Conversation(id,title,type,ownerId,projectId,pinned,draft,draftAttachments,updated) VALUES('c','Chat','MAIN',NULL,NULL,0,'','[]',1)")
+            execSQL("INSERT INTO Message(id,conversationId,role,text,images,status,diagnostics,created,model,provider,meta,feedback) VALUES('m','c','assistant','Transcript','[]','Completed','',2,'','','{}','')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m18voice", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT text, audio FROM Message WHERE id='m'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Transcript", it.getString(0))
+            assertEquals("{}", it.getString(1))
+        }
+        db.query("PRAGMA table_info(`Character`)").use { cursor ->
+            val name = cursor.getColumnIndexOrThrow("name")
+            val columns = buildSet { while (cursor.moveToNext()) add(cursor.getString(name)) }
+            assertTrue(columns.containsAll(setOf("voiceConfig", "voiceEnabled", "autonomousVoice")))
+        }
+    }
+
+    @Test
     fun migrateFrom17AddsExecutionLineageWithoutDroppingJobs() {
         helper.createDatabase("m17", 17).apply { close() }
         val db = helper.runMigrationsAndValidate("m17", LATEST_VERSION, true, *ALL_MIGRATIONS)

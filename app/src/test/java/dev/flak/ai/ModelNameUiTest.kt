@@ -375,8 +375,10 @@ class ModelNameUiTest {
         launch()
         waitFor { compose.onAllNodesWithTag("message-model", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
         // Catalog display name (not a chopped id), whole.
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasText("DeepSeek: DeepSeek V4 Flash Vision Exp"))
         assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Exp", "message-model")
         // An unnamed model: the exact id (not its last segment), on at most two lines, inside the window.
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasText(LONG))
         val longLabel = compose.onNode(hasText(LONG) and hasTestTag("message-model"), useUnmergedTree = true)
         val layout = layoutOf(longLabel)
         println("MESSAGE long id lines=${layout.lineCount} overflow=${layout.hasVisualOverflow}")

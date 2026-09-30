@@ -210,6 +210,24 @@ class ProductFeaturesTest {
     }
 
     @Test
+    fun pickerOutputIconsNeverTreatInputOnlyModalitiesAsGeneration() {
+        fun model(input: List<String>, output: List<String>) = ModelInfo.parse(
+            JSONObject().put("id", "provider/multimodal")
+                .put("architecture", JSONObject()
+                    .put("input_modalities", JSONArray(input))
+                    .put("output_modalities", JSONArray(output)))
+        )
+        val inputOnly = capabilityIcons(model(listOf("text", "audio", "video"), listOf("text"))).map { it.second }
+        assertFalse("Генерація аудіо" in inputOnly)
+        assertFalse("Генерація відео" in inputOnly)
+
+        val both = capabilityIcons(model(listOf("text"), listOf("text", "audio", "video"))).map { it.second }
+        assertEquals(1, both.count { it == "Генерація аудіо" })
+        assertEquals(1, both.count { it == "Генерація відео" })
+        assertTrue(both.indexOf("Генерація відео") < both.indexOf("Генерація аудіо"))
+    }
+
+    @Test
     fun capabilitiesAreSupportedUnsupportedOrUnknownAndAudioVoiceVideoStaySeparate() {
         val published =
             ModelInfo.parse(

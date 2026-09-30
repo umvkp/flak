@@ -79,6 +79,10 @@ data class Character(
     val autonomyConfig: String = "{}",
     val photoAutonomy: String = PhotoAutonomy.OFF.name,
     val photoConfig: String = "{}",
+    /** Character-owned speech renderer identity; never inferred from mood or another character. */
+    @androidx.room.ColumnInfo(defaultValue = "'{}'") val voiceConfig: String = "{}",
+    @androidx.room.ColumnInfo(defaultValue = "0") val voiceEnabled: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val autonomousVoice: Boolean = false,
     val photoQuality: String = "BALANCED",
     /** Default photos read as an ordinary phone snapshot of the real moment, not a posed AI photoshoot. */
     val naturalPhoto: Boolean = true,

@@ -3,6 +3,7 @@ package dev.flak.ai
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
+import androidx.work.Configuration
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -20,8 +21,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
-class LumaApplication : Application() {
+class LumaApplication : Application(), Configuration.Provider {
     @Inject lateinit var preferences: Preferences
+    override val workManagerConfiguration: Configuration = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()

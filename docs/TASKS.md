@@ -1,5 +1,13 @@
 # FlaK — Master Task Ledger
 
+## RC-14 source/device gate — DEVICE RETEST REQUIRED
+
+- Character Voice: source, модель/голос із metadata, TTS transport, локальний MP3 validation/playback, child-job і fallback тексту реалізовані; фізичний TTS/Preview/playback/STOP/restart тест на RC-14 ще потрібен. Результат без пристроєвої перевірки не називати PASS.
+- GenerationCanvas: хвильове поле оновлено за відеореференсом, без фейкового прев'ю чи зміни реальних фаз. Drawer: мобільна ширина 80% (до 320 dp), рядки компактніші на 4 dp, стрілка «Інше» прибрана. Viewer: один pager з першого кадру й fade переходи. Плавність і розміри перевірити на пристрої.
+- Попередній діагностичний DEV-14 на Pixel 10: два послідовні text/image STOP прогони завершилися `CANCELLED`, процес живий, active jobs=0, наступний хід працював, image provider call один. RC-14 повторно перевірити; старий device FAIL не вважати закритим лише новою збіркою.
+- Виміри затримки: ordinary chat send→provider dispatch ~87 мс (context 22 мс); довгий Character чат 1,42 с semantic route + 344 мс context. Інші ходи показали semantic route 2,2–6,4 с. Один довгий хід: TTFT 16,6 с, із них provider wait 10,1 с. Прихований напис не є прискоренням; оптимізація semantic route залишається відкритою без втрати multilingual image-intent семантики.
+- Повний JVM/Robolectric suite: **689/689 PASS**, 0 failures/skips. Окремий `lintDebug`: **0 errors, 62 warnings, 2 hints**. Release-підпис і RC-14 device smoke додати після відповідних перевірок.
+
 ## RC-13 device-test — DEVICE RETEST REQUIRED
 
 - Версія `0.9.0-rc.13` / `versionCode 38`: пакування вже внесених UI/theme, message bubble/notification та image-reference/cancellation-routing змін. Нові анімація, Model Picker video/audio output та Character Voice відкладені до enterprise-stability gate.

@@ -1376,6 +1376,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
         compose.waitForIdle()
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("assistant-message"))
         compose.onNodeWithContentDescription("Читати вголос").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Зупинити читання").assertIsDisplayed().performClick()

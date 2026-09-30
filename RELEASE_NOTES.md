@@ -1,3 +1,7 @@
+# FlaK 0.9.0-RC-14
+
+Device-test Universal Release APK: Character Voice з вибором голосу OpenRouter, Preview та відтворенням, оновлена хвильова анімація фото, стабільніший перехід у переглядач, мобільний drawer шириною 80% і без стрілки «Інше». Внутрішній напис підготовки контексту не показується як окрема репліка. Текст Character зберігається навіть за невдалого TTS. **DEVICE RETEST REQUIRED** для Voice, анімації, STOP і довгих чатів; швидкість семантичного маршруту Character ще відкрита.
+
 # FlaK 0.9.0-RC-13
 
 Окрема Universal Release APK для перевірки вже внесених змін: тематичні бульбашки й спільні візуальні токени, native reference із попереднього завантаження в чаті, точніше розрізнення редагування та скасування фото, без прихованої платної спроби після ручної content-policy відмови. STOP/process survival — **DEVICE FAIL / RETEST REQUIRED**; нові анімація, Model Picker capability та Character Voice у цю збірку не входять.

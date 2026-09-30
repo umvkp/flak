@@ -1,6 +1,7 @@
 package dev.flak.ai.domain
 
 import android.content.Context
+import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.android.ActionCatalog
@@ -66,6 +67,7 @@ data class ChatSettings(
 class ChatEngine
 @Inject
 constructor(
+    private val database: LumaDatabase,
     private val dao: LumaDao,
     private val client: ProviderClient,
     private val localTools: LocalTools,
@@ -77,6 +79,8 @@ constructor(
     private val modelRepository: ModelRepository,
     private val runs: RunDao,
     private val continuity: ContinuityEngine,
+    private val voiceTurn: dev.flak.ai.domain.character.CharacterVoiceTurn,
+    private val voiceMedia: dev.flak.ai.domain.character.CharacterVoiceMedia,
     private val photos: CharacterPhotos,
     private val androidTools: dev.flak.ai.domain.android.AndroidToolRegistry,
     private val androidActions: dev.flak.ai.domain.android.AndroidActionExecutor,
@@ -117,6 +121,7 @@ constructor(
     // (the message itself records the error for the user).
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Chat engine background failure", e) })
     private val jobs = mutableMapOf<String, Job>()
+    private val cancellingJobs = mutableSetOf<Job>()
     private val jobStateMutex = Mutex()
     private val _active = MutableStateFlow<Set<String>>(emptySet())
 
@@ -130,18 +135,57 @@ constructor(
 
     /** Registers [job] as [conversationId]'s one operation, before it starts (Stop is visible at once). */
     @Synchronized
-    private fun register(conversationId: String, job: Job) {
+    private fun register(conversationId: String, job: Job, jobId: String = "") {
         jobs[conversationId] = job
         publishActive("start", conversationId)
-        // Runs when the job is fully complete (after its finally blocks), before join() resumes.
+        // Terminal persistence belongs to the coroutine body, so join() includes cleanup. The
+        // completion handler only releases the registry; launching persistence here caused the
+        // next turn and callers awaiting join() to observe stale active state.
         job.invokeOnCompletion {
-            synchronized(this) {
+            synchronized(this@ChatEngine) {
+                cancellingJobs.remove(job)
                 if (jobs[conversationId] === job) {
                     jobs.remove(conversationId)
                     publishActive("end", conversationId)
                 }
             }
         }
+    }
+
+    private suspend fun finishAbandonedJob(jobId: String, cause: Throwable?) {
+        val finalized = database.withTransaction {
+            val job = jobDao.job(jobId) ?: return@withTransaction emptyList<GenerationJob>()
+            if (job.jobState.terminal) return@withTransaction emptyList<GenerationJob>()
+            val cancelled = job.jobState == JobState.CANCEL_REQUESTED || cause is CancellationException
+            val err = NormalizedError(if (cancelled) ErrorKind.Cancelled else ErrorKind.InternalError,
+                if (cancelled) ErrorKind.Cancelled.title else "Запит завершився без результату", job.provider)
+            val message = job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it) }
+            if (message != null && (message.status in activeStates || cancelled)) {
+                val meta = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                if (job.kind == GenerationJob.KIND_IMAGE) {
+                    val intent = meta.optJSONObject("route")?.optString("intent").orEmpty().ifBlank { "GENERATE_IMAGE" }
+                    meta.put("imageFailure", failureJson(err, intent, job.requestMessageId, job.arguments, null))
+                } else meta.put("error", err.toJson())
+                dao.save(message.copy(status = if (cancelled) GenerationState.Cancelled.name else GenerationState.Failed.name,
+                    images = if (cancelled) "[]" else message.images, diagnostics = "", meta = meta.toString()))
+            }
+            val terminal = if (cancelled) JobState.CANCELLED else JobState.FAILED
+            val final = job.copy(state = terminal.name, status = "", error = err.toJson().toString(), updated = System.currentTimeMillis())
+            val children = job.childJobId.takeIf { it.isNotBlank() }?.let { jobDao.job(it) }
+                ?.takeUnless { it.jobState.terminal }?.let { child ->
+                    child.copy(state = terminal.name, status = "", error = err.toJson().toString(), updated = System.currentTimeMillis())
+                }
+            if (children != null) jobDao.save(children)
+            jobDao.save(final)
+            listOfNotNull(children, final)
+        }
+        if (finalized.isEmpty()) {
+            runtime.end(jobId)
+            return
+        }
+        finalized.forEach { runtime.finished(it) }
+        dev.flak.ai.domain.background.JobLog.event("JOB_TERMINAL_RECOVERED", jobId,
+            "state=${finalized.last().state} cause=${cause?.javaClass?.simpleName.orEmpty()}")
     }
 
     private fun publishActive(reason: String, conversationId: String) {
@@ -433,13 +477,20 @@ constructor(
         return if (unsupported.isEmpty()) prose to false else dev.flak.ai.domain.visual.RuntimeClaimGuard.suppress(visible, unsupported) to true
     }
 
-    /** Terminal state of a job from what its message ended with; posts at most one notification. */
-    private suspend fun finishJob(id: String, message: Message?, cancelled: Boolean) {
+    private suspend fun promoteExplicitCharacterIdentity(scope: ConversationScope, lastUser: Message?) {
+        if (scope !is ConversationScope.CharacterChat || scope.conversation.incognito || lastUser == null ||
+            !dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(lastUser.text)) return
+        val attachment = runCatching { JSONArray(lastUser.images) }.getOrNull()
+            ?.let { images -> (0 until images.length()).firstNotNullOfOrNull { index ->
+                images.optString(index).takeIf { it.startsWith("image/") }
+            } }
+        if (attachment != null) photos.promoteIdentityReference(scope.character, attachment)
+    }
+
+    /** Compute and persist the terminal job in the caller's Room transaction. */
+    private suspend fun terminalJobRecord(id: String, message: Message?, cancelled: Boolean): GenerationJob? {
         val job = jobDao.job(id)
-        if (job == null) {
-            runtime.end(id)
-            return
-        }
+        if (job == null) return null
         val meta = message?.meta?.let { runCatching { JSONObject(it) }.getOrNull() }
         val error = meta?.optJSONObject("error")
         val imageFailure = meta?.optJSONObject("imageFailure")?.takeIf { it.optString("kind") != ErrorKind.Cancelled.name }
@@ -468,7 +519,35 @@ constructor(
             imageRequestId = imageTrace?.optString("imageRequestId").orEmpty().ifBlank { visualResult?.optString("imageRequestId").orEmpty().ifBlank { imageFailure?.optString("imageRequestId").orEmpty() } },
             sourceLineage = lineage.ifBlank { job.sourceLineage }, adaptationRevision = revision, updated = System.currentTimeMillis())
         jobDao.save(final)
-        runtime.finished(final)
+        return final
+    }
+
+    /** Terminal state of a retry job; its durable write precedes the runtime/notification event. */
+    private suspend fun finishJob(id: String, message: Message?, cancelled: Boolean) {
+        val final = database.withTransaction { terminalJobRecord(id, message, cancelled) }
+        if (final == null) runtime.end(id) else runtime.finished(final)
+    }
+
+    /** The visible answer, run and job must agree even if the process dies immediately after commit. */
+    private suspend fun persistTerminalTurn(conversationId: String, jobId: String, answer: Message, run: AgentRun?, cancelled: Boolean) {
+        val final = try { database.withTransaction {
+            if (dao.conversation(conversationId) != null) {
+                dao.save(answer)
+                dao.touchConversation(conversationId, System.currentTimeMillis())
+            }
+            run?.let { runs.save(it.copy(finished = System.currentTimeMillis())) }
+            val child = jobDao.job(jobId)?.childJobId?.takeIf { it.isNotBlank() }?.let { jobDao.job(it) }
+            if (child?.kind == GenerationJob.KIND_VOICE && !child.jobState.terminal) {
+                val ready = !cancelled && runCatching { JSONObject(answer.audio).optString("status") == "ready" }.getOrDefault(false)
+                jobDao.save(child.copy(state = (if (ready) JobState.COMPLETED else JobState.CANCELLED).name,
+                    status = "", updated = System.currentTimeMillis()))
+            }
+            terminalJobRecord(jobId, answer, cancelled)
+        } } catch (failure: Throwable) {
+            voiceMedia.discard(answer.audio)
+            throw failure
+        }
+        if (final == null) runtime.end(jobId) else runtime.finished(final)
     }
 
     private fun connectPhase(e: Throwable): Boolean {
@@ -515,13 +594,18 @@ constructor(
 
     fun cancel(id: String) {
         val job = synchronized(this) { jobs[id] } ?: return
+        synchronized(this) { cancellingJobs += job }
+        android.util.Log.i("FlaK/StopProbe", "cancel entered conversation=$id active=${job.isActive}")
         // Persist before cancelling so process recovery can distinguish a STOP from a system kill.
         // This runs on the application scope, not the cancellable provider coroutine.
         scope.launch {
             try { requestCancellation(id) }
             catch (failure: Exception) {
                 dev.flak.ai.domain.background.JobLog.event("JOB_CANCEL_MARK_FAILED", detail = "conversation=$id reason=${failure.javaClass.simpleName}")
-            } finally { job.cancel() }
+            } finally {
+                android.util.Log.i("FlaK/StopProbe", "cancel signal conversation=$id active=${job.isActive}")
+                job.cancel()
+            }
         }
     }
 
@@ -539,20 +623,25 @@ constructor(
         // conversation while the old one was still writing to the same message/job rows. As long as
         // any entry is registered — active or merely cancelling — this conversation is still owned.
         val previous = jobs[conversation.id]
-        if (previous?.isActive == true) return null
+        if (previous?.isActive == true && previous !in cancellingJobs) return null
         // One request = one stable operation id; registered (and foreground execution started) now,
         // while the user's action is being handled.
         val jobId = uid()
         dev.flak.ai.domain.background.JobLog.event("JOB_CREATED", jobId, "conversation=${conversation.id} provider=${provider.name} model=${model.id}")
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            // A Send immediately after Stop is accepted, then serialized behind the cancelling
-            // turn's terminal write. Begin runtime ownership only when this coroutine actually
-            // starts: cancellation before its first dispatch must not leak an ongoing notification.
-            previous?.join()
-            currentCoroutineContext().ensureActive()
-            run(conversation.id, provider, model, settings, regenerate, jobId)
+            try {
+                // A Send immediately after Stop waits for the old turn's terminal write.
+                previous?.join()
+                currentCoroutineContext().ensureActive()
+                run(conversation.id, provider, model, settings, regenerate, jobId)
+            } finally {
+                val cancelled = !currentCoroutineContext().isActive
+                withContext(NonCancellable) {
+                    finishAbandonedJob(jobId, if (cancelled) CancellationException("Turn cancelled") else null)
+                }
+            }
         }
-        register(conversation.id, job)
+        register(conversation.id, job, jobId)
         job.start()
         return job
     }
@@ -732,6 +821,31 @@ constructor(
     fun generate(conversation: Conversation, provider: ProviderEntity, model: ModelEntity, params: String, strategy: ContextStrategy, limit: Int, regenerate: Boolean = false) =
         generate(conversation, provider, model, ChatSettings(strategy, limit, params), regenerate)
 
+    /** Keep final response classification and optional voice delivery outside the large streaming state machine. */
+    private suspend fun completeTextTurn(answer: Message, run: AgentRun?, meta: JSONObject, usage: JSONObject,
+        done: Boolean, anyToolCalls: Boolean, finishReason: String, maxSteps: Int, scope: ConversationScope,
+        lastUser: Message?, jobId: String, provider: ProviderEntity, model: ModelEntity): Pair<Message, AgentRun?> {
+        val cost = usage.optDouble("cost").takeIf { !it.isNaN() }
+        val failedImage = meta.optJSONObject("imageFailure")?.takeIf { JSONArray(answer.images).length() == 0 }
+        val empty = done && answer.text.isBlank() && JSONArray(answer.images).length() == 0 && !anyToolCalls
+        if (failedImage != null) return answer.copy(status = GenerationState.Failed.name,
+            diagnostics = failedImage.optString("message").ifBlank { "Зображення не створено" }, meta = meta.toString()) to
+            run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
+        if (empty) {
+            val error = NormalizedError(ErrorKind.EmptyResponse, ErrorKind.EmptyResponse.title, provider.name, provider.baseUrl,
+                raw = "finishReason=${finishReason.ifBlank { "(none)" }}")
+            meta.put("error", error.toJson())
+            return answer.copy(status = GenerationState.Failed.name,
+                diagnostics = "Провайдер завершив хід без тексту, зображення чи дії інструменту (finishReason=${finishReason.ifBlank { "—" }}).",
+                meta = meta.toString()) to run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
+        }
+        val completed = answer.copy(status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
+            diagnostics = if (done) "" else "Configured agent step limit ($maxSteps) reached. Continue to start another run.", meta = meta.toString())
+        val voiced = if (done && scope is ConversationScope.CharacterChat)
+            voiceTurn.render(scope.character, lastUser, completed, jobId, provider, model) else completed
+        return voiced to run?.copy(status = if (done) "COMPLETED" else "STEP_LIMIT", usage = usage.toString(), cost = cost, model = model.id)
+    }
+
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private suspend fun run(conversationId: String, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings, regenerate: Boolean, jobId: String = uid()) {
         val info = ModelInfo.parse(model.raw, model.image)
@@ -820,8 +934,7 @@ constructor(
             track(jobId) { it.copy(requestMessageId = lastUser?.id.orEmpty(), prompt = lastUser?.text.orEmpty().take(500), attachments = lastUser?.images ?: "[]", characterId = (scopeNow as? ConversationScope.CharacterChat)?.character?.id.orEmpty()) }
             // "Це ти" / "оце твоє фото" + an attached photo: the photo becomes this character's
             // canonical face reference now, whether or not this turn also generates a photo.
-            if (scopeNow is ConversationScope.CharacterChat && !scopeNow.conversation.incognito && lastUser != null && dev.flak.ai.domain.visual.ReferenceModes.explicitIdentity(lastUser.text))
-                runCatching { JSONArray(lastUser.images) }.getOrNull()?.let { a -> (0 until a.length()).firstNotNullOfOrNull { i -> a.optString(i).takeIf { it.startsWith("image/") } } }?.let { photos.promoteIdentityReference(scopeNow.character, it) }
+            promoteExplicitCharacterIdentity(scopeNow, lastUser)
             meta.put("contextStage", "RESOLVE_IMAGE_INTENT")
             val routeAndContext = if (lastUser != null) boundedStage(jobId, answer.id, "RESOLVE_IMAGE_INTENT") { visual.route(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute) } else null
             trace.mark(RequestTrace.SEMANTIC_READY)
@@ -1245,28 +1358,10 @@ constructor(
             // (reasoning-only output, empty choices, a finish_reason with no content, malformed/
             // partial SSE that still reached [DONE]). Never true for a step-limit stop: that already
             // ends Cancelled with its own explicit diagnostics.
-            val silentlyEmpty = done && answer.text.isBlank() && JSONArray(answer.images).length() == 0 && !anyToolCalls
-            val failedImageAction = meta.optJSONObject("imageFailure")?.takeIf { JSONArray(answer.images).length() == 0 }
-            if (failedImageAction != null) {
-                answer = answer.copy(
-                    status = GenerationState.Failed.name,
-                    diagnostics = failedImageAction.optString("message").ifBlank { "Зображення не створено" },
-                    meta = meta.toString(),
-                )
-                run = run?.copy(status = "FAILED", usage = usage.toString(), cost = usage.optDouble("cost").takeIf { !it.isNaN() }, model = activeModel.id)
-            } else if (silentlyEmpty) {
-                val n = NormalizedError(ErrorKind.EmptyResponse, ErrorKind.EmptyResponse.title, activeProvider.name, activeProvider.baseUrl, raw = "finishReason=${finishReason.ifBlank { "(none)" }}")
-                meta.put("error", n.toJson())
-                answer = answer.copy(status = GenerationState.Failed.name, diagnostics = "Провайдер завершив хід без тексту, зображення чи дії інструменту (finishReason=${finishReason.ifBlank { "—" }}).", meta = meta.toString())
-                run = run?.copy(status = "FAILED", usage = usage.toString(), cost = usage.optDouble("cost").takeIf { !it.isNaN() }, model = activeModel.id)
-            } else {
-                answer =
-                    answer.copy(
-                        status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
-                        diagnostics = if (done) "" else "Configured agent step limit ($maxSteps) reached. Continue to start another run.",
-                        meta = meta.toString(),
-                    )
-                run = run?.copy(status = if (done) "COMPLETED" else "STEP_LIMIT", usage = usage.toString(), cost = usage.optDouble("cost").takeIf { !it.isNaN() }, model = activeModel.id)
+            completeTextTurn(answer, run, meta, usage, done, anyToolCalls, finishReason, maxSteps, scopeNow,
+                lastUser, jobId, activeProvider, activeModel).let { (finalAnswer, finalRun) ->
+                answer = finalAnswer
+                run = finalRun
             }
             // Real evidence for the model picker's status dot: the provider did answer (connectivity
             // is fine), whether or not its content was usable.
@@ -1315,6 +1410,7 @@ constructor(
             run = run?.copy(status = "FAILED")
         } finally {
             if (!currentCoroutineContext().isActive) cancelled = true
+            android.util.Log.i("FlaK/StopProbe", "finalizing job=$jobId cancelled=$cancelled status=${answer.status}")
             withContext(NonCancellable) {
                 trailing?.cancelAndJoin()
                 if (cancelled) {
@@ -1322,7 +1418,14 @@ constructor(
                         try { visual.discardCancelledTurn(owner, answer.id, before) }
                         catch (failure: Exception) { android.util.Log.e("FlaK", "Cancelled image cleanup failed", failure) }
                     } }
-                    answer = answer.copy(status = GenerationState.Cancelled.name, images = "[]", diagnostics = "")
+                    voiceMedia.discard(answer.audio)
+                    val voiceChild = jobDao.job(jobId)?.childJobId?.takeIf { it.isNotBlank() }?.let { jobDao.job(it) }
+                    val committedTranscript = if (voiceChild?.kind == GenerationJob.KIND_VOICE)
+                        dao.message(answer.id)?.takeIf { it.status == GenerationState.Completed.name } else null
+                    // STOP during speech cancels the paid audio call, not the text that already
+                    // completed and was committed before synthesis began.
+                    answer = committedTranscript?.copy(audio = "{}", diagnostics = "")
+                        ?: answer.copy(status = GenerationState.Cancelled.name, images = "[]", audio = "{}", diagnostics = "")
                     run = run?.copy(status = "CANCELLED")
                 }
                 trace.mark(RequestTrace.FINISHED)
@@ -1334,12 +1437,7 @@ constructor(
                 }
                 answer = answer.copy(meta = meta.toString())
                 if (dev.flak.ai.BuildConfig.DEBUG) runCatching { android.util.Log.d("FlaK/Timing", "job=$jobId ${trace.line()} states=${trace.stateNames()}") }
-                if (dao.conversation(conversationId) != null) {
-                    dao.save(answer)
-                    dao.touchConversation(conversationId, System.currentTimeMillis())
-                }
-                run?.let { runs.save(it.copy(finished = System.currentTimeMillis())) }
-                finishJob(jobId, answer, cancelled)
+                persistTerminalTurn(conversationId, jobId, answer, run, cancelled)
                 if (!cancelled && answer.status == GenerationState.Completed.name) scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }
             }
         }
