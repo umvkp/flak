@@ -816,7 +816,8 @@ constructor(
             .put("style", routed?.style.orEmpty())
             .put("count", routed?.count ?: 1)
             .put("selfContained", routed?.selfContained == true)
-            .put("noImageModel", err.message.contains("Модель генерації зображень недоступна"))
+            .put("noImageModel", err.message.contains("Модель генерації зображень недоступна") ||
+                err.message.contains("Генератор зображень не налаштовано"))
 
     fun generate(conversation: Conversation, provider: ProviderEntity, model: ModelEntity, params: String, strategy: ContextStrategy, limit: Int, regenerate: Boolean = false) =
         generate(conversation, provider, model, ChatSettings(strategy, limit, params), regenerate)
@@ -913,13 +914,13 @@ constructor(
         try {
             // Runtime ownership begins inside the same try/finally that ends it. A Stop between
             // coroutine dispatch and the first Room write can no longer strand a running service.
-            runtime.begin(dev.flak.ai.domain.background.RunningJob(jobId, conversationId, if (settings.forceImage) GenerationJob.KIND_IMAGE else GenerationJob.KIND_ROUTING, provider.name, model.id))
+            runtime.begin(dev.flak.ai.domain.background.RunningJob(jobId, conversationId, GenerationJob.KIND_ROUTING, provider.name, model.id))
             // Moved inside try (was before it): a failure here (e.g. a Room write error) used to
             // throw out of run() before this function's own try/finally could ever run finishJob(),
             // permanently leaking the job from GenerationRuntime._running — the foreground
             // notification/active-job count would then never go back down for that job.
             persist()
-            jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id, kind = if (settings.forceImage) GenerationJob.KIND_IMAGE else GenerationJob.KIND_ROUTING, providerId = provider.id, provider = provider.name, model = model.id, state = JobState.QUEUED.name, status = "Готую запит…"))
+            jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id, kind = GenerationJob.KIND_ROUTING, providerId = provider.id, provider = provider.name, model = model.id, state = JobState.QUEUED.name, status = "Готую запит…"))
             meta.put("contextStage", "RESOLVE_SCOPE")
             val scopeNow = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
             scopeRef = scopeNow
@@ -936,11 +937,14 @@ constructor(
             // canonical face reference now, whether or not this turn also generates a photo.
             promoteExplicitCharacterIdentity(scopeNow, lastUser)
             meta.put("contextStage", "RESOLVE_IMAGE_INTENT")
-            val routeAndContext = if (lastUser != null) boundedStage(jobId, answer.id, "RESOLVE_IMAGE_INTENT") { visual.route(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute) } else null
+            val routeAndContext = if (lastUser != null) boundedStage(jobId, answer.id, "RESOLVE_IMAGE_INTENT") {
+                resolveTurnIntent(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute)
+            } else null
             trace.mark(RequestTrace.SEMANTIC_READY)
             val routed = routeAndContext?.first
             if (routed != null) meta.put("route", routed.toJson())
-            val directImageAction = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage) && ToolRegistry.imageAllowed(scopeNow)
+            val directImageAction = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage) &&
+                ToolRegistry.imageAllowed(scopeNow) && turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE
             track(jobId) { it.copy(kind = if (directImageAction) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, semanticRequestKind = routed?.intent?.name ?: "TEXT_RESPONSE") }
             logMediaRoute(jobId, routed, directImageAction)
             // Character text is provisional until the provider step is complete. A model can
@@ -954,22 +958,12 @@ constructor(
             )
             if (cancelsImage) visual.dismissPendingImage(conversationId)
             visual.reconcileCorrection(scopeNow, lastUser)
-            if (routed?.clarify == true) {
-                // An unresolved contextual photo request stays a local clarification. Letting the
-                // Character text model answer here would allow it to invent provider failures or
-                // silently turn an image instruction into roleplay prose.
-                answer = clarifiedAnswer(conversationId, lastUser?.id, routed, answer, meta)
-                persist()
-                return
-            }
-            if (routed?.action == dev.flak.ai.domain.visual.MediaAction.FIND_EXISTING_MEDIA) {
-                // Retrieval is a local artifact action. It neither calls an image provider nor
-                // fabricates a new successful generation/snapshot in visual history.
-                answer = existingMediaAnswer(scopeNow, lastUser!!, answer).copy(meta = meta.toString())
-                persist()
-                return
-            }
             val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
+            earlyMediaAnswer(scopeNow, lastUser, routed, imageRequested, turnImageRoute, answer, meta)?.let {
+                answer = it
+                persist()
+                return
+            }
             if (imageRequested && !ToolRegistry.imageAllowed(scopeNow)) {
                 // The router (or an explicit "create image" UI action) would have jumped straight
                 // into the image pipeline, but this agent's own capability is off: fall through to
@@ -1441,6 +1435,37 @@ constructor(
                 if (!cancelled && answer.status == GenerationState.Completed.name) scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }
             }
         }
+    }
+
+    private suspend fun earlyMediaAnswer(
+        scope: ConversationScope,
+        user: Message?,
+        routed: dev.flak.ai.domain.visual.RoutedIntent?,
+        imageRequested: Boolean,
+        route: ModelResolver.ImageResolution,
+        answer: Message,
+        meta: JSONObject,
+    ): Message? {
+        if (routed?.clarify == true)
+            return clarifiedAnswer(scope.conversation.id, user?.id, routed, answer, meta)
+        if (routed?.action == dev.flak.ai.domain.visual.MediaAction.FIND_EXISTING_MEDIA && user != null)
+            return existingMediaAnswer(scope, user, answer).copy(meta = meta.toString())
+        return if (imageRequested && route.availability == ModelResolver.ImageAvailability.DISABLED &&
+            !MediaModule.PHOTO.enabled(preferences.values.first())) answer.copy(
+            text = "Модуль Фото вимкнено. Увімкніть його в Налаштуваннях → Модулі, щоб створювати зображення.",
+            status = GenerationState.Completed.name,
+            meta = meta.toString(),
+        ) else null
+    }
+
+    private suspend fun resolveTurnIntent(scope: ConversationScope, user: Message, forceImage: Boolean,
+        textTarget: Pair<ProviderEntity, ModelEntity>, imageRoute: ModelResolver.ImageResolution):
+        Pair<dev.flak.ai.domain.visual.RoutedIntent, dev.flak.ai.domain.visual.RouterContext> {
+        if (!MediaModule.PHOTO.enabled(preferences.values.first())) {
+            val context = visual.routerContext(scope, user, forceImage)
+            return dev.flak.ai.domain.visual.MultimodalIntentRouter.route(user.text, context) to context
+        }
+        return visual.route(scope, user, forceImage, textTarget, imageRoute)
     }
 
     /** Continuity work is off the critical path: the answer is already visible. */

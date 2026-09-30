@@ -93,16 +93,22 @@ constructor(
     val draft = drafts.state.stateIn(viewModelScope, SharingStarted.Eagerly, ImageDraft())
     val model =
         combine(models.catalog, prefs.values) { catalog, s ->
-            val slot = when (ImageRoutingMode.effective(null, null, s)) {
-                ImageRoutingMode.PRIMARY_MODEL -> ModelSlot.TEXT
-                ImageRoutingMode.SEPARATE_GENERATOR -> ModelSlot.IMAGE
+            val mode = ImageRoutingMode.effective(null, null, s)
+            val chatModel = s[ModelSlot.TEXT.key]?.let { ref -> catalog.find { it.ref == ref } }
+            when (mode) {
+                ImageRoutingMode.PRIMARY_MODEL -> chatModel?.takeIf {
+                    dev.flak.ai.domain.context.ModelResolver.imageCapability(it.info, mode) ==
+                        dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE
+                } ?: s[ModelSlot.IMAGE.key]?.let { ref -> catalog.find { it.ref == ref } }
+                ImageRoutingMode.SEPARATE_GENERATOR -> s[ModelSlot.IMAGE.key]?.let { ref -> catalog.find { it.ref == ref } }
                 ImageRoutingMode.NONE -> null
             }
-            slot?.let { s[it.key]?.let { ref -> catalog.find { entry -> entry.ref == ref } } }
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val raw = prefs.values.map { it["imageRaw"] ?: "{}" }.stateIn(viewModelScope, SharingStarted.Eagerly, "{}")
     val generating = MutableStateFlow(0)
+    val photoModuleEnabled = prefs.values.map { dev.flak.ai.data.MediaModule.PHOTO.enabled(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val error = MutableStateFlow<NormalizedError?>(null)
     private var job: Job? = null
 
@@ -151,10 +157,11 @@ constructor(
         viewModelScope.launch { drafts.update { it.copy(prompt = image.prompt, parameters = JSONObject(image.parameters.ifBlank { "{}" }).toString()) } }
 
     fun generate(prompt: String = draft.value.prompt, parameters: String = draft.value.parameters, references: List<Pair<String, String>> = draft.value.references) {
-        if (prompt.isBlank() || generating.value > 0) return
+        if (prompt.isBlank() || generating.value > 0 || !photoModuleEnabled.value) return
         error.value = null
         job =
             viewModelScope.launch {
+                if (!dev.flak.ai.data.MediaModule.PHOTO.enabled(prefs.values.first())) return@launch
                 val count = runCatching { JSONObject(parameters).optInt("n", 1) }.getOrDefault(1).coerceIn(1, 10)
                 generating.value = count
                 try {
@@ -238,6 +245,7 @@ fun ImagesRoute(
     val draft by vm.draft.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
     val generating by vm.generating.collectAsStateWithLifecycle()
+    val photoEnabled by vm.photoModuleEnabled.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val raw by vm.raw.collectAsStateWithLifecycle()
     var paramsSheet by remember { mutableStateOf(false) }
@@ -299,6 +307,7 @@ fun ImagesRoute(
                 draft,
                 info,
                 generating > 0,
+                photoEnabled,
                 refLimit,
                 onPrompt = vm::prompt,
                 onParam = vm::param,
@@ -335,6 +344,7 @@ private fun ImageComposer(
     draft: ImageDraft,
     info: ModelInfo?,
     busy: Boolean,
+    photoEnabled: Boolean,
     refLimit: Int,
     onPrompt: (String) -> Unit,
     onParam: (String, Any?) -> Unit,
@@ -384,8 +394,11 @@ private fun ImageComposer(
                     (info?.param("resolution") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Роздільність", spec, params.optString("resolution"), onParam) }
                 }
                 if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(themedIcon("stop", Icons.Default.Stop), "Зупинити") }
-                else FilledIconButton(onGenerate, enabled = prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(44.dp)) { Icon(themedIcon("image", Icons.Outlined.AutoAwesome), "Створити") }
+                else FilledIconButton(onGenerate, enabled = photoEnabled && prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(44.dp)) { Icon(themedIcon("image", Icons.Outlined.AutoAwesome), "Створити") }
             }
+            if (!photoEnabled) Text("Модуль Фото вимкнено в Налаштуваннях → Модулі.",
+                Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }

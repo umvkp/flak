@@ -649,10 +649,6 @@ private fun DrawerContent(
     val chats by shell.conversations.collectAsStateWithLifecycle()
     val current by shell.current.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    var moreExpanded by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(route) {
-        if (route.startsWith("research") || route.startsWith("image") || route == "library") moreExpanded = true
-    }
     DrawerSheet {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             item {
@@ -669,21 +665,10 @@ private fun DrawerContent(
             item { NavRow(Icons.Outlined.SmartToy, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
             item { NavRow(themedIcon("character", Icons.Outlined.Face), "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
             item(key = "secondary-navigation") {
-                Column(Modifier.animateContentSize()) {
-                    Row(
-                        Modifier.fillMaxWidth().height(34.dp).testTag("drawer-more").combinedClickable(onClick = { moreExpanded = !moreExpanded }),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Spacer(Modifier.width(12.dp))
-                        Text("Інше", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    AnimatedVisibility(moreExpanded) {
-                        Column {
-                            NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") }
-                            NavRow(themedIcon("image", dev.flak.ai.ui.components.ReferenceGlyphs.images), "Зображення", route.startsWith("image")) { onNavigate("images") }
-                            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
-                        }
-                    }
+                Column {
+                    NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") }
+                    NavRow(themedIcon("image", dev.flak.ai.ui.components.ReferenceGlyphs.images), "Зображення", route.startsWith("image")) { onNavigate("images") }
+                    NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
                 }
             }
             item(key = "chat-divider") { HorizontalDivider(Modifier.padding(top = 10.dp, bottom = 2.dp)) }
@@ -711,7 +696,7 @@ private fun DrawerContent(
                         shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip),
                         color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
                         modifier =
-                            Modifier.fillMaxWidth().height((LocalThemeMetrics.current.rowHeight - 4.dp).coerceAtLeast(40.dp)).testTag("drawer-chat").combinedClickable(
+                            Modifier.fillMaxWidth().height((LocalThemeMetrics.current.rowHeight - 8.dp).coerceAtLeast(40.dp)).testTag("drawer-chat").combinedClickable(
                                 onClick = { onOpenChat(c) },
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -801,7 +786,7 @@ private fun DrawerLabel(text: String) {
 
 @Composable
 private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.height((LocalThemeMetrics.current.rowHeight - 4.dp).coerceAtLeast(40.dp)), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
+    Surface(onClick = onClick, modifier = modifier.height((LocalThemeMetrics.current.rowHeight - 8.dp).coerceAtLeast(40.dp)), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(LocalThemeMetrics.current.iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))

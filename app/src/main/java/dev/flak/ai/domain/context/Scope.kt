@@ -122,6 +122,8 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
 
     /** Resolve the actual provider request target; never cross modes as a fallback. */
     suspend fun imageResolution(scope: ConversationScope?, edit: Boolean = false, primary: Pair<ProviderEntity, ModelEntity>? = null): ImageResolution {
+        if (!MediaModule.PHOTO.enabled(prefs.values.first()))
+            return ImageResolution(ImageRoutingMode.NONE, null, ImageAvailability.DISABLED)
         val mode = imageMode(scope)
         if (mode == ImageRoutingMode.NONE) return ImageResolution(mode, null, ImageAvailability.DISABLED)
         val target = when (mode) {
@@ -129,8 +131,20 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
                 ?: if (scope != null) text(scope) else first(listOfNotNull(prefs.values.first()[ModelSlot.TEXT.key]?.takeIf { it.isNotBlank() }?.let { it to "global" }))
             ImageRoutingMode.SEPARATE_GENERATOR -> separateImage(scope)
             ImageRoutingMode.NONE -> null
-        } ?: return ImageResolution(mode, null, ImageAvailability.NO_MODEL)
-        return ImageResolution(mode, target, imageCapability(models.info(target.model), mode, edit))
+        } ?: return separateImage(scope)?.let { generator ->
+            ImageResolution(ImageRoutingMode.SEPARATE_GENERATOR, generator,
+                imageCapability(models.info(generator.model), ImageRoutingMode.SEPARATE_GENERATOR, edit))
+        } ?: ImageResolution(mode, null, ImageAvailability.NO_MODEL)
+        val capability = imageCapability(models.info(target.model), mode, edit)
+        if (mode == ImageRoutingMode.PRIMARY_MODEL && capability == ImageAvailability.UNSUPPORTED_GENERATION) {
+            // CHAT and IMAGE are independent roles. Keep the selected chat model untouched; use
+            // only an explicitly configured image generator, never choose an arbitrary paid model.
+            val generator = separateImage(scope)
+            if (generator != null) return ImageResolution(ImageRoutingMode.SEPARATE_GENERATOR, generator,
+                imageCapability(models.info(generator.model), ImageRoutingMode.SEPARATE_GENERATOR, edit))
+            return ImageResolution(ImageRoutingMode.SEPARATE_GENERATOR, null, ImageAvailability.NO_MODEL)
+        }
+        return ImageResolution(mode, target, capability)
     }
 
     suspend fun image(scope: ConversationScope?): Resolved? = imageResolution(scope).takeIf { it.availability == ImageAvailability.AVAILABLE }?.target
@@ -180,7 +194,7 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
 class ImageRouteUnavailable(val mode: ImageRoutingMode, val availability: ModelResolver.ImageAvailability) : IllegalStateException(
     when (availability) {
         ModelResolver.ImageAvailability.DISABLED -> "Генерацію зображень вимкнено в налаштуваннях."
-        ModelResolver.ImageAvailability.NO_MODEL -> "Модель генерації зображень недоступна: модель не вибрано або її видалено."
+        ModelResolver.ImageAvailability.NO_MODEL -> "Генератор зображень не налаштовано або він недоступний. Оберіть модель у налаштуваннях зображень; модель чату змінювати не потрібно."
         ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION -> "Обрана ${if (mode == ImageRoutingMode.PRIMARY_MODEL) "основна модель" else "модель зображень"} не має підтвердженої можливості генерації зображень."
         ModelResolver.ImageAvailability.UNSUPPORTED_EDIT -> "Обрана модель не підтримує редагування зображень."
         ModelResolver.ImageAvailability.AVAILABLE -> "Зображення недоступне."

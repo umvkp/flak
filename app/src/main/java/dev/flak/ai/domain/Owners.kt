@@ -122,6 +122,9 @@ constructor(
                 .put("visualIdentity", JSONObject(c.visualIdentity.ifBlank { "{}" }))
                 .put("quality", JSONObject(c.quality.ifBlank { "{}" }))
                 .put("fictionMode", c.fictionMode)
+                .put("voiceEnabled", c.voiceEnabled)
+                .put("autonomousVoice", c.autonomousVoice)
+                .put("voiceConfig", portableVoiceConfig(c.voiceConfig).apply { remove("providerId") })
         if (includeMemory)
             o.put(
                 "memories",
@@ -138,6 +141,9 @@ constructor(
         val o = JSONObject(json)
         require(o.optString("format") == FORMAT_CHARACTER) { "Це не файл персонажа FlaK" }
         require(o.optInt("schemaVersion") in 1..SCHEMA) { "Непідтримувана версія файлу персонажа" }
+        val importedVoice = portableVoiceConfig(o.optJSONObject("voiceConfig")?.toString() ?: "{}")
+        val voiceRef = localModel(importedVoice.optString("modelId"))
+        if (voiceRef.isNotBlank()) importedVoice.put("providerId", voiceRef.substringBefore('|'))
         val c =
             Character(
                 name = o.getString("name").ifBlank { "Персонаж" },
@@ -163,6 +169,9 @@ constructor(
                 visualIdentity = o.optJSONObject("visualIdentity")?.toString() ?: "{}",
                 quality = o.optJSONObject("quality")?.toString() ?: "{}",
                 fictionMode = o.optString("fictionMode", "realistic"),
+                voiceEnabled = o.optBoolean("voiceEnabled", false),
+                autonomousVoice = o.optBoolean("autonomousVoice", false),
+                voiceConfig = importedVoice.toString(),
             )
         database.withTransaction {
             characters.save(c)
@@ -238,6 +247,15 @@ constructor(
     private suspend fun localModel(id: String): String {
         if (id.isBlank()) return ""
         return dao.models().first().firstOrNull { it.id == id }?.let { "${it.providerId}|${it.id}" }.orEmpty()
+    }
+
+    /** Portable voice identity and profile; never export credential or arbitrary provider options. */
+    private fun portableVoiceConfig(raw: String): JSONObject {
+        val source = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        return JSONObject().apply {
+            listOf("providerId", "modelId", "voice", "instructions", "profile", "speed", "language")
+                .forEach { key -> if (source.has(key)) put(key, source.opt(key)) }
+        }
     }
 
     private fun copyMedia(path: String): String? {

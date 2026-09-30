@@ -199,6 +199,13 @@ fun ModelPickerSheet(
     var filter by remember { mutableStateOf(PickerFilter.ALL) }
     var details by remember { mutableStateOf<CatalogEntry?>(null) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    // Keep the sheet's measured target height fixed for this opening. The IME changes
+    // available height while it animates; a fractional fill remeasured the sheet mid-flight
+    // and moved its top edge a second time.
+    val sheetHeight = remember(configuration.orientation, configuration.screenWidthDp) {
+        configuration.screenHeightDp.dp * 0.92f
+    }
     val scope = rememberCoroutineScope()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var closing by remember { mutableStateOf(false) }
@@ -223,7 +230,7 @@ fun ModelPickerSheet(
         }
     }
     FlakBottomSheet(dismiss, sheetState = sheet) {
-        Column(Modifier.fillMaxHeight(0.92f)) {
+        Column(Modifier.height(sheetHeight)) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Модель", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 // Lives in the header (not as a list row) so it never shifts the list.
@@ -340,7 +347,7 @@ internal fun capabilityIcons(info: ModelInfo): List<Pair<androidx.compose.ui.gra
         if (c.supportsImageGeneration) add(Icons.Outlined.Image to "Генерація зображень")
         if (c.supportsVision) add(Icons.Outlined.Visibility to "Розуміє зображення (vision)")
         if (matrix[Capability.VIDEO_GENERATION] == Support.SUPPORTED) add(Icons.Outlined.Videocam to "Генерація відео")
-        if (matrix[Capability.AUDIO_OUTPUT] == Support.SUPPORTED) add(Icons.Outlined.GraphicEq to "Генерація аудіо")
+        if (matrix[Capability.AUDIO_OUTPUT] == Support.SUPPORTED) add(Icons.Outlined.VolumeUp to "Генерація аудіо")
         if (c.supportsTools) add(Icons.Outlined.Build to "Інструменти")
         if (info.reasoning.supported) add(Icons.Outlined.Psychology to "Міркування")
         if (c.supportsFiles) add(Icons.Outlined.Description to "Файли")
@@ -458,6 +465,7 @@ fun capabilityBadges(info: ModelInfo): List<String> =
         when (info.api) {
             ModelApi.IMAGES -> add("Image")
             ModelApi.EMBEDDINGS -> add("Embeddings")
+            ModelApi.SPEECH -> add("Speech")
             ModelApi.CHAT -> if (info.capabilities.images) add("Image out")
         }
         if (info.capabilities.vision) add("Vision")

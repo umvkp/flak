@@ -222,7 +222,10 @@ constructor(
             val text = pick(ModelSlot.TEXT)
             val routing = ImageRoutingMode.effective(config, override[ModelSlot.IMAGE], settings)
             val image = when (routing) {
-                ImageRoutingMode.PRIMARY_MODEL -> text
+                ImageRoutingMode.PRIMARY_MODEL -> text?.takeIf {
+                    dev.flak.ai.domain.context.ModelResolver.imageCapability(it.info, routing) ==
+                        dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE
+                } ?: pick(ModelSlot.IMAGE)
                 ImageRoutingMode.SEPARATE_GENERATOR -> pick(ModelSlot.IMAGE)
                 ImageRoutingMode.NONE -> null
             }
@@ -256,9 +259,14 @@ constructor(
                     imageModel = image,
                     imageRoutingMode = imageRouting,
                     imageAvailability = when {
+                        !MediaModule.PHOTO.enabled(settings) -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED
                         imageRouting == ImageRoutingMode.NONE -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED
                         image == null -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.NO_MODEL
-                        else -> dev.flak.ai.domain.context.ModelResolver.imageCapability(image.info, imageRouting)
+                        else -> dev.flak.ai.domain.context.ModelResolver.imageCapability(
+                            image.info,
+                            if (imageRouting == ImageRoutingMode.PRIMARY_MODEL && image != text)
+                                ImageRoutingMode.SEPARATE_GENERATOR else imageRouting,
+                        )
                     },
                     researchModel = research,
                     attachments = extras.attachments,

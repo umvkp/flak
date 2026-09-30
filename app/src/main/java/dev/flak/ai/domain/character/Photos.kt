@@ -118,7 +118,7 @@ data class VisualScene(
      */
     fun next(outfit: String?, place: String?, action: String?, now: Long, identity: VisualIdentity): VisualScene {
         val stale = updated == 0L || now - updated > 12 * 3_600_000L
-        val base = if (stale) VisualScene(clothing = identity.defaultAppearance, hair = identity.hair) else this
+        val base = if (stale) VisualScene(hair = identity.hair) else this
         return base.copy(
             clothing = outfit?.takeIf { it.isNotBlank() } ?: base.clothing,
             location = place?.takeIf { it.isNotBlank() } ?: base.location,
@@ -379,6 +379,7 @@ object CharacterImagePromptCompiler {
          * scene, continuity or an explicit user/lock request, all of which already win over it below.
          */
         natural: Boolean = false,
+        requestedCameraStyle: String = "",
     ): Pair<String, Map<String, String>> {
         // A framing the user or the reference asked for replaces the rotating camera variants.
         val capture = request.capture
@@ -415,7 +416,8 @@ object CharacterImagePromptCompiler {
                     else if (!hasReferences && fallbackAppearance.isNotBlank()) append("Appearance: ").append(fallbackAppearance.take(400)).append(". ")
                 } else if (name.isNotBlank()) append("Photo taken by ").append(name).append(". ")
                 if (legend.isNotBlank()) append(legend).append(' ')
-                if (request.type != "ENVIRONMENT" && identity.visualCanon.isNotBlank()) append("Fixed visual traits: ").append(identity.visualCanon).append(". ")
+                val canon = if (continuingShot) identity.visualCanon else identityOnlyLines(identity.visualCanon)
+                if (request.type != "ENVIRONMENT" && canon.isNotBlank()) append("Fixed visual traits: ").append(canon).append(". ")
                 if (change.isNotBlank()) append("Requested for this photo: ").append(change).append(". ")
                 if (continuingShot) { append("Scene continuity: "); when (shotRelation) {
                     ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally. ")
@@ -437,13 +439,13 @@ object CharacterImagePromptCompiler {
                 }
                 val hair = scene.hair.ifBlank { identity.hair }
                 if (hair.isNotBlank() && request.type != "ENVIRONMENT") append("Hair: ").append(hair).append(". ")
-                val clothing = scene.clothing.ifBlank { if (wardrobeRelation == WardrobeRelation.KEEP) identity.defaultAppearance else "" }
+                val clothing = scene.clothing
                 if (clothing.isNotBlank() && request.type != "ENVIRONMENT") append("Clothing: ").append(clothing).append(". ")
                 if (wardrobeRelation == WardrobeRelation.FLEXIBLE && request.type != "ENVIRONMENT") append("Wardrobe may vary naturally for this new frame; do not copy the previous outfit merely for identity continuity. ")
                 if (wardrobeRelation == WardrobeRelation.CHANGE && request.type != "ENVIRONMENT") append("The outfit must visibly differ from the previous photo; keep the latest requested wardrobe direction and do not add coverage by default. ")
                 if (request.type != "ENVIRONMENT" && scene.accessories.isNotBlank()) append("Accessories: ").append(scene.accessories).append(". ")
                 append("Capture: ").append(capture.name).append(". ")
-                append("Camera: ").append(camera).append(". ")
+                append("Camera: ").append(if (requestedCameraStyle.isNotBlank()) requestedCameraStyle else camera).append(". ")
                 when (capture) {
                     PhotoCapture.SELFIE -> append("The subject takes this image with the front camera: plausible arm's-length perspective, hand and arm placement consistent with holding the capture phone; no separate photographer or external view of a person merely holding a phone. ")
                     PhotoCapture.CHARACTER_HOLDING_PHONE -> append("A separate camera photographs the character holding a phone as a scene object; this is not a selfie or a front-camera image. ")
@@ -453,7 +455,8 @@ object CharacterImagePromptCompiler {
                 if (scene.lighting.isNotBlank()) append("Light: ").append(scene.lighting).append(". ") else append("Light: whatever light the place naturally has. ")
                 if (scene.time.isNotBlank()) append("Time: ").append(scene.time).append(". ")
                 if (customVisual.isNotBlank()) append(customVisual.trim()).append(" ")
-                append(style(preset, natural))
+                if (requestedCameraStyle.isBlank()) append(style(preset, natural))
+                else append("Natural realistic photograph; keep authentic texture and plausible optics without plastic skin or artificial sharpening.")
                 if (lock != null && lock.avoid.isNotEmpty()) append(" Do not show: ").append(lock.avoid.joinToString(", ")).append('.')
                 when (fidelity) {
                     dev.flak.ai.domain.visual.FidelityMode.STRICT -> append(" Follow this description and the reference images literally: keep the stated clothing, place, light, props and framing; add nothing that was not asked for.")
@@ -824,7 +827,10 @@ constructor(
                 )
             if (fromLock("scene") || fromLock("pose")) photoRequest = request.copy(scene = scene.action)
         }
-        val custom = CharacterInstructions.sections(character).let { s -> listOfNotNull(s["VISUAL_IDENTITY"], s["IMAGE_STYLE"], s["IMAGE_RULES"], s["PHOTO_BEHAVIOR"]).filter { it.isNotBlank() }.joinToString(" ") }
+        val custom = CharacterInstructions.sections(character).let { s ->
+            if (context.freshScene) identityOnlyLines(s["VISUAL_IDENTITY"].orEmpty())
+            else listOfNotNull(s["VISUAL_IDENTITY"], s["IMAGE_STYLE"], s["IMAGE_RULES"], s["PHOTO_BEHAVIOR"]).filter { it.isNotBlank() }.joinToString(" ")
+        }
         // "Це ти" / "this is you" / "same face" — an explicit statement in the user's own words, not
         // the default role fallback (which would also mark an unrelated attached photo as identity
         // for this one turn): only that explicit statement promotes an attachment to a durable
@@ -916,6 +922,7 @@ constructor(
                 fidelity = context.fidelity,
                 legend = legend,
                 natural = character.naturalPhoto,
+                requestedCameraStyle = if (Regex("(?iu)(medium[ -]?format|середньоформат)").containsMatchIn(latestUserText)) "medium-format camera as requested" else "",
             )
         // Edit: the previous shot is the image being changed, so it goes first. Otherwise it is a
         // trailing scene hint after the identity references.
@@ -1042,7 +1049,14 @@ constructor(
 /** Appearance sentences from the user's canon/description, used only when no visual identity or references exist. */
 fun appearanceLines(character: Character): String {
     val cue = Regex("(?iu)(волос|очі|очима|зріст|обличч|шкір|блондин|брюнет|рудa|руда|веснян|статур|фігур|hair|eyes|tall|short|face|skin|blonde|brunette|freckles|build|appearance|зовніш|виглядає|looks)")
-    return (character.canon.split('\n', '.') + character.description.split('\n', '.')).map { it.trim() }.filter { it.isNotBlank() && cue.containsMatchIn(it) }.distinct().joinToString(". ").take(400)
+    return identityOnlyLines(character.canon + ". " + character.description).split(". ").filter { cue.containsMatchIn(it) }.joinToString(". ").take(400)
+}
+
+/** Freeform legacy descriptions may mix stable facial traits with an old outfit or location. */
+private fun identityOnlyLines(raw: String): String {
+    val identity = Regex("(?iu)(волос|очі|очима|зріст|обличч|шкір|блондин|брюнет|рудa|руда|веснян|статур|фігур|hair|eyes|height|face|skin|blonde|brunette|freckles|build|appearance)")
+    val scene = Regex("(?iu)(білизн|бралет|трус|прозор|одяг|сукн|ліжк|вікн|телефон|поз[аи]|освітлен|lingerie|bralette|panties|sheer|transparent|outfit|wearing|clothing|bed|window|phone|pose|lighting|camera|f/?8|medium.format)")
+    return raw.split('\n', '.', ';', ',').map(String::trim).filter { it.isNotBlank() && identity.containsMatchIn(it) && !scene.containsMatchIn(it) }.distinct().joinToString(". ").take(400)
 }
 
 /** No image model is resolved for this conversation (character → project → app). */

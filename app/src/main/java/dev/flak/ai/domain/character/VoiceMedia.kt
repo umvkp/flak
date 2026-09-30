@@ -4,12 +4,16 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.ProviderEntity
+import dev.flak.ai.data.Preferences
+import dev.flak.ai.data.MediaModule
+import dev.flak.ai.data.MediaModuleDisabled
 import dev.flak.ai.network.ProviderClient
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 data class VoiceAsset(val path: String, val durationMs: Long, val mime: String = "audio/mpeg")
@@ -28,10 +32,12 @@ object VoicePayload {
 class CharacterVoiceMedia @Inject constructor(
     @ApplicationContext private val context: Context,
     private val client: ProviderClient,
+    private val preferences: Preferences,
 ) {
     suspend fun synthesize(provider: ProviderEntity, modelId: String, voice: String, spoken: String,
-        instructions: String? = null, preview: Boolean = false): VoiceAsset = withContext(Dispatchers.IO) {
-        val bytes = client.synthesizeSpeech(provider, modelId, voice, spoken, instructions)
+        instructions: String? = null, speed: Double? = null, preview: Boolean = false): VoiceAsset = withContext(Dispatchers.IO) {
+        if (!MediaModule.AUDIO.enabled(preferences.values.first())) throw MediaModuleDisabled(MediaModule.AUDIO)
+        val bytes = client.synthesizeSpeech(provider, modelId, voice, spoken, instructions, speed)
         require(VoicePayload.mp3(bytes)) { "Provider did not return MP3 audio" }
         val folder = File(if (preview) context.cacheDir else context.filesDir, "media").apply { mkdirs() }
         val file = File(folder, "voice-${dev.flak.ai.data.uid()}.mp3")

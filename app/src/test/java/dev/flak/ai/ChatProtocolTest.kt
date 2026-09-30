@@ -11,6 +11,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatProtocolTest {
+    @Test fun audioOnlyModelCannotLeakRawAudioTokensIntoChat() {
+        val audio = ModelInfo.parse("""{"id":"music","architecture":{"input_modalities":["text"],"output_modalities":["audio"]}}""")
+        assertThrows(ApiFailure::class.java) {
+            buildChatBody(Dialect.OPENROUTER, ChatRequest("music", messages(), info = audio))
+        }
+    }
     private val claude =
         ModelInfo.parse(
             """{"id":"anthropic/claude","name":"Claude","context_length":200000,"architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},

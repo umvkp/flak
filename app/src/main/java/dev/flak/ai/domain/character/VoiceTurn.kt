@@ -26,20 +26,25 @@ class CharacterVoiceTurn @Inject constructor(
 ) {
     suspend fun render(character: Character, user: Message?, answer: Message, parentId: String,
         textProvider: ProviderEntity, textModel: ModelEntity): Message {
-        if (!CharacterVoicePolicy.mayRender(preferences.values.first()["characterVoiceEnabled"] == "true",
-                character, answer.text, runCatching { JSONArray(answer.images).length() }.getOrDefault(0) != 0)) return answer
+        val intent = CharacterVoicePolicy.intent(character, user?.text.orEmpty())
+        val mediaSettings = preferences.values.first()
+        if (!MediaModule.AUDIO.enabled(mediaSettings)) return answer
+        if (!CharacterVoicePolicy.mayRender(mediaSettings["characterVoiceEnabled"] == "true",
+                character, answer.text, runCatching { JSONArray(answer.images).length() }.getOrDefault(0) != 0,
+                explicit = intent == VoiceIntent.EXPLICIT)) return answer
+        val parent = jobs.job(parentId) ?: return answer
+        // A photo action owns its IMAGE child. A separate text bubble accompanying that photo
+        // must never trigger an autonomous speech decision or another paid provider request.
+        if (parent.childJobId.isNotBlank() || parent.kind == GenerationJob.KIND_IMAGE) return answer
         val config = runCatching { JSONObject(character.voiceConfig) }.getOrNull() ?: return answer
         val renderer = models.resolve("${config.optString("providerId")}|${config.optString("modelId")}") ?: return answer
         val info = models.info(renderer.second)
         val option = CharacterVoiceSupport.configured(character, renderer.first, info) ?: return answer
-        val intent = CharacterVoicePolicy.intent(character, user?.text.orEmpty())
         val spoken = when {
             intent == VoiceIntent.EXPLICIT -> answer.text
             intent == VoiceIntent.AUTONOMOUS -> autonomousDecision(character, answer.text, textProvider, textModel)
             else -> null
         } ?: return answer
-        val parent = jobs.job(parentId) ?: return answer
-        if (parent.childJobId.isNotBlank()) return answer
         val child = GenerationJob(conversationId = answer.conversationId, messageId = answer.id,
             requestMessageId = user?.id.orEmpty(), kind = GenerationJob.KIND_VOICE,
             semanticRequestKind = intent.name, parentJobId = parentId, characterId = character.id,
@@ -54,9 +59,8 @@ class CharacterVoiceTurn @Inject constructor(
         }
         var asset: VoiceAsset? = null
         try {
-            val instructions = config.optString("instructions").takeIf { it.isNotBlank() &&
-                info.capabilities.parameters.contains("instructions") }
-            val created = media.synthesize(renderer.first, renderer.second.id, option.id, spoken, instructions)
+            val created = media.synthesize(renderer.first, renderer.second.id, option.id, spoken,
+                CharacterVoiceSupport.instructions(config, info), CharacterVoiceSupport.speed(config, info))
             asset = created
             // ready metadata is persisted with the parent answer and child terminal state together.
             return answer.copy(audio = media.metadata(created, renderer.first.id, renderer.second.id, child.id))

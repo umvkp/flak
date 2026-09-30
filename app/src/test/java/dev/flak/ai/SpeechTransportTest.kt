@@ -2,6 +2,8 @@ package dev.flak.ai
 
 import androidx.test.core.app.ApplicationProvider
 import dev.flak.ai.data.ProviderEntity
+import dev.flak.ai.data.MediaModule
+import dev.flak.ai.data.Preferences
 import dev.flak.ai.domain.character.CharacterVoiceMedia
 import dev.flak.ai.network.ProviderClient
 import dev.flak.ai.testing.FakeCredentials
@@ -54,10 +56,21 @@ class SpeechTransportTest {
             .getJSONObject("openai").getString("instructions"))
     }
 
+    @Test fun compatibleProviderUsesOwnSpeechEndpointAndSupportedControls() = runBlocking {
+        TestServer.handler = { MockResponse().setHeader("Content-Type", "audio/mpeg")
+            .setBody(okio.Buffer().write(byteArrayOf(0xff.toByte(), 0xfb.toByte()) + ByteArray(256))) }
+        val compatible = provider.copy(baseUrl = TestServer.namedBaseUrl())
+        client.synthesizeSpeech(compatible, "vendor/voice", "stable-voice", "Привіт", "Природно", 1.1)
+        val json = JSONObject(TestServer.requests.single().body.readUtf8())
+        assertEquals("Природно", json.getString("instructions"))
+        assertEquals(1.1, json.getDouble("speed"), 0.001)
+        assertFalse(json.has("provider"))
+    }
+
     @Test fun http200HtmlIsNotCommittedAsVoiceOrRetried() = runBlocking {
         TestServer.handler = { MockResponse().setHeader("Content-Type", "text/html")
             .setBody("<html>provider error</html>") }
-        val media = CharacterVoiceMedia(context, client)
+        val media = CharacterVoiceMedia(context, client, dev.flak.ai.data.Preferences(context))
         assertTrue(runCatching { media.synthesize(provider, "provider/tts", "voice-1", "Привіт") }.isFailure)
         assertEquals(1, TestServer.requests.count { it.path?.endsWith("/audio/speech") == true })
     }
@@ -73,5 +86,17 @@ class SpeechTransportTest {
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
         assertEquals(1, TestServer.requests.count { it.path?.endsWith("/audio/speech") == true })
+    }
+
+    @Test fun audioModuleOffPreventsPaidSpeechRequest() = runBlocking {
+        val prefs = Preferences(context)
+        prefs.set(MediaModule.AUDIO.key, "false")
+        try {
+            val media = CharacterVoiceMedia(context, client, prefs)
+            assertTrue(runCatching { media.synthesize(provider, "provider/tts", "voice-1", "Привіт") }.isFailure)
+            assertTrue(TestServer.requests.none { it.path?.endsWith("/audio/speech") == true })
+        } finally {
+            prefs.set(MediaModule.AUDIO.key, "true")
+        }
     }
 }

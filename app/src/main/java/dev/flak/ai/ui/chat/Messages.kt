@@ -4,6 +4,9 @@ package dev.flak.ai.ui.chat
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.media.MediaPlayer
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -46,20 +49,30 @@ import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.themedIcon
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** A single active message player; leaving a chat releases its audio resources. */
 private object VoicePlayback {
+    enum class State { IDLE, LOADING, PLAYING, PAUSED }
     private var player: MediaPlayer? = null
     var owner by mutableStateOf<String?>(null)
+        private set
+    var state by mutableStateOf(State.IDLE)
         private set
 
     @Synchronized fun stop(id: String? = null) {
         if (id != null && owner != id) return
-        player?.runCatching { stop(); release() }
+        player?.let { active ->
+            runCatching { active.stop() }
+            runCatching { active.release() }
+        }
         player = null
         owner = null
+        state = State.IDLE
     }
 
     @Synchronized fun play(id: String, path: String) {
@@ -69,18 +82,33 @@ private object VoicePlayback {
             next.setDataSource(path)
             next.setOnCompletionListener { stop(id) }
             next.setOnErrorListener { _, _, _ -> stop(id); true }
-            next.setOnPreparedListener { it.start() }
+            next.setOnPreparedListener { if (owner == id) { it.start(); state = State.PLAYING } }
             owner = id
             player = next
+            state = State.LOADING
             next.prepareAsync()
         } catch (failure: Exception) {
             next.release()
             owner = null
             player = null
+            state = State.IDLE
             throw failure
         }
     }
+
+    @Synchronized fun pauseOrResume(id: String) {
+        if (owner != id) return
+        val active = player ?: return
+        when (state) {
+            State.PLAYING -> { active.pause(); state = State.PAUSED }
+            State.PAUSED -> { active.start(); state = State.PLAYING }
+            else -> Unit
+        }
+    }
 }
+
+/** Release the single player when its chat route is closed or replaced. */
+internal fun stopVoicePlayback() = VoicePlayback.stop()
 
 @Composable
 private fun VoiceMessage(message: Message) {
@@ -96,22 +124,33 @@ private fun VoiceMessage(message: Message) {
                     stream.read(header) == 128 && VoicePayload.mp3(header)
                 } }.getOrDefault(false)
     }
-    val playing = VoicePlayback.owner == message.id
-    DisposableEffect(message.id) { onDispose { VoicePlayback.stop(message.id) } }
-    if (raw == null) return
-    Row(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(20.dp))
-        .background(dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current.background)
-        .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = {
-            if (playing) VoicePlayback.stop(message.id)
-            else if (safe) runCatching { VoicePlayback.play(message.id, path) }
-        }, enabled = safe) {
-            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (playing) "Зупинити голосове" else "Прослухати голосове")
+    if (!safe) return
+    val scope = rememberCoroutineScope()
+    val saveAudio = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { uri ->
+        if (uri != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
+                    ?: error("Не вдалося відкрити файл")
+            }.isSuccess }
+            Toast.makeText(context, if (saved) "Голосове збережено" else "Не вдалося зберегти голосове", Toast.LENGTH_SHORT).show()
         }
-        Text(if (safe) "Голосове · ${raw.optLong("durationMs") / 1000} с" else "Голосове недоступне",
+    }
+    val active = VoicePlayback.owner == message.id
+    val playback = VoicePlayback.state
+    Row(Modifier.padding(top = if (message.text.isBlank()) 0.dp else 4.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = {
+            if (active) VoicePlayback.pauseOrResume(message.id)
+            else runCatching { VoicePlayback.play(message.id, path) }
+        }, enabled = !active || playback != VoicePlayback.State.LOADING) {
+            Icon(if (active && playback == VoicePlayback.State.PLAYING) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (active && playback == VoicePlayback.State.PLAYING) "Пауза" else "Прослухати голосове")
+        }
+        Text("Голосове · ${raw!!.optLong("durationMs") / 1000} с",
             color = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current.content,
             style = MaterialTheme.typography.bodyMedium)
+        if (active) IconButton({ VoicePlayback.stop(message.id) }) { Icon(Icons.Filled.Stop, "Зупинити голосове") }
+        IconButton({ saveAudio.launch("FlaK-${message.id.take(8)}.mp3") }) { Icon(Icons.Outlined.Download, "Зберегти голосове") }
     }
 }
 
@@ -473,7 +512,7 @@ fun AssistantMessage(
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { tools.forEach { ToolCard(it) } }
         }
-        if (shown.isNotEmpty() || status == GenerationState.Streaming) {
+        if (shown.isNotEmpty() || status == GenerationState.Streaming || message.audio.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             val bubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
             val bubbleShape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble)
@@ -484,19 +523,17 @@ fun AssistantMessage(
                     contentColor = bubble.content,
                     modifier = Modifier.widthIn(max = maxWidth * 0.86f).testTag("assistant-bubble"),
                 ) {
-                    Markdown(
-                        shown,
-                        modifier = Modifier.padding(
-                            horizontal = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding,
-                            vertical = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding * (2f / 3f)),
-                        citations = meta.citations,
-                        streaming = status == GenerationState.Streaming,
-                        onCitation = { source = it },
-                    )
+                    Column(Modifier.padding(
+                        horizontal = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding,
+                        vertical = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding * (2f / 3f))) {
+                        if (shown.isNotEmpty() || status == GenerationState.Streaming)
+                            Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
+                                onCitation = { source = it })
+                        if (message.audio.isNotBlank()) VoiceMessage(message)
+                    }
                 }
             }
         }
-        if (message.audio.isNotBlank()) VoiceMessage(message)
         val images = remember(message.images) { JSONArray(message.images).strings() }
         val generatingImage = meta.mode == "image" && images.isEmpty() && (status == GenerationState.Connecting || status == GenerationState.Preparing || status == GenerationState.ToolCall)
         var generationSeen by rememberSaveable(message.id) { mutableStateOf(false) }

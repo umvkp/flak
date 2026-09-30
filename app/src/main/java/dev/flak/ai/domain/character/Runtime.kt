@@ -18,8 +18,9 @@ enum class ResponseModality { TEXT, VOICE }
 enum class VoiceIntent { NONE, EXPLICIT, AUTONOMOUS }
 
 object CharacterVoicePolicy {
-    fun mayRender(globalEnabled: Boolean, character: Character, transcript: String, hasImage: Boolean) =
-        globalEnabled && character.voiceEnabled && transcript.isNotBlank() && !hasImage
+    fun mayRender(globalEnabled: Boolean, character: Character, transcript: String, hasImage: Boolean,
+        explicit: Boolean = false) =
+        (explicit || (globalEnabled && character.voiceEnabled)) && transcript.isNotBlank() && !hasImage
 
     fun intent(character: Character, userText: String): VoiceIntent =
         CharacterVoiceIntent.explicit(userText).takeIf { it == VoiceIntent.EXPLICIT }
@@ -36,7 +37,7 @@ object CharacterVoiceSupport {
         .joinToString(" ") { word -> if (word.length <= 2) word.uppercase() else word.replaceFirstChar { it.uppercase() } }
 
     fun voices(provider: ProviderEntity, info: ModelInfo): List<VoiceOption> {
-        if (!provider.baseUrl.contains("openrouter.ai") ||
+        if (dev.flak.ai.domain.Dialect.of(provider.protocol, provider.baseUrl) == dev.flak.ai.domain.Dialect.ANTHROPIC ||
             !info.outputModalities.any { it.equals("speech", true) }) return emptyList()
         // OpenRouter advertises speech output and the model's authoritative voice IDs in
         // `architecture.output_modalities` and `supported_voices` respectively.
@@ -59,6 +60,18 @@ object CharacterVoiceSupport {
         if (config.optString("providerId") != provider.id || config.optString("modelId") != info.id) return null
         return voices(provider, info).firstOrNull { it.id == config.optString("voice") }
     }
+
+    /** Profile and controls are compiled only for parameters published by this model. */
+    fun instructions(config: JSONObject, info: ModelInfo): String? {
+        if ("instructions" !in info.capabilities.parameters) return null
+        return listOf(config.optString("instructions"), config.optString("profile"))
+            .map(String::trim).filter(String::isNotBlank).joinToString("\n")
+            .takeIf(String::isNotBlank)?.take(2000)
+    }
+
+    fun speed(config: JSONObject, info: ModelInfo): Double? =
+        if ("speed" in info.capabilities.parameters) config.optDouble("speed", Double.NaN)
+            .takeIf { it.isFinite() && it in 0.5..2.0 } else null
 }
 
 /** Only direct requests to answer with a voice message bypass autonomous gating. */

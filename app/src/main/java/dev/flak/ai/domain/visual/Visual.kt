@@ -968,6 +968,8 @@ constructor(
         // Model-authored dialogue is not a source of image-scene truth, even before the first
         // successful photo. Explicit user world facts travel through CharacterWorld instead.
         val world = CharacterWorld.parse(state.world)
+        val recentCharacterReply = dao.recentHistory(scope.conversation.id, 4).any { it.role == "assistant" &&
+            it.status == dev.flak.ai.domain.GenerationState.Completed.name }
         var source = "tool"
         var change = ""
         var shotRelation = routed.shotRelation
@@ -998,7 +1000,7 @@ constructor(
             val (brief, compiled) =
                 coroutineScope {
                     val b = async { if (attached.isNotEmpty()) describeReference(attached, text) else null }
-                    val c = async { if (toolArgs == null) text?.let { compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote) } else null }
+                    val c = async { if (toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || recentCharacterReply)) text?.let { compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote) } else null }
                     b.await() to c.await()
                 }
             referenceBrief = brief
@@ -1326,3 +1328,12 @@ constructor(
 /** This turn's own photo/image action failed, was blocked, or was cancelled — its text is reactive
  * commentary about that outcome, never a scene fact eligible for grounding a later request. */
 private fun hasImageFailure(message: Message): Boolean = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrNull()?.has("imageFailure") == true
+
+/** A bare request contains no visual attributes worth a separate paid scene-brief call. */
+private fun barePhotoRequest(raw: String): Boolean {
+    val words = raw.lowercase().trim().replace(Regex("[!?.,…]+"), " ").split(Regex("\\s+")).filter(String::isNotBlank)
+    if (words.isEmpty() || words.size > 6) return false
+    val allowed = setOf("ну", "хоч", "хоча", "скинь", "скинути", "надішли", "дай", "зроби", "покажи", "мені", "своє", "свою", "фото", "фотку", "світлину", "знімок", "photo", "send", "me", "a", "picture", "please")
+    return "скинь" in words && words.all { it in allowed } &&
+        words.any { it in setOf("фото", "фотку", "світлину", "знімок", "photo", "picture") }
+}

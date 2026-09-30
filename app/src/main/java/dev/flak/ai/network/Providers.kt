@@ -150,15 +150,18 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     /** One OpenRouter speech request. Call cancellation follows the owning coroutine; no retries. */
     @OptIn(InternalCoroutinesApi::class)
     suspend fun synthesizeSpeech(provider: ProviderEntity, model: String, voice: String, input: String,
-        instructions: String? = null): ByteArray = withContext(Dispatchers.IO) {
-        require(provider.baseUrl.contains("openrouter.ai")) { "Character speech transport is unsupported for this provider" }
+        instructions: String? = null, speed: Double? = null): ByteArray = withContext(Dispatchers.IO) {
+        require(dialect(provider) != Dialect.ANTHROPIC) { "Character speech transport is unsupported for this provider" }
         val body = JSONObject().put("model", model).put("input", input).put("voice", voice).put("response_format", "mp3")
         // OpenRouter's speech endpoint accepts delivery instructions through the OpenAI
         // provider options. A top-level `instructions` field is not part of its TTS schema.
-        instructions?.takeIf { it.isNotBlank() && model.startsWith("openai/") }?.let {
-            body.put("provider", JSONObject().put("options", JSONObject().put("openai",
-                JSONObject().put("instructions", it))))
+        instructions?.takeIf { it.isNotBlank() }?.let {
+            if (dialect(provider) == Dialect.OPENROUTER) {
+                if (model.startsWith("openai/")) body.put("provider", JSONObject().put("options", JSONObject().put("openai",
+                    JSONObject().put("instructions", it))))
+            } else body.put("instructions", it)
         }
+        speed?.let { body.put("speed", it) }
         val req = request(provider, "audio/speech", body)
         val call = http.newCall(req)
         val handle = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) {
@@ -319,10 +322,18 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                     .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it).put("_api", api) } }
             val images = extra("images/models", "images").map { normalizeModel(it, true) }
             val embeddings = extra("embeddings/models", "embeddings").map { normalizeModel(it) }
-            val ids = (images + embeddings).map { it.id }.toSet()
+            // Speech-only models are published by a separate filtered catalog, not the
+            // default chat listing. Keep their voice metadata and endpoint identity.
+            val speech = extra("models?output_modalities=speech", "speech").map { normalizeModel(it) }
+                .filter { "speech" in ModelInfo.parse(it.raw).outputModalities }
+            val ids = (images + embeddings + speech).map { it.id }.toSet()
             models.removeAll { it.id in ids && ModelInfo.parse(it.raw).outputModalities.none { m -> m == "text" } }
+            // Prefer the speech listing when an ID appears in both lists: only it carries
+            // the supported voice IDs required to make a real synthesis request.
+            models.removeAll { chat -> speech.any { it.id == chat.id } }
             models += images
             models += embeddings.filter { e -> models.none { it.id == e.id } }
+            models += speech.filter { s -> models.none { it.id == s.id } }
         }
         return models.distinctBy { it.id }
     }

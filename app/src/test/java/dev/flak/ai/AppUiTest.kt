@@ -75,6 +75,11 @@ class AppUiTest {
         noticeScope.launch { notices.events.collect { posted += it.text + " | " + it.details.take(300) } }
         runBlocking {
             listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft").forEach { prefs.set(it, "") }
+            // Preferences survive Robolectric Activity scenarios within this class. A module
+            // gate test must not disable media for the next, unrelated UI test.
+            prefs.set("moduleAudio", "true")
+            prefs.set("modulePhoto", "true")
+            prefs.set("moduleVideo", "true")
             prefs.set("theme", "Light")
             prefs.set("palette", "Default")
             // The contextual notification offer has its own test; elsewhere it would cover content.
@@ -161,20 +166,18 @@ class AppUiTest {
     }
 
     @Test
-    fun drawerKeepsPrimaryDestinationsVisibleAndSecondaryDestinationsCollapsed() {
+    fun drawerKeepsAllDestinationsVisibleWithoutExpansion() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         openDrawer()
         seen("Проєкти")
         seen("Агенти")
         seen("Персонажі")
-        assertTrue(compose.onAllNodesWithText("Бібліотека").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithTag("drawer-more").performClick()
         seen("Deep Research")
         seen("Зображення")
         seen("Бібліотека")
-        compose.onNodeWithTag("drawer-more").performClick()
-        assertTrue(compose.onAllNodesWithText("Бібліотека").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Інше").assertDoesNotExist()
+        compose.onNodeWithTag("drawer-more").assertDoesNotExist()
     }
 
     @Test
@@ -197,7 +200,6 @@ class AppUiTest {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         openDrawer()
-        compose.onNodeWithTag("drawer-more").performClick()
         compose.onNodeWithText("Бібліотека").performClick()
         seen("Бібліотека порожня")
         compose.onNodeWithText("Бібліотека порожня").performTouchInput { swipeLeft() }
@@ -483,7 +485,6 @@ class AppUiTest {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        compose.onNodeWithTag("drawer-more").performClick()
         compose.onNodeWithText("Зображення").performClick()
         seen("Формат")
         shot("13_images")
@@ -503,7 +504,6 @@ class AppUiTest {
         }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        compose.onNodeWithTag("drawer-more").performClick()
         compose.onNodeWithText("Зображення").performClick()
         compose.onNodeWithContentDescription("Запит зображення").performTextInput("Маяк на світанку, акварель")
         waitFor { runBlocking { prefs.values.first()["imageDraft"].orEmpty().contains("Маяк") } }
@@ -828,6 +828,36 @@ class AppUiTest {
         repeat(3) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Повідомлення").assertTextEquals("")
+    }
+
+    @Test
+    fun focusedComposerFirstTapSendsOnceAndRapidSecondTapDoesNotDuplicate() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Відповідь"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
+        launch()
+        compose.onNodeWithContentDescription("Повідомлення").performClick().performTextInput("Перший тап")
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+        compose.onAllNodesWithContentDescription("Надіслати").onFirst().performClick()
+        waitFor { runBlocking { dao.conversations().first().firstOrNull()?.let { c -> dao.history(c.id).count { it.role == "user" } == 1 } == true } }
+        waitFor { lastAssistant()?.status == "Completed" }
+        val c = runBlocking { dao.conversations().first().first() }
+        assertEquals(1, runBlocking { dao.history(c.id).count { it.role == "user" } })
+    }
+
+    @Test
+    fun imageToolShowsSeparateGeneratorWhileChatModelRemainsTextOnly() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("textModel", "or|anthropic/claude-opus-5.5")
+            prefs.set("imageModel", "or|openai/gpt-image-2.5-flare")
+            prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.PRIMARY_MODEL.name)
+        }
+        launch()
+        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        seen("Генератор ·", substring = true)
+        compose.onNodeWithContentDescription("Змінити модель зображень").assertExists()
+        runBlocking { prefs.set(MediaModule.PHOTO.key, "false") }
+        seen("Генерацію зображень вимкнено")
     }
 
     /** TASKS #4: switching the text / image model or a chat setting mid-generation keeps Stop, and Stop still stops. */
@@ -1183,7 +1213,6 @@ class AppUiTest {
         }
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        compose.onNodeWithTag("drawer-more").performClick()
         compose.onAllNodesWithText("Deep Research").onLast().performClick()
         seen("Досліджень ще немає")
         assertTrue("no search-key error", compose.onAllNodesWithTag("search-config-error").fetchSemanticsNodes().isEmpty())
@@ -1375,7 +1404,8 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" && lastAssistant()?.text?.isNotBlank() == true }
-        compose.waitForIdle()
+        // Room can commit before its Flow reaches the Compose list on a busy shared Robolectric run.
+        waitFor { compose.onAllNodesWithTag("chat-list").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("assistant-message"))
         compose.onNodeWithContentDescription("Читати вголос").performClick()
         compose.waitForIdle()

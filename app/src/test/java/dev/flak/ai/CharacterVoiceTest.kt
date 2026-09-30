@@ -22,9 +22,22 @@ class CharacterVoiceTest {
         assertEquals(listOf("Zephyr", "Puck"), CharacterVoiceSupport.voices(provider, speech).map { it.id })
         assertEquals("Puck voice", CharacterVoiceSupport.voices(provider, speech)[1].label)
         assertEquals("Flux Alexis EN", CharacterVoiceSupport.label("flux-alexis-en"))
-        assertTrue(CharacterVoiceSupport.voices(provider.copy(baseUrl = "https://example.org/v1"), speech).isEmpty())
+        assertEquals(2, CharacterVoiceSupport.voices(provider.copy(baseUrl = "https://example.org/v1"), speech).size)
+        assertTrue(CharacterVoiceSupport.voices(provider.copy(protocol = "ANTHROPIC"), speech).isEmpty())
         assertTrue(CharacterVoiceSupport.voices(provider, ModelInfo.parse("""{"id":"example/stt","architecture":{"input_modalities":["audio"],"output_modalities":["text"]},"supported_voices":["A"]}""")).isEmpty())
         assertTrue(CharacterVoiceSupport.voices(provider, ModelInfo.parse("""{"id":"example/unknown","architecture":{"output_modalities":["speech"]}}""")).isEmpty())
+    }
+
+    @Test fun profileAndControlsAreSentOnlyWhenModelPublishesSupport() {
+        val config = JSONObject().put("instructions", "Чітко вимовляй імена")
+            .put("profile", "Тепла, природна подача").put("speed", "1.25")
+        assertNull(CharacterVoiceSupport.instructions(config, speech))
+        assertNull(CharacterVoiceSupport.speed(config, speech))
+        val supported = ModelInfo.parse("""{"id":"example/tts","architecture":{"output_modalities":["speech"]},"supported_parameters":["instructions","speed"]}""")
+        assertEquals("Чітко вимовляй імена\nТепла, природна подача", CharacterVoiceSupport.instructions(config, supported))
+        assertEquals(1.25, CharacterVoiceSupport.speed(config, supported)!!, 0.001)
+        config.put("speed", "5.0")
+        assertNull(CharacterVoiceSupport.speed(config, supported))
     }
 
     @Test fun unavailableSavedVoiceIsNeverSilentlySubstituted() {
@@ -38,6 +51,7 @@ class CharacterVoiceTest {
     @Test fun manualAndAutonomousVoiceAreSeparatelyGated() {
         val c = Character(name = "Юля", voiceEnabled = true)
         assertFalse(CharacterVoicePolicy.mayRender(false, c, "Відповідь", false))
+        assertTrue(CharacterVoicePolicy.mayRender(false, c.copy(voiceEnabled = false), "Відповідь", false, explicit = true))
         assertFalse(CharacterVoicePolicy.mayRender(true, c, "", false))
         assertFalse(CharacterVoicePolicy.mayRender(true, c, "Відповідь", true))
         assertEquals(VoiceIntent.NONE, CharacterVoicePolicy.intent(c, "Привіт"))

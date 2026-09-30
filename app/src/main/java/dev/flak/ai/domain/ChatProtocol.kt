@@ -91,6 +91,10 @@ data class ChatRequest(
 /** Pure request construction, shared by chat, agents, research and tests. */
 fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
     val info = request.info
+    if (!request.imageOutput && info != null && !info.capabilities.text && !info.capabilities.images &&
+        info.outputModalities.any { it == "audio" || it == "speech" }) {
+        throw ApiFailure("UnsupportedFeature", "Ця модель повертає аудіо, а не текст чату. Оберіть текстову модель або скористайтеся голосом персонажа.")
+    }
     val o = request.options
     fun ok(param: String) = info == null || info.supports(param)
     val body = JSONObject().put("model", request.model)

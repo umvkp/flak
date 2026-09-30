@@ -8,6 +8,7 @@ enum class ModelApi {
     CHAT,
     IMAGES,
     EMBEDDINGS,
+    SPEECH,
 }
 
 /** A typed parameter a provider declares for a model (OpenRouter image schemas, etc.). */
@@ -95,6 +96,7 @@ data class ModelInfo(
                 when {
                     declaredApi == "images" -> ModelApi.IMAGES
                     declaredApi == "embeddings" -> ModelApi.EMBEDDINGS
+                    declaredApi == "speech" -> ModelApi.SPEECH
                     declaredApi == "chat" -> ModelApi.CHAT
                     o.optString("endpoints").contains("/images/") -> ModelApi.IMAGES
                     output == listOf("embeddings") || output.contains("embeddings") ->

@@ -85,6 +85,7 @@ data class ChatCallbacks(
 @Composable
 fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (androidx.compose.ui.unit.Dp) -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
+    DisposableEffect(state.conversation?.id) { onDispose { stopVoicePlayback() } }
     val draft by vm.draft.collectAsStateWithLifecycle()
     val draftGeneration by vm.draftGeneration.collectAsStateWithLifecycle()
     val context = LocalContext.current

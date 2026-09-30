@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -197,11 +198,12 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
     FilledIconButton(
         onClick,
         enabled = active,
-        modifier = Modifier.padding(end = 4.dp).size(44.dp).scale(scale),
+        modifier = Modifier.padding(end = 4.dp).size(44.dp).focusProperties { canFocus = false },
         shape = CircleShape,
     ) {
         AnimatedContent(
             running,
+            modifier = Modifier.scale(scale),
             transitionSpec = { (scaleIn(motion.spring(stiffness = 800f)) + fadeIn(motion.quick(120))).togetherWith(scaleOut(motion.quick(120)) + fadeOut(motion.quick(120))) },
             label = "send",
         ) { isRunning ->
@@ -307,8 +309,14 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
             )
             ListItem(
                 headlineContent = { Text("Створити зображення") },
-                supportingContent = { Text(when (state.imageRoutingMode) {
-                    dev.flak.ai.data.ImageRoutingMode.PRIMARY_MODEL -> if (state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE) state.imageModel?.info?.name?.let { "Основна модель · $it" } ?: "Оберіть основну модель" else "Основна модель не підтримує генерацію зображень"
+                supportingContent = { Text(if (state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED)
+                    "Генерацію зображень вимкнено" else when (state.imageRoutingMode) {
+                    dev.flak.ai.data.ImageRoutingMode.PRIMARY_MODEL -> when {
+                        state.imageModel == null -> "Оберіть генератор зображень"
+                        state.imageAvailability != dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE -> "Генератор зображень недоступний"
+                        state.imageModel == state.model -> "Основна модель · ${state.imageModel.info.name}"
+                        else -> "Генератор · ${state.imageModel.info.name}"
+                    }
                     dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR -> state.imageModel?.info?.name ?: "Окремий генератор не вибрано"
                     dev.flak.ai.data.ImageRoutingMode.NONE -> "Генерацію вимкнено"
                 }) },
@@ -319,12 +327,12 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
                 // conversation's own referents/state.
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (state.imageRoutingMode == dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR)
+                        if (state.imageRoutingMode != dev.flak.ai.data.ImageRoutingMode.NONE)
                             IconButton({ actions.onPickModel("photo"); dismiss() }) { Icon(Icons.Outlined.Edit, "Змінити модель зображень") }
                         RadioButton(state.mode == ComposerMode.IMAGE, null)
                     }
                 },
-                modifier = Modifier.clickable {
+                modifier = Modifier.clickable(enabled = state.imageAvailability != dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED) {
                     actions.onMode(if (state.mode == ComposerMode.IMAGE) ComposerMode.CHAT else ComposerMode.IMAGE)
                     dismiss()
                 },

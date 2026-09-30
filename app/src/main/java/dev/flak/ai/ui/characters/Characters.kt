@@ -313,57 +313,98 @@ constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val voiceGlobal = preferences.values.map { it["characterVoiceEnabled"] == "true" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val voiceModuleEnabled = preferences.values.map { MediaModule.AUDIO.enabled(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val voicePreviewBusy = MutableStateFlow(false)
+    val voicePreviewPlaying = MutableStateFlow(false)
+    val voicePreviewReady = MutableStateFlow(false)
+    val voicePreviewVoice = MutableStateFlow("")
+    val voiceCatalogRefreshing = MutableStateFlow(false)
     private var voicePreviewPlayer: MediaPlayer? = null
     private var voicePreviewAsset: VoiceAsset? = null
+    private var voicePreviewJob: kotlinx.coroutines.Job? = null
 
     fun setVoiceGlobal(enabled: Boolean) = viewModelScope.launch { preferences.set("characterVoiceEnabled", enabled.toString()) }
+    fun voiceInfo(model: ModelEntity) = models.info(model)
 
-    fun previewVoice(provider: ProviderEntity, model: ModelEntity, voice: VoiceOption, instructions: String) {
-        if (voicePreviewBusy.value) return
-        voicePreviewBusy.value = true
+    fun refreshVoiceCatalog() {
+        if (voiceCatalogRefreshing.value) return
+        voiceCatalogRefreshing.value = true
         viewModelScope.launch {
             try {
-                voicePreviewPlayer?.release()
-                voicePreviewAsset?.path?.let { File(it).delete() }
+                dao.providers().first().forEach { provider ->
+                    runCatching { models.refresh(provider) }.onFailure {
+                        notices.post("Не вдалося оновити ${provider.name}: ${it.message ?: it.javaClass.simpleName}")
+                    }
+                }
+            } finally { voiceCatalogRefreshing.value = false }
+        }
+    }
+
+    fun previewVoice(provider: ProviderEntity, model: ModelEntity, voice: VoiceOption, config: JSONObject) {
+        if (voicePreviewBusy.value || !voiceModuleEnabled.value) return
+        clearPreview()
+        voicePreviewBusy.value = true
+        voicePreviewVoice.value = voice.id
+        voicePreviewJob = viewModelScope.launch {
+            try {
+                val info = models.info(model)
                 val asset = voiceMedia.synthesize(provider, model.id, voice.id,
                     "Привіт! Це короткий зразок мого голосу українською.",
-                    instructions.takeIf { it.isNotBlank() && models.info(model).capabilities.parameters.contains("instructions") }, preview = true)
+                    CharacterVoiceSupport.instructions(config, info), CharacterVoiceSupport.speed(config, info), preview = true)
                 voicePreviewAsset = asset
                 val player = MediaPlayer()
                 voicePreviewPlayer = player
                 player.setDataSource(asset.path)
                 player.setOnCompletionListener {
-                    it.release()
-                    if (voicePreviewPlayer === it) voicePreviewPlayer = null
-                    File(asset.path).delete()
-                    if (voicePreviewAsset == asset) voicePreviewAsset = null
+                    if (voicePreviewPlayer === it) stopPreview()
                 }
                 player.setOnErrorListener { failed, _, _ ->
-                    failed.release()
-                    if (voicePreviewPlayer === failed) voicePreviewPlayer = null
-                    File(asset.path).delete()
-                    if (voicePreviewAsset == asset) voicePreviewAsset = null
+                    if (voicePreviewPlayer === failed) stopPreview()
                     notices.post("Не вдалося програти зразок голосу")
                     true
                 }
-                player.setOnPreparedListener { it.start() }
+                player.setOnPreparedListener { voicePreviewReady.value = true; it.start(); voicePreviewPlaying.value = true }
                 player.prepareAsync()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) {
-                voicePreviewPlayer?.release()
-                voicePreviewPlayer = null
-                voicePreviewAsset?.path?.let { File(it).delete() }
-                voicePreviewAsset = null
-                notices.post("Прослухати голос не вдалося: ${failure.message ?: failure.javaClass.simpleName}")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                if (voicePreviewJob === kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]) clearPreview()
+                throw cancelled
             }
-            finally { voicePreviewBusy.value = false }
+            catch (failure: Exception) {
+                if (voicePreviewJob === kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]) {
+                    clearPreview()
+                    notices.post("Прослухати голос не вдалося: ${failure.message ?: failure.javaClass.simpleName}")
+                }
+            }
         }
     }
 
-    override fun onCleared() {
-        voicePreviewPlayer?.release()
+    fun pauseOrResumePreview() {
+        voicePreviewPlayer?.let { player ->
+            if (player.isPlaying) { player.pause(); voicePreviewPlaying.value = false }
+            else { player.start(); voicePreviewPlaying.value = true }
+        }
+    }
+
+    fun stopPreview() {
+        voicePreviewJob?.cancel()
+        voicePreviewJob = null
+        clearPreview()
+    }
+
+    private fun clearPreview() {
+        voicePreviewPlayer?.runCatching { release() }
+        voicePreviewPlayer = null
         voicePreviewAsset?.path?.let { File(it).delete() }
+        voicePreviewAsset = null
+        voicePreviewBusy.value = false
+        voicePreviewPlaying.value = false
+        voicePreviewReady.value = false
+        voicePreviewVoice.value = ""
+    }
+
+    override fun onCleared() {
+        stopPreview()
         super.onCleared()
     }
 
@@ -530,14 +571,22 @@ private val tabs = listOf("Профіль", "Інструкції", "Канон"
 private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
     val available by vm.voiceModels.collectAsStateWithLifecycle()
     val global by vm.voiceGlobal.collectAsStateWithLifecycle()
+    val moduleEnabled by vm.voiceModuleEnabled.collectAsStateWithLifecycle()
     val busy by vm.voicePreviewBusy.collectAsStateWithLifecycle()
+    val playing by vm.voicePreviewPlaying.collectAsStateWithLifecycle()
+    val ready by vm.voicePreviewReady.collectAsStateWithLifecycle()
+    val previewVoice by vm.voicePreviewVoice.collectAsStateWithLifecycle()
+    val refreshing by vm.voiceCatalogRefreshing.collectAsStateWithLifecycle()
     val config = remember(c.voiceConfig) { runCatching { JSONObject(c.voiceConfig) }.getOrDefault(JSONObject()) }
     val selected = available.firstOrNull { (provider, model) ->
         provider.id == config.optString("providerId") && model.id == config.optString("modelId")
     }
+    val providers = available.map { it.first }.distinctBy { it.id }
+    val selectedProvider = providers.firstOrNull { it.id == config.optString("providerId") }
     val voices = selected?.third.orEmpty()
     val voiceId = config.optString("voice")
     val valid = voices.any { it.id == voiceId }
+    var providerMenu by remember { mutableStateOf(false) }
     var modelMenu by remember { mutableStateOf(false) }
     fun setConfig(key: String, value: String) = update(c.copy(voiceConfig = JSONObject(c.voiceConfig).put(key, value).toString()))
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp),
@@ -545,6 +594,7 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
         item { Text("Голос персонажа", style = MaterialTheme.typography.titleMedium) }
         item { Text("Синтез голосу використовує збережену модель і голос цього персонажа. Прослуховування робить один платний запит.",
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (!moduleEnabled) item { Text("Модуль Аудіо вимкнено в Налаштуваннях → Модулі.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { ListItem(headlineContent = { Text("Увімкнути голосові повідомлення у FlaK") },
             trailingContent = { Switch(global, vm::setVoiceGlobal) }) }
         item { ListItem(headlineContent = { Text("Голосові для цього персонажа") },
@@ -554,20 +604,38 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             trailingContent = { Switch(c.autonomousVoice, { update(c.copy(autonomousVoice = it)) }) }) }
         item {
             Box {
-                OutlinedButton({ modelMenu = true }) {
-                    Text(selected?.let { "${it.first.name} · ${it.second.name}" } ?: "Вибрати голосову модель")
+                OutlinedButton({ providerMenu = true }) {
+                    Text(selectedProvider?.name ?: "Вибрати провайдера голосу")
+                }
+                DropdownMenu(providerMenu, { providerMenu = false }) {
+                    providers.forEach { provider -> DropdownMenuItem(text = { Text(provider.name) }, onClick = {
+                        providerMenu = false
+                        update(c.copy(voiceConfig = JSONObject().put("providerId", provider.id)
+                            .put("profile", config.optString("profile")).toString()))
+                    }) }
+                }
+            }
+        }
+        item {
+            Box {
+                OutlinedButton({ modelMenu = true }, enabled = selectedProvider != null) {
+                    Text(selected?.second?.name ?: "Вибрати голосову модель")
                 }
                 DropdownMenu(modelMenu, { modelMenu = false }) {
-                    available.forEach { (provider, model, _) ->
-                        DropdownMenuItem(text = { Text("${provider.name} · ${model.name}") }, onClick = {
+                    available.filter { it.first.id == selectedProvider?.id }.forEach { (provider, model, _) ->
+                        DropdownMenuItem(text = { Text(model.name) }, onClick = {
                             modelMenu = false
                             update(c.copy(voiceConfig = JSONObject().put("providerId", provider.id)
-                                .put("modelId", model.id).put("voice", "").toString()))
+                                .put("modelId", model.id).put("profile", config.optString("profile"))
+                                .put("voice", "").toString()))
                         })
                     }
                 }
             }
         }
+        item { OutlinedButton(vm::refreshVoiceCatalog, enabled = !refreshing) {
+            Text(if (refreshing) "Оновлюю каталог…" else "Оновити голосові моделі")
+        } }
         if (available.isEmpty()) item { Text("Немає моделей із підтвердженим speech output і списком голосів. Оновіть каталог провайдера.",
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (selected != null && !valid) item { Text("Виберіть доступний голос. Раніше збережений голос більше не використовується автоматично.",
@@ -578,14 +646,30 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(valid && voiceId == option.id, { setConfig("voice", option.id) })
                     Text(option.label, Modifier.weight(1f).clickable { setConfig("voice", option.id) })
-                    TextButton(onClick = {
-                        vm.previewVoice(selected.first, selected.second, option, config.optString("instructions"))
-                    }, enabled = !busy) { Text("Прослухати") }
+                    TextButton(onClick = { vm.previewVoice(selected.first, selected.second, option, config) },
+                        enabled = moduleEnabled && !busy) { Text(if (busy && previewVoice == option.id && !ready) "Готую…" else "Прослухати") }
                 }
             }
+            if (busy) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Зразок: ${CharacterVoiceSupport.label(previewVoice)}", Modifier.weight(1f))
+                    TextButton(vm::pauseOrResumePreview, enabled = ready) { Text(if (playing) "Пауза" else "Грати") }
+                    TextButton(vm::stopPreview) { Text("Стоп") }
+                }
+            }
+            val supportsInstructions = "instructions" in vm.voiceInfo(selected.second).capabilities.parameters
+            item { OutlinedTextField(config.optString("profile"), { setConfig("profile", it) },
+                Modifier.fillMaxWidth(), label = { Text("Голосовий профіль") },
+                supportingText = { Text(if (supportsInstructions) "Манера, темп, вимова й емоційна подача; базовий голос лишається тим самим."
+                    else "Збережено для персонажа; ця модель не приймає голосові інструкції.") }) }
             item { OutlinedTextField(config.optString("instructions"), { setConfig("instructions", it) },
-                Modifier.fillMaxWidth(), label = { Text("Постійні інструкції голосу") },
-                supportingText = { Text("Передаються лише якщо вибрана модель підтримує цей параметр") }) }
+                Modifier.fillMaxWidth(), label = { Text("Інструкції для голосу") }, enabled = supportsInstructions,
+                supportingText = { Text("Передаються лише якщо модель підтримує instructions") }) }
+            if ("speed" in vm.voiceInfo(selected.second).capabilities.parameters) item {
+                val speed = config.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f)
+                Text("Швидкість · %.2f×".format(speed))
+                Slider(speed, { setConfig("speed", "%.2f".format(java.util.Locale.US, it)) }, valueRange = 0.5f..2f)
+            }
         }
     }
 }
@@ -726,7 +810,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
             }
         }
         item {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Фото") }
                 OutlinedButton({ filePicker.launch(arrayOf("image/*")) }) { Text("Файл") }
                 OutlinedButton({ choosingReference = true }, enabled = references.any { !it.isDocument }) { Text("З референсу") }

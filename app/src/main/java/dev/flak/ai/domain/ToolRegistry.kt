@@ -46,7 +46,7 @@ object ToolRegistry {
                 val config = JSONObject(scope.agent.config.ifBlank { "{}" }).put("id", scope.agent.id)
                 val names = scope.agent.tools.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
                 if (webLocal) names += setOf("web_search", "url_reader")
-                Selection(local.specs(scope.project?.id, config).filter { it.name in names }, config)
+                Selection(local.specs(scope.project?.id, config).filter { it.name in names && (it.name != "generate_image" || imageAvailable) }, config)
             }
             is ConversationScope.CharacterChat -> {
                 val tools = mutableListOf<ToolSpec>()

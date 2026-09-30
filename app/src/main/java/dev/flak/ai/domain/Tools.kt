@@ -318,6 +318,7 @@ constructor(
     private val modelResolver: dev.flak.ai.domain.context.ModelResolver,
     private val client: dev.flak.ai.network.ProviderClient,
     private val media: MediaStore,
+    private val preferences: Preferences,
 ) {
     suspend fun generate(
         prompt: String,
@@ -336,6 +337,9 @@ constructor(
         /** Diagnostics of this request (parameters sent/omitted, transport, timings). */
         trace: dev.flak.ai.domain.visual.ImageTrace? = null,
     ): List<GeneratedImage> {
+        // Final boundary for every image path, including direct mode and tool calls with a frozen
+        // target. A disabled module cannot be bypassed by a model or by changing providers.
+        if (!MediaModule.PHOTO.enabled(preferences.values.first())) throw MediaModuleDisabled(MediaModule.PHOTO)
         val (provider, model) = target ?: modelResolver.requireImage(null, edit = references.isNotEmpty()).let { it.provider to it.model }
         val info = models.info(model)
         val compiledPromptLength = prompt.length

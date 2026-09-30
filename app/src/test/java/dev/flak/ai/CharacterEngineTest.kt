@@ -16,6 +16,34 @@ class CharacterEngineTest {
     private val hour = 3_600_000L
 
     @Test
+    fun bareNewPhotoUsesIdentityWithoutLeakingPreviousWardrobeSceneOrCamera() {
+        val identity = VisualIdentity(face = "oval face with freckles", hair = "brown hair",
+            defaultAppearance = "sheer lingerie, bralette and panties beside a window",
+            visualCanon = "hazel eyes; holding a smartphone beside a window")
+        val previous = VisualScene(location = "bedroom window", clothing = "sheer lingerie",
+            heldObjects = "smartphone", posture = "standing beside window", lighting = "studio light", updated = 10L)
+        val fresh = VisualScene().next(null, null, null, 20L, identity)
+        val request = PhotoRequest("PORTRAIT", "user asked", "", null, null, true, PhotoCapture.PHOTO_OF_CHARACTER)
+        val prompt = CharacterImagePromptCompiler.compile(identity, fresh, StateSnapshot(), request, emptyList(), "",
+            name = "YULIA", continuingShot = false, natural = true).first
+        assertTrue(prompt.contains("oval face with freckles") && prompt.contains("brown hair"))
+        listOf("sheer", "lingerie", "bralette", "panties", "window", "smartphone", "studio light", "medium-format").forEach {
+            assertFalse("stale detail: $it", prompt.contains(it, ignoreCase = true))
+        }
+        assertTrue(prompt.contains("RAW-like phone snapshot"))
+        val continued = CharacterImagePromptCompiler.compile(identity, previous, StateSnapshot(), request, emptyList(), "",
+            continuingShot = true).first
+        assertTrue(continued.contains("Clothing: sheer lingerie"))
+        val explicit = CharacterImagePromptCompiler.compile(identity, fresh.copy(clothing = "black lingerie"), StateSnapshot(), request,
+            emptyList(), "", continuingShot = false).first
+        assertTrue(explicit.contains("Clothing: black lingerie"))
+        val medium = CharacterImagePromptCompiler.compile(identity, fresh, StateSnapshot(), request, emptyList(), "",
+            requestedCameraStyle = "medium-format camera as requested").first
+        assertTrue(medium.contains("medium-format camera"))
+        assertFalse(medium.contains("RAW-like phone"))
+    }
+
+    @Test
     fun autonomousPhotoDefaultsAreAffectionateAndDoNotInjectExplicitContent() {
         val prompt = AutonomousPhotoSafety.initial("Subject: Yulia. Place: living room. Action: reading.", clothingSpecified = false)
         assertTrue(prompt.contains("warm, private, affectionate snapshot"))
@@ -203,7 +231,7 @@ class CharacterEngineTest {
         val changed = second.next("black dress", null, null, now + 5 * 60_000, identity)
         assertEquals("black dress", changed.clothing)
         val nextDay = changed.next(null, null, null, now + 20 * hour, identity)
-        assertEquals("grey hoodie", nextDay.clothing)
+        assertEquals("", nextDay.clothing)
     }
 
     @Test

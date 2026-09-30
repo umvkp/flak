@@ -79,6 +79,7 @@ private val sections =
         Section("appearance", "Вигляд", "Теми, динамічні кольори", Icons.Outlined.Palette, "primary", "Основне"),
         Section("providers", "Провайдери", "API-ключі, endpoints, перевірка з’єднання", Icons.Outlined.Key, "tertiary", "Штучний інтелект"),
         Section("models", "Моделі", "Текст, зображення, дослідження, embeddings", Icons.Outlined.SmartToy, "secondary", "Штучний інтелект"),
+        Section("modules", "Модулі", "Аудіо, фото, відео", Icons.Outlined.Extension, "primary", "Штучний інтелект"),
         Section("chat", "Чат", "Контекст, streaming, параметри генерації", Icons.Outlined.ChatBubbleOutline, "primary", "Штучний інтелект"),
         Section("images", "Зображення", "Модель і параметри за замовчуванням", Icons.Outlined.Image, "tertiary", "Штучний інтелект"),
         Section("research", "Дослідження", "Пошуковий backend, джерела, бюджет", Icons.Outlined.TravelExplore, "primary", "Штучний інтелект"),
@@ -166,18 +167,23 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                 "appearance" -> appearance(settings, vm)
                 "providers" -> item { ProvidersList(vm) { providerEditor = it } }
                 "models" -> models(settings, vm, pickModel, onManual = { manualModel = true })
+                "modules" -> {
+                    dev.flak.ai.data.MediaModule.entries.forEach { module ->
+                        item { SwitchRow(module.label, null, module.enabled(settings)) { vm.set(module.key, it.toString()) } }
+                    }
+                }
                 "chat" -> chat(settings, vm)
                 "images" -> {
                     val imageRouting = dev.flak.ai.data.ImageRoutingMode.effective(null, null, settings)
                     item {
                         ChoiceGroup(
                             "Генерація зображень",
-                            "Основна модель використовує поточну розмовну модель лише за підтвердженої підтримки генерації. Окремий генератор — явний вибір. Вимкнення не заважає звичайній розмові.",
+                            "Якщо поточна модель чату не генерує зображення, FlaK використовує налаштований генератор зображень. Вибір моделі чату не змінюється. Вимкнення не заважає звичайній розмові.",
                             dev.flak.ai.data.ImageRoutingMode.entries.map { Triple(it.name, it.label, "") },
                             imageRouting.name,
                         ) { vm.set(dev.flak.ai.data.ImageRoutingMode.KEY, it) }
                     }
-                    if (imageRouting == dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR) item { ModelSlotRow(vm, ModelSlot.IMAGE, settings, pickModel) }
+                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { ModelSlotRow(vm, ModelSlot.IMAGE, settings, pickModel) }
                     if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }) { Text("Параметри за замовчуванням") } }
                     item { Hint("Параметри будуються зі схеми, яку публікує провайдер для вибраної моделі; непідтримувані не показуються. Ці ж значення використовує режим «Зображення» в чаті.") }
                     item {

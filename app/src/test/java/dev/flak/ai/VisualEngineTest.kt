@@ -140,13 +140,14 @@ class VisualEngineTest {
     private fun imageBodies() = bodies.filter { it.first.contains("/images") }.map { it.second }
 
     @Test
-    fun primaryModelWithoutImageCapabilityFailsTruthfullyWhileTextContinues() = runBlocking {
+    fun textOnlyPrimaryUsesSeparateImageGeneratorWhileTextSelectionStaysPut() = runBlocking {
         prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.PRIMARY_MODEL.name)
         val chat = chat(Conversation.character(characters.character("A")!!))
-        val unavailable = send(chat, "Зроби портрет")
-        assertEquals("Failed", unavailable.status)
-        assertTrue(JSONObject(unavailable.meta).has("imageFailure"))
-        assertTrue(imageBodies().isEmpty())
+        val generated = send(chat, "Зроби портрет")
+        assertEquals("Completed", generated.status)
+        assertEquals(1, JSONArray(generated.images).length())
+        assertEquals(1, imageBodies().size)
+        assertEquals("anthropic/claude-opus-5.5", dao.conversation(chat.id)?.modelOverride.orEmpty().ifBlank { model.id })
         assertEquals("Completed", send(chat, "Привіт").status)
     }
 
@@ -159,6 +160,19 @@ class VisualEngineTest {
         assertEquals("Failed", unavailable.status)
         assertTrue(JSONObject(unavailable.meta).getJSONObject("imageFailure").getString("message").contains("вимкнено"))
         assertTrue(imageBodies().isEmpty())
+    }
+
+    @Test
+    fun photoModuleOffBlocksBeforeSemanticAndImageProviderCalls() = runBlocking {
+        prefs.set(MediaModule.PHOTO.key, "false")
+        try {
+            val chat = chat(Conversation.character(characters.character("A")!!))
+            val result = send(chat, "Зроби портрет")
+            assertEquals("Completed", result.status)
+            assertTrue(result.text.contains("Модуль Фото вимкнено"))
+            assertTrue(imageBodies().isEmpty())
+            assertTrue("disabled photo must not buy semantic routing", bodies.none { it.second.contains("CHARACTER_TURN_DECISION") })
+        } finally { prefs.set(MediaModule.PHOTO.key, "true") }
     }
 
     @Test

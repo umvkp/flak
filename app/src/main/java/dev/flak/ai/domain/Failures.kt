@@ -7,6 +7,7 @@ package dev.flak.ai.domain
  */
 enum class FailureCategory {
     NO_CONNECTION,
+    NETWORK,
     DNS,
     TIMEOUT,
     TLS,
@@ -41,7 +42,7 @@ enum class FailureCategory {
     UNKNOWN;
 
     val network
-        get() = this == NO_CONNECTION || this == DNS || this == TIMEOUT || this == TLS
+        get() = this == NO_CONNECTION || this == NETWORK || this == DNS || this == TIMEOUT || this == TLS
 }
 
 enum class FailureOperation(val label: String) {
@@ -162,7 +163,8 @@ object FailurePresenter {
             raw.contains("UnknownHostException") || raw.contains("Unable to resolve host", true) || raw.contains("No address associated", true) -> FailureCategory.DNS
             raw.contains("SSLException") || raw.contains("SSLHandshake") || raw.contains("CertPath") -> FailureCategory.TLS
             e.kind == ErrorKind.Timeout -> FailureCategory.TIMEOUT
-            e.kind == ErrorKind.NetworkError -> FailureCategory.NO_CONNECTION
+            raw.contains("ConnectException") || raw.contains("NoRouteToHostException") -> FailureCategory.NO_CONNECTION
+            e.kind == ErrorKind.NetworkError -> FailureCategory.NETWORK
             e.status == 403 -> FailureCategory.ACCESS_DENIED
             e.kind == ErrorKind.Unauthorized -> FailureCategory.AUTH
             e.kind == ErrorKind.RateLimited -> FailureCategory.RATE_LIMIT
@@ -189,6 +191,8 @@ object FailurePresenter {
             when (c) {
                 FailureCategory.NO_CONNECTION, FailureCategory.DNS ->
                     "Немає з’єднання з $provider" to "Не вдалося підключитися до ${host.ifBlank { "сервера" }}. Перевірте інтернет або спробуйте ще раз."
+                FailureCategory.NETWORK -> "Мережева помилка $provider" to
+                    "З’єднання перервалося під час запиту або відповіді. Отриманий текст збережено, якщо він уже надійшов. Повторіть або продовжіть розмову."
                 FailureCategory.TIMEOUT -> "$who не відповідає" to "Час очікування вичерпано. Спробуйте ще раз."
                 FailureCategory.TLS -> "Не вдалося встановити захищене з’єднання" to "Перевірте мережу (VPN, проксі, Wi‑Fi з авторизацією) і спробуйте ще раз."
                 FailureCategory.AUTH -> "Недійсний API-ключ" to "$who відхилив ключ. Перевірте його в Налаштування → Провайдери."
@@ -238,6 +242,7 @@ object FailurePresenter {
             when (c) {
                 FailureCategory.DNS -> "DNS resolution failure"
                 FailureCategory.NO_CONNECTION -> "Connection failed"
+                FailureCategory.NETWORK -> "Network I/O failure"
                 FailureCategory.TIMEOUT -> "Timeout"
                 FailureCategory.TLS -> "TLS/SSL failure"
                 FailureCategory.INTERRUPTED -> "Interrupted (app process ended)"
