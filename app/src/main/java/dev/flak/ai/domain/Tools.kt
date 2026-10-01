@@ -4,6 +4,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.network.PageReader
 import dev.flak.ai.network.ImageInput
 import dev.flak.ai.network.awaitResponse
+import dev.flak.ai.domain.visual.ImageExecutionStage
 import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -375,6 +376,7 @@ constructor(
         if (!ephemeral && normalized.dropped.length() > 0) dev.flak.ai.domain.visual.ImageDebug.line("PARAMETERS OMITTED", normalized.dropped.toString())
         val started = System.currentTimeMillis()
         // Each reference is read and encoded once (cached per file version), all of them in parallel.
+        if (references.isNotEmpty()) trace?.stage(ImageExecutionStage.REFERENCES)
         val encoded = withContext(Dispatchers.IO) { references.mapIndexed { index, value -> async {
             try { dev.flak.ai.network.encodeAttachment(value) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -385,10 +387,14 @@ constructor(
         trace?.let { it.materializedReferenceCount = encoded.size; it.sentReferenceCount = encoded.size }
         val sentAt = System.currentTimeMillis()
         trace?.let { it.prepMs = sentAt - it.started; it.referenceEncodeMs = sentAt - started }
+        trace?.stage(ImageExecutionStage.REQUEST)
         val networkStage: ((String, Long) -> Unit)? = trace?.let { t -> { stage, ms ->
             when (stage) {
+                "requestBodyStart" -> if (references.isNotEmpty()) t.stage(ImageExecutionStage.UPLOAD)
                 "requestUploadMs" -> t.requestUploadMs = ms
+                "providerWaitStart" -> t.stage(ImageExecutionStage.PROVIDER_WAIT)
                 "waitForHeadersMs" -> t.waitForHeadersMs = ms
+                "responseStart" -> t.stage(ImageExecutionStage.RESPONSE)
                 "responseBodyMs" -> t.responseBodyMs = ms
             }
         } }
@@ -422,6 +428,7 @@ constructor(
                 trace?.let { it.providerMs = it.providerMs.coerceAtLeast(0L) + (System.currentTimeMillis() - sentAt) }
             }
         val storageStarted = System.currentTimeMillis()
+        trace?.stage(ImageExecutionStage.DOWNLOAD)
         return withContext(Dispatchers.IO) {
             val createdFiles = mutableListOf<File>()
             val createdImages = mutableListOf<GeneratedImage>()
@@ -431,6 +438,7 @@ constructor(
                     val (storedMime, file) = try { media.store(url) } finally {
                         trace?.let { it.mediaFetchMs += System.currentTimeMillis() - fetchStarted }
                     }
+                    trace?.stage(ImageExecutionStage.FINALIZING)
                     createdFiles += file
                     currentCoroutineContext().ensureActive()
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }

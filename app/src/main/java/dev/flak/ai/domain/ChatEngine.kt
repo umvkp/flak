@@ -8,10 +8,12 @@ import dev.flak.ai.domain.android.ActionCatalog
 import dev.flak.ai.domain.character.*
 import dev.flak.ai.domain.context.*
 import dev.flak.ai.network.*
+import dev.flak.ai.domain.visual.ImageExecutionStage
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -284,6 +286,39 @@ constructor(
         return next
     }
 
+    /** Serialize real image-stage callbacks from OkHttp into this turn's durable UI state. */
+    private suspend fun <T> withImageStages(jobId: String, messageId: String, parentId: String = "",
+        block: suspend ((ImageExecutionStage, Long) -> Unit) -> T): T = coroutineScope {
+        val events = Channel<Pair<ImageExecutionStage, Long>>(Channel.UNLIMITED)
+        val observer = launch {
+            var previous: Pair<ImageExecutionStage, Long>? = null
+            for ((phase, startedAt) in events) {
+                val elapsed = previous?.let { (old, at) -> " previous=${old.name}:${(startedAt - at).coerceAtLeast(0)}ms" }.orEmpty()
+                dev.flak.ai.domain.background.JobLog.event("IMAGE_PHASE", jobId,
+                    "phase=${phase.name} startedAt=$startedAt$elapsed")
+                previous = phase to startedAt
+                try {
+                    track(jobId) { it.copy(status = phase.label) }
+                    if (parentId.isNotBlank()) track(parentId) { it.copy(status = phase.label) }
+                    dao.message(messageId)?.takeIf { it.status in setOf(GenerationState.Connecting.name, GenerationState.ToolCall.name) }?.let { message ->
+                        val meta = JSONObject(message.meta.ifBlank { "{}" })
+                        if (meta.optString("mode") == "image") dao.save(message.copy(
+                            diagnostics = phase.label,
+                            meta = meta.put("imagePhase", phase.name).put("imagePhaseStartedAt", startedAt).toString()))
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    dev.flak.ai.domain.background.JobLog.event("IMAGE_PHASE_UPDATE_FAILED", jobId, failure.javaClass.simpleName)
+                }
+            }
+        }
+        try { block { phase, at -> events.trySend(phase to at) } }
+        finally {
+            events.close()
+            withContext(NonCancellable) { observer.join() }
+        }
+    }
+
     private suspend fun beginImageChild(parentId: String, conversationId: String, answerId: String,
         user: Message?, intent: String, provider: ProviderEntity?, model: ModelEntity?, arguments: String,
         characterId: String): GenerationJob {
@@ -391,7 +426,10 @@ constructor(
             track(parentId) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name,
                 status = wait?.let(::waitingText) ?: "Генерую зображення…") }
             onWait(wait)
-        }) { visual.execute(scopeNow, route, user, answerId, textTarget, toolArgs = args, userAction = userAction, imageRoute = imageRoute) }
+        }) { withImageStages(child.id, answerId, parentId) { onStage ->
+            visual.execute(scopeNow, route, user, answerId, textTarget, toolArgs = args, userAction = userAction,
+                imageRoute = imageRoute, onStage = onStage)
+        } }
         if (outcome.images.isEmpty()) throw dev.flak.ai.domain.visual.ImageEmptyResult(
             runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrDefault("").ifBlank { "Провайдер не повернув зображення" })
         return outcome
@@ -412,8 +450,10 @@ constructor(
                 track(jobId) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name,
                     status = wait?.let(::waitingText) ?: "Генерую зображення…") }
                 onWait(wait)
-            }) { visual.execute(scopeNow, route, user, answerId, textTarget,
-                userAction = !route.acceptPendingProposal, imageRoute = imageRoute) }
+            }) { withImageStages(jobId, answerId) { onStage ->
+                visual.execute(scopeNow, route, user, answerId, textTarget,
+                    userAction = !route.acceptPendingProposal, imageRoute = imageRoute, onStage = onStage)
+            } }
             if (outcome.images.isEmpty()) DirectImageExecution(outcome,
                 failureJson(NormalizedError(ErrorKind.EmptyResponse,
                     runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrDefault("").ifBlank { "Зображення не створено" }),
@@ -706,7 +746,11 @@ constructor(
                 withNetworkRetry(job.id, { wait ->
                     track(job.id) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name, status = wait?.let(::waitingText) ?: "Генерую зображення…") }
                     dao.message(messageId)?.let { dao.save(it.copy(diagnostics = wait?.let(::waitingText).orEmpty())) }
-                }) { visual.execute(scope, routed, user, messageId, text, toolArgs = args, userAction = true, replay = failure.optJSONObject("request"), retryOf = failure.optString("imageRequestId").ifBlank { messageId }, imageRoute = imageRoute) }
+                }) { withImageStages(job.id, messageId) { onStage ->
+                    visual.execute(scope, routed, user, messageId, text, toolArgs = args, userAction = true,
+                        replay = failure.optJSONObject("request"), retryOf = failure.optString("imageRequestId").ifBlank { messageId },
+                        imageRoute = imageRoute, onStage = onStage)
+                } }
             if (outcome.images.isEmpty()) {
                 val reason = runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrNull()?.ifBlank { null } ?: "Зображення не створено"
                 val err = NormalizedError(ErrorKind.ProviderError, reason, raw = outcome.modelResult)

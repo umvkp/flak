@@ -159,8 +159,34 @@ object ImageParams {
  * One image request, as FlaK built it — debug diagnostics and the immutable snapshot a Retry of
  * THIS request replays. Text only: never image bytes, base64 or keys.
  */
-class ImageTrace(val requestId: String = dev.flak.ai.data.uid()) {
+/** A stage starts only when the corresponding local or network event actually occurs. */
+enum class ImageExecutionStage(val label: String) {
+    PREPARING("Готую зображення…"),
+    REFERENCES("Готую референси…"),
+    REQUEST("Надсилаю запит…"),
+    UPLOAD("Завантажую референси…"),
+    PROVIDER_WAIT("Очікую відповідь генератора…"),
+    RESPONSE("Отримую результат…"),
+    DOWNLOAD("Завантажую зображення…"),
+    FINALIZING("Завершую зображення…"),
+}
+
+class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
+    private val onStage: ((ImageExecutionStage, Long) -> Unit)? = null) {
     val started = System.currentTimeMillis()
+    @Volatile var currentStage = ImageExecutionStage.PREPARING
+        private set
+    @Volatile var stageStartedAt = started
+        private set
+
+    fun stage(next: ImageExecutionStage) {
+        if (currentStage == next) return
+        currentStage = next
+        stageStartedAt = System.currentTimeMillis()
+        onStage?.invoke(next, stageStartedAt)
+    }
+
+    fun start() { onStage?.invoke(currentStage, stageStartedAt) }
     /** Owning assistant turn. Used to remove staged artifacts if that turn is cancelled. */
     var turnId = ""
     var userRequest = ""

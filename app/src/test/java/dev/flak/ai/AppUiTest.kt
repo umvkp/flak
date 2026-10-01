@@ -1251,8 +1251,9 @@ class AppUiTest {
         assertEquals("square canvas", canvas.width, canvas.height, 1f)
         assertTrue("large canvas, not a small spinner", canvas.width >= 300 * 2.625f)
         assertTrue("canvas fully above the composer", canvas.bottom <= composerTop())
-        seen("Генерую зображення…")
-        assertEquals("one status line, not duplicated", 1, compose.onAllNodesWithText("Генерую зображення…").fetchSemanticsNodes().size)
+        seen("Очікую відповідь генератора…", substring = true)
+        assertEquals("one measured provider-wait line, not duplicated", 1,
+            compose.onAllNodesWithText("Очікую відповідь генератора…", substring = true).fetchSemanticsNodes().size)
         // Provider · the model's catalog display name (not a chopped id).
         seen("OpenRouter · OpenAI: GPT Image 2.5 Flare")
         shot("35_image_generation_canvas")

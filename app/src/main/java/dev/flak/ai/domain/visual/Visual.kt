@@ -645,6 +645,7 @@ constructor(
         retryOf: String? = null,
         /** Frozen at turn start so a model switch never changes the active provider request. */
         imageRoute: ModelResolver.ImageResolution? = null,
+        onStage: ((ImageExecutionStage, Long) -> Unit)? = null,
     ): VisualOutcome {
         // Authoritative, fail-closed permission check — the single funnel every image request goes
         // through (the router's direct fast path, the model's own tool call, and Retry all end up
@@ -705,7 +706,8 @@ constructor(
         val effectiveReplay = replay ?: if (routed.action == MediaAction.RETRY_IMAGE && !routed.acceptPendingProposal) recoveredSnapshot else consumedProposal?.optJSONObject("snapshot")
         // A replay retains the scene, never the execution identity. Late results from the failed
         // attempt must not be indistinguishable from this new provider request.
-        val trace = ImageTrace(dev.flak.ai.data.uid())
+        val trace = ImageTrace(dev.flak.ai.data.uid(), onStage)
+        trace.start()
         trace.turnId = answerId
         trace.userRequest = user?.text.orEmpty()
         if (!retryOf.isNullOrBlank()) {

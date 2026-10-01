@@ -45,12 +45,14 @@ import coil.compose.AsyncImage
 import dev.flak.ai.data.Message
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.character.VoicePayload
+import dev.flak.ai.domain.visual.ImageExecutionStage
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.themedIcon
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -291,6 +293,8 @@ class MessageMeta(raw: String) {
     val ttftBreakdown: JSONObject? = o.optJSONObject("ttft")
     val reasoning = o.optBoolean("reasoning")
     val mode = o.optString("mode")
+    val imagePhase = o.optString("imagePhase")
+    val imagePhaseStartedAt = o.optLong("imagePhaseStartedAt")
     val researchId = o.optString("researchId")
     /** Files of a user turn: objects {name, mime, size, path} (older messages: plain names). */
     val files: List<FileRef> =
@@ -318,6 +322,21 @@ class MessageMeta(raw: String) {
     val visual: JSONObject? = o.optJSONObject("visual")
     val truncated
         get() = finishReason in setOf("length", "max_tokens", "MAX_TOKENS")
+}
+
+@Composable
+private fun ImageStageStatus(label: String, phase: String, startedAt: Long) {
+    var now by remember(startedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAt) {
+        if (startedAt > 0) while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val current = ImageExecutionStage.entries.firstOrNull { it.name == phase }
+    val seconds = if (current?.label == label && startedAt > 0) ((now - startedAt).coerceAtLeast(0) / 1000) else 0
+    Text(if (seconds > 0) "$label · ${seconds} с" else label,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
 
 /** Keeps entrance animation to newly created messages only; restored history appears still. */
@@ -483,10 +502,14 @@ fun AssistantMessage(
             FlakMark(size = 26.dp)
             Spacer(Modifier.width(10.dp))
             when (status) {
-                GenerationState.Connecting -> Text(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.CONNECTING.label } else message.diagnostics.ifBlank { "Підключення…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                GenerationState.Connecting -> if (meta.mode == "image")
+                    ImageStageStatus(message.diagnostics.ifBlank { GenerationPhase.CONNECTING.label }, meta.imagePhase, meta.imagePhaseStartedAt)
+                else Text(message.diagnostics.ifBlank { "Підключення…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 GenerationState.Preparing -> Unit
                 GenerationState.Thinking -> Text("Міркую…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                GenerationState.ToolCall -> Text(if (meta.mode == "image") message.diagnostics.ifBlank { GenerationPhase.GENERATING.label } else "Працюю з інструментами…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                GenerationState.ToolCall -> if (meta.mode == "image")
+                    ImageStageStatus(message.diagnostics.ifBlank { GenerationPhase.GENERATING.label }, meta.imagePhase, meta.imagePhaseStartedAt)
+                else Text("Працюю з інструментами…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 else ->
                     // Display name from the catalog (the exact id otherwise), up to two lines; a tap
                     // shows the full identity (provider, name, exact id) with a copy action.

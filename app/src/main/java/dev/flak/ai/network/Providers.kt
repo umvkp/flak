@@ -250,13 +250,16 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             var headersStart = 0L
             val measured = if (networkStage == null) http else http.newBuilder().eventListener(object : EventListener() {
                 override fun requestHeadersStart(call: Call) { uploadStart = System.currentTimeMillis() }
+                override fun requestBodyStart(call: Call) { networkStage("requestBodyStart", 0) }
                 override fun requestBodyEnd(call: Call, byteCount: Long) {
                     bodySent = System.currentTimeMillis()
                     if (uploadStart > 0) networkStage("requestUploadMs", bodySent - uploadStart)
+                    networkStage("providerWaitStart", 0)
                 }
                 override fun responseHeadersStart(call: Call) {
                     headersStart = System.currentTimeMillis()
                     if (bodySent > 0) networkStage("waitForHeadersMs", headersStart - bodySent)
+                    networkStage("responseStart", 0)
                 }
                 override fun responseBodyEnd(call: Call, byteCount: Long) {
                     if (headersStart > 0) networkStage("responseBodyMs", System.currentTimeMillis() - headersStart)
