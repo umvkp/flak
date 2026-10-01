@@ -154,23 +154,37 @@ class VisualEngineTest {
     @Test
     fun slowOptionalCharacterImageDecisionFallsBackToNormalTextTurn() = runBlocking {
         val chat = chat(Conversation.character(characters.character("A")!!))
+        assertEquals("Completed", send(chat, "Зроби портрет").status)
+        bodies.clear()
         val normalHandler = TestServer.handler
+        val decisionStarted = java.util.concurrent.atomic.AtomicBoolean(false)
         visualEngine.semanticDecisionTimeoutMs = 100
         TestServer.handler = { request ->
-            if (request.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION"))
+            if (request.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION")) {
+                decisionStarted.set(true)
                 plain("{\"action\":\"TEXT_RESPONSE\"}").setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
-            else normalHandler(request)
+            } else normalHandler(request)
         }
         try {
-            val reply = send(chat, "Привіт, як минув день?")
+            val reply = send(chat, "Плечі навскіс, більше простору")
             assertEquals("Completed", reply.status)
             assertEquals("Добре.", reply.text)
             assertTrue(imageBodies().isEmpty())
+            assertTrue(decisionStarted.get())
             assertFalse(JSONObject(reply.meta).has("contextFailureStage"))
         } finally {
             visualEngine.semanticDecisionTimeoutMs = 10_000
             TestServer.handler = normalHandler
         }
+    }
+
+    @Test
+    fun ordinaryCharacterTextSkipsPaidImageIntentDecision() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        val reply = send(chat, "Привіт, як минув день?")
+        assertEquals("Completed", reply.status)
+        assertEquals("Добре.", reply.text)
+        assertTrue("ordinary prose needs only the actual reply call", bodies.none { it.second.contains("CHARACTER_TURN_DECISION") })
     }
 
     @Test

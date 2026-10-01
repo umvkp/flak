@@ -24,6 +24,9 @@ interface ChatProvider {
     fun chat(config: ProviderEntity, request: ChatRequest): Flow<StreamEvent>
 }
 
+/** A failed chat POST can be retried only while its headers definitely have not started. */
+class ChatTransportFailure(val requestMayHaveStarted: Boolean, cause: IOException) : IOException(cause.message, cause)
+
 /** Tool calling is decided per model; providers without it never receive a tool schema. */
 interface ToolCapableProvider {
     fun supportsTools(config: ProviderEntity, model: ModelInfo?): Boolean =
@@ -371,8 +374,12 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 val req = request(config, config.chatPath, body)
                 // Transport stages go to the engine right when OkHttp reports them (connection set
                 // up, request sent, headers, first byte), independently of any model output.
-                val call = http.newBuilder().retryOnConnectionFailure(!request.imageOutput)
-                    .eventListener(NetworkStages { trySend(StreamEvent.Network(it)) }).build().newCall(req)
+                val requestMayHaveStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+                // OkHttp's automatic reconnect can replay a POST without exposing whether the
+                // provider received it. The engine owns only the provably pre-send retry case.
+                val call = http.newBuilder().retryOnConnectionFailure(false)
+                    .eventListener(NetworkStages({ trySend(StreamEvent.Network(it)) }) { requestMayHaveStarted.set(true) })
+                    .build().newCall(req)
                 val start = System.currentTimeMillis()
                 var firstByte = false
                 fun activity() {
@@ -392,7 +399,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                                 return
                             }
                             inspect(config, req, body.toString(), 0, null, "${e.javaClass.simpleName}: ${e.message}", start, request.model)
-                            close(e)
+                            close(ChatTransportFailure(requestMayHaveStarted.get(), e))
                         }
 
                         override fun onResponse(call: Call, response: Response) {
@@ -735,7 +742,7 @@ object ImageInput {
 }
 
 /** OkHttp call events → [NetStage]s (first occurrence of each stage per call). */
-class NetworkStages(private val emit: (NetStage) -> Unit) : okhttp3.EventListener() {
+class NetworkStages(private val emit: (NetStage) -> Unit, private val requestStarting: () -> Unit = {}) : okhttp3.EventListener() {
     private val seen = java.util.EnumSet.noneOf(NetStage::class.java)
 
     private fun once(stage: NetStage) {
@@ -750,6 +757,8 @@ class NetworkStages(private val emit: (NetStage) -> Unit) : okhttp3.EventListene
     override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<java.net.InetAddress>) = once(NetStage.DNS_FINISHED)
 
     override fun connectionAcquired(call: Call, connection: okhttp3.Connection) = once(NetStage.CONNECTED)
+
+    override fun requestHeadersStart(call: Call) { requestStarting() }
 
     override fun requestBodyEnd(call: Call, byteCount: Long) = once(NetStage.SENT)
 

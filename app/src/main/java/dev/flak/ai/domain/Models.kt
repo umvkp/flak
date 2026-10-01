@@ -251,6 +251,8 @@ data class NormalizedError(
 /** Maps any failure to the normalized model without inventing details. */
 fun Throwable.normalized(provider: String = ""): NormalizedError =
     when (this) {
+        is dev.flak.ai.network.ChatTransportFailure ->
+            cause?.normalized(provider) ?: NormalizedError(ErrorKind.NetworkError, message ?: ErrorKind.NetworkError.title, provider)
         is ApiFailure ->
             NormalizedError(
                 errorKind,

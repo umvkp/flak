@@ -83,6 +83,35 @@ class NetworkFailureTest {
         }
 
     @Test
+    fun textPostIsRetriedOnlyWhenDnsFailsBeforeHeaders() {
+        engine.networkRetryDelays = listOf(0L)
+        TestServer.lookupFailures.set(1)
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("Гаразд"), Fixtures.finish(), "[DONE]") }
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val chat = Conversation().also { runBlocking { dao.save(it) } }
+
+        val answer = send(chat, provider, model, "Привіт", force = false)
+        assertEquals("Completed", answer.status)
+        assertEquals("Гаразд", answer.text)
+        assertEquals("only one POST reached the provider", 1, TestServer.requests.count { it.path!!.contains("/chat/completions") })
+    }
+
+    @Test
+    fun textPostDisconnectedAfterRequestIsNeverReplayed() {
+        engine.networkRetryDelays = listOf(0L, 0L)
+        TestServer.handler = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val chat = Conversation().also { runBlocking { dao.save(it) } }
+
+        val answer = send(chat, provider, model, "Привіт", force = false)
+        assertEquals("Failed", answer.status)
+        assertEquals("one potentially billable POST", 1, TestServer.requests.count { it.path!!.contains("/chat/completions") })
+        assertTrue("a transport failure is visible", JSONObject(answer.meta).has("error"))
+    }
+
+    @Test
     fun dnsFailureDuringImageGenerationIsOneNoConnectionFailureAndRetrySucceedsInPlace() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }

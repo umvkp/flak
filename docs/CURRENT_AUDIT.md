@@ -1,11 +1,13 @@
-# Поточний аудит FlaK RC-15 — 2026-10-01
+# Поточний аудит FlaK RC-16 — 2026-10-01
 
-Це стан **поточного source**, а не заднім числом змінені результати старих APK. Історичні розділи `TASKS.md`, `CHANGELOG.md` і `RELEASE_NOTES.md` описують тодішні збірки. `version.properties` є джерелом версії. Телефон під час цього проходу не підключений (`adb devices -l` порожній), тому нові зміни мають лише source/test status.
+Це стан **поточного source**, а не заднім числом змінені результати старих APK. Історичні розділи `TASKS.md`, `CHANGELOG.md` і `RELEASE_NOTES.md` описують тодішні збірки. `version.properties` є джерелом версії. Pixel 10 підключений через ADB; RC-15 встановлено з оновленням поверх наявної версії. Для RC-16 жоден старий device PASS не переноситься автоматично.
 
 | Вимога | Source / перевірка | Статус |
 | --- | --- | --- |
 | STOP, процес живий, два text/image цикли | `ChatEngine`, `GenerationRuntime`; два цикли на Pixel 10 для **попереднього** RC-15 source зафіксовані в `TASKS.md` | Старий smoke PASS; **нова збірка DEVICE RETEST REQUIRED**. STOP довгого фото не перевірений |
 | Character chat: optional image-intent decision | На Pixel 10 два видимі Timeout: `RESOLVE_IMAGE_INTENT` займав весь 45-секундний context budget, тому звичайна відповідь не починалась. `VisualEngine.route` тепер обмежує допоміжне рішення окремо й на збій повертає локальний text/image intent без прихованого retry | DEVICE FAIL підтверджено на попередній RC-15 APK; після оновлення один Character text turn пройшов: fallback о 12:13:17, context ready о 12:13:18, `JOB_COMPLETED` о 12:13:20. Ширший retest потрібен |
+| Швидкість звичайного Character ходу | На Pixel 10 допоміжна класифікація тривала 10,2 с при 0,3 с власне context build. `CharacterIntentDecisionPolicy` тепер пропускає її для очевидної звичайної розмови; короткі візуальні дельти після фото й контекстні прохання її зберігають | Source regression PASS; RC-16 device latency RETEST REQUIRED |
+| Захист текстового POST від подвійного списання | `ProviderClient.chat` вимикає internal OkHttp replay; `requestHeadersStart` відмічає момент, після якого HTTP-статус сервера невідомий. `ChatEngine` повторює pre-send transport лише в обмеженому network retry і не робить agent fallback на післянадсилальний transport failure | Source regression PASS; реальна мережна втрата на RC-16 DEVICE RETEST REQUIRED |
 | Send із першого тапу | `Composer.kt`, UI regression tests; один успішний перший тап із IME на Pixel 10 | Source PASS; ширший device retest |
 | Окремі CHAT та IMAGE маршрути, чистий новий Character prompt | `ModelResolver`, `Visual`, `ImageService`, тести; один Character фото-запит DeepSeek→Seedream на Pixel 10 | Source PASS; один device smoke PASS, не гарантія всіх моделей |
 | Голос як attachment того самого message ID; вибір голосу, Preview, playback/save | `MessageVoice`, Character Voice UI, metadata/adapter/tests | Source PASS; чутність, рестарт, повний цикл **DEVICE RETEST REQUIRED** |
@@ -34,4 +36,4 @@
 
 ## Верифікація
 
-Поточний повний JVM/Robolectric suite: **705/705 PASS**, 0 failures/errors/skips. `lintDebug`: 0 errors, 65 warnings, 2 hints; signed `assembleRelease` PASS. Новий Character text smoke — один фактичний прогін на Pixel 10; він не підтверджує інші мережеві або візуальні сценарії.
+Поточний повний JVM/Robolectric suite: **711/711 PASS**, 0 failures/errors/skips. `lintDebug`: 0 errors, 65 warnings, 2 hints. Signed `assembleRelease` PASS. `apksigner` підтвердив V2 GriM cert SHA-256 `e6b51b05623d36ea0f26ad578c33cf7b9274b426b33624ce85c52c7cf4314f7b`; `aapt` підтвердив `dev.flak.ai`, `0.9.0-rc.16`, code 42. `adb install -r` поверх RC-15 успішний, Android бачить code 42; при спробі інтерактивного RC-16 smoke Pixel 10 був заблокований біометрією. Попередній Character text smoke — один фактичний RC-15 прогін на Pixel 10; він не підтверджує інші мережеві або візуальні сценарії.

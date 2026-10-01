@@ -507,6 +507,8 @@ constructor(
                 shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO && base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation,
             ) else base) to ctx
         }
+        if (!CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, clarification != null, unresolvedFailedModification))
+            return base to ctx
         fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
         val target = textTarget ?: models.text(scope)?.let { it.provider to it.model } ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
         val state = visual.state(scope.conversation.id)

@@ -1130,7 +1130,7 @@ constructor(
                     .timeout(streamIdleTimeout)
                     .retryWhen { cause, attempt ->
                         // Only when the connection could not be opened and nothing arrived yet.
-                        val retry = cause !is CancellationException && text.isEmpty() && calls.isEmpty() && connectPhase(cause) && attempt < networkRetryDelays.size
+                        val retry = cause is ChatTransportFailure && !cause.requestMayHaveStarted && text.isEmpty() && calls.isEmpty() && connectPhase(cause) && attempt < networkRetryDelays.size
                         if (retry) {
                             val wait = networkRetryDelays[attempt.toInt()]
                             dev.flak.ai.domain.background.JobLog.event("NETWORK_RETRY", jobId, "attempt=${attempt + 1} waitMs=$wait type=${cause.javaClass.simpleName}")
@@ -1146,7 +1146,9 @@ constructor(
                     }
                     .catch { failure ->
                         val n = failure.normalized(activeProvider.name)
-                        val eligible = n.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout, ErrorKind.ServerError, ErrorKind.RateLimited)
+                        val safeTransportFallback = failure is ChatTransportFailure && !failure.requestMayHaveStarted &&
+                            n.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout)
+                        val eligible = safeTransportFallback || n.kind in setOf(ErrorKind.ServerError, ErrorKind.RateLimited)
                         val ref = agent?.fallbackModel.orEmpty().split('|', limit = 2)
                         if (!eligible || fallbackUsed || step != 0 || raw.isNotEmpty() || calls.isNotEmpty() || ref.size != 2) throw failure
                         val nextProvider = dao.provider(ref[0]) ?: throw failure
