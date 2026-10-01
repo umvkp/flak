@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -106,6 +107,12 @@ class NetworkFailureTest {
         assertEquals("DNS resolution failure", view.typeLabel)
         assertTrue("nothing reached the server", TestServer.requests.isEmpty())
 
+        val originalPayload = meta.getJSONObject("imageFailure").getJSONObject("request").getJSONObject("providerPayload")
+        val originalPrompt = originalPayload.getString("prompt")
+        assertEquals("original image generator is frozen", meta.getJSONObject("imageFailure").getString("imageModel"), originalPayload.getString("modelId"))
+        // A later history edit must not make Retry compile a different billable request.
+        runBlocking { dao.history(c.id).single { it.role == "user" }.let { dao.save(it.copy(text = "намалюй собаку")) } }
+
         // Network is back → Retry repeats the same request in the same message.
         TestServer.networkDown = false
         runBlocking { withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id) {}!!.join() } }
@@ -118,8 +125,29 @@ class NetworkFailureTest {
         assertEquals(1, JSONArray(done.images).length())
         assertFalse("old error replaced by the new attempt", JSONObject(done.meta).has("imageFailure"))
         val prompt = JSONObject(TestServer.requests.single { it.path!!.contains("/images") }.body.readUtf8()).getString("prompt")
-        assertTrue("same prompt", prompt.contains("кота на даху"))
+        assertEquals("same exact provider prompt", originalPrompt, prompt)
         assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
+    }
+
+    @Test
+    fun connectionLostAfterImagePostIsNeverRetriedAutomaticallyOrByTheRetryButton() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        engine.networkRetryDelays = listOf(0L, 0L)
+        TestServer.handler = { request ->
+            if (request.path!!.contains("/images")) MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            else TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]")
+        }
+        val chat = Conversation().also { runBlocking { dao.save(it) } }
+
+        val failed = send(chat, provider, model, "намалюй кота на даху", force = true)
+        assertEquals("UNKNOWN", JSONObject(failed.meta).getJSONObject("imageFailure").getString("remoteRequestState"))
+        assertEquals(FailureCategory.RECOVERY_REQUIRED, present(failed).category)
+        assertEquals("Статус фото на сервері невідомий", present(failed).title)
+        assertEquals(JobState.RECOVERY_REQUIRED, runBlocking { jobs.forMessage(failed.id) }?.jobState)
+        assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
+        assertTrue(runBlocking { engine.retryImage(failed.id) }.orEmpty().contains("повтор заблоковано"))
+        assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
     }
 
     /**

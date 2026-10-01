@@ -16,6 +16,7 @@ import dev.flak.ai.domain.android.ActivityBridge
 import dev.flak.ai.domain.background.AppVisibility
 import dev.flak.ai.domain.background.JobLog
 import dev.flak.ai.domain.background.Notifications
+import dev.flak.ai.domain.background.GenerationRuntime
 import javax.inject.Inject
 import dev.flak.ai.ui.shell.FlakApp
 
@@ -23,6 +24,7 @@ import dev.flak.ai.ui.shell.FlakApp
 class MainActivity : ComponentActivity() {
     @Inject lateinit var bridge: ActivityBridge
     @Inject lateinit var visibility: AppVisibility
+    @Inject lateinit var generationRuntime: GenerationRuntime
     @Inject lateinit var session: Session
 
     override fun onDestroy() {
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         visibility.stopped()
+        if (!isChangingConfigurations) generationRuntime.ensureBackgroundService()
         super.onStop()
     }
 

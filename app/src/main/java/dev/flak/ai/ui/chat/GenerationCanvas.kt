@@ -4,12 +4,14 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -17,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.LocalThemeVisualColors
 import kotlin.math.max
 import kotlin.math.min
 
@@ -40,10 +43,6 @@ fun rememberImagePanelSide(available: Dp): Dp {
     return min(min(available.value, 360f), height.value * 0.42f).dp
 }
 
-private val graphite = Color(0xFF0C131C)
-private val blue = Color(0xFF277FE6)
-private val cyan = Color(0xFF73D4FF)
-private val warm = Color(0xFFFFC79D)
 private val panelRadius = 24.dp
 
 /** The chat and image studio share one request-state-driven particle field. */
@@ -51,10 +50,16 @@ private val panelRadius = 24.dp
 fun GenerationCanvas(phase: GenerationPhase, side: Dp, modifier: Modifier = Modifier, settling: Boolean = false) =
     GenerationFlow(phase, modifier.size(side), settling)
 
-/** A quiet blue particle field; phase changes only when the request state changes. */
+/** A quiet, theme-colored particle field; phase changes only with the real request state. */
 @Composable
 fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settling: Boolean = false) {
     val reduced = LocalMotion.current.reduced
+    val scheme = MaterialTheme.colorScheme
+    val visuals = LocalThemeVisualColors.current
+    val background = visuals.generationBackground
+    val accent = visuals.generationAccent
+    val sparkColor = lerp(accent, scheme.onSurface, 0.35f)
+    val centerWarmth = lerp(accent, scheme.tertiary, 0.55f)
     val time = remember { mutableFloatStateOf(0f) }
     val quiet = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(settling, reduced) {
@@ -85,27 +90,27 @@ fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settli
     ) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.linearGradient(listOf(Color(0xFF101B27), graphite), start = Offset(0f, 0f), end = Offset(w, h)))
+        drawRect(Brush.linearGradient(listOf(lerp(background, scheme.surfaceContainerLow, 0.35f), background), start = Offset(0f, 0f), end = Offset(w, h)))
         val t = if (reduced) 0f else time.floatValue
         val center = Offset(w * 0.5f, h * 0.5f)
         if (phase == GenerationPhase.START) {
-            drawCircle(Brush.radialGradient(listOf(cyan.copy(alpha = 0.42f), Color.Transparent), center, w * 0.09f), w * 0.09f, center)
+            drawCircle(Brush.radialGradient(listOf(sparkColor.copy(alpha = 0.42f), Color.Transparent), center, w * 0.09f), w * 0.09f, center)
             repeat(18) { i ->
                 val angle = i * 2.39996f
                 val radius = kotlin.math.sqrt(i / 18f) * w * 0.027f
-                drawCircle(if (i % 5 == 0) Color.White else cyan,
+                drawCircle(if (i % 5 == 0) scheme.onSurface else sparkColor,
                     (0.55f + i % 3 * 0.15f).dp.toPx(),
                     Offset(center.x + kotlin.math.cos(angle) * radius,
                         center.y + kotlin.math.sin(angle) * radius * 0.32f))
             }
         } else if (phase != GenerationPhase.READY) {
-            // The reference builds from one small spark into two crossing, dense blue waves.
+            // The reference builds from one small spark into two crossing, dense waves.
             // This field never pretends to know the subject of the eventual image. The real,
             // decoded result is revealed by Messages.kt only after its bitmap loads.
             val expansion = richness.coerceIn(0f, 1f)
             val width = w * (0.18f + expansion * 0.84f)
             val amplitude = h * (0.025f + expansion * 0.16f) * (1f - quiet.value * 0.45f)
-            drawCircle(Brush.radialGradient(listOf(blue.copy(alpha = 0.11f * expansion), Color.Transparent),
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.11f * expansion), Color.Transparent),
                 center, w * 0.48f), w * 0.48f, center)
             repeat(1152) { i ->
                 val u = ((i * 683 + 37) % 1153) / 1152f
@@ -120,9 +125,9 @@ fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settli
                 val central = (1f - kotlin.math.abs(u - 0.5f) * 2f).coerceIn(0f, 1f)
                 val highlight = kotlin.math.abs(scatter) < 0.11f
                 val color = when {
-                    central > 0.82f && i % 31 == 0 && phase != GenerationPhase.CONNECTING -> warm
-                    highlight || i % 7 == 0 -> cyan
-                    else -> blue
+                    central > 0.82f && i % 31 == 0 && phase != GenerationPhase.CONNECTING -> centerWarmth
+                    highlight || i % 7 == 0 -> sparkColor
+                    else -> accent
                 }
                 val alpha = (0.15f + central * 0.25f + if (highlight) 0.22f else 0f) *
                     (0.48f + expansion * 0.52f)
@@ -132,7 +137,7 @@ fun GenerationFlow(phase: GenerationPhase, modifier: Modifier = Modifier, settli
         }
         val stroke = 1.dp.toPx()
         drawRoundRect(
-            cyan.copy(alpha = 0.12f),
+            accent.copy(alpha = 0.12f),
             topLeft = Offset(stroke / 2f, stroke / 2f),
             size = androidx.compose.ui.geometry.Size(w - stroke, h - stroke),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(panelRadius.toPx()),

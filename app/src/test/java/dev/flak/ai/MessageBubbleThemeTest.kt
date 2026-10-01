@@ -82,4 +82,5 @@ class MessageBubbleThemeTest {
         assertEquals(16.dp, compactRadius)
         assertNotEquals(Color(0xFF080C12), mediaBackground)
     }
+
 }

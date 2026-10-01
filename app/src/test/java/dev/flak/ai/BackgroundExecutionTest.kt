@@ -68,14 +68,24 @@ class BackgroundExecutionTest {
     @Inject lateinit var session: dev.flak.ai.data.Session
     @Inject lateinit var replies: NotificationReplies
 
-    @Test fun foregroundServiceOnlyOwnsRequestsOutsideTheirVisibleOrigin() {
+    @Test fun foregroundServiceRunsOnlyWhileTheAppIsBackgrounded() {
         val first = dev.flak.ai.domain.background.RunningJob("one", "chat-a", GenerationJob.KIND_CHAT, "p", "m")
         val second = dev.flak.ai.domain.background.RunningJob("two", "chat-b", GenerationJob.KIND_IMAGE, "p", "m")
         assertFalse(dev.flak.ai.domain.background.shouldRunForegroundService(emptyList(), false, null))
         assertFalse(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first), true, "chat-a"))
-        assertTrue(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first), true, "chat-b"))
+        assertFalse(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first), true, "chat-b"))
         assertTrue(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first), false, "chat-a"))
-        assertTrue(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first, second), true, "chat-a"))
+        assertFalse(dev.flak.ai.domain.background.shouldRunForegroundService(listOf(first, second), true, "chat-a"))
+    }
+
+    @Test fun aVisibleRequestStartsItsServiceWhenTheActivityGoesToBackground() {
+        visibility.started()
+        runtime.begin(RunningJob("background-transition", "chat-a", GenerationJob.KIND_IMAGE, "OpenRouter", "image-model"))
+        assertNull("visible app has no progress notification service", shadowOf(app).nextStartedService)
+        visibility.stopped()
+        runtime.ensureBackgroundService()
+        assertEquals(GenerationService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
+        runtime.end("background-transition")
     }
 
     private val app get() = ApplicationProvider.getApplicationContext<HiltTestApplication>()
@@ -94,6 +104,7 @@ class BackgroundExecutionTest {
         app.getSystemService(NotificationManager::class.java).cancelAll()
         TestServer.reset()
         JobLog.events.clear()
+        while (shadowOf(app).nextStartedService != null) { /* discard prior test's pending starts */ }
         engine.networkRetryDelays = emptyList()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         TestServer.handler = { r ->
@@ -157,8 +168,8 @@ class BackgroundExecutionTest {
         assertEquals("OpenRouter", job.provider)
         assertEquals("openai/gpt-image-2.5-flare", job.model)
         assertEquals("", job.remoteJobId)
-        // Normal generation has no system progress notification or foreground service.
-        assertNull(shadowOf(app).nextStartedService)
+        // This test starts with no visible Activity, so the OS-required background service is requested.
+        assertEquals(GenerationService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
         assertTrue(manager().allNotifications.none { it.channelId == Notifications.TASKS })
         val trail = JobLog.events.map { it.substringBefore(' ') }
         assertEquals(listOf("JOB_CREATED", "JOB_STARTED", "PROVIDER_REQUEST_STARTED", "JOB_COMPLETED"), trail.filter { it in setOf("JOB_CREATED", "JOB_STARTED", "PROVIDER_REQUEST_STARTED", "JOB_COMPLETED") })
@@ -330,6 +341,8 @@ class BackgroundExecutionTest {
     fun generationNeverPublishesProgressButStopStillCancels() {
         imageDelaySeconds = 30
         val c = chat()
+        visibility.started()
+        visibility.showingChat(c.id)
         val job = generate(c, "намалюй кота")
         runBlocking { withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(20) } }
         assertNull("ordinary generation does not start a foreground service", shadowOf(app).nextStartedService)
@@ -467,27 +480,21 @@ class BackgroundExecutionTest {
         val image = runBlocking { dao.message(stuck.id)!! }
         assertEquals("no loader after recovery", "Failed", image.status)
         val failure = NormalizedError.from(JSONObject(image.meta).getJSONObject("imageFailure"))!!
-        assertEquals("Генерацію перервано", FailurePresenter.present(failure, FailureOperation.IMAGE).title)
+        assertEquals("Статус фото на сервері невідомий", FailurePresenter.present(failure, FailureOperation.IMAGE).title)
         val chatMessage = runBlocking { dao.message(text.id)!! }
         assertEquals("Failed", chatMessage.status)
         assertEquals("partial text is kept", "Частина відповіді", chatMessage.text)
-        assertEquals("INTERRUPTED", runBlocking { jobs.job("dead-image")!! }.state)
+        assertEquals("RECOVERY_REQUIRED", runBlocking { jobs.job("dead-image")!! }.state)
         assertEquals("INTERRUPTED", runBlocking { jobs.job("dead-chat")!! }.state)
         assertTrue("nothing is re-sent automatically", TestServer.requests.isEmpty())
         assertEquals(2, JobLog.events.count { it.startsWith("JOB_RECOVERED") })
         assertTrue(results().isEmpty())
 
-        // The user retries the interrupted image: same message, distinct provider job, attempt 2.
-        runBlocking { withTimeout(20_000) { engine.retryImageAsync(stuck.id, c.id) {}!!.join() } }
-        val done = runBlocking { dao.message(stuck.id)!! }
-        assertEquals(1, JSONArray(done.images).length())
-        val job = runBlocking { jobs.forMessage(stuck.id)!! }
-        assertNotEquals("a retry keeps the first terminal attempt intact", "dead-image", job.id)
-        assertEquals("INTERRUPTED", runBlocking { jobs.job("dead-image")!! }.state)
-        assertEquals("COMPLETED", job.state)
-        assertEquals(2, job.attempt)
-        assertEquals("dead-image", job.retryOfJobId)
-        assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
+        // A synchronous request might have reached the provider before process death. Retry is
+        // blocked until the user starts a distinct request knowingly; no hidden duplicate POST.
+        val warning = runBlocking { engine.retryImage(stuck.id) }
+        assertTrue(warning.orEmpty().contains("повтор заблоковано"))
+        assertEquals(0, TestServer.requests.count { it.path!!.contains("/images") })
     }
 
     @Test
@@ -529,7 +536,7 @@ class BackgroundExecutionTest {
         assertTrue(JSONObject(recovered.meta).has("imageFailure"))
         assertFalse(JSONObject(recovered.meta).has("error"))
         assertEquals(JobState.INTERRUPTED.name, jobs.job("dead-parent")!!.state)
-        assertEquals(JobState.INTERRUPTED.name, jobs.job("dead-child")!!.state)
+        assertEquals(JobState.RECOVERY_REQUIRED.name, jobs.job("dead-child")!!.state)
     }
 
     @Test

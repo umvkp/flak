@@ -48,7 +48,9 @@ suspend fun generateAdapted(
     trace: ImageTrace? = null,
     autonomousPhoto: Boolean = false,
 ): AdaptedResult {
-    val first = PromptAdapter.adapt(prompt, mode, signals, lock)
+    val frozenPrompt = trace?.replayPayload?.optString("prompt")?.takeIf { it.isNotBlank() }
+    val first = if (frozenPrompt != null) Adaptation(prompt, frozenPrompt, mode, listOf("exact request replay"))
+        else PromptAdapter.adapt(prompt, mode, signals, lock)
     if (!ephemeral) ImageDebug.log(first, references.size)
     trace?.let {
         it.adaptationMode = mode.name

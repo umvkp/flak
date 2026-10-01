@@ -206,6 +206,7 @@ constructor(
      * route): nothing was sent, so repeating cannot duplicate a generation or a charge.
      */
     var networkRetryDelays: List<Long> = listOf(2_000L, 5_000L)
+        set(value) { field = value; visual.networkRetryDelays = value }
 
     /** Bound every context stage; tests may shorten it to exercise stalled preparation. */
     var contextPreparationTimeoutMs: Long = 45_000
@@ -248,8 +249,14 @@ constructor(
         for (job in unfinished) {
             if (job.created >= bootTime || job.id in runtime.running.value) continue
             val stopRequested = job.state == JobState.CANCEL_REQUESTED.name
-            val err = NormalizedError(if (stopRequested) ErrorKind.Cancelled else ErrorKind.Interrupted,
-                if (stopRequested) ErrorKind.Cancelled.title else ErrorKind.Interrupted.title, job.provider)
+            val remoteUnknown = !stopRequested && job.kind == GenerationJob.KIND_IMAGE &&
+                job.state in setOf(JobState.SENDING.name, JobState.RUNNING.name, JobState.GENERATING.name)
+            val recoveredKind = when {
+                stopRequested -> ErrorKind.Cancelled
+                remoteUnknown -> ErrorKind.RecoveryRequired
+                else -> ErrorKind.Interrupted
+            }
+            val err = NormalizedError(recoveredKind, recoveredKind.title, job.provider)
             val message = job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it) }
             // A CHAT parent and its IMAGE child share one assistant card. The child owns that
             // card's image failure; the parent must not overwrite it with a generic text error.
@@ -260,14 +267,19 @@ constructor(
                     val route = meta.optJSONObject("route")
                     val intent = route?.optString("intent")?.ifBlank { null } ?: if (job.characterId.isNotBlank()) "CHARACTER_PHOTO" else "GENERATE_IMAGE"
                     val routed = route?.let { dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.of(intent), 1.0, "recovered", it.optInt("count", 1), it.optString("style").ifBlank { null }, it.optBoolean("selfContained")) }
-                    meta.put("imageFailure", failureJson(err, intent, job.requestMessageId, job.arguments, routed))
+                    meta.put("imageFailure", failureJson(err, intent, job.requestMessageId, job.arguments, routed)
+                        .put("remoteRequestState", if (remoteUnknown) "UNKNOWN" else "NOT_SENT"))
                     dao.save(message.copy(status = if (stopRequested) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
                 } else {
                     meta.put("error", err.toJson())
                     dao.save(message.copy(status = if (stopRequested) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
                 }
             }
-            val terminal = if (stopRequested) JobState.CANCELLED else JobState.INTERRUPTED
+            val terminal = when {
+                stopRequested -> JobState.CANCELLED
+                remoteUnknown -> JobState.RECOVERY_REQUIRED
+                else -> JobState.INTERRUPTED
+            }
             jobDao.save(job.copy(state = terminal.name, status = if (stopRequested) "" else "Перервано", error = err.toJson().toString(), updated = System.currentTimeMillis()))
             dev.flak.ai.domain.background.JobLog.event("JOB_RECOVERED", job.id, "was=${job.state} -> ${terminal.name} remoteJobId=${job.remoteJobId.ifBlank { "none" }} resent=false")
         }
@@ -298,8 +310,15 @@ constructor(
                     "phase=${phase.name} startedAt=$startedAt$elapsed")
                 previous = phase to startedAt
                 try {
-                    track(jobId) { it.copy(status = phase.label) }
-                    if (parentId.isNotBlank()) track(parentId) { it.copy(status = phase.label) }
+                    val state = when (phase) {
+                        ImageExecutionStage.REQUEST, ImageExecutionStage.SENDING, ImageExecutionStage.UPLOAD -> JobState.SENDING
+                        ImageExecutionStage.WAITING_NETWORK -> JobState.WAITING_NETWORK
+                        ImageExecutionStage.PROVIDER_WAIT, ImageExecutionStage.RESPONSE,
+                        ImageExecutionStage.DOWNLOAD, ImageExecutionStage.FINALIZING -> JobState.RUNNING
+                        else -> null
+                    }
+                    track(jobId) { it.copy(state = state?.name ?: it.state, status = phase.label) }
+                    if (parentId.isNotBlank()) track(parentId) { it.copy(state = state?.name ?: it.state, status = phase.label) }
                     dao.message(messageId)?.takeIf { it.status in setOf(GenerationState.Connecting.name, GenerationState.ToolCall.name) }?.let { message ->
                         val meta = JSONObject(message.meta.ifBlank { "{}" })
                         if (meta.optString("mode") == "image") dao.save(message.copy(
@@ -339,7 +358,12 @@ constructor(
         val failure = meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure")
         val evidence = meta.optJSONObject("visual")
         val trace = failure?.optJSONObject("trace") ?: evidence?.optJSONObject("trace")
-        val terminal = if (failure == null) JobState.COMPLETED else JobState.FAILED
+        val terminal = when {
+            failure == null -> JobState.COMPLETED
+            failure.optString("remoteRequestState") in setOf("UNKNOWN", "COMPLETED") &&
+            failure.optString("kind") in setOf(ErrorKind.NetworkError.name, ErrorKind.Timeout.name, ErrorKind.Interrupted.name, ErrorKind.RecoveryRequired.name) -> JobState.RECOVERY_REQUIRED
+            else -> JobState.FAILED
+        }
         val lineage = trace?.let {
             JSONObject().put("referentResolutionSource", it.optString("referentResolutionSource"))
                 .put("primaryReferenceId", it.optString("primaryReferenceId"))
@@ -400,7 +424,7 @@ constructor(
     private suspend fun executeToolImage(call: ToolCall, scopeNow: ConversationScope, user: Message?,
         answerId: String, parentId: String, textTarget: Pair<ProviderEntity, ModelEntity>,
         imageRoute: ModelResolver.ImageResolution, onChild: (GenerationJob) -> Unit,
-        onWait: suspend (Long?) -> Unit, userAction: Boolean = false): dev.flak.ai.domain.visual.VisualOutcome {
+        userAction: Boolean = false): dev.flak.ai.domain.visual.VisualOutcome {
         val args = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrElse { throw IllegalArgumentException("Tool arguments are not valid JSON") }
         val request = user?.text.orEmpty()
         val route = if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL)
@@ -420,16 +444,10 @@ constructor(
         onChild(child)
         dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", child.id,
             "image tool provider=${child.provider} model=${child.model}")
-        val outcome = withNetworkRetry(child.id, { wait ->
-            track(child.id) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name,
-                status = wait?.let(::waitingText) ?: "Генерую зображення…") }
-            track(parentId) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name,
-                status = wait?.let(::waitingText) ?: "Генерую зображення…") }
-            onWait(wait)
-        }) { withImageStages(child.id, answerId, parentId) { onStage ->
+        val outcome = withImageStages(child.id, answerId, parentId) { onStage ->
             visual.execute(scopeNow, route, user, answerId, textTarget, toolArgs = args, userAction = userAction,
                 imageRoute = imageRoute, onStage = onStage)
-        } }
+        }
         if (outcome.images.isEmpty()) throw dev.flak.ai.domain.visual.ImageEmptyResult(
             runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrDefault("").ifBlank { "Провайдер не повернув зображення" })
         return outcome
@@ -440,20 +458,15 @@ constructor(
 
     private suspend fun executeDirectImage(jobId: String, scopeNow: ConversationScope,
         route: dev.flak.ai.domain.visual.RoutedIntent, user: Message?, answerId: String,
-        textTarget: Pair<ProviderEntity, ModelEntity>, imageRoute: ModelResolver.ImageResolution,
-        onWait: suspend (Long?) -> Unit): DirectImageExecution {
+        textTarget: Pair<ProviderEntity, ModelEntity>, imageRoute: ModelResolver.ImageResolution): DirectImageExecution {
         val target = imageRoute.target?.takeIf { imageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
         dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", jobId,
             "image provider=${target?.provider?.name.orEmpty()} model=${target?.model?.id.orEmpty()}")
         return try {
-            val outcome = withNetworkRetry(jobId, { wait ->
-                track(jobId) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name,
-                    status = wait?.let(::waitingText) ?: "Генерую зображення…") }
-                onWait(wait)
-            }) { withImageStages(jobId, answerId) { onStage ->
+            val outcome = withImageStages(jobId, answerId) { onStage ->
                 visual.execute(scopeNow, route, user, answerId, textTarget,
                     userAction = !route.acceptPendingProposal, imageRoute = imageRoute, onStage = onStage)
-            } }
+            }
             if (outcome.images.isEmpty()) DirectImageExecution(outcome,
                 failureJson(NormalizedError(ErrorKind.EmptyResponse,
                     runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrDefault("").ifBlank { "Зображення не створено" }),
@@ -540,6 +553,8 @@ constructor(
             when {
                 cancelled || message?.status == GenerationState.Cancelled.name -> JobState.CANCELLED
                 error != null -> JobState.FAILED
+                imageFailure?.optString("remoteRequestState") in setOf("UNKNOWN", "COMPLETED") &&
+                    imageFailure?.optString("kind") in setOf(ErrorKind.NetworkError.name, ErrorKind.Timeout.name, ErrorKind.Interrupted.name, ErrorKind.RecoveryRequired.name) -> JobState.RECOVERY_REQUIRED
                 imageFailure != null -> JobState.FAILED
                 message?.status != GenerationState.Completed.name -> JobState.FAILED
                 else -> JobState.COMPLETED
@@ -599,25 +614,6 @@ constructor(
             t = t.cause
         }
         return false
-    }
-
-    /** Runs [block], repeating it after a pause when the connection could not be opened at all. */
-    private suspend fun <T> withNetworkRetry(jobId: String, onWait: suspend (Long?) -> Unit, block: suspend () -> T): T {
-        var attempt = 0
-        while (true) {
-            try {
-                return block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (!connectPhase(e) || attempt >= networkRetryDelays.size) throw e
-                val wait = networkRetryDelays[attempt++]
-                dev.flak.ai.domain.background.JobLog.event("NETWORK_RETRY", jobId, "attempt=$attempt waitMs=$wait type=${e.javaClass.simpleName}")
-                onWait(wait)
-                delay(wait)
-                onWait(null)
-            }
-        }
     }
 
     private fun waitingText(wait: Long) = "Немає з’єднання · повтор через ${(wait + 999) / 1000} с"
@@ -709,6 +705,9 @@ constructor(
         // Retry keeps the original provider/model even if the user switched the picker meanwhile.
         // A missing original model is an explicit error, never a silent reroute to the new model.
         val previous = jobDao.forMessage(messageId)
+        if (previous?.jobState == JobState.RECOVERY_REQUIRED ||
+            failure.optString("remoteRequestState") in setOf("UNKNOWN", "COMPLETED"))
+            return "Попередній запит міг бути прийнятий генератором. Повтор може створити друге фото й списання; автоматичний повтор заблоковано."
         val failedModel = failure.optString("imageModel")
         val failedProviderId = failure.optString("imageProviderId").ifBlank {
             previous?.takeIf { it.kind == GenerationJob.KIND_IMAGE && it.model == failedModel }?.providerId.orEmpty()
@@ -742,15 +741,16 @@ constructor(
             dao.save(message.copy(status = GenerationState.ToolCall.name, meta = meta.toString(), diagnostics = ""))
             val text = models.text(scope)?.let { it.provider to it.model }
             dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", job.id, "image provider=${job.provider} model=${job.model}")
-            val outcome =
-                withNetworkRetry(job.id, { wait ->
-                    track(job.id) { it.copy(state = if (wait != null) JobState.WAITING_NETWORK.name else JobState.GENERATING.name, status = wait?.let(::waitingText) ?: "Генерую зображення…") }
-                    dao.message(messageId)?.let { dao.save(it.copy(diagnostics = wait?.let(::waitingText).orEmpty())) }
-                }) { withImageStages(job.id, messageId) { onStage ->
+            // Freeze the wire payload only when the previous request definitely never sent
+            // headers. A provider rejection (for example an unsupported resolution) needs the
+            // existing parameter correction path on explicit Retry.
+            val replayRequest = failure.optJSONObject("request")?.let { JSONObject(it.toString()) }
+            if (failure.optString("remoteRequestState") != "NOT_SENT") replayRequest?.remove("providerPayload")
+            val outcome = withImageStages(job.id, messageId) { onStage ->
                     visual.execute(scope, routed, user, messageId, text, toolArgs = args, userAction = true,
-                        replay = failure.optJSONObject("request"), retryOf = failure.optString("imageRequestId").ifBlank { messageId },
+                        replay = replayRequest, retryOf = failure.optString("imageRequestId").ifBlank { messageId },
                         imageRoute = imageRoute, onStage = onStage)
-                } }
+                }
             if (outcome.images.isEmpty()) {
                 val reason = runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrNull()?.ifBlank { null } ?: "Зображення не створено"
                 val err = NormalizedError(ErrorKind.ProviderError, reason, raw = outcome.modelResult)
@@ -817,7 +817,11 @@ constructor(
      * its debug diagnostics.
      */
     private suspend fun imageFailureJson(e: Throwable, scope: ConversationScope, intent: String, userMessageId: String?, arguments: String, routed: dev.flak.ai.domain.visual.RoutedIntent?): JSONObject {
-        val err = imageError(e, scope)
+        val cause = imageError(e, scope)
+        val delivery = (e as? dev.flak.ai.domain.visual.ImageRequestFailed)?.trace?.remoteRequestState
+        val err = if (delivery in setOf("UNKNOWN", "COMPLETED") && cause.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout))
+            cause.copy(kind = ErrorKind.RecoveryRequired, message = ErrorKind.RecoveryRequired.title)
+        else cause
         return failureJson(err, intent, userMessageId, arguments, routed).apply {
             FailurePresenter.imageKind(err)?.let { put("imageKind", it.name) }
             // A compatible image model to offer as one explicit tap on the card (never used silently).
@@ -827,6 +831,8 @@ constructor(
             (e as? dev.flak.ai.domain.visual.ImageRequestFailed)?.trace?.let { t ->
                 if (FailurePresenter.isContentBlock(err)) t.policyErrorSource = FailurePresenter.attribution(err).let { a -> listOfNotNull(a.gateway, a.provider).joinToString(" → ") }
                 put("imageRequestId", t.requestId)
+                put("remoteRequestState", t.remoteRequestState)
+                put("transportFailure", t.transportFailure)
                 put("adaptationTried", t.providerAttempts > 1)
                 put("providerAttempts", t.providerAttempts)
                 put("adaptationMode", t.adaptationMode)
@@ -849,7 +855,7 @@ constructor(
      * repeat a refused (content policy) or impossible (reference / parameter) request.
      */
     private fun imageTerminal(err: NormalizedError): Boolean =
-        err.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout, ErrorKind.ReferenceTransportFailed, ErrorKind.ReferenceUnsupported, ErrorKind.ReferentNotFound, ErrorKind.AmbiguousReferent) ||
+        err.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout, ErrorKind.RecoveryRequired, ErrorKind.ReferenceTransportFailed, ErrorKind.ReferenceUnsupported, ErrorKind.ReferentNotFound, ErrorKind.AmbiguousReferent) ||
             FailurePresenter.imageKind(err) != null && FailurePresenter.imageKind(err) != ImageFailureKind.PROVIDER_REJECTED
 
     private fun failureJson(err: NormalizedError, intent: String, userMessageId: String?, arguments: String, routed: dev.flak.ai.domain.visual.RoutedIntent?): JSONObject =
@@ -1024,10 +1030,7 @@ constructor(
                 dao.save(answer.copy(meta = meta.toString()))
                 track(jobId) { it.copy(kind = GenerationJob.KIND_IMAGE, state = JobState.GENERATING.name, status = "Генерую зображення…", providerId = imageTarget?.provider?.id ?: it.providerId, provider = imageTarget?.provider?.name ?: it.provider, model = imageTarget?.model?.id ?: it.model) }
                 val direct = try {
-                    executeDirectImage(jobId, scopeNow, routed, lastUser, answer.id, provider to model, turnImageRoute) { wait ->
-                        answer = answer.copy(diagnostics = wait?.let(::waitingText).orEmpty())
-                        dao.save(answer.copy(meta = meta.toString()))
-                    }
+                    executeDirectImage(jobId, scopeNow, routed, lastUser, answer.id, provider to model, turnImageRoute)
                 } catch (e: CancellationException) {
                     meta.put("imageFailure", failureJson(NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title), routed.intent.name, lastUser?.id, "", routed))
                     throw e
@@ -1301,10 +1304,8 @@ constructor(
                                 track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую зображення…") }
                                 // A text-model tool call owns an explicit image child execution.
                                 val outcome = executeToolImage(call, scopeNow, lastUser, answer.id, jobId,
-                                    activeProvider to activeModel, turnImageRoute, { imageChild = it }, { wait ->
-                                    answer = answer.copy(diagnostics = wait?.let(::waitingText).orEmpty())
-                                    dao.save(answer)
-                                }, userAction = routed?.intent?.isImage == true)
+                                    activeProvider to activeModel, turnImageRoute, { imageChild = it },
+                                    userAction = routed?.intent?.isImage == true)
                                 if (outcome.images.isNotEmpty()) {
                                     answer = answer.copy(images = JSONArray(answer.images).apply { outcome.images.forEach { put(it) } }.toString())
                                     meta.put("visual", outcome.inspector)

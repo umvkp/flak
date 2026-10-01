@@ -74,6 +74,8 @@ class AppUiTest {
         engine.networkRetryDelays = emptyList()
         noticeScope.launch { notices.events.collect { posted += it.text + " | " + it.details.take(300) } }
         runBlocking {
+            session.awaitRestored()
+            session.open(null)
             listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft").forEach { prefs.set(it, "") }
             // Preferences survive Robolectric Activity scenarios within this class. A module
             // gate test must not disable media for the next, unrelated UI test.

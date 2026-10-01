@@ -1,21 +1,34 @@
 package dev.flak.ai.domain
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.*
 import dev.flak.ai.network.PageReader
 import dev.flak.ai.network.ImageInput
 import dev.flak.ai.network.awaitResponse
 import dev.flak.ai.domain.visual.ImageExecutionStage
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -314,6 +327,7 @@ private fun hasRasterImageHeader(file: File): Boolean {
 class ImageService
 @Inject
 constructor(
+    @ApplicationContext private val context: Context,
     private val dao: LumaDao,
     private val models: ModelRepository,
     private val modelResolver: dev.flak.ai.domain.context.ModelResolver,
@@ -321,6 +335,90 @@ constructor(
     private val media: MediaStore,
     private val preferences: Preferences,
 ) {
+    /** Set by the owning engine; tests can shorten or disable the same bounded policy. */
+    @Volatile var networkRetryDelays: List<Long> = listOf(2_000L, 5_000L)
+
+    private fun transportFailure(e: IOException): String {
+        val connected = runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            cm?.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrNull()
+        return when {
+            connected == false -> "NO_NETWORK"
+            e is UnknownHostException -> "DNS_RESOLUTION_FAILED"
+            e is SocketTimeoutException && e.message.orEmpty().contains("connect", true) -> "CONNECT_TIMEOUT"
+            e is SocketTimeoutException -> "READ_TIMEOUT"
+            e.message.orEmpty().contains("reset", true) -> "CONNECTION_RESET"
+            e is ConnectException -> "CONNECT_FAILED"
+            else -> "NETWORK_IO_FAILED"
+        }
+    }
+
+    private suspend fun awaitReconnect(waitMs: Long) {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        if (cm == null) { delay(waitMs); return }
+        val connected = runCatching { cm.getNetworkCapabilities(cm.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }.getOrDefault(false)
+        if (connected) { delay(waitMs); return }
+        // React to a real network restoration; the timeout remains bounded and cancellable.
+        // A restored network is only a signal to try the still-unsent request, not proof that the
+        // provider is reachable. An unavailable callback falls back to the same bounded wait.
+        withTimeoutOrNull(waitMs.coerceAtLeast(1L)) {
+            callbackFlow {
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) { trySend(Unit) }
+                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                        if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) trySend(Unit)
+                    }
+                }
+                try { cm.registerDefaultNetworkCallback(callback) }
+                catch (_: Exception) { trySend(Unit) }
+                awaitClose { runCatching { cm.unregisterNetworkCallback(callback) } }
+            }.first()
+        }
+    }
+
+    /** Reuses the identical request. Only a failure before HTTP headers start is safe to resend. */
+    private suspend fun sendImageRequest(provider: ProviderEntity, request: dev.flak.ai.network.ImageRequest,
+        trace: dev.flak.ai.domain.visual.ImageTrace?, maySend: java.util.concurrent.atomic.AtomicBoolean): dev.flak.ai.network.ImageResult {
+        var retry = 0
+        while (true) {
+            maySend.set(request.model.api == dev.flak.ai.domain.ModelApi.CHAT)
+            trace?.remoteRequestState = if (maySend.get()) "UNKNOWN" else "NOT_SENT"
+            try {
+                return client.generateImages(provider, request).also { trace?.remoteRequestState = "COMPLETED" }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (rejected: ApiFailure) {
+                trace?.remoteRequestState = "PROVIDER_RESPONSE"
+                dev.flak.ai.domain.background.JobLog.event(
+                    if ((rejected.status ?: 0) in 400..499) "PROVIDER_REJECTION" else "PROVIDER_HTTP_ERROR",
+                    trace?.requestId.orEmpty(), "status=${rejected.status ?: 0}")
+                throw rejected
+            } catch (failure: IOException) {
+                val reason = transportFailure(failure)
+                trace?.transportFailure = reason
+                trace?.remoteRequestState = if (maySend.get()) "UNKNOWN" else "NOT_SENT"
+                dev.flak.ai.domain.background.JobLog.event(reason, trace?.requestId.orEmpty(),
+                    "delivery=${if (maySend.get()) "UNKNOWN" else "NOT_SENT"} attempt=${retry + 1}")
+                if (maySend.get() || retry >= networkRetryDelays.size) throw failure
+                val waitMs = networkRetryDelays[retry++].coerceIn(0L, 20_000L)
+                dev.flak.ai.domain.background.JobLog.event("NETWORK_RETRY", trace?.requestId.orEmpty(),
+                    "attempt=$retry waitMs=$waitMs type=${failure.javaClass.simpleName} delivery=NOT_SENT")
+                trace?.stage(ImageExecutionStage.WAITING_NETWORK)
+                // Observe the current Android network before resending. A DNS resolver may fail
+                // despite an active network, so connectivity alone never proves provider health.
+                val cm = context.getSystemService(ConnectivityManager::class.java)
+                val available = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }.getOrNull()
+                dev.flak.ai.domain.background.JobLog.event("IMAGE_NETWORK_WAIT", trace?.requestId.orEmpty(),
+                    "connected=${available ?: "unknown"} waitMs=$waitMs")
+                awaitReconnect(waitMs)
+                trace?.stage(ImageExecutionStage.REQUEST)
+            }
+        }
+    }
+
     suspend fun generate(
         prompt: String,
         references: List<String>,
@@ -342,14 +440,21 @@ constructor(
         // target. A disabled module cannot be bypassed by a model or by changing providers.
         if (!MediaModule.PHOTO.enabled(preferences.values.first())) throw MediaModuleDisabled(MediaModule.PHOTO)
         val (provider, model) = target ?: modelResolver.requireImage(null, edit = references.isNotEmpty()).let { it.provider to it.model }
+        val frozen = trace?.replayPayload
+        if (frozen != null && (frozen.optString("providerId") != provider.id || frozen.optString("modelId") != model.id))
+            throw IllegalArgumentException("Збережений генератор цього запиту відрізняється від поточного маршруту")
+        val refsToSend = frozen?.optJSONArray("references")?.let { list -> List(list.length()) { list.getString(it) } } ?: references
+        val labelsToSend = frozen?.optJSONArray("referenceLabels")?.let { list -> List(list.length()) { list.getString(it) } } ?: referenceLabels
+        val rawToSend = frozen?.optString("raw") ?: raw
         val info = models.info(model)
         val compiledPromptLength = prompt.length
         trace?.let {
             it.promptLimit = dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: 0
             it.compiledPromptLength = compiledPromptLength
         }
-        val identityReferenceAvailable = referenceLabels.any { it.startsWith("IDENTITY_") }
-        var outgoingPrompt = dev.flak.ai.domain.visual.ImagePromptBudget.prepare(prompt, info, identityReferenceAvailable = identityReferenceAvailable)
+        val identityReferenceAvailable = labelsToSend.any { it.startsWith("IDENTITY_") }
+        var outgoingPrompt = frozen?.optString("prompt")?.takeIf { it.isNotBlank() }
+            ?: dev.flak.ai.domain.visual.ImagePromptBudget.prepare(prompt, info, identityReferenceAvailable = identityReferenceAvailable)
         trace?.let {
             it.finalPrompt = outgoingPrompt
             it.promptLimit = dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: 0
@@ -360,48 +465,55 @@ constructor(
             it.promptSectionsRetained = after
             it.promptSectionsDropped = before.filterNot { section -> section in after }
         }
-        dev.flak.ai.domain.visual.ImageDebug.line("PROMPT BUDGET", "provider=${provider.name} model=${model.id} limit=${dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: "unknown"} before=$compiledPromptLength after=${outgoingPrompt.length} references=${references.size}")
-        val normalized =
-            if (lenient) dev.flak.ai.domain.visual.ImageParams.normalize(info, typed)
+        dev.flak.ai.domain.visual.ImageDebug.line("PROMPT BUDGET", "provider=${provider.name} model=${model.id} limit=${dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: "unknown"} before=$compiledPromptLength after=${outgoingPrompt.length} references=${refsToSend.size}")
+        val normalized = if (frozen != null) null else if (lenient) dev.flak.ai.domain.visual.ImageParams.normalize(info, typed)
             else dev.flak.ai.domain.visual.ImageParams.normalize(info, JSONObject(), typed)
-        val params = normalized.sent
+        val params = frozen?.optJSONObject("parameters")?.let { JSONObject(it.toString()) } ?: normalized!!.sent
         trace?.let {
             it.provider = provider.name
             it.providerId = provider.id
             it.model = model.id
-            it.parameters = JSONObject(params.toString()).apply { runCatching { mergeParameters(this, raw) } }
-            it.droppedParameters = normalized.dropped
-            it.transport = client.transport(provider, info, references.size)
+            it.parameters = JSONObject(params.toString()).apply { runCatching { mergeParameters(this, rawToSend) } }
+            it.droppedParameters = normalized?.dropped ?: JSONObject()
+            it.transport = client.transport(provider, info, refsToSend.size)
+            it.referenceLabels = labelsToSend
+            it.snapshot = (it.snapshot ?: JSONObject()).put("providerPayload", JSONObject()
+                .put("providerId", provider.id).put("modelId", model.id)
+                .put("prompt", outgoingPrompt).put("references", JSONArray(refsToSend))
+                .put("referenceLabels", JSONArray(labelsToSend)).put("parameters", JSONObject(params.toString()))
+                .put("raw", rawToSend))
         }
-        if (!ephemeral && normalized.dropped.length() > 0) dev.flak.ai.domain.visual.ImageDebug.line("PARAMETERS OMITTED", normalized.dropped.toString())
+        if (!ephemeral && normalized != null && normalized.dropped.length() > 0) dev.flak.ai.domain.visual.ImageDebug.line("PARAMETERS OMITTED", normalized.dropped.toString())
         val started = System.currentTimeMillis()
         // Each reference is read and encoded once (cached per file version), all of them in parallel.
-        if (references.isNotEmpty()) trace?.stage(ImageExecutionStage.REFERENCES)
-        val encoded = withContext(Dispatchers.IO) { references.mapIndexed { index, value -> async {
+        if (refsToSend.isNotEmpty()) trace?.stage(ImageExecutionStage.REFERENCES)
+        val encoded = withContext(Dispatchers.IO) { refsToSend.mapIndexed { index, value -> async {
             try { dev.flak.ai.network.encodeAttachment(value) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Throwable) { throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Не вдалося підготувати референс ${referenceLabels.getOrNull(index) ?: index + 1}: ${e.message ?: e.javaClass.simpleName}") }
+            catch (e: Throwable) { throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Не вдалося підготувати референс ${labelsToSend.getOrNull(index) ?: index + 1}: ${e.message ?: e.javaClass.simpleName}") }
         } }.awaitAll() }
-        if (encoded.size != references.size || encoded.any { !it.startsWith("data:") && !it.startsWith("https://") })
+        if (encoded.size != refsToSend.size || encoded.any { !it.startsWith("data:") && !it.startsWith("https://") })
             throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Потрібні референси не були матеріалізовані для провайдера")
         trace?.let { it.materializedReferenceCount = encoded.size; it.sentReferenceCount = encoded.size }
         val sentAt = System.currentTimeMillis()
         trace?.let { it.prepMs = sentAt - it.started; it.referenceEncodeMs = sentAt - started }
         trace?.stage(ImageExecutionStage.REQUEST)
-        val networkStage: ((String, Long) -> Unit)? = trace?.let { t -> { stage, ms ->
+        val maySend = java.util.concurrent.atomic.AtomicBoolean(info.api == dev.flak.ai.domain.ModelApi.CHAT)
+        val networkStage: (String, Long) -> Unit = { stage, ms ->
             when (stage) {
-                "requestBodyStart" -> if (references.isNotEmpty()) t.stage(ImageExecutionStage.UPLOAD)
-                "requestUploadMs" -> t.requestUploadMs = ms
-                "providerWaitStart" -> t.stage(ImageExecutionStage.PROVIDER_WAIT)
-                "waitForHeadersMs" -> t.waitForHeadersMs = ms
-                "responseStart" -> t.stage(ImageExecutionStage.RESPONSE)
-                "responseBodyMs" -> t.responseBodyMs = ms
+                "requestHeadersStart" -> { maySend.set(true); trace?.remoteRequestState = "UNKNOWN"; trace?.stage(ImageExecutionStage.SENDING) }
+                "requestBodyStart" -> if (refsToSend.isNotEmpty()) trace?.stage(ImageExecutionStage.UPLOAD)
+                "requestUploadMs" -> trace?.requestUploadMs = ms
+                "providerWaitStart" -> trace?.stage(ImageExecutionStage.PROVIDER_WAIT)
+                "waitForHeadersMs" -> trace?.waitForHeadersMs = ms
+                "responseStart" -> trace?.stage(ImageExecutionStage.RESPONSE)
+                "responseBodyMs" -> trace?.responseBodyMs = ms
             }
-        } }
+        }
         val result =
             try {
                 try {
-                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, outgoingPrompt, encoded, params, raw, networkStage))
+                    sendImageRequest(provider, dev.flak.ai.network.ImageRequest(info, outgoingPrompt, encoded, params, rawToSend, networkStage), trace, maySend)
                 } catch (failure: dev.flak.ai.domain.ApiFailure) {
                     val reason = providerMessage(failure.raw).ifBlank { failure.raw }
                     if (!dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(reason)) throw failure
@@ -410,6 +522,7 @@ constructor(
                         identityReferenceAvailable = identityReferenceAvailable)
                     if (shorter.length >= outgoingPrompt.length) throw dev.flak.ai.domain.visual.PromptTooLong("Генератор відхилив промпт за довжиною; скорочення без втрати запиту неможливе")
                     outgoingPrompt = shorter
+                    trace?.snapshot?.optJSONObject("providerPayload")?.put("prompt", shorter)
                     trace?.let {
                         it.finalPrompt = shorter; it.sentPromptLength = shorter.length
                         it.promptSectionsRetained = dev.flak.ai.domain.visual.ImagePromptBudget.sections(shorter)
@@ -417,7 +530,7 @@ constructor(
                         it.providerAttempts += 1; it.providerRejectionReason = reason.take(500)
                     }
                     dev.flak.ai.domain.visual.ImageDebug.line("PROMPT BUDGET RETRY", "before=$compiledPromptLength after=${shorter.length} limit=${dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: "unknown"}")
-                    client.generateImages(provider, dev.flak.ai.network.ImageRequest(info, shorter, encoded, params, raw, networkStage))
+                    sendImageRequest(provider, dev.flak.ai.network.ImageRequest(info, shorter, encoded, params, rawToSend, networkStage), trace, maySend)
                 }
             } catch (e: dev.flak.ai.domain.ApiFailure) {
                 // A route that refuses a parameter the metadata listed: remembered, so a Retry is
@@ -451,12 +564,12 @@ constructor(
                         prompt = outgoingPrompt,
                         model = model.id,
                         metadata = (result.usage ?: JSONObject()).put("latencyMs", System.currentTimeMillis() - started).put("provider", provider.name).apply { if (result.text.isNotBlank()) put("text", result.text.take(2000)); if (ephemeral) put("incognito", true); trace?.turnId?.takeIf { it.isNotBlank() }?.let { put("turnId", it) }; trace?.requestId?.let { put("imageRequestId", it) } }.toString(),
-                        parameters = JSONObject(params.toString()).apply { mergeParameters(this, raw) }.toString(),
+                        parameters = JSONObject(params.toString()).apply { mergeParameters(this, rawToSend) }.toString(),
                         providerId = provider.id,
                         mime = storedMime.ifBlank { mime },
                         width = bounds.outWidth.coerceAtLeast(0),
                         height = bounds.outHeight.coerceAtLeast(0),
-                        references = JSONArray(referenceLabels).toString(),
+                        references = JSONArray(labelsToSend).toString(),
                     )
                 dao.save(image)
                 createdImages += image

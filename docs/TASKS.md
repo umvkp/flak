@@ -1,5 +1,14 @@
 # FlaK — Master Task Ledger
 
+**Актуальний source-аудит і матриця незакритого backlog:** [CURRENT_AUDIT.md](CURRENT_AUDIT.md). Нижчі RC-розділи зберігають історію відповідних ревізій; їхні старі `FAIL`/`TODO` і кількість тестів не слід читати як автоматичний стан нового HEAD.
+
+## Поточний RC-15 follow-up — DEVICE RETEST REQUIRED
+
+- Знайдено lifecycle gap: `GenerationRuntime.begin()` реєстрував app-scoped job, але не запускав наявний `GenerationService`, тож у фоні Android міг зупинити процес. Тепер перехід Activity у фон з активним job запускає FGS; service має обов'язкове системне сповіщення лише у фоні, bounded WakeLock і зупиняється при завершенні/STOP або поверненні у видимий застосунок. Відмова Android у запуску журналюється, а не крашить чат. Це source fix, **не device PASS**.
+- Image transport: OkHttp не повторює POST приховано. DNS/connection failure до початку HTTP headers допускає максимум дві контрольовані спроби того самого `ImageRequest`, з очікуванням Android network; після можливого прийняття запиту жодного автоматичного повтору. `UNKNOWN`/process death → terminal `RECOVERY_REQUIRED`, кнопка Retry не робить потенційного подвійного списання. Для безпечного ручного Retry зберігається точний provider payload; подальші зміни чату не перекомпілюють prompt. OpenRouter synchronous image route не має remote job status API, тож повернути завершений remote результат після смерті процесу без підтримки провайдера неможливо.
+- Production ZIP звірено з launcher/mipmap ресурсами побайтово; notification glyph переведено на наданий monochrome asset. Action icons у ZIP відсутні. GenerationCanvas і progress-кольори читають активні theme tokens. Подробиці й відкриті межі у [CURRENT_AUDIT.md](CURRENT_AUDIT.md).
+- Повний source suite після цих змін: **704/704 PASS**; lint і APK перевіряються окремо. `adb devices -l` під час проходу порожній. Обов'язкові тести background + screen lock + network switch + STOP + Voice та візуальний огляд нової APK залишаються **DEVICE RETEST REQUIRED**.
+
 ## RC-15 source/device gate — STOP SMOKE PASS / OTHER DEVICE RETEST REQUIRED
 
 - 2026-10-01: на Pixel 10 «Фото» OFF заблокував новий image intent до provider request і показав пояснення; після тесту «Фото» повернуто ON. У Character чаті з текстовою DeepSeek окремий Seedream отримав новий нейтральний фотозапит і повернув кадр приблизно за 61 с без старого одягу/пози. Це один успішний маршрут, а не загальна гарантія fidelity або відсутності відмов. STOP було натиснуто вже після завершення цього запиту, тож **довгий image → STOP усе ще DEVICE RETEST REQUIRED**.

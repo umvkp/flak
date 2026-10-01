@@ -168,6 +168,10 @@ constructor(
     private val referenceHistory: VisualReferenceHistory,
     private val preferences: Preferences,
 ) {
+    var networkRetryDelays: List<Long>
+        get() = images.networkRetryDelays
+        set(value) { images.networkRetryDelays = value }
+
     private suspend fun requireCurrentArtifacts(ids: List<String>, values: List<String>, trace: ImageTrace) {
         if (ids.isEmpty() || ids.size != values.size) throw IllegalStateException("Невідповідність результату запиту на зображення")
         ids.forEachIndexed { index, id ->
@@ -708,6 +712,7 @@ constructor(
         // attempt must not be indistinguishable from this new provider request.
         val trace = ImageTrace(dev.flak.ai.data.uid(), onStage)
         trace.start()
+        trace.replayPayload = effectiveReplay?.optJSONObject("providerPayload")
         trace.turnId = answerId
         trace.userRequest = user?.text.orEmpty()
         if (!retryOf.isNullOrBlank()) {
@@ -731,7 +736,7 @@ constructor(
         }
         return try {
             (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, toolArgs, executionState, selection, effectiveUserAction, trace, effectiveReplay, imageRoute)
-            else generic(scope, routed, user, answerId, text, toolArgs, executionState, selection, trace, imageRoute)).also { if (!scope.conversation.incognito) trace.log() }
+            else generic(scope, routed, user, answerId, text, toolArgs, executionState, selection, trace, imageRoute, effectiveReplay)).also { if (!scope.conversation.incognito) trace.log() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ImageRequestFailed) {
@@ -762,6 +767,7 @@ constructor(
         selection: VisualSelection,
         trace: ImageTrace,
         imageRoute: ModelResolver.ImageResolution?,
+        replay: JSONObject?,
     ): VisualOutcome {
         val referent = selection.primary?.image
         val conversationalIdentity = selection.source == "CONVERSATIONAL_IDENTITY"
@@ -777,8 +783,14 @@ constructor(
         var literal: String? = null
         var historyUsed = 0
         var source: String
+        val frozenPrompt = replay?.optJSONObject("providerPayload")?.optString("prompt")?.takeIf { it.isNotBlank() }
         val brief: VisualContext =
             when {
+                frozenPrompt != null -> {
+                    source = "retry_snapshot"
+                    literal = frozenPrompt
+                    replay?.optJSONObject("visualContext")?.let(VisualContext::from) ?: VisualContext(subject = userText)
+                }
                 toolArgs != null -> {
                     source = "tool"
                     change = toolArgs.optString("requested_changes")
@@ -806,15 +818,16 @@ constructor(
             }
         // Follow-ups preserve the current task and change only what was asked; a new request starts a new task.
         val next =
-            if (conversationalIdentity || conversationalBase) VisualContext(subject = userText)
+            if (frozenPrompt != null) brief
+            else if (conversationalIdentity || conversationalBase) VisualContext(subject = userText)
             else if (intent.isFollowUp) current.merge(brief).let { merged ->
                 // Never silently reuse an old object's identity when this turn did not resolve
                 // its target. The operation/destination may still carry over for "same way".
                 if (intent == ImageIntent.EDIT_IMAGE && brief.editTarget.isBlank()) merged.copy(editTarget = "") else merged
             } else brief
-        val constrained = TurnConstraints.from(userText).visual(next)
-        val styled = routed.style?.let { constrained.copy(style = styleText(it)) } ?: constrained
-        val prompt = if (conversationalIdentity || conversationalBase) userText
+        val constrained = if (frozenPrompt != null) next else TurnConstraints.from(userText).visual(next)
+        val styled = if (frozenPrompt != null) constrained else routed.style?.let { constrained.copy(style = styleText(it)) } ?: constrained
+        val prompt = if (frozenPrompt != null) frozenPrompt else if (conversationalIdentity || conversationalBase) userText
             else literal ?: ImagePromptCompiler.compile(styled, intent, change).ifBlank { toolArgs?.optString("prompt").orEmpty().ifBlank { userText } }
         val attached = user?.let { imagesOf(it) }.orEmpty()
         // Whether this route can take an input image, from the model's published reference support.
@@ -851,7 +864,7 @@ constructor(
         val adaptationMode = adaptation(scope.conversation)
         val roles = if (conversationalIdentity) listOf(ReferenceRole.IDENTITY)
             else if (userReferences.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = false) else emptyList()
-        val referenceBrief = if (userReferences.isNotEmpty() && intent != ImageIntent.EDIT_IMAGE && !conversationalIdentity) describeReference(userReferences, text) else null
+        val referenceBrief = if (frozenPrompt == null && userReferences.isNotEmpty() && intent != ImageIntent.EDIT_IMAGE && !conversationalIdentity) describeReference(userReferences, text) else null
         val lock =
             if (userReferences.isEmpty()) null
             else AttributeLock.build(ExplicitAttributes.extract(userText), referenceBrief, roles, StoredScene(styled.clothing, styled.environment, styled.lighting, styled.time), "", strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED)
@@ -884,6 +897,7 @@ constructor(
         trace.sceneContext = styled.toJson().toString()
         trace.referenceIds = refs.map { it.second }
         trace.negativePrompt = lock?.avoid?.joinToString(", ").orEmpty()
+        if (trace.snapshot == null) trace.snapshot = JSONObject().put("visualContext", styled.toJson()).put("intent", intent.name)
         // One user action makes one paid request. Models with native `n` may return several images
         // in that request; otherwise the user receives one image, never hidden extra calls.
         val result = generateAdapted(images, locked, refs.map { it.first }, params, refs.map { it.second }, target.provider to target.model, adaptationMode, Signals.of(userText), lock, ephemeral = scope.conversation.incognito, trace = trace)

@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
@@ -123,7 +124,7 @@ data class RunningJob(val id: String, val conversationId: String, val kind: Stri
  * Keeps generation alive and visible outside the chat screen:
  * - the request runs in [ChatEngine]'s application scope (not a ViewModel/Activity/Composable);
  * - while the origin chat is visible, the app-owned coroutine runs with in-chat progress only;
- * - ordinary generation never starts a foreground service or a progress notification;
+ * - a running request promoted to background starts the OS-required foreground service;
  * - when a request ends while FlaK is in the background, one result notification is posted.
  */
 @Singleton
@@ -144,6 +145,20 @@ constructor(
     fun begin(job: RunningJob) {
         _running.update { it + (job.id to job) }
         JobLog.event("JOB_STARTED", job.id, "kind=${job.kind} provider=${job.provider} model=${job.model} visible=${visibility.visible.value}")
+        ensureBackgroundService()
+    }
+
+    /** Called before the Activity finishes going to background, and for jobs started there. */
+    fun ensureBackgroundService() {
+        if (_running.value.isEmpty() || visibility.visible.value) return
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, GenerationService::class.java))
+            JobLog.event("SERVICE_START_REQUESTED", detail = "jobs=${_running.value.size}")
+        } catch (e: Exception) {
+            // Android can refuse a late background FGS start. The request remains app-scoped and
+            // its durable state is reconciled at next launch; never crash Send/STOP for this.
+            JobLog.event("SERVICE_START_DENIED", detail = e.javaClass.simpleName)
+        }
     }
 
     fun update(id: String, transform: (RunningJob) -> RunningJob) {
@@ -196,7 +211,7 @@ constructor(
 }
 
 fun shouldRunForegroundService(jobs: Collection<RunningJob>, appVisible: Boolean, visibleChat: String?): Boolean =
-    jobs.isNotEmpty() && (!appVisible || jobs.any { it.conversationId != visibleChat })
+    jobs.isNotEmpty() && !appVisible
 
 /** The originating chat itself must be on screen to replace a system result notification. */
 fun shouldNotifyResult(appVisible: Boolean, visibleChat: String?, jobChat: String): Boolean =
@@ -274,7 +289,7 @@ object Notifications {
                 else -> first.status.ifBlank { listOf(first.provider, first.model.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ") }
             }
         return NotificationCompat.Builder(context, TASKS)
-            .setSmallIcon(R.drawable.ic_luma)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -317,14 +332,14 @@ object Notifications {
         val summaryLine = job.prompt.trim().ifBlank { title }.let { if (it.length > 60) it.take(57) + "…" else it }
         val builder =
             NotificationCompat.Builder(context, RESULTS)
-                .setSmallIcon(R.drawable.ic_luma)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setSubText(conversationTitle)
                 .setAutoCancel(true)
                 .setCategory(if (ok) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(NotificationCompat.Builder(context, RESULTS).setSmallIcon(R.drawable.ic_luma).setContentTitle(title).build())
+                .setPublicVersion(NotificationCompat.Builder(context, RESULTS).setSmallIcon(R.drawable.ic_launcher_monochrome).setContentTitle(title).build())
                 .setContentIntent(openChat(context, job.conversationId, job.messageId, id))
                 .setGroup(GROUP_AI_MESSAGES)
                 .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, summaryLine) })
@@ -386,7 +401,7 @@ object Notifications {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val preview = research.summary.ifBlank { research.question }
         val notification = NotificationCompat.Builder(context, RESULTS)
-            .setSmallIcon(R.drawable.ic_luma)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Дослідження готове")
             .setContentText(preview.take(160))
             .setStyle(NotificationCompat.BigTextStyle().bigText(preview.take(500)))
@@ -425,7 +440,7 @@ object Notifications {
         if (lines.size > 5) style.setSummaryText("ще ${lines.size - 5}")
         val summary =
             NotificationCompat.Builder(context, RESULTS)
-                .setSmallIcon(R.drawable.ic_luma)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(title)
                 .setContentText(lines.joinToString(" · "))
                 .setGroup(GROUP_AI_MESSAGES)
@@ -502,6 +517,7 @@ class GenerationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "GenerationService background failure", e) })
     private var observer: Job? = null
     private var foreground = false
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -541,6 +557,13 @@ class GenerationService : Service() {
             val notification = Notifications.ongoing(this, jobs, defer)
             ServiceCompat.startForeground(this, Notifications.ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             foreground = true
+            if (jobs.isNotEmpty() && wakeLock?.isHeld != true) {
+                wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FlaK::Generation").apply {
+                        setReferenceCounted(false)
+                        acquire(15 * 60 * 1000L)
+                    }
+            }
         } catch (e: Exception) {
             JobLog.event("SERVICE_FOREGROUND_REFUSED", detail = e.javaClass.simpleName)
             if (!foreground) stopSelf()
@@ -557,6 +580,7 @@ class GenerationService : Service() {
             JobLog.event("SERVICE_STOP_FOREGROUND_FAILED", detail = e.javaClass.simpleName)
         }
         foreground = false
+        releaseWakeLock()
         try {
             stopSelf()
         } catch (e: Exception) {
@@ -571,8 +595,14 @@ class GenerationService : Service() {
     }
 
     override fun onDestroy() {
+        releaseWakeLock()
         scope.coroutineContext[Job]?.cancel()
         super.onDestroy()
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
     }
 }
 

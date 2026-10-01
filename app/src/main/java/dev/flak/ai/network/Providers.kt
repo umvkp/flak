@@ -248,8 +248,11 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             var uploadStart = 0L
             var bodySent = 0L
             var headersStart = 0L
-            val measured = if (networkStage == null) http else http.newBuilder().eventListener(object : EventListener() {
-                override fun requestHeadersStart(call: Call) { uploadStart = System.currentTimeMillis() }
+            val measured = if (networkStage == null) http else http.newBuilder().retryOnConnectionFailure(false).eventListener(object : EventListener() {
+                override fun requestHeadersStart(call: Call) {
+                    uploadStart = System.currentTimeMillis()
+                    networkStage("requestHeadersStart", 0)
+                }
                 override fun requestBodyStart(call: Call) { networkStage("requestBodyStart", 0) }
                 override fun requestBodyEnd(call: Call, byteCount: Long) {
                     bodySent = System.currentTimeMillis()
@@ -368,7 +371,8 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 val req = request(config, config.chatPath, body)
                 // Transport stages go to the engine right when OkHttp reports them (connection set
                 // up, request sent, headers, first byte), independently of any model output.
-                val call = http.newBuilder().eventListener(NetworkStages { trySend(StreamEvent.Network(it)) }).build().newCall(req)
+                val call = http.newBuilder().retryOnConnectionFailure(!request.imageOutput)
+                    .eventListener(NetworkStages { trySend(StreamEvent.Network(it)) }).build().newCall(req)
                 val start = System.currentTimeMillis()
                 var firstByte = false
                 fun activity() {

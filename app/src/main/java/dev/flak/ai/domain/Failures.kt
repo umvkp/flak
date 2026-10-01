@@ -37,6 +37,7 @@ enum class FailureCategory {
     SERVER,
     CANCELLED,
     INTERRUPTED,
+    RECOVERY_REQUIRED,
     /** The provider ended the turn with no visible text, image or tool result. */
     EMPTY_RESPONSE,
     UNKNOWN;
@@ -143,6 +144,7 @@ object FailurePresenter {
             raw.contains("Генерацію зображень вимкнено") || raw.contains("не має підтвердженої можливості генерації") || raw.contains("не підтримує редагування зображень") -> FailureCategory.UNSUPPORTED
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
+            e.kind == ErrorKind.RecoveryRequired -> FailureCategory.RECOVERY_REQUIRED
             e.kind == ErrorKind.PromptTooLong || dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(raw) -> FailureCategory.PROMPT_TOO_LONG
             e.kind == ErrorKind.ReferenceTransportFailed -> FailureCategory.REFERENCE_TRANSPORT_FAILED
             e.kind == ErrorKind.ReferenceUnsupported -> FailureCategory.REFERENCE_NOT_SUPPORTED
@@ -235,6 +237,7 @@ object FailurePresenter {
                 FailureCategory.INVALID_REQUEST -> "$who відхилив запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
                 FailureCategory.CANCELLED -> (if (operation == FailureOperation.IMAGE) "Створення зображення зупинено" else "Генерацію зупинено") to ""
                 FailureCategory.INTERRUPTED -> "Генерацію перервано" to "FlaK було закрито до завершення, результат не отримано. Повторіть запит."
+                FailureCategory.RECOVERY_REQUIRED -> "Статус фото на сервері невідомий" to "Запит міг бути прийнятий генератором. Автоматичний повтор вимкнено, щоб не створити дублікат і подвійне списання."
                 FailureCategory.EMPTY_RESPONSE -> "$who не повернув відповіді" to "Хід завершився без тексту, зображення чи дії інструменту. Спробуйте ще раз або оберіть іншу модель."
                 FailureCategory.UNKNOWN -> "Не вдалося виконати запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
             }
@@ -246,6 +249,7 @@ object FailurePresenter {
                 FailureCategory.TIMEOUT -> "Timeout"
                 FailureCategory.TLS -> "TLS/SSL failure"
                 FailureCategory.INTERRUPTED -> "Interrupted (app process ended)"
+                FailureCategory.RECOVERY_REQUIRED -> "Remote request status unknown"
                 FailureCategory.CONTENT_BLOCKED -> "Provider content policy"
                 FailureCategory.UNSUPPORTED_PARAMETER -> "Unsupported parameter"
                 FailureCategory.REFERENCE_NOT_SUPPORTED -> "Reference image not supported"

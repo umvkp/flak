@@ -164,7 +164,9 @@ enum class ImageExecutionStage(val label: String) {
     PREPARING("Готую зображення…"),
     REFERENCES("Готую референси…"),
     REQUEST("Надсилаю запит…"),
+    SENDING("Надсилаю запит…"),
     UPLOAD("Завантажую референси…"),
+    WAITING_NETWORK("Очікую відновлення мережі…"),
     PROVIDER_WAIT("Очікую відповідь генератора…"),
     RESPONSE("Отримую результат…"),
     DOWNLOAD("Завантажую зображення…"),
@@ -178,6 +180,9 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
         private set
     @Volatile var stageStartedAt = started
         private set
+    /** UNKNOWN means the provider may already have accepted a billable synchronous POST. */
+    @Volatile var remoteRequestState = "NOT_SENT"
+    @Volatile var transportFailure = ""
 
     fun stage(next: ImageExecutionStage) {
         if (currentStage == next) return
@@ -238,6 +243,8 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
     var adaptationChanged = ""
     /** Replay data for Retry: photo type, scene, change and scene mode of THIS request. */
     var snapshot: JSONObject? = null
+    /** Exact provider payload from that snapshot, used only by an explicit safe Retry. */
+    var replayPayload: JSONObject? = null
     /** Lineage (section 23): set when this request is a consent-based retry of a pending proposal —
      *  the failed action's own imageRequestId and the message it failed on. Empty for an ordinary request. */
     var retryOf = ""
@@ -309,6 +316,8 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
             .put("promptSectionsDropped", JSONArray(promptSectionsDropped))
             .put("policyErrorSource", policyErrorSource)
             .put("providerAttempts", providerAttempts)
+            .put("remoteRequestState", remoteRequestState)
+            .put("transportFailure", transportFailure)
             .put("adaptationMode", adaptationMode)
             .put("initialPrompt", initialPrompt)
             .put("providerRejectionReason", providerRejectionReason)

@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.Flow
 enum class JobState(val terminal: Boolean = false) {
     QUEUED,
     CONNECTING,
+    /** Image HTTP request is being dispatched; remote acceptance is not yet known. */
+    SENDING,
+    /** The provider request was sent or its response is being processed. */
+    RUNNING,
     /** Connection failed before the request was sent; waiting before a controlled retry. */
     WAITING_NETWORK,
     GENERATING,
@@ -17,6 +21,8 @@ enum class JobState(val terminal: Boolean = false) {
     CANCEL_REQUESTED,
     COMPLETED(true),
     FAILED(true),
+    /** A synchronous provider request may have been accepted; repeating could charge twice. */
+    RECOVERY_REQUIRED(true),
     CANCELLED(true),
     /** The process died before the provider answered (system kill / force stop). */
     INTERRUPTED(true);
@@ -93,27 +99,27 @@ interface GenerationJobDao {
     @Upsert suspend fun save(job: GenerationJob)
 
     /** Atomic, idempotent STOP marker for the parent and any active image child. */
-    @Query("UPDATE GenerationJob SET state='CANCEL_REQUESTED', status='Скасовую…', updated=:now WHERE conversationId=:conversationId AND state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED','CANCEL_REQUESTED')")
+    @Query("UPDATE GenerationJob SET state='CANCEL_REQUESTED', status='Скасовую…', updated=:now WHERE conversationId=:conversationId AND state NOT IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED','CANCEL_REQUESTED')")
     suspend fun requestCancel(conversationId: String, now: Long): Int
 
     @Query("SELECT * FROM GenerationJob WHERE id=:id") suspend fun job(id: String): GenerationJob?
 
     @Query("SELECT * FROM GenerationJob WHERE messageId=:messageId ORDER BY created DESC, rowid DESC LIMIT 1") suspend fun forMessage(messageId: String): GenerationJob?
 
-    @Query("SELECT * FROM GenerationJob WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') ORDER BY created")
+    @Query("SELECT * FROM GenerationJob WHERE state NOT IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED') ORDER BY created")
     suspend fun unfinished(): List<GenerationJob>
 
-    @Query("SELECT * FROM GenerationJob WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') ORDER BY created")
+    @Query("SELECT * FROM GenerationJob WHERE state NOT IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED') ORDER BY created")
     fun active(): Flow<List<GenerationJob>>
 
     @Query("SELECT * FROM GenerationJob WHERE conversationId=:conversationId ORDER BY created DESC")
     suspend fun forConversation(conversationId: String): List<GenerationJob>
 
     /** Recent failures for Settings → Діагностика (errors only; prompts are not read from here). */
-    @Query("SELECT * FROM GenerationJob WHERE state IN ('FAILED','INTERRUPTED') AND error != '' ORDER BY updated DESC LIMIT 20")
+    @Query("SELECT * FROM GenerationJob WHERE state IN ('FAILED','RECOVERY_REQUIRED','INTERRUPTED') AND error != '' ORDER BY updated DESC LIMIT 20")
     suspend fun recentFailures(): List<GenerationJob>
 
-    @Query("DELETE FROM GenerationJob WHERE state IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') AND updated < :before")
+    @Query("DELETE FROM GenerationJob WHERE state IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED') AND updated < :before")
     suspend fun prune(before: Long)
 
     /** Deleting the message this job belongs to leaves no dangling record for it. */
