@@ -5,6 +5,7 @@
 | Вимога | Source / перевірка | Статус |
 | --- | --- | --- |
 | STOP, процес живий, два text/image цикли | `ChatEngine`, `GenerationRuntime`; два цикли на Pixel 10 для **попереднього** RC-15 source зафіксовані в `TASKS.md` | Старий smoke PASS; **нова збірка DEVICE RETEST REQUIRED**. STOP довгого фото не перевірений |
+| Character chat: optional image-intent decision | На Pixel 10 два видимі Timeout: `RESOLVE_IMAGE_INTENT` займав весь 45-секундний context budget, тому звичайна відповідь не починалась. `VisualEngine.route` тепер обмежує допоміжне рішення окремо й на збій повертає локальний text/image intent без прихованого retry | DEVICE FAIL підтверджено на попередній RC-15 APK; після оновлення один Character text turn пройшов: fallback о 12:13:17, context ready о 12:13:18, `JOB_COMPLETED` о 12:13:20. Ширший retest потрібен |
 | Send із першого тапу | `Composer.kt`, UI regression tests; один успішний перший тап із IME на Pixel 10 | Source PASS; ширший device retest |
 | Окремі CHAT та IMAGE маршрути, чистий новий Character prompt | `ModelResolver`, `Visual`, `ImageService`, тести; один Character фото-запит DeepSeek→Seedream на Pixel 10 | Source PASS; один device smoke PASS, не гарантія всіх моделей |
 | Голос як attachment того самого message ID; вибір голосу, Preview, playback/save | `MessageVoice`, Character Voice UI, metadata/adapter/tests | Source PASS; чутність, рестарт, повний цикл **DEVICE RETEST REQUIRED** |
@@ -33,4 +34,4 @@
 
 ## Верифікація
 
-Поточний повний JVM/Robolectric suite: **704/704 PASS**, 0 failures/errors/skips. `lintDebug` і фінальне складання/підпис перевіряються окремо при випуску. Жоден новий мережевий або візуальний пункт не підвищено до DEVICE PASS без нового прогону на телефоні.
+Поточний повний JVM/Robolectric suite: **705/705 PASS**, 0 failures/errors/skips. `lintDebug`: 0 errors, 65 warnings, 2 hints; signed `assembleRelease` PASS. Новий Character text smoke — один фактичний прогін на Pixel 10; він не підтверджує інші мережеві або візуальні сценарії.

@@ -152,6 +152,28 @@ class VisualEngineTest {
     }
 
     @Test
+    fun slowOptionalCharacterImageDecisionFallsBackToNormalTextTurn() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        val normalHandler = TestServer.handler
+        visualEngine.semanticDecisionTimeoutMs = 100
+        TestServer.handler = { request ->
+            if (request.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION"))
+                plain("{\"action\":\"TEXT_RESPONSE\"}").setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            else normalHandler(request)
+        }
+        try {
+            val reply = send(chat, "Привіт, як минув день?")
+            assertEquals("Completed", reply.status)
+            assertEquals("Добре.", reply.text)
+            assertTrue(imageBodies().isEmpty())
+            assertFalse(JSONObject(reply.meta).has("contextFailureStage"))
+        } finally {
+            visualEngine.semanticDecisionTimeoutMs = 10_000
+            TestServer.handler = normalHandler
+        }
+    }
+
+    @Test
     fun disabledImageModeKeepsTextButNeverCallsAnImageProvider() = runBlocking {
         prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.NONE.name)
         val chat = chat(Conversation.character(characters.character("A")!!))

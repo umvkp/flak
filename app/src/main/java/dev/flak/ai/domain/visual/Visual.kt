@@ -172,6 +172,9 @@ constructor(
         get() = images.networkRetryDelays
         set(value) { images.networkRetryDelays = value }
 
+    /** A Character's optional image-intent decision cannot consume the whole turn's context budget. */
+    var semanticDecisionTimeoutMs: Long = 10_000
+
     private suspend fun requireCurrentArtifacts(ids: List<String>, values: List<String>, trace: ImageTrace) {
         if (ids.isEmpty() || ids.size != values.size) throw IllegalStateException("Невідповідність результату запиту на зображення")
         ids.forEachIndexed { index, id ->
@@ -538,10 +541,16 @@ constructor(
             append("GENERATE_NEW means a new photo OF THIS Character, including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera after an established photo. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. IMAGE_LOOKUP retrieves an older successful result. RETRY_PENDING only when the latest user explicitly accepts the live blocked-image proposal as the same request; a new scene, subject or materially different request is GENERATE_NEW, never a replay. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             append("Latest user turn: ").append(user.text)
         }
-        val decision = json(complete(target, prompt)) ?: return when {
-            force -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx
-            unresolvedFailedModification || ctx.pendingCharacterPhoto && base.reason == "no image request" -> base to ctx
-            else -> clarify("semantic action decision unavailable") to ctx
+        val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt)) } ?: run {
+            android.util.Log.w("FlaK", "Character image-intent decision unavailable; using bounded local route: ${base.reason}")
+            // A delayed/failed optional classifier must never turn ordinary Character prose into
+            // a failed turn. Strong local image actions also remain executable. An ambiguous
+            // image hint receives a clarification instead of a speculative paid generation.
+            return when {
+                force -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx
+                base.intent == ImageIntent.TEXT_RESPONSE || base.confidence >= 0.8 -> base to ctx
+                else -> clarify("semantic action decision unavailable") to ctx
+            }
         }
         val updatedWorld = world.applyUserDelta(decision.optJSONObject("world_update"), user.text, user.id)
         if (updatedWorld != world) {
