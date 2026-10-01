@@ -428,12 +428,12 @@ constructor(
                 trace?.let { it.providerMs = it.providerMs.coerceAtLeast(0L) + (System.currentTimeMillis() - sentAt) }
             }
         val storageStarted = System.currentTimeMillis()
-        trace?.stage(ImageExecutionStage.DOWNLOAD)
         return withContext(Dispatchers.IO) {
             val createdFiles = mutableListOf<File>()
             val createdImages = mutableListOf<GeneratedImage>()
             try {
                 result.images.map { (mime, url) ->
+                    trace?.stage(ImageExecutionStage.DOWNLOAD)
                     val fetchStarted = System.currentTimeMillis()
                     val (storedMime, file) = try { media.store(url) } finally {
                         trace?.let { it.mediaFetchMs += System.currentTimeMillis() - fetchStarted }
