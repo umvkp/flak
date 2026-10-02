@@ -238,6 +238,10 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
     /** Actual paid image calls in this one turn; Enhanced is capped at two. */
     var providerAttempts = 0
     var adaptationMode = ""
+    var presetMode = "SYSTEM"
+    var presetIds: List<String> = emptyList()
+    var presetAdapter = ""
+    var presetCapabilities: List<String> = emptyList()
     var initialPrompt = ""
     var providerRejectionReason = ""
     var adaptationChanged = ""
@@ -319,6 +323,10 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
             .put("remoteRequestState", remoteRequestState)
             .put("transportFailure", transportFailure)
             .put("adaptationMode", adaptationMode)
+            .put("presetMode", presetMode)
+            .put("presetIds", JSONArray(presetIds))
+            .put("presetAdapter", presetAdapter)
+            .put("presetCapabilities", JSONArray(presetCapabilities))
             .put("initialPrompt", initialPrompt)
             .put("providerRejectionReason", providerRejectionReason)
             .put("adaptationChanged", adaptationChanged)

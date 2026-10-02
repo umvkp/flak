@@ -3,14 +3,26 @@
 package dev.flak.ai.ui.chat
 
 import android.content.Context
+import android.text.Selection
+import android.text.Spannable
+import android.text.SpannableString
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.text.method.LinkMovementMethod
 import android.util.TypedValue
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
 import android.widget.TextView
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -20,8 +32,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -29,6 +50,7 @@ import dev.flak.ai.domain.Citation
 import dev.flak.ai.ui.MarkdownGrammar
 import dev.flak.ai.ui.components.copyToClipboard
 import dev.flak.ai.ui.theme.LocalDarkTheme
+import dev.flak.ai.ui.theme.LocalReferenceChatPalette
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.LinkResolverDef
 import io.noties.markwon.Markwon
@@ -93,6 +115,8 @@ sealed interface Segment {
     data class Prose(val text: String) : Segment
 
     data class Code(val language: String, val code: String, val closed: Boolean) : Segment
+
+    data class Table(val headers: List<String>, val rows: List<List<String>>) : Segment
 }
 
 /** Splits fenced code out of Markdown; an unterminated fence (while streaming) is still code. */
@@ -111,7 +135,7 @@ fun segments(text: String): List<Segment> {
             }
             val marker = fence.groupValues[1]
             val language = fence.groupValues[2]
-            val code = StringBuilder()
+            val code = mutableListOf<String>()
             i++
             var closed = false
             while (i < lines.size) {
@@ -119,10 +143,12 @@ fun segments(text: String): List<Segment> {
                     closed = true
                     break
                 }
-                code.append(lines[i]).append('\n')
+                code += lines[i]
                 i++
             }
-            out += Segment.Code(language, code.toString().trimEnd('\n'), closed)
+            // Joining the original lines removes only the structural newline immediately before
+            // the closing fence. Intentional blank lines and indentation remain byte-for-byte.
+            out += Segment.Code(language, code.joinToString("\n"), closed)
             i++
         } else {
             prose.append(line).append('\n')
@@ -162,6 +188,71 @@ fun proseBlocks(text: String): List<String> {
     return merged
 }
 
+/** Tables are semantic blocks with one shared horizontal viewport, not Markwon line decorations. */
+internal fun proseAndTables(text: String): List<Segment> {
+    val lines = text.split('\n')
+    val result = mutableListOf<Segment>()
+    val prose = mutableListOf<String>()
+    fun flush() {
+        if (prose.isNotEmpty()) result += Segment.Prose(prose.joinToString("\n"))
+        prose.clear()
+    }
+    var i = 0
+    while (i < lines.size) {
+        val header = tableCells(lines[i])
+        val delimiter = lines.getOrNull(i + 1)?.let(::tableCells)
+        if (header != null && delimiter != null && header.size == delimiter.size &&
+            delimiter.all { it.matches(Regex(":?-{3,}:?")) }) {
+            flush()
+            i += 2
+            val rows = mutableListOf<List<String>>()
+            while (i < lines.size) {
+                val row = tableCells(lines[i]) ?: break
+                rows += List(header.size) { column -> row.getOrElse(column) { "" } }
+                i++
+            }
+            result += Segment.Table(header, rows)
+        } else {
+            prose += lines[i]
+            i++
+        }
+    }
+    flush()
+    return result
+}
+
+/** Split only pipes outside escaped text and inline backticks. */
+private fun tableCells(line: String): List<String>? {
+    val text = line.trim()
+    if (!text.contains('|')) return null
+    val cells = mutableListOf<String>()
+    val cell = StringBuilder()
+    var escaped = false
+    var backticks = 0
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        when {
+            escaped -> { cell.append(ch); escaped = false }
+            ch == '\\' -> { cell.append(ch); escaped = true }
+            ch == '`' -> {
+                val start = i
+                while (i + 1 < text.length && text[i + 1] == '`') i++
+                val count = i - start + 1
+                backticks = if (backticks == count) 0 else if (backticks == 0) count else backticks
+                repeat(count) { cell.append('`') }
+            }
+            ch == '|' && backticks == 0 -> { cells += cell.toString().trim(); cell.clear() }
+            else -> cell.append(ch)
+        }
+        i++
+    }
+    cells += cell.toString().trim()
+    if (text.startsWith('|')) cells.removeAt(0)
+    if (text.endsWith('|')) cells.removeAt(cells.lastIndex)
+    return cells.takeIf { it.size >= 2 }
+}
+
 /** Marks inline numeric citations as links so a tap opens the source card. */
 fun linkCitations(text: String, count: Int): String =
     if (count == 0) text
@@ -178,20 +269,25 @@ fun Markdown(
     citations: List<Citation> = emptyList(),
     streaming: Boolean = false,
     onCitation: (Int) -> Unit = {},
+    selectionId: String? = null,
 ) {
-    // Prose is split into paragraph blocks so that while streaming only the last block changes and
-    // is re-parsed; finished blocks keep their already rendered spans.
-    val parts = remember(text) { segments(text).flatMap { s -> if (s is Segment.Prose) proseBlocks(s.text).map { Segment.Prose(it) } else listOf(s) } }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // The same provider-neutral block model drives completed and streaming messages. Completed
+    // blocks keep their IDs and cached spans while only the unfinished tail changes.
+    val parts = remember(text, streaming) { MessageContent.parse(text, streaming).blocks }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(ChatSurfaceTokens.documentBlockGap)) {
         parts.forEachIndexed { index, part ->
             val last = index == parts.lastIndex
-            when (part) {
-                is Segment.Prose ->
-                    MarkdownText(
-                        linkCitations(part.text, citations.size) + if (streaming && last) " ▍" else "",
-                        onCitation,
-                    )
-                is Segment.Code -> CodeBlock(part.language, part.code)
+            key(part.id) {
+                when (part) {
+                    is MessageBlock.Prose ->
+                        MarkdownText(
+                            linkCitations(part.markdown, citations.size) + if (streaming && last) " ▍" else "",
+                            onCitation,
+                            selectionId?.let { "$it:${part.id}" },
+                        )
+                    is MessageBlock.Code -> CodeBlock(part.language, part.rawCode)
+                    is MessageBlock.Table -> MarkdownTable(part, onCitation, selectionId?.let { "$it:${part.id}" })
+                }
             }
         }
         if (parts.isEmpty() && streaming) MarkdownText("▍", onCitation)
@@ -199,11 +295,12 @@ fun Markdown(
 }
 
 @Composable
-private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit) {
+private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionKey: String? = null, modifier: Modifier = Modifier, textSizeSp: Float = 16f, bold: Boolean = false) {
     val renderer = LocalMarkdown.current ?: rememberMarkdownRenderer()
     val color = LocalContentColor.current
     val link = MaterialTheme.colorScheme.primary
     val handler by rememberUpdatedState(onCitation)
+    val selection = LocalChatSelectionState.current
     // Parse off the main thread; keep the last rendered text while the next one is prepared.
     // Cached or short text renders synchronously, so an item has its final height on its first frame
     // (no pop-in while scrolling); long uncached text is parsed off the main thread.
@@ -219,10 +316,29 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit) {
     AndroidView(
         factory = { context ->
             TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
                 setLineSpacing(0f, 1.3f)
                 setTextIsSelectable(true)
                 movementMethod = LinkMovementMethod.getInstance()
+                if (selection != null && selectionKey != null) {
+                    fun capture() {
+                        selection.capture(selectionKey, Selection.getSelectionStart(text), Selection.getSelectionEnd(text))
+                    }
+                    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(view: View) = Unit
+                        override fun onViewDetachedFromWindow(view: View) = capture()
+                    })
+                    customSelectionActionModeCallback = object : ActionMode.Callback {
+                        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                            selection.activate(selectionKey)
+                            capture()
+                            return true
+                        }
+                        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean { capture(); return false }
+                        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean { capture(); return false }
+                        override fun onDestroyActionMode(mode: ActionMode) { capture() }
+                    }
+                }
                 setTag(
                     dev.flak.ai.R.id.markdown_link_handler,
                     { link: String ->
@@ -235,12 +351,53 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit) {
             }
         },
         update = { view ->
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+            view.setTypeface(android.graphics.Typeface.DEFAULT, if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             view.setTextColor(color.toArgb())
             view.setLinkTextColor(link.toArgb())
-            rendered?.let { renderer.markwon.setParsedMarkdown(view, it) }
+            rendered?.let { parsed ->
+                if (view.getTag(dev.flak.ai.R.id.markdown_rendered) !== parsed) {
+                    renderer.markwon.setParsedMarkdown(view, parsed)
+                    view.setTag(dev.flak.ai.R.id.markdown_rendered, parsed)
+                    if (selectionKey != null) selection?.range(selectionKey, view.text.length)?.let { range ->
+                        (view.text as? Spannable)?.let { Selection.setSelection(it, range.first, range.last + 1) }
+                    }
+                }
+            }
         },
-        modifier = Modifier,
+        modifier = modifier,
     )
+}
+
+@Composable
+private fun MarkdownTable(table: MessageBlock.Table, onCitation: (Int) -> Unit, selectionKey: String?) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widths = remember(table, density.fontScale) {
+        table.headers.indices.map { column ->
+            val cells = listOf(table.headers[column]) + table.rows.map { it[column] }
+            val maxPixels = cells.maxOf { cell ->
+                measurer.measure(cell.replace(Regex("[*_`~]"), ""), style = TextStyle(fontSize = 14.sp), maxLines = 1).size.width
+            }
+            with(density) { maxPixels.toDp() + 24.dp }.coerceIn(88.dp, 240.dp)
+        }
+    }
+    val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    Box(Modifier.fillMaxWidth().clipToBounds().horizontalScroll(rememberScrollState()).testTag("markdown-table-viewport")) {
+        Column(Modifier.width(widths.fold(0.dp) { total, width -> total + width })) {
+            (listOf(table.headers) + table.rows).forEachIndexed { rowIndex, row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEachIndexed { column, cell ->
+                        Box(Modifier.width(widths[column]).padding(horizontal = 8.dp, vertical = 9.dp)) {
+                            MarkdownText(cell, onCitation, selectionKey?.let { "$it:$rowIndex:$column" },
+                                modifier = Modifier.fillMaxWidth(), textSizeSp = 14f, bold = rowIndex == 0)
+                        }
+                    }
+                }
+                if (rowIndex < table.rows.size) HorizontalDivider(color = divider)
+            }
+        }
+    }
 }
 
 @Composable
@@ -260,9 +417,15 @@ fun CodeBlock(language: String, code: String) {
             value = withContext(Dispatchers.Default) { renderer.parse("```$language\n$code\n```") }
         }
     val color = MaterialTheme.colorScheme.onSurface
-    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    val visibleCode = remember(highlighted, code) { foregroundOnlyAnnotatedCode(highlighted, code) }
+    val codeBackground = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(
+        shape = RoundedCornerShape(ChatSurfaceTokens.codeRadius),
+        color = codeBackground,
+        modifier = Modifier.fillMaxWidth().testTag("code-block"),
+    ) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(ChatSurfaceTokens.codeHeaderHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(language.ifBlank { "code" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 IconButton({
                     copyToClipboard(context, code, language)
@@ -271,35 +434,62 @@ fun CodeBlock(language: String, code: String) {
                     Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy, if (copied) "Скопійовано" else "Копіювати код", Modifier.size(18.dp))
                 }
             }
-            Box(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                AndroidView(
-                    factory = {
-                        TextView(it).apply {
-                            typeface = android.graphics.Typeface.MONOSPACE
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, codeText?.sizeSp ?: 13.5f)
-                            setTextIsSelectable(true)
-                            setHorizontallyScrolling(true)
-                        }
-                    },
-                    update = { view ->
-                        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, codeText?.sizeSp ?: 13.5f)
-                        if (codeText != null) {
-                            view.typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, codeText.weight, false)
-                            val desired = codeText.lineHeightSp * view.resources.displayMetrics.scaledDensity
-                            view.setLineSpacing((desired - view.paint.fontSpacing).coerceAtLeast(0f), 1f)
-                        } else {
-                            view.typeface = android.graphics.Typeface.MONOSPACE
-                            view.setLineSpacing(0f, 1f)
-                        }
-                        view.setTextColor(color.toArgb())
-                        val spans = highlighted
-                        if (spans != null) {
-                            renderer.markwon.setParsedMarkdown(view, spans)
-                            view.setBackgroundColor(Color.Transparent.toArgb())
-                        } else view.text = code
-                    },
-                )
+            Box(Modifier.fillMaxWidth().clipToBounds().horizontalScroll(rememberScrollState()).testTag("code-body-viewport")) {
+                SelectionContainer {
+                    Text(
+                        visibleCode,
+                        modifier = Modifier.padding(
+                        start = ChatSurfaceTokens.codeBodyHorizontalPadding,
+                        end = ChatSurfaceTokens.codeBodyHorizontalPadding,
+                        top = ChatSurfaceTokens.codeBodyVerticalPadding,
+                        bottom = ChatSurfaceTokens.codeBodyVerticalPadding,
+                        ),
+                        color = color,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = (codeText?.sizeSp ?: 14f).sp,
+                        lineHeight = (codeText?.lineHeightSp ?: 20.5f).sp,
+                        fontWeight = FontWeight(codeText?.weight ?: 400),
+                        softWrap = false,
+                        overflow = TextOverflow.Visible,
+                    )
+                }
             }
         }
     }
+}
+
+/** Keep syntax color/weight only; fenced-code block decoration must never paint behind tokens. */
+internal fun foregroundOnlyCodeSpans(parsed: Spanned?, rawCode: String): SpannableString {
+    val clean = SpannableString(rawCode)
+    if (parsed == null || rawCode.isEmpty()) return clean
+    val offset = parsed.toString().indexOf(rawCode)
+    if (offset < 0) return clean
+    parsed.getSpans(offset, offset + rawCode.length, Any::class.java).forEach { span ->
+        if (span !is ForegroundColorSpan && span !is StyleSpan) return@forEach
+        val start = (parsed.getSpanStart(span) - offset).coerceIn(0, rawCode.length)
+        val end = (parsed.getSpanEnd(span) - offset).coerceIn(start, rawCode.length)
+        if (start < end) clean.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    return clean
+}
+
+/** Compose text receives only lexical foreground/style spans; no block or token background. */
+internal fun foregroundOnlyAnnotatedCode(parsed: Spanned?, rawCode: String): AnnotatedString {
+    val foreground = foregroundOnlyCodeSpans(parsed, rawCode)
+    return AnnotatedString.Builder(rawCode).apply {
+        foreground.getSpans(0, foreground.length, Any::class.java).forEach { span ->
+            val start = foreground.getSpanStart(span)
+            val end = foreground.getSpanEnd(span)
+            if (start >= end) return@forEach
+            val style = when (span) {
+                is ForegroundColorSpan -> SpanStyle(color = Color(span.foregroundColor))
+                is StyleSpan -> SpanStyle(
+                    fontWeight = if (span.style and android.graphics.Typeface.BOLD != 0) FontWeight.Bold else null,
+                    fontStyle = if (span.style and android.graphics.Typeface.ITALIC != 0) FontStyle.Italic else null,
+                )
+                else -> null
+            }
+            if (style != null) addStyle(style, start, end)
+        }
+    }.toAnnotatedString()
 }

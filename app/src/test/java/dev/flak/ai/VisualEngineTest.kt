@@ -324,6 +324,28 @@ class VisualEngineTest {
     }
 
     @Test
+    fun selectingOlderImageSwitchesItsSnapshotAndSceneWithoutCrossChatPaths() = runBlocking {
+        val c = chat(Conversation.character(characters.character("A")!!))
+        val first = historyImage(c, "garden in daylight", 1)
+        val second = historyImage(c, "bedroom at night", 2)
+        val snapshots = visual.allSnapshots(c.id)
+        visual.save(VisualState(conversationId = c.id, characterId = "A", activeImage = second,
+            activeSnapshotId = snapshots.last().id, scene = snapshots.last().context))
+        repeat(45) { n -> dao.save(Message(conversationId = c.id, role = "user", text = "later turn $n")) }
+
+        visualEngine.selectReferent(c.id, first)
+        val selected = visual.state(c.id)!!
+        assertEquals(first, selected.activeImage)
+        assertEquals(snapshots.first().id, selected.activeSnapshotId)
+        assertEquals(snapshots.first().context, selected.scene)
+        assertTrue(selected.activeImageId.isNotBlank())
+        assertThrows(ImageReferentMissing::class.java) {
+            runBlocking { visualEngine.selectReferent(c.id, "image/png|/other-chat/photo.png") }
+        }
+        Unit
+    }
+
+    @Test
     fun staleActiveSnapshotBeforeContextResetCannotReenterVisualHistory() { runBlocking {
         val c = chat(Conversation())
         val image = historyImage(c, "old garden", 1)

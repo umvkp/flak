@@ -258,6 +258,19 @@ constructor(
 
     private suspend fun adaptation(c: Conversation): AdaptationMode = AdaptationMode.effective(dev.flak.ai.data.ChatConfig.of(c).adaptation, preferences.values.first()[AdaptationMode.KEY])
 
+    private suspend fun preset(c: Conversation, user: Message?, replay: JSONObject?): ImagePresetState {
+        // A safe Retry replays its frozen provider prompt; compiling the current preset again
+        // would stack a second visual instruction packet on top of the original request.
+        if (replay?.optJSONObject("providerPayload")?.optString("prompt")?.isNotBlank() == true) return ImagePresetState.SYSTEM
+        val global = ImagePresetState.parse(preferences.values.first()[ImagePresetState.KEY], ImagePresetState.SYSTEM)
+        val chat = ImagePresetState.parse(dev.flak.ai.data.ChatConfig.of(c).imagePreset)
+        val request = ImagePresetState.parse(runCatching { JSONObject(user?.meta ?: "{}") }.getOrNull()?.optString(ImagePresetState.KEY))
+        val resolved = ImagePresetState.resolve(global, chat, request)
+        dev.flak.ai.domain.background.JobLog.event("PRESET_STATE_RESOLVED", detail =
+            "state=${resolved.mode} ids=${resolved.presets.joinToString("+") { it.name }.ifBlank { "SYSTEM" }}")
+        return resolved
+    }
+
     /**
      * What an attached reference photo shows (outfit, place, light, framing, pose, props), read by
      * the chat model when it can see images. Used to lock those attributes in the image prompt.
@@ -627,8 +640,20 @@ constructor(
 
     /** The user picked an image ("use as reference" / tapped one of several): follow-ups now refer to it. */
     suspend fun selectReferent(conversationId: String, image: String) {
+        val conversation = dao.conversation(conversationId) ?: throw ImageReferentMissing("Чат більше недоступний")
+        // Resolve against delivered artifacts in this chat, including older paged-out images.
+        // Selecting another image must also switch its snapshot/scene, otherwise the new image
+        // silently inherits the previously active image's outfit, location, or edit context.
+        val candidate = referenceHistory.resolve(conversation, "", allDelivered = true).history
+            .firstOrNull { it.image == image }
+            ?: throw ImageReferentMissing("Це зображення не знайдено серед успішних зображень цього чату")
         val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
-        visual.save(state.copy(activeImage = image, activeImageId = "", updated = System.currentTimeMillis()))
+        val imageId = dao.imagesAtPaths(listOf(image.substringAfter('|'))).firstOrNull()?.id.orEmpty()
+        visual.save(if (conversation.kind == ConversationType.CHARACTER)
+            state.copy(activeImage = image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId,
+                scene = candidate.context, updated = System.currentTimeMillis())
+        else state.copy(activeImage = image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId,
+            context = candidate.context, updated = System.currentTimeMillis()))
     }
 
     /** `/clear` starts a new conversational context while keeping old images in the visible chat. */
@@ -911,7 +936,9 @@ constructor(
         if (trace.snapshot == null) trace.snapshot = JSONObject().put("visualContext", styled.toJson()).put("intent", intent.name)
         // One user action makes one paid request. Models with native `n` may return several images
         // in that request; otherwise the user receives one image, never hidden extra calls.
-        val result = generateAdapted(images, locked, refs.map { it.first }, params, refs.map { it.second }, target.provider to target.model, adaptationMode, Signals.of(userText), lock, ephemeral = scope.conversation.incognito, trace = trace)
+        val result = generateAdapted(images, locked, refs.map { it.first }, params, refs.map { it.second }, target.provider to target.model, adaptationMode, Signals.of(userText), lock,
+            ephemeral = scope.conversation.incognito, trace = trace, preset = preset(scope.conversation, user, replay), modelInfo = info,
+            edit = intent == ImageIntent.EDIT_IMAGE || conversationalBase, userRequest = userText)
         val adaptationUsed = result.adaptation
         val generated = result.images
         val values = generated.map { "${it.mime}|${it.path}" }
@@ -1137,6 +1164,7 @@ constructor(
                         referenceRoles = roles,
                         fidelity = fidelityMode,
                         adaptation = adaptationMode,
+                        preset = preset(scope.conversation, user, replay),
                         signals = signals,
                         freshScene = !continueScene,
                         shotRelation = shotRelation,

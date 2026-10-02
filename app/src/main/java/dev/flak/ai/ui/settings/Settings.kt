@@ -209,6 +209,13 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                             dev.flak.ai.domain.visual.FidelityMode.of(settings[dev.flak.ai.domain.visual.FidelityMode.KEY]).name,
                         ) { vm.set(dev.flak.ai.domain.visual.FidelityMode.KEY, it) }
                     }
+                    item {
+                        dev.flak.ai.ui.components.ImagePresetPicker(
+                            "Image presets за замовчуванням",
+                            dev.flak.ai.domain.visual.ImagePresetState.parse(settings[dev.flak.ai.domain.visual.ImagePresetState.KEY], dev.flak.ai.domain.visual.ImagePresetState.SYSTEM),
+                            null,
+                        ) { vm.set(dev.flak.ai.domain.visual.ImagePresetState.KEY, it.encode()) }
+                    }
                 }
                 "agents" -> item { LaunchedEffect(Unit) { navigate("agents") } }
                 "research" -> research(settings, vm, pickModel)

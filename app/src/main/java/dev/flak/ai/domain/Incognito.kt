@@ -49,6 +49,7 @@ constructor(
             characters.deleteLoopsFor(c.id)
             runs.deleteFor(c.id)
             prefs.removeWithPrefix("summary.${c.id}")
+            prefs.removeWithPrefix("summaryState.${c.id}")
             // Messages, visual state, snapshots and jobs go with the conversation (cascade).
             dao.delete(c)
             owned.forEach { path ->

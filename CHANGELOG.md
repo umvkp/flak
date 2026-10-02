@@ -2,6 +2,29 @@
 
 Формат: `## [версія] - YYYY-MM-DD`, розділи Додано / Змінено / Виправлено / Видалено / Відомі проблеми.
 
+## [0.9.0-rc.17] - 2026-10-02
+
+`versionCode 43`. Підсумок перевірок і межі пристроєвого QA — `docs/CURRENT_AUDIT.md`.
+
+### Додано
+
+- Image Presets: явні SYSTEM/INHERIT/CUSTOM, п'ять комбінованих намірів, global/chat/request scope, capability-aware compilation і цільові події діагностики.
+- Стабільна блочна модель вмісту відповіді, реальні Markdown-таблиці з горизонтальною прокруткою та regression-тести для коду, таблиць, UI і скасування.
+
+### Змінено
+
+- Chat surface наближено до наданого мобільного еталона: плаваючий header, документний текст асистента, bubble користувача, компактний action row і плаваючий composer. Показ моделі й провайдера FlaK збережено.
+- Оновлення summary для довгого чату відбувається інкрементально.
+
+### Виправлено
+
+- Cancel під час IMAGE_PHASE=PREPARING більше не виводить процес через native ART abort з pending `JobCancellationException`. Terminal state, active count і cleanup захищені від повторного виконання; відновлення `CANCEL_REQUESTED → CANCELLED` збережено.
+- Fenced code рендериться одним rounded surface; syntax spans не малюють background, код не переноситься довільно, header не прокручується разом із довгим рядком, Copy бере raw code.
+
+### Відомі проблеми
+
+- Повний side-by-side parity для всіх наданих станів ChatGPT, selection після recycling та робота з IME на Pixel 10 не доведені пристроєвим тестом. Поведінка різних реальних image models із presets також потребує окремої перевірки.
+
 ## [0.9.0-rc.16] - 2026-10-01
 
 Оптимізація та hardening виміряних шляхів, `versionCode 42`. Повний JVM/Robolectric suite: **711/711 PASS**, 0 failures/errors/skips; `lintDebug`: 0 errors, 65 warnings, 2 hints. Історію й перевірки попереднього RC-15 збережено нижче. Повна матриця source/device evidence — `docs/CURRENT_AUDIT.md`.

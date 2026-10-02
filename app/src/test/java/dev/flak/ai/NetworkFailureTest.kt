@@ -449,23 +449,22 @@ class NetworkFailureTest {
         assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
     }
 
-    /** TASKS #10: Stop while the context is still being prepared (waiting for the chat's first summary) — no answer request is ever sent. */
+    /** A slow background summary must not prevent Stop from cancelling the foreground answer. */
     @Test
-    fun stopWhilePreparingContextSendsNothingAndLeavesNoRunningState() {
+    fun stopWithSlowBackgroundSummaryLeavesNoRunningState() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
-            if (body.contains("Summarize this earlier conversation")) TestServer.sse(Fixtures.chunk("S"), Fixtures.finish(), "[DONE]").setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS)
-            else TestServer.sse(Fixtures.chunk("answer"), Fixtures.finish(), "[DONE]")
+            if (body.contains("Update the earlier-conversation summary")) TestServer.sse(Fixtures.chunk("S"), Fixtures.finish(), "[DONE]").setHeadersDelay(3, java.util.concurrent.TimeUnit.SECONDS)
+            else TestServer.sse(Fixtures.chunk("answer"), Fixtures.finish(), "[DONE]").setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS)
         }
         val c = Conversation().also { runBlocking { dao.save(it) } }
         runBlocking { repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } }
         runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "now?")) }
         val job = engine.generate(c, provider, model, ChatSettings(strategy = dev.flak.ai.domain.ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2))!!
         runBlocking {
-            withTimeout(10_000) { while (TestServer.requests.isEmpty()) kotlinx.coroutines.delay(20) }
-            assertEquals("Preparing", dao.history(c.id).last { it.role == "assistant" }.status)
+            withTimeout(10_000) { while (TestServer.requests.none { it.body.clone().readUtf8().contains("now?") && !it.body.clone().readUtf8().contains("Update the earlier-conversation summary") }) kotlinx.coroutines.delay(20) }
             val started = System.currentTimeMillis()
             engine.cancelAndJoin(c.id)
             assertTrue("Stop does not wait for the summary call", System.currentTimeMillis() - started < 5_000)
@@ -473,19 +472,19 @@ class NetworkFailureTest {
         assertTrue(job.isCancelled)
         assertTrue(c.id !in engine.active.value)
         assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
-        assertEquals("only the summary call was made, never the answer", 1, TestServer.requests.size)
+        assertTrue("the foreground answer was requested", TestServer.requests.any { it.body.clone().readUtf8().contains("now?") })
         assertEquals("CANCELLED", runBlocking { jobs.forConversation(c.id) }.maxByOrNull { it.created }!!.state)
     }
 
     @Test
-    fun stalledContextPreparationFailsAndNextTurnCanStart() = runBlocking {
+    fun stalledSummaryDoesNotFailAnswerAndNextTurnCanStart() = runBlocking {
         val provider = Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl())
         val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
         engine.contextPreparationTimeoutMs = 250
         var stall = true
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
-            if (stall && body.contains("Summarize this earlier conversation"))
+            if (stall && body.contains("Update the earlier-conversation summary"))
                 TestServer.sse(Fixtures.chunk("summary"), Fixtures.finish(), "[DONE]").setHeadersDelay(3, java.util.concurrent.TimeUnit.SECONDS)
             else TestServer.sse(Fixtures.chunk("answer"), Fixtures.finish(), "[DONE]")
         }
@@ -493,9 +492,8 @@ class NetworkFailureTest {
         repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) }
         dao.save(Message(conversationId = c.id, role = "user", text = "now?"))
         withTimeout(5_000) { engine.generate(c, provider, model, ChatSettings(strategy = dev.flak.ai.domain.ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2))!!.join() }
-        val failed = dao.history(c.id).last { it.role == "assistant" }
-        assertEquals("Failed", failed.status)
-        assertEquals("ASSEMBLE_TEXT_CONTEXT", JSONObject(failed.meta).optString("contextFailureStage"))
+        val first = dao.history(c.id).last { it.role == "assistant" }
+        assertEquals("Completed", first.status)
         assertTrue(engine.active.value.isEmpty())
         stall = false
         engine.contextPreparationTimeoutMs = 5_000

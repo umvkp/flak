@@ -174,7 +174,8 @@ class ModelNameUiTest {
     }
 
     private fun openPicker() {
-        compose.onNodeWithContentDescription("Змінити модель").performClick()
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithTag("chat-header-selector").performClick()
         waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -204,22 +205,17 @@ class ModelNameUiTest {
     }
 
     private fun checkHeader(expected: String, maxHeightDp: Float) {
-        waitFor { compose.onAllNodes(hasTestTag("chat-header-model") and hasText(expected), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val header = compose.onNodeWithTag("chat-header").fetchSemanticsNode().boundsInRoot
-        val selector = compose.onNodeWithTag("chat-header-selector").fetchSemanticsNode().boundsInRoot
-        println("HEADER ${dp(header.width)}x${dp(header.height)} selector ${dp(selector.width)}x${dp(selector.height)} fontScale=${metrics.scaledDensity / metrics.density}")
-        assertTrue("header height ${dp(header.height)} dp", dp(header.height) <= maxHeightDp)
-        assertTrue("selector is not clipped by the bar", selector.top >= header.top - 0.5f && selector.bottom <= header.bottom + 0.5f)
+        println("HEADER ${dp(header.width)}x${dp(header.height)} fontScale=${metrics.scaledDensity / metrics.density}")
+        assertTrue("floating header height ${dp(header.height)} dp", dp(header.height) <= maxHeightDp + 12f)
         assertNoHorizontalOverflow("chat-header")
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        waitFor { compose.onAllNodes(hasTestTag("chat-header-model") and hasText(expected), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val subtitleNode = compose.onNodeWithTag("chat-header-model", useUnmergedTree = true)
         val subtitle = layoutOf(subtitleNode)
         assertTrue("subtitle ≤ 2 lines", subtitle.lineCount <= 2)
-        // Both subtitle lines fit inside the selector, which fits inside the bar (nothing clipped).
-        // (An extreme id may end in an ellipsis after two lines; the lines themselves are never clipped.)
         assertTrue("subtitle lines are clipped", subtitle.size.height >= subtitle.multiParagraph.height - 0.5f)
-        val sub = subtitleNode.fetchSemanticsNode().boundsInRoot
-        println("HEADER subtitle ${dp(sub.width)}x${dp(sub.height)} lines=${subtitle.lineCount} top=${dp(sub.top - selector.top)} bottom=${dp(selector.bottom - sub.bottom)}")
-        assertTrue("subtitle inside the selector: $sub vs $selector", sub.top >= selector.top - 0.5f && sub.bottom <= selector.bottom + 0.5f)
+        assertNoHorizontalOverflow("chat-header-selector")
     }
 
     private fun checkIdentitySheet(id: String) {
@@ -292,15 +288,11 @@ class ModelNameUiTest {
     fun narrowHeaderGivesTheModelTheWidthAndOpensItsIdentity() {
         seed()
         launch()
-        // 320 dp: "Новий чат" moves into the menu so the model name gets the bar's width.
-        assertTrue(compose.onAllNodesWithContentDescription("Новий чат").fetchSemanticsNodes().isEmpty())
-        // The provider's display name (38 characters) fits whole in the two-line subtitle.
-        assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Exp", "chat-header")
+        // Both floating controls remain directly reachable on a narrow phone.
+        compose.onNodeWithContentDescription("Новий чат").assertIsDisplayed()
         checkHeader("DeepSeek: DeepSeek V4 Flash Vision Exp", maxHeightDp = 64.5f)
         shot("m320_header_display_name")
-        // "Новий чат" is one tap away in the menu, next to "Деталі моделі".
-        compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNode(hasText("Новий чат") and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        // The current model is in overflow; its exact id remains available from details.
         compose.onNode(hasText("Деталі моделі") and hasAnyAncestor(isPopup())).performClick()
         // Provider, display name, exact id and a copy action.
         seenText("OpenRouter")
@@ -315,10 +307,7 @@ class ModelNameUiTest {
         launch()
         checkHeader(LONG, maxHeightDp = 64.5f)
         shot("m320_header_long_id")
-        // Long press on the selector (a labelled accessibility action) → the full identity.
-        val longClick = compose.onNodeWithTag("chat-header-selector").fetchSemanticsNode().config[SemanticsActions.OnLongClick]
-        assertEquals("Деталі моделі", longClick.label)
-        compose.onNodeWithTag("chat-header-selector").performTouchInput { longClick() }
+        compose.onNode(hasText("Деталі моделі") and hasAnyAncestor(isPopup())).performClick()
         seenText(LONG_PROVIDER)
         seenText("Провайдер не публікує назву")
         checkIdentitySheet(LONG)
@@ -340,7 +329,6 @@ class ModelNameUiTest {
         seed()
         launch()
         compose.onNodeWithContentDescription("Новий чат").assertIsDisplayed()
-        assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Exp", "chat-header")
         checkHeader("DeepSeek: DeepSeek V4 Flash Vision Exp", maxHeightDp = 64.5f)
         shot("m430_header_display_name")
     }
@@ -374,9 +362,9 @@ class ModelNameUiTest {
         }
         launch()
         waitFor { compose.onAllNodesWithTag("message-model", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
-        // Catalog display name (not a chopped id), whole.
+        // Compact action row keeps the full name in semantics and opens its full identity.
         compose.onNodeWithTag("chat-list").performScrollToNode(hasText("DeepSeek: DeepSeek V4 Flash Vision Exp"))
-        assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Exp", "message-model")
+        compose.onNode(hasText("DeepSeek: DeepSeek V4 Flash Vision Exp") and hasTestTag("message-model"), useUnmergedTree = true).assertExists()
         // An unnamed model: the exact id (not its last segment), on at most two lines, inside the window.
         compose.onNodeWithTag("chat-list").performScrollToNode(hasText(LONG))
         val longLabel = compose.onNode(hasText(LONG) and hasTestTag("message-model"), useUnmergedTree = true)

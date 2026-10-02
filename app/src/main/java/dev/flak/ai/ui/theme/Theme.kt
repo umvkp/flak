@@ -202,6 +202,8 @@ val LocalThemeSemanticColors = staticCompositionLocalOf { ThemeSemanticColors() 
 val LocalThemeVisualColors = staticCompositionLocalOf { ThemeVisualColors() }
 val LocalThemeIconNames = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 val LocalThemeCodeText = staticCompositionLocalOf<ThemeTextToken?> { null }
+/** Built-in dark chat palettes use the measured reference geometry/colors; imported themes keep their own colors. */
+val LocalReferenceChatPalette = staticCompositionLocalOf { false }
 
 @Composable
 fun rememberReducedMotion(): Boolean {
@@ -277,6 +279,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         LocalThemeSemanticColors provides semanticColors, LocalThemeIconNames provides (active?.icons ?: emptyMap()),
         LocalThemeVisualColors provides visuals,
         LocalThemeCodeText provides active?.typography?.get("code"),
+        LocalReferenceChatPalette provides (dark && !useDynamic && (active == null || active.id == "flak.mint")),
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
     }

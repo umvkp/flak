@@ -666,6 +666,7 @@ data class PhotoContext(
     val referenceRoles: List<dev.flak.ai.domain.visual.ReferenceRole> = emptyList(),
     val fidelity: dev.flak.ai.domain.visual.FidelityMode = dev.flak.ai.domain.visual.FidelityMode.BALANCED,
     val adaptation: dev.flak.ai.domain.visual.AdaptationMode = dev.flak.ai.domain.visual.AdaptationMode.SAFE,
+    val preset: dev.flak.ai.domain.visual.ImagePresetState = dev.flak.ai.domain.visual.ImagePresetState.SYSTEM,
     val signals: dev.flak.ai.domain.visual.Signals = dev.flak.ai.domain.visual.Signals(adultStated = false, minorPossible = false, explicitContent = false),
     /**
      * NEW SCENE (default for a request that does not ask to continue): the stored scene of this chat
@@ -981,6 +982,10 @@ constructor(
                 ephemeral = scope.conversation.incognito,
                 trace = context.trace,
                 autonomousPhoto = initiatedBy == "character",
+                preset = context.preset,
+                modelInfo = info,
+                edit = context.edit,
+                userRequest = latestUserText,
             )
         val generated = result.images
         generated.forEach { g ->

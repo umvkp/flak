@@ -2,6 +2,19 @@
 
 **Актуальний source-аудит і матриця незакритого backlog:** [CURRENT_AUDIT.md](CURRENT_AUDIT.md). Нижчі RC-розділи зберігають історію відповідних ревізій; їхні старі `FAIL`/`TODO` і кількість тестів не слід читати як автоматичний стан нового HEAD.
 
+## RC-17 chat surface, image presets і пакет випуску (2026-10-02)
+
+- Вимоги з 21 скріншота зіставлено як один набір станів. Плаваючий header, документна відповідь, user bubble, action row і composer реалізовано з централізованими `ChatSurfaceTokens`. Markdown розбито на provider-neutral стабільні блоки; fenced code має один surface та foreground-only syntax; таблиці мають справжні рядки й один горизонтальний viewport. Robolectric-скріни: `app/build/screens/09_chat_dark.png`, `60_wide_table_dark.png`.
+- Image Presets інтегровано в global/chat/request scopes із явним SYSTEM, structured intent, capability checks і двома транспортними adapters. Семантичний результат на різних реальних генераторах не вимірювався.
+- P0 Cancel-джерело задокументовано нижче. RC-17 потребує окремого device regression у PREPARING, active provider, double tap, success/failure races та UI з відкритою IME; Pixel 10 наразі не видно в `adb devices`.
+- Поточні результати повного suite, Lint, підписаного APK і SHA наведені у `CURRENT_AUDIT.md` після фінальної збірки. Вихідний архів не включає ключі, `.git`, локальні налаштування чи build cache.
+
+## RC-16 P0: Cancel під час image PREPARING (2026-10-01)
+
+- Production: Pixel 10 / Android 17, RC-16 build 42 `c401e49`, OpenRouter Seedream image edit. Після `IMAGE_PHASE PREPARING` натискання Cancel завершило процес. `ApplicationExitInfo` показав `reason=5 status=6`; системний logcat конкретизував це як native `SIGABRT` в ART з pending `JobCancellationException` у мінімізованому `ChatEngine.run` (`w7.h1.N`). Жодної мережевої помилки в цьому інциденті немає.
+- Source fix: перший Cancel один раз зберігає `CANCEL_REQUESTED`, надсилає сигнал корутині та завершує direct image path нормальним cancelled-result після `CancellationException` на етапі PREPARING. `TimeoutCancellationException` і далі є помилкою таймауту. Термінальні записи answer/job/run узгоджуються в одній транзакції; пізні phase events не поновлюють скасований job; resource cleanup і active-registry завершуються один раз. Відновлення після окремої смерті процесу й надалі перетворює збережений `CANCEL_REQUESTED` на `CANCELLED`.
+- Targeted logs: `CANCEL_CLICKED`, `CANCEL_REQUESTED`, `CANCEL_SIGNAL_SENT`, `IMAGE_PREPARATION_CANCELLED` / `PROVIDER_REQUEST_CANCELLED`, `RESOURCE_CLEANUP`, `JOB_CANCELLED` і failure cleanup. Регресійні сценарії: PREPARING, одразу після JOB_STARTED, активний provider, подвійний Cancel, гонки з успіхом/помилкою, повторне створення процесу. Повний JVM/Robolectric suite: 721/721 PASS. **Patched Release device smoke PASS для PREPARING**: Pixel 10 / Android 17, новий тестовий чат, OpenRouter Seedream 4.5, image edit. Cancel відправлено в цій фазі; один cleanup, один terminal `JOB_CANCELLED`, `active=0`, PID не змінився, fatal log відсутній. Інші фази та довготривалий прогін залишаються для окремої перевірки.
+
 ## RC-16 optimised — поточний цикл
 
 - RC-15 (`versionCode 41`) успішно встановлено поверх наявної FlaK на Pixel 10 через `adb install -r`: дані та Character чат збережено. Контрольний текстовий хід після виправлення `RESOLVE_IMAGE_INTENT` завершився нормально. Trace показав 10,2 с допоміжного image-intent рішення, 0,3 с складання контексту і ~2,4 с відповіді моделі.

@@ -71,6 +71,11 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             Instructions(config.system.orEmpty()) { v -> update { it.copy(system = v.takeIf { t -> t.isNotBlank() }) } }
 
             Text("Зображення", style = MaterialTheme.typography.titleMedium)
+            dev.flak.ai.ui.components.ImagePresetPicker(
+                "Image presets цього чату",
+                dev.flak.ai.domain.visual.ImagePresetState.parse(config.imagePreset),
+                "Глобально (${dev.flak.ai.domain.visual.ImagePresetState.parse(global.imagePreset, dev.flak.ai.domain.visual.ImagePresetState.SYSTEM).presets.joinToString(" + ") { it.label }.ifBlank { "SYSTEM" }})",
+            ) { next -> update { it.copy(imagePreset = if (next.mode == dev.flak.ai.domain.visual.PresetMode.INHERIT) null else next.encode()) } }
             Choice(
                 "Генерація зображень",
                 "Глобально (${ImageRoutingMode.effective(null, null, mapOf(ImageRoutingMode.KEY to (global.imageRoutingMode ?: ""), dev.flak.ai.data.ModelSlot.IMAGE.key to global.legacyImageModel.orEmpty())).label})",

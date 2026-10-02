@@ -249,7 +249,8 @@ class AppUiTest {
         }
         launch()
         compose.onNodeWithContentDescription("Додати файл, фото або вміст буфера").assertExists()
-        compose.onNodeWithContentDescription("Змінити модель").performClick()
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithTag("chat-header-selector").performClick()
         seen("Модель", substring = true)
         // The imported glyph changes presentation only; drawer and route callbacks remain FlaK-owned.
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -356,7 +357,8 @@ class AppUiTest {
     fun modelPickerGroupsAndSwitchesModel() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
-        compose.onNodeWithContentDescription("Змінити модель").performClick()
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithTag("chat-header-selector").performClick()
         shot("08_model_picker")
         compose.onNodeWithText("Пошук моделей і провайдерів").performTextInput("grok")
         waitFor { compose.onAllNodesWithText("Grok", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -365,6 +367,7 @@ class AppUiTest {
         // the global default in Settings → Моделі is unchanged.
         waitFor { session.pending.value.model.startsWith("or|x-ai/grok") }
         assertEquals("or|anthropic/claude-opus-5.5", runBlocking { prefs.values.first()["textModel"] })
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
         seen("Grok", substring = true)
     }
 
@@ -380,7 +383,33 @@ class AppUiTest {
             session.open(c.id)
         }
         launch()
+        waitFor { compose.onAllNodesWithTag("code-body-viewport", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         shot("09_chat_dark")
+        val codeViewport = compose.onNodeWithTag("code-body-viewport", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("long code line must scroll within its own body", codeViewport.config[androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange].maxValue() > 0f)
+    }
+
+    @Test
+    fun wideMarkdownTableHasOneHorizontalViewport() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("theme", "Dark")
+            val c = Conversation(id = "wide-table", title = "Таблиця")
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "assistant", status = "Completed", text =
+                "| Модель | Провайдер | Можливості | Контекст | Примітки |\n| --- | --- | --- | --- | --- |\n| Alpha | OpenRouter | Генерація й аналіз зображень | Дуже великий контекст | Підтримка Markdown |\n| Beta | Інший | Потокова відповідь | Стандартний контекст | Деталі |"))
+            session.open(c.id)
+        }
+        launch()
+        waitFor { compose.onAllNodesWithTag("markdown-table-viewport", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val viewport = compose.onNodeWithTag("markdown-table-viewport", useUnmergedTree = true)
+        viewport.assertExists()
+        val range = androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange
+        val before = viewport.fetchSemanticsNode().config[range].value()
+        assertTrue("wide table must be horizontally scrollable", viewport.fetchSemanticsNode().config[range].maxValue() > 0f)
+        viewport.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(180f, 0f) }
+        assertTrue("table body must move horizontally", viewport.fetchSemanticsNode().config[range].value() > before)
+        shot("60_wide_table_dark")
     }
 
     @Test
@@ -607,7 +636,7 @@ class AppUiTest {
     }
 
     @Test
-    fun modelChipKeepsItsWidthForShortAndLongNames() {
+    fun floatingHeaderKeepsItsGeometryForShortAndLongModelNames() {
         val (short, long) =
             runBlocking {
                 Fixtures.seedProvider(dao, prefs)
@@ -616,14 +645,13 @@ class AppUiTest {
             }
         runBlocking { prefs.set("textModel", "or|${short.id}") }
         launch()
-        fun chipWidth(name: String): Float {
-            waitFor { compose.onAllNodesWithText(name, substring = true).fetchSemanticsNodes().isNotEmpty() }
-            return compose.onAllNodesWithText(name, substring = true).onFirst().fetchSemanticsNode().boundsInRoot.width
-        }
-        val before = chipWidth(dev.flak.ai.domain.ModelInfo.parse(short.raw, false).name)
+        val before = compose.onNodeWithTag("chat-header").fetchSemanticsNode().boundsInRoot
         runBlocking { prefs.set("textModel", "or|${long.id}") }
-        val after = chipWidth(dev.flak.ai.domain.ModelInfo.parse(long.raw, false).name.take(12))
-        assertEquals("top bar chip must not change width with the model name", before, after, 1f)
+        compose.waitForIdle()
+        val after = compose.onNodeWithTag("chat-header").fetchSemanticsNode().boundsInRoot
+        assertEquals("floating controls must not move with the model name", before, after)
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithTag("chat-header-selector").assertIsDisplayed()
     }
 
     @Test
@@ -669,7 +697,8 @@ class AppUiTest {
             else MockResponse().setResponseCode(404)
         }
         launch()
-        compose.onNodeWithContentDescription("Змінити модель").performClick()
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithTag("chat-header-selector").performClick()
         compose.onNodeWithTag("model-list").performScrollToNode(hasText("Zeta Model 130"))
         compose.waitForIdle()
         fun bounds(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
@@ -708,7 +737,8 @@ class AppUiTest {
 
         // Reopen; quick filters (membership checked through the list's collection size, since
         // a lazy list only composes visible rows).
-        compose.onNodeWithContentDescription("Змінити модель").performClick()
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithTag("chat-header-selector").performClick()
         fun listRows() = compose.onNodeWithTag("model-list").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.CollectionInfo].rowCount
         val catalog = runBlocking { dao.catalog("or") + dao.catalog("loc") }.map { dev.flak.ai.domain.ModelInfo.parse(it.raw, it.image) }
         compose.onNode(hasText("Зображення") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Checkbox)).performClick()
@@ -786,7 +816,7 @@ class AppUiTest {
         shot("32_waiting_above_composer")
         release.countDown()
         waitFor { runBlocking { dao.search("ПЕРШИЙ ФРАГМЕНТ").isNotEmpty() } && lastAssistant()?.status == "Streaming" }
-        compose.onNodeWithTag("assistant-bubble").assertIsDisplayed()
+        compose.onNodeWithTag("assistant-content").assertIsDisplayed()
         repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
         // The whole streaming message (text + its reserved action row) ends above the composer.
@@ -1602,7 +1632,7 @@ class AppUiTest {
     }
 
     @Test
-    fun ordinaryAndCharacterRepliesUseCompactOppositeSideBubbles() {
+    fun ordinaryAndCharacterRepliesUseDocumentAndUserBubble() {
         runBlocking {
             Fixtures.seedProvider(dao, prefs)
             val character = Character(id = "bubble-character", name = "Юля", avatar = "🌿")
@@ -1614,16 +1644,16 @@ class AppUiTest {
             session.open(c.id)
         }
         launch()
-        waitFor { compose.onAllNodesWithTag("assistant-bubble").fetchSemanticsNodes().isNotEmpty() }
-        val incoming = compose.onNodeWithTag("assistant-bubble").fetchSemanticsNode().boundsInRoot
+        waitFor { compose.onAllNodesWithTag("assistant-content").fetchSemanticsNodes().isNotEmpty() }
+        val incoming = compose.onNodeWithTag("assistant-content").fetchSemanticsNode().boundsInRoot
         val outgoing = compose.onNodeWithTag("user-bubble").fetchSemanticsNode().boundsInRoot
         val screenWidth = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
-        assertTrue("incoming bubble is on the left", incoming.left < outgoing.left)
-        assertTrue("outgoing bubble is on the right", outgoing.right > incoming.right)
-        assertTrue("short reply wraps content", incoming.width < screenWidth * 0.6f)
+        assertTrue("assistant document starts left of the user bubble", incoming.left < outgoing.left)
+        assertTrue("outgoing bubble is on the right", outgoing.right > screenWidth * 0.75f)
+        assertTrue("assistant document uses the readable column", incoming.width > screenWidth * 0.8f)
         assertTrue("short user turn wraps content", outgoing.width < screenWidth * 0.6f)
         assertTrue(markdownTexts().any { it.contains("Привіт!") })
-        shot("assistant_bubbles_character")
+        shot("assistant_document_character")
         runBlocking {
             val c = Conversation(id = "ordinary-bubble", title = "Звичайний чат")
             dao.save(c)
@@ -1632,7 +1662,7 @@ class AppUiTest {
             session.open(c.id)
         }
         waitFor { markdownTexts().any { it.contains("Гаразд") } }
-        assertTrue(compose.onNodeWithTag("assistant-bubble").fetchSemanticsNode().boundsInRoot.width < screenWidth * 0.6f)
+        assertTrue(compose.onNodeWithTag("assistant-content").fetchSemanticsNode().boundsInRoot.width > screenWidth * 0.8f)
     }
 
     @Test
@@ -1732,7 +1762,6 @@ class AppUiTest {
         openDrawer()
         compose.onNodeWithContentDescription("Новий тимчасовий чат").performClick()
         compose.onNodeWithContentDescription("Тимчасовий чат").assertIsDisplayed()
-        seen("Тимчасовий чат")
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Секретне питання")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" }
@@ -1980,7 +2009,8 @@ class AppUiTest {
     fun modelDetailsListCapabilitiesAndUnknownOnes() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
-        compose.onNodeWithContentDescription("Змінити модель").performClick()
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithTag("chat-header-selector").performClick()
         compose.onNodeWithText("Пошук моделей і провайдерів").performTextInput("claude opus 5.5")
         waitFor { compose.onAllNodesWithContentDescription("Дії з моделлю", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithContentDescription("Дії з моделлю", substring = true).onFirst().performClick()

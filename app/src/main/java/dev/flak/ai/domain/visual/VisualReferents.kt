@@ -162,13 +162,13 @@ object ImageReferentResolver {
 /** One read path shared by prompt assembly and both image pipelines. */
 @Singleton
 class VisualReferenceHistory @Inject constructor(private val dao: LumaDao, private val visual: VisualDao) {
-    suspend fun resolve(conversation: Conversation, text: String, characterOnly: Boolean = false): VisualSelection {
+    suspend fun resolve(conversation: Conversation, text: String, characterOnly: Boolean = false, allDelivered: Boolean = false): VisualSelection {
         val state = visual.state(conversation.id)
         // The delivered assistant artifact is the authority. A snapshot is rich execution
         // metadata, but older app versions/backups may have delivered an image before its
         // snapshot was committed. Rebuild from the conversation's own completed messages so
         // changing providers (or restarting) cannot make a visible success disappear.
-        val fullHistory = ImageReferentResolver.hasTargetedReference(text) && !ImageReferentResolver.isFreshDescription(text)
+        val fullHistory = allDelivered || ImageReferentResolver.hasTargetedReference(text) && !ImageReferentResolver.isFreshDescription(text)
         val messages = (if (fullHistory) dao.history(conversation.id) else dao.recentHistory(conversation.id, 40)).let { all ->
             all.drop(all.indexOfLast { it.role == dev.flak.ai.data.Message.CONTEXT_RESET } + 1)
         }

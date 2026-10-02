@@ -385,6 +385,107 @@ class BackgroundExecutionTest {
         // Later nothing arrives in that message.
         Thread.sleep(300)
         assertEquals("[]", answer(c).images)
+        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") })
+        assertTrue(JobLog.events.any { it.startsWith("PROVIDER_REQUEST_CANCELLED ") })
+        assertTrue(JobLog.events.any { it.startsWith("RESOURCE_CLEANUP ") })
+    }
+
+    @Test
+    fun cancelDuringImagePreparingIsNormalAndNeverStartsTheImagePost() {
+        val c = chat()
+        finish(generate(c, "намалюй кота"))
+        val imagePostsBeforeEdit = TestServer.requests.count { it.path!!.contains("/images") }
+        JobLog.events.clear()
+        // The follow-up edit compiles a brief from the previous image. Hold that text request
+        // so Stop lands in PREPARING, before this edit starts its billable image POST.
+        TestServer.handler = { request ->
+            if (request.path!!.contains("/images")) MockResponse().setBody("{}")
+            else TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
+                .setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val job = generate(c, "Зміни колір кота на чорний")
+        val preparing = runBlocking { kotlinx.coroutines.withTimeoutOrNull(10_000) {
+            while (JobLog.events.none { it.startsWith("IMAGE_PHASE ") && it.contains("phase=PREPARING") })
+                kotlinx.coroutines.delay(10)
+            true
+        } } == true
+        if (!preparing) {
+            engine.cancel(c.id)
+            finish(job)
+            fail("Never entered image PREPARING: ${JobLog.events.joinToString(" | ")}")
+        }
+        engine.cancel(c.id)
+        engine.cancel(c.id)
+        finish(job)
+        assertEquals("Cancelled", answer(c).status)
+        assertEquals("[]", answer(c).images)
+        assertEquals(JobState.CANCELLED.name, runBlocking { jobs.forConversation(c.id) }.single { it.jobState == JobState.CANCELLED }.state)
+        assertEquals(imagePostsBeforeEdit, TestServer.requests.count { it.path!!.contains("/images") })
+        assertEquals(1, JobLog.events.count { it.startsWith("CANCEL_REQUESTED ") })
+        assertEquals(1, JobLog.events.count { it.startsWith("CANCEL_SIGNAL_SENT ") })
+        assertEquals(1, JobLog.events.count { it.startsWith("IMAGE_PREPARATION_CANCELLED ") })
+        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") })
+        assertTrue(runtime.running.value.isEmpty())
+        assertTrue(c.id !in engine.active.value)
+    }
+
+    @Test
+    fun cancelImmediatelyAfterJobStartedStillFinishesOnce() {
+        TestServer.handler = { _ -> TestServer.sse(Fixtures.chunk("late"), Fixtures.finish(), "[DONE]")
+            .setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS) }
+        val c = chat()
+        val job = generate(c, "Поясни коротко", image = false)
+        runBlocking { withTimeout(10_000) {
+            while (JobLog.events.none { it.startsWith("JOB_STARTED ") }) kotlinx.coroutines.delay(10)
+        } }
+        engine.cancel(c.id)
+        finish(job)
+        assertEquals("Cancelled", answer(c).status)
+        assertEquals(JobState.CANCELLED.name, runBlocking { jobs.forConversation(c.id) }.single().state)
+        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") })
+        assertEquals(1, JobLog.events.count { it.startsWith("ACTIVE_CHANGED end ") && it.contains("conversation=${c.id}") })
+    }
+
+    @Test
+    fun cancelRacingWithSuccessfulImageReplyHasOneTerminalState() {
+        imageDelaySeconds = 1
+        val c = chat()
+        val job = generate(c, "намалюй кота")
+        runBlocking { withTimeout(10_000) {
+            while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(10)
+        } }
+        engine.cancel(c.id)
+        finish(job)
+        val saved = runBlocking { jobs.forConversation(c.id) }.single()
+        assertTrue(saved.state in setOf(JobState.CANCELLED.name, JobState.COMPLETED.name))
+        assertEquals(if (saved.state == JobState.CANCELLED.name) "Cancelled" else "Completed", answer(c).status)
+        if (saved.state == JobState.CANCELLED.name) assertEquals("[]", answer(c).images)
+        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") || it.startsWith("JOB_COMPLETED ") })
+        assertTrue(runtime.running.value.isEmpty())
+        assertTrue(c.id !in engine.active.value)
+    }
+
+    @Test
+    fun cancelRacingWithImageProviderFailureNeverPublishesSuccess() {
+        val c = chat()
+        TestServer.handler = { request ->
+            if (request.path!!.contains("/images")) MockResponse().setResponseCode(500).setBody("provider failed")
+                .setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            else TestServer.sse(Fixtures.chunk("Готово."), Fixtures.finish(), "[DONE]")
+        }
+        val job = generate(c, "намалюй кота")
+        runBlocking { withTimeout(10_000) {
+            while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(10)
+        } }
+        engine.cancel(c.id)
+        finish(job)
+        val saved = runBlocking { jobs.forConversation(c.id) }.single()
+        assertTrue(saved.state in setOf(JobState.CANCELLED.name, JobState.FAILED.name))
+        assertEquals(if (saved.state == JobState.CANCELLED.name) "Cancelled" else "Failed", answer(c).status)
+        assertEquals("[]", answer(c).images)
+        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") || it.startsWith("JOB_FAILED ") })
+        assertTrue(runtime.running.value.isEmpty())
+        assertTrue(c.id !in engine.active.value)
     }
 
     /**
@@ -459,7 +560,7 @@ class BackgroundExecutionTest {
         val assistants = runBlocking { dao.history(c.id).filter { it.role == "assistant" } }
         assertEquals("Cancelled", assistants.first().status)
         assertEquals("Completed", assistants.last().status)
-        assertTrue(JobLog.events.any { it.startsWith("JOB_CANCEL_REQUESTED") && it.contains("conversation=${c.id}") })
+        assertTrue(JobLog.events.any { it.startsWith("CANCEL_REQUESTED") && it.contains("conversation=${c.id}") })
         assertTrue(c.id !in engine.active.value)
     }
 
@@ -515,6 +616,8 @@ class BackgroundExecutionTest {
         assertEquals("Cancelled", dao.message(card.id)!!.status)
         assertEquals(JobState.CANCELLED.name, jobs.job("stop-parent")!!.state)
         assertEquals(JobState.CANCELLED.name, jobs.job("stop-child")!!.state)
+        engine.reconcileInterrupted()
+        assertEquals(2, JobLog.events.count { it.startsWith("JOB_RECOVERED ") })
         assertTrue(TestServer.requests.isEmpty())
     }
 

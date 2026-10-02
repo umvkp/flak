@@ -639,7 +639,7 @@ class GenerationActionReceiver : BroadcastReceiver() {
             val engine = EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java).engine()
             // One tap on the shared notification cancels every job it currently represents, not just one.
             conversationIds.forEach { id ->
-                JobLog.event("CANCEL_FROM_NOTIFICATION", detail = "conversation=$id")
+                JobLog.event("CANCEL_CLICKED", detail = "conversation=$id source=notification")
                 runCatching { engine.cancel(id) }
                     .onFailure { JobLog.event("CANCEL_FROM_NOTIFICATION_FAILED", detail = "${it.javaClass.simpleName}: conversation=$id") }
             }

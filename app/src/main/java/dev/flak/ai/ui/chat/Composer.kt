@@ -42,6 +42,8 @@ import dev.flak.ai.ui.components.ChatTextKeyboardOptions
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.LocalThemeShapes
+import dev.flak.ai.ui.theme.LocalDarkTheme
+import dev.flak.ai.ui.theme.LocalReferenceChatPalette
 import dev.flak.ai.ui.theme.themedIcon
 import dev.flak.ai.ui.components.ToolGlyph
 import dev.flak.ai.ui.components.ToolGlyphIcon
@@ -61,6 +63,7 @@ data class ComposerActions(
     val onReasoning: (String?) -> Unit,
     val onVoice: (() -> Unit)?,
     val onPickModel: (String) -> Unit,
+    val onRequestPreset: (dev.flak.ai.domain.visual.ImagePresetState) -> Unit = {},
 )
 
 @Composable
@@ -69,12 +72,18 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
     var toolsSheet by remember { mutableStateOf(false) }
+    val effectiveImagePreset = dev.flak.ai.domain.visual.ImagePresetState.resolve(
+        state.globalImagePreset,
+        dev.flak.ai.domain.visual.ImagePresetState.parse(state.config.imagePreset),
+        state.requestPreset,
+    )
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
         modifier.fillMaxWidth().animateContentSize(motion.spring()),
-        shape = RoundedCornerShape(LocalThemeShapes.current.input),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(ChatSurfaceTokens.composerRadius),
+        color = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (LocalReferenceChatPalette.current) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
     ) {
         Column(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
@@ -88,7 +97,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     }
                 }
             }
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 if (draft.isEmpty())
                     Text(
                         when (state.mode) {
@@ -142,6 +151,20 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                             if (state.mode == ComposerMode.IMAGE) Icons.Outlined.Image else Icons.Outlined.TravelExplore,
                             state.mode.label,
                         ) { actions.onMode(ComposerMode.CHAT) }
+                    }
+                    AnimatedVisibility(state.requestPreset.mode != dev.flak.ai.domain.visual.PresetMode.INHERIT, enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
+                        ActiveChip(Icons.Outlined.Image, if (state.requestPreset.mode == dev.flak.ai.domain.visual.PresetMode.SYSTEM) "SYSTEM" else state.requestPreset.presets.joinToString(" + ") { it.label }) {
+                            actions.onRequestPreset(dev.flak.ai.domain.visual.ImagePresetState.INHERIT)
+                        }
+                    }
+                    AnimatedVisibility(state.requestPreset.mode == dev.flak.ai.domain.visual.PresetMode.INHERIT &&
+                        (state.mode == ComposerMode.IMAGE || effectiveImagePreset.mode == dev.flak.ai.domain.visual.PresetMode.CUSTOM),
+                        enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
+                        AssistChip(
+                            onClick = { toolsSheet = true },
+                            label = { Text(if (effectiveImagePreset.mode == dev.flak.ai.domain.visual.PresetMode.SYSTEM) "SYSTEM" else effectiveImagePreset.presets.joinToString(" + ") { it.label }, maxLines = 1) },
+                            leadingIcon = { Icon(Icons.Outlined.Image, null, Modifier.size(18.dp)) },
+                        )
                     }
                     AnimatedVisibility(state.mode == ComposerMode.CHAT && state.web, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(Icons.Outlined.Language, "Веб") { actions.onToggleWeb() }
@@ -337,6 +360,9 @@ private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: ()
                     dismiss()
                 },
             )
+            Column(Modifier.padding(horizontal = 24.dp)) {
+                dev.flak.ai.ui.components.ImagePresetPicker("Image presets · наступний запит", state.requestPreset, "Як у цьому чаті", actions.onRequestPreset)
+            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
             ListItem(
                 headlineContent = { Text("Пошук в інтернеті") },

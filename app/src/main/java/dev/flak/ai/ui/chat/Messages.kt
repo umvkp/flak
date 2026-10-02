@@ -149,7 +149,7 @@ private fun VoiceMessage(message: Message) {
                 if (active && playback == VoicePlayback.State.PLAYING) "Пауза" else "Прослухати голосове")
         }
         Text("Голосове · ${raw!!.optLong("durationMs") / 1000} с",
-            color = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current.content,
+            color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium)
         if (active) IconButton({ VoicePlayback.stop(message.id) }) { Icon(Icons.Filled.Stop, "Зупинити голосове") }
         IconButton({ saveAudio.launch("FlaK-${message.id.take(8)}.mp3") }) { Icon(Icons.Outlined.Download, "Зберегти голосове") }
@@ -409,8 +409,8 @@ fun UserBubble(
                 val bubbleShape = RoundedCornerShape(bubbleRadius)
                 Surface(
                     shape = bubbleShape,
-                    color = bubble.background,
-                    contentColor = bubble.content,
+                    color = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) ChatSurfaceTokens.darkUserBubble else bubble.background,
+                    contentColor = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) Color.White else bubble.content,
                     modifier =
                         Modifier.widthIn(max = 320.dp)
                             .testTag("user-bubble")
@@ -498,7 +498,7 @@ fun AssistantMessage(
         return
     }
     Column(modifier.fillMaxWidth().entrance(message.created, enabled = meta.mode != "image").testTag("assistant-message").semantics(mergeDescendants = false) {}) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (active) Row(verticalAlignment = Alignment.CenterVertically) {
             FlakMark(size = 26.dp)
             Spacer(Modifier.width(10.dp))
             when (status) {
@@ -510,22 +510,7 @@ fun AssistantMessage(
                 GenerationState.ToolCall -> if (meta.mode == "image")
                     ImageStageStatus(message.diagnostics.ifBlank { GenerationPhase.GENERATING.label }, meta.imagePhase, meta.imagePhaseStartedAt)
                 else Text("Працюю з інструментами…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                else ->
-                    // Display name from the catalog (the exact id otherwise), up to two lines; a tap
-                    // shows the full identity (provider, name, exact id) with a copy action.
-                    if (identity.id.isNotBlank())
-                        dev.flak.ai.ui.models.ModelTitleText(
-                            identity,
-                            Modifier.weight(1f, fill = false)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClickLabel = "Деталі моделі") { modelDetails = true }
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                                .testTag("message-model"),
-                            style = MaterialTheme.typography.labelMedium.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                else -> Unit
             }
         }
         // Image tools are shown by the single image state below (placeholder → result or error),
@@ -536,24 +521,15 @@ fun AssistantMessage(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { tools.forEach { ToolCard(it) } }
         }
         if (shown.isNotEmpty() || status == GenerationState.Streaming || message.audio.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            val bubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
-            val bubbleShape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble)
-            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                Surface(
-                    shape = bubbleShape,
-                    color = bubble.background,
-                    contentColor = bubble.content,
-                    modifier = Modifier.widthIn(max = maxWidth * 0.86f).testTag("assistant-bubble"),
-                ) {
-                    Column(Modifier.padding(
-                        horizontal = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding,
-                        vertical = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding * (2f / 3f))) {
-                        if (shown.isNotEmpty() || status == GenerationState.Streaming)
-                            Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
-                                onCitation = { source = it })
-                        if (message.audio.isNotBlank()) VoiceMessage(message)
-                    }
+            Spacer(Modifier.height(ChatSurfaceTokens.documentBlockGap))
+            // Assistant replies are readable documents across the chat column. The user turn
+            // remains the only text bubble; image cards and voice attachments keep their own UI.
+            androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                Column(Modifier.fillMaxWidth().testTag("assistant-content")) {
+                    if (shown.isNotEmpty() || status == GenerationState.Streaming)
+                        Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
+                            onCitation = { source = it }, selectionId = message.id)
+                    if (message.audio.isNotBlank()) VoiceMessage(message)
                 }
             }
         }
@@ -697,6 +673,19 @@ fun AssistantMessage(
                         Spacer(Modifier.width(5.dp))
                         Text("Джерела", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                if (identity.id.isNotBlank() && !active)
+                    dev.flak.ai.ui.models.ModelTitleText(
+                        identity,
+                        Modifier.widthIn(max = 132.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClickLabel = "Деталі моделі") { modelDetails = true }
+                            .padding(horizontal = 4.dp)
+                            .testTag("message-model"),
+                        style = MaterialTheme.typography.labelSmall.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }
             }
         else if (inspection != null && !active) Row(Modifier.offset(x = (-10).dp)) { PromptDisclosure(promptOpen) { promptOpen = !promptOpen } }

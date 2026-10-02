@@ -9,6 +9,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.ContextStrategy
+import dev.flak.ai.domain.context.IncrementalSummary
 import dev.flak.ai.domain.agent.Templates
 import dev.flak.ai.domain.character.*
 import dev.flak.ai.testing.FakeCredentials
@@ -75,7 +76,7 @@ class CharacterContinuityTest {
 
     private fun isExtraction(body: String) = body.contains("You maintain long-term memory")
 
-    private fun isSummary(body: String) = body.contains("Summarize this earlier conversation")
+    private fun isSummary(body: String) = body.contains("Update the earlier-conversation summary")
 
     /** Sends [text] as the user and returns the streamed chat request body of that turn. */
     private fun chat(c: Conversation, text: String, settings: ChatSettings = ChatSettings()): JSONObject = runBlocking {
@@ -293,18 +294,18 @@ class CharacterContinuityTest {
         assertTrue(summary, summary.contains("Mira (model-authored prose): line 1"))
         assertTrue(summary.contains("User: line 0"))
         assertFalse(summary.contains("assistant: line"))
-        assertTrue(summary.contains("typed current world state is authoritative"))
+        assertTrue(summary.contains("typed current world state supersedes this summary"))
 
-        // Other chats keep their summary prompt exactly as before.
+        // Plain chats retain their own neutral summary instructions.
         bodies.clear()
         val plainChat = Conversation.main().also { runBlocking { dao.save(it) } }
         seed(plainChat.id)
         chat(plainChat, "And now?", settings)
-        assertTrue(bodies.first(::isSummary).contains("Summarize this earlier conversation for continuity. Preserve user requirements, factual details, decisions, open questions and code identifiers."))
+        assertTrue(bodies.first(::isSummary).contains("Update the earlier-conversation summary using only the new turns. Preserve user requirements, factual details, decisions, open questions and code identifiers."))
         assertTrue(bodies.first(::isSummary).contains("assistant: line 1"))
     }
 
-    // TASKS #6: only a chat's first summary is awaited; a stale one is used for this turn and refreshed off the critical path.
+    // Summaries are updated off the answer's critical path, including the first one.
     @Test
     fun staleSummaryDoesNotDelayTheAnswer() {
         val hold = java.util.concurrent.CountDownLatch(1)
@@ -322,8 +323,8 @@ class CharacterContinuityTest {
         val settings = ChatSettings(strategy = ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2)
         val c = Conversation.main().also { runBlocking { dao.save(it) } }
         runBlocking { repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } }
-        // First summary of the chat: awaited, and the answer already uses it.
-        assertTrue(chat(c, "first?", settings).toString().contains("SUMMARY-1"))
+        // The first answer uses recent turns; its summary is ready for later turns.
+        assertFalse(chat(c, "first?", settings).toString().contains("SUMMARY-1"))
         // The window moved: the stored summary is stale. The summary provider now hangs, the answer must not.
         slowSummary.set(true)
         runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "second?")) }
@@ -336,7 +337,7 @@ class CharacterContinuityTest {
         assertTrue("the refresh is in flight in the background", bodies.count(::isSummary) == 2)
         hold.countDown()
         runBlocking { withTimeout(15_000) { engine.background.first { it == 0 } } }
-        assertEquals("SUMMARY-2", runBlocking { prefs.values.first()["summary.${c.id}"] })
+        assertEquals("SUMMARY-2", IncrementalSummary.decode(runBlocking { prefs.values.first()["summaryState.${c.id}"] })?.text)
         assertTrue("T0…T7 breakdown recorded", JSONObject(answer.meta).optJSONObject("ttft")?.optString("bottleneck").orEmpty().isNotBlank())
     }
 

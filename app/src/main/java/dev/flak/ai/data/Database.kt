@@ -111,6 +111,9 @@ data class Message(
     }
 }
 
+/** Stable SQLite sequence for incremental conversation summaries. */
+data class SummaryRow(@Embedded val message: Message, val seq: Long)
+
 /** External-content FTS index kept in sync by Room triggers; originals stay in Message. */
 @Fts4(contentEntity = Message::class)
 @Entity(tableName = "message_fts")
@@ -448,6 +451,17 @@ interface LumaDao {
             "ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq"
     )
     suspend fun recentHistory(id: String, limit: Int): List<Message>
+
+    /** Eligible turns only; the extra row at [recentCount] is the newest turn to summarize. */
+    @Query("SELECT Message.*, Message.rowid AS seq FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY Message.rowid DESC LIMIT :limit")
+    suspend fun summaryWindow(id: String, limit: Int): List<SummaryRow>
+
+    @Query("SELECT Message.*, Message.rowid AS seq FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid > :after AND Message.rowid <= :through AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY Message.rowid LIMIT :limit")
+    suspend fun summaryDelta(id: String, after: Long, through: Long, limit: Int): List<SummaryRow>
+
+    /** A small overlap migrates an existing legacy summary without replaying the entire history. */
+    @Query("SELECT Message.*, Message.rowid AS seq FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid <= :through AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY Message.rowid DESC LIMIT :limit")
+    suspend fun summaryTail(id: String, through: Long, limit: Int): List<SummaryRow>
 
     @Query("SELECT * FROM Message WHERE conversationId=:id AND role='assistant' AND status='Completed' AND images!='[]' AND rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY created DESC, rowid DESC LIMIT 1")
     suspend fun latestDeliveredImage(id: String): Message?

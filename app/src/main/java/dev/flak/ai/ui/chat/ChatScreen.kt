@@ -55,6 +55,7 @@ import dev.flak.ai.data.uid
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalDarkTheme
+import dev.flak.ai.ui.theme.LocalReferenceChatPalette
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.themedIcon
 import coil.compose.AsyncImage
@@ -135,6 +136,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             onReasoning = vm::setReasoning,
             onVoice = if (voiceAvailable) ({ runCatching { voice.launch(voiceIntent) } }) else null,
             onPickModel = callbacks.pickModel,
+            onRequestPreset = vm::chooseRequestPreset,
         )
     val rememberAction: ((Message) -> Unit)? =
         if (state.ownerType == ConversationType.AGENT || state.ownerType == ConversationType.CHARACTER) vm::remember else null
@@ -208,6 +210,7 @@ fun ChatScreen(
 ) {
     val items = remember(state.messages) { chatItems(state.messages) }
     val conversationId = state.conversation?.id
+    val selectionState = remember(conversationId) { ChatSelectionState() }
     val list = remember(conversationId) {
         val reversed = items.asReversed()
         val anchoredIndex = savedViewport?.itemKey?.let { key -> reversed.indexOfFirst { it.key == key } } ?: -1
@@ -255,9 +258,8 @@ fun ChatScreen(
     }
     val composerDp = with(density) { composerHeight.toDp() }
     Scaffold(
-        topBar = { ChatTopBar(state, callbacks) },
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface,
     ) { padding ->
         // The list fills the whole area and scrolls under the composer; its bottom content padding
         // equals the composer's measured height, so the last line always ends above the input.
@@ -266,6 +268,7 @@ fun ChatScreen(
             AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
                 if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp)) { Landing(state, callbacks, onSuggestion) }
                 else
+                    androidx.compose.runtime.CompositionLocalProvider(LocalChatSelectionState provides selectionState) {
                     MessageList(
                         items,
                         state,
@@ -286,6 +289,7 @@ fun ChatScreen(
                         followState = follow,
                         onLoadEarlier = onLoadEarlier,
                     )
+                    }
             }
             val atBottom by remember { derivedStateOf { !list.canScrollBackward } }
             // The list's bottom clearance (bottomInset + 20.dp, ChatScreen below) only exists at the
@@ -313,7 +317,7 @@ fun ChatScreen(
                     Icon(Icons.Default.KeyboardArrowDown, "До останнього повідомлення")
                 }
             }
-            val surface = MaterialTheme.colorScheme.surface
+            val surface = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface
             Box(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -330,6 +334,7 @@ fun ChatScreen(
                 // Composer aligns with the readable chat column on wide windows.
                 Composer(state, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + 24.dp).padding(start = 12.dp, end = 12.dp, top = 4.dp).navigationBarsPadding().padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
             }
+            ChatTopBar(state, callbacks, Modifier.align(Alignment.TopCenter))
         }
     }
     editing?.let { message ->
@@ -357,85 +362,44 @@ private fun androidx.compose.ui.unit.Density.lineHeightDp(style: androidx.compos
 internal fun compactChatActions(widthDp: Float, fontScale: Float) = widthDp / fontScale.coerceAtLeast(1f) < 340f
 
 @Composable
-private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
+private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var modelDetails by remember { mutableStateOf(false) }
     val c = state.conversation
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val compact = compactChatActions(LocalWindowLayout.current.widthDp.value, density.fontScale)
-    val typography = MaterialTheme.typography
-    // Room for the name plus a two-line model subtitle at the current font scale. Computed from the
-    // font scale only (not from the name), so switching models never changes the bar's height.
-    val barHeight =
-        with(density) {
-            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, lineHeightDp(typography.labelLarge) + lineHeightDp(typography.labelSmall) * 2 + SelectorPadding * 2 + 4.dp)
-        }
-    CenterAlignedTopAppBar(
-        navigationIcon = { callbacks.openDrawer?.let { open -> IconButton(open) { Icon(themedIcon("menu", Icons.Default.Menu), "Відкрити меню") } } },
-        title = {
-            // Takes all the width the bar leaves between its icons (capped only for readability on
-            // wide windows); the same width for short and long model names, so the bar never moves.
-            // Tap: change the model. Long press (or the accessibility action): its full identity.
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier =
-                    Modifier.widthIn(max = ContentWidth.HeaderSelector)
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            onClickLabel = "Змінити модель",
-                            onLongClickLabel = "Деталі моделі",
-                            onLongClick = { if (state.model != null) modelDetails = true },
-                            onClick = { callbacks.pickModel("text") },
-                        )
-                        .testTag("chat-header-selector"),
-            ) {
-                Row(Modifier.padding(start = 14.dp, end = 8.dp, top = SelectorPadding, bottom = SelectorPadding), verticalAlignment = Alignment.CenterVertically) {
-                    if (state.ownerType == ConversationType.AGENT || state.ownerType == ConversationType.CHARACTER) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (state.ownerType == ConversationType.CHARACTER) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(28.dp).semantics { contentDescription = if (state.ownerType == ConversationType.CHARACTER) "Персонаж" else "Агент" },
-                        ) {
-                            val avatarPath = dev.flak.ai.domain.character.CharacterAvatarStore.path(state.ownerAvatar)
-                            if (avatarPath != null) AsyncImage(File(avatarPath), state.agentName ?: "Персонаж", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            else Box(contentAlignment = Alignment.Center) {
-                                Text(if (state.ownerAvatar.startsWith("avatar:")) state.agentName?.take(1)?.uppercase() ?: "?"
-                                    else state.ownerAvatar.ifBlank { state.agentName?.take(1)?.uppercase() ?: "?" }, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    if (state.incognito) {
-                        Icon(Icons.Outlined.VisibilityOff, "Тимчасовий чат", Modifier.size(18.dp).testTag("incognito-indicator"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (state.incognito && state.agentName == null) "Тимчасовий чат" else state.agentName ?: c?.title?.takeIf { it != "Новий чат" } ?: "FlaK",
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        // Display name from the provider's metadata (the exact id when there is none);
-                        // wraps to a second line before it is ever cut.
-                        val model = state.model
-                        if (model != null)
-                            ModelTitleText(ModelIdentity.of(model), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        else Text("Оберіть модель", Modifier.testTag("chat-header-model"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    Icon(Icons.Default.ArrowDropDown, "Змінити модель")
+    Row(
+        modifier.fillMaxWidth().padding(top = ChatSurfaceTokens.topControlOffset, start = 12.dp, end = 12.dp).testTag("chat-header"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        callbacks.openDrawer?.let { open ->
+            Surface(shape = CircleShape, color = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = if (LocalReferenceChatPalette.current) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(44.dp)) {
+                Box {
+                    IconButton(open) { Icon(themedIcon("menu", Icons.Default.Menu), "Відкрити меню") }
+                    if (state.incognito) Icon(Icons.Outlined.VisibilityOff, "Тимчасовий чат", Modifier.align(Alignment.BottomEnd).size(14.dp).testTag("incognito-indicator"))
+                    else if (state.ownerType == ConversationType.CHARACTER) Icon(Icons.Outlined.Face, "Персонаж", Modifier.align(Alignment.BottomEnd).size(14.dp))
+                    else if (state.ownerType == ConversationType.AGENT) Icon(Icons.Outlined.SmartToy, "Агент", Modifier.align(Alignment.BottomEnd).size(14.dp))
                 }
             }
-        },
-        actions = {
-            if (!compact) IconButton(callbacks.newChat) { Icon(Icons.Outlined.EditNote, "Новий чат") }
+        } ?: Spacer(Modifier.size(44.dp))
+        Surface(shape = CircleShape, color = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (LocalReferenceChatPalette.current) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(callbacks.newChat, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.EditNote, "Новий чат") }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з чатом") }
+                IconButton({ menu = true }, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.MoreVert, "Дії з чатом") }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
-                    if (compact) MenuRow(Icons.Outlined.EditNote, "Новий чат") { menu = false; callbacks.newChat() }
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("Змінити модель")
+                                state.model?.let { ModelTitleText(ModelIdentity.of(it), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                            }
+                        },
+                        onClick = { menu = false; callbacks.pickModel("text") },
+                        leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
+                        modifier = Modifier.testTag("chat-header-selector"),
+                    )
                     state.model?.let { MenuRow(Icons.Outlined.Info, "Деталі моделі") { menu = false; modelDetails = true } }
                     MenuRow(Icons.Outlined.Tune, "Налаштування чату") { menu = false; callbacks.openSettings() }
                     if (!state.incognito) MenuRow(Icons.Outlined.VisibilityOff, "Тимчасовий чат") { menu = false; callbacks.newIncognito() }
@@ -454,11 +418,9 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks) {
                     }
                 }
             }
-        },
-        expandedHeight = barHeight,
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.testTag("chat-header"),
-    )
+            }
+        }
+    }
     val model = state.model
     if (modelDetails && model != null) ModelIdentitySheet(ModelIdentity.of(model)) { modelDetails = false }
 }
@@ -628,7 +590,7 @@ private fun MessageList(
     // with IME and image-card remeasurement, so only actual insertion/viewport changes repin it.
     // Full-width list (scrollable everywhere) whose content sits in a readable centered column.
     BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { viewportHeight = it.height }) {
-    val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) 14.dp else 20.dp)
+    val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) ChatSurfaceTokens.compactSideInset else ChatSurfaceTokens.regularSideInset)
     // The list's own available height changes whenever the keyboard opens or closes (the shared
     // imePadding'd Box above grows or shrinks) or the composer resizes (bottomInset, part of
     // contentPadding). A still-scrolled (0, 0) position doesn't reinterpret itself for a new viewport
@@ -651,8 +613,8 @@ private fun MessageList(
         // +20dp: a small visual gap above the composer, never a hardcoded stand-in for its height.
         // contentPadding's top/bottom stay tied to the screen's visual top/bottom regardless of
         // reverseLayout, so "bottom" here is still the gap just above the composer.
-        contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = bottomInset + 20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(start = side, end = side, top = ChatSurfaceTokens.topScrollClearance, bottom = bottomInset + 20.dp),
+        verticalArrangement = Arrangement.spacedBy(ChatSurfaceTokens.messageGap),
     ) {
         items(reversedItems, key = { it.key }, contentType = { it::class }) { item ->
             // No placement animation: items change height while rendering/streaming, and animating

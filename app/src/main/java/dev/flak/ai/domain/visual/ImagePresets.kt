@@ -1,0 +1,181 @@
+package dev.flak.ai.domain.visual
+
+import dev.flak.ai.domain.ModelApi
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.domain.ParamSpec
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A visual preference, independent of a provider's prompt syntax. */
+enum class ImagePreset(val label: String) {
+    REAL_PHOTO("Реальне фото"),
+    RAW_PHONE("Звичайне фото з телефона"),
+    PRESERVE_FRAME("Зберегти кадр"),
+    CANDID("Невимушений момент"),
+    MINIMAL_PROCESSING("Мінімальна обробка"),
+}
+
+enum class PresetMode { INHERIT, SYSTEM, CUSTOM }
+
+/** Explicit scope state. SYSTEM means zero user visual presets, even if a parent has CUSTOM. */
+data class ImagePresetState(val mode: PresetMode, val presets: Set<ImagePreset> = emptySet()) {
+    init { require(mode != PresetMode.CUSTOM || presets.isNotEmpty()) }
+
+    fun encode(): String = JSONObject().put("mode", mode.name)
+        .put("presets", JSONArray(ImagePreset.entries.filter { it in presets }.map { it.name })).toString()
+
+    companion object {
+        val INHERIT = ImagePresetState(PresetMode.INHERIT)
+        val SYSTEM = ImagePresetState(PresetMode.SYSTEM)
+        const val KEY = "imagePreset"
+
+        fun parse(raw: String?, default: ImagePresetState = INHERIT): ImagePresetState {
+            if (raw.isNullOrBlank()) return default
+            val parsed = runCatching {
+                val json = JSONObject(raw)
+                val mode = PresetMode.valueOf(json.getString("mode"))
+                val array = json.optJSONArray("presets") ?: JSONArray()
+                val presets = (0 until array.length()).mapNotNull { index ->
+                    runCatching { ImagePreset.valueOf(array.getString(index)) }.getOrNull()
+                }.toSet()
+                if (mode == PresetMode.CUSTOM && presets.isEmpty()) SYSTEM
+                else ImagePresetState(mode, if (mode == PresetMode.CUSTOM) presets else emptySet())
+            }.getOrNull()
+            return parsed ?: default
+        }
+
+        fun resolve(global: ImagePresetState, conversation: ImagePresetState, request: ImagePresetState): ImagePresetState =
+            listOf(request, conversation, global).firstOrNull { it.mode != PresetMode.INHERIT } ?: SYSTEM
+    }
+}
+
+enum class CaptureStyle { UNSET, REAL_CAMERA, PHONE_CAMERA }
+enum class ProcessingLevel { UNSET, MINIMAL }
+enum class CompositionBehavior { USER_DIRECTED, NATURAL_ACTION }
+enum class PreservationPolicy { NONE, EDIT_SOURCE_FRAME }
+
+/** Canonical meaning of a merged preset set; never persisted as a prompt suffix. */
+data class PresetIntent(
+    val captureStyle: CaptureStyle = CaptureStyle.UNSET,
+    val processingLevel: ProcessingLevel = ProcessingLevel.UNSET,
+    val realismPriority: Boolean = false,
+    val compositionBehavior: CompositionBehavior = CompositionBehavior.USER_DIRECTED,
+    val preservationPolicy: PreservationPolicy = PreservationPolicy.NONE,
+    val cameraBehavior: String = "",
+    val prohibitedDefaults: Set<String> = emptySet(),
+)
+
+data class PresetCompilation(
+    val prompt: String,
+    val parameters: JSONObject,
+    val intent: PresetIntent,
+    val adapter: String,
+    val capabilitiesUsed: Set<String>,
+    val applied: Set<ImagePreset>,
+)
+
+/** Preset semantics stay here. Adapters only select supported representation and parameters. */
+object ImagePresetCompiler {
+    fun intent(presets: Set<ImagePreset>, edit: Boolean): PresetIntent {
+        val camera = when {
+            ImagePreset.RAW_PHONE in presets -> CaptureStyle.PHONE_CAMERA
+            ImagePreset.REAL_PHOTO in presets -> CaptureStyle.REAL_CAMERA
+            else -> CaptureStyle.UNSET
+        }
+        return PresetIntent(
+            captureStyle = camera,
+            processingLevel = if (ImagePreset.MINIMAL_PROCESSING in presets || ImagePreset.RAW_PHONE in presets) ProcessingLevel.MINIMAL else ProcessingLevel.UNSET,
+            realismPriority = ImagePreset.REAL_PHOTO in presets || ImagePreset.RAW_PHONE in presets,
+            compositionBehavior = if (ImagePreset.CANDID in presets && !edit) CompositionBehavior.NATURAL_ACTION else CompositionBehavior.USER_DIRECTED,
+            preservationPolicy = if (edit && ImagePreset.PRESERVE_FRAME in presets) PreservationPolicy.EDIT_SOURCE_FRAME else PreservationPolicy.NONE,
+            cameraBehavior = if (camera == CaptureStyle.PHONE_CAMERA) "ordinary phone capture" else if (camera == CaptureStyle.REAL_CAMERA) "plausible camera capture" else "",
+            prohibitedDefaults = buildSet {
+                if (camera == CaptureStyle.PHONE_CAMERA) addAll(listOf("beauty retouch", "synthetic bokeh", "artificial HDR"))
+                if (ImagePreset.MINIMAL_PROCESSING in presets) addAll(listOf("beauty retouch", "aggressive sharpening", "artificial HDR"))
+                if (ImagePreset.CANDID in presets) add("posed gestures")
+            },
+        )
+    }
+
+    /** An explicit instruction in the user's words wins over a cosmetic preset default. */
+    fun compile(
+        prompt: String,
+        selection: ImagePresetState,
+        edit: Boolean,
+        info: ModelInfo,
+        references: List<String>,
+        parameters: JSONObject,
+        userRequest: String = prompt,
+    ): PresetCompilation {
+        val presets = if (selection.mode == PresetMode.CUSTOM) selection.presets else emptySet()
+        val meaning = intent(presets, edit)
+        val output = JSONObject(parameters.toString())
+        val adapter = if (info.api == ModelApi.IMAGES) "images-api" else "multimodal-chat"
+        if (presets.isEmpty()) return PresetCompilation(prompt, output, meaning, adapter, emptySet(), emptySet())
+
+        // A frame-preserving edit needs an actual image input. Text cannot emulate that capability.
+        if (ImagePreset.PRESERVE_FRAME in presets && !edit)
+            throw ReferenceNotSupported(info.id, message = "«Зберегти кадр» доступно лише для редагування наявного зображення.")
+        if (meaning.preservationPolicy == PreservationPolicy.EDIT_SOURCE_FRAME && references.isEmpty())
+            throw ReferenceNotSupported(info.id, message = "Для «Зберегти кадр» додайте вихідне зображення або виберіть попереднє фото.")
+        if (meaning.preservationPolicy == PreservationPolicy.EDIT_SOURCE_FRAME && info.referenceInput() == dev.flak.ai.domain.Support.UNSUPPORTED)
+            throw ReferenceNotSupported(info.id, message = "Ця модель не приймає вихідне зображення для редагування зі збереженням кадру.")
+
+        val explicit = userRequest.lowercase()
+        fun asks(vararg words: String) = words.any { it in explicit }
+        val wantsStudio = asks("studio", "студійн", "студийн", "editorial", "редакційн")
+        val wantsCinematic = asks("cinematic", "кінематограф", "кинематограф", "film still", "dramatic lighting")
+        val wantsBeauty = asks("beauty", "ретуш", "ретушь", "smooth skin", "згладь шкіру")
+        val wantsPose = asks("pose", "позу", "поза", "look at camera", "дивиться в камеру", "погляд у камеру")
+        val wantsReframing = asks("crop", "кадр", "framing", "ракурс", "angle", "composition", "композиці")
+        // The two transport families receive different, short request forms. Each cue is emitted
+        // once after semantic merge; published model parameters carry constraints when available.
+        val cues = linkedMapOf<String, Pair<String, String>>()
+        if (meaning.preservationPolicy == PreservationPolicy.EDIT_SOURCE_FRAME)
+            cues["preserve"] = "Edit only the requested changes in the source image; preserve identity, pose, framing, perspective and scene layout." to
+                "For this edit, change only what the user requested. Keep the source identity, pose, framing, perspective and layout."
+        else if (edit && !wantsReframing)
+            cues["edit"] = "Keep the source framing, pose and scene layout while applying the requested edit." to
+                "For this edit, retain the source framing, pose and scene unless the user asked to change them."
+        if (meaning.captureStyle == CaptureStyle.PHONE_CAMERA && !wantsStudio && !wantsCinematic)
+            cues["capture"] = if (edit)
+                "Adjust photographic qualities toward an ordinary unprocessed phone capture; retain the source composition." to
+                    "Make the edited image feel like an ordinary unprocessed phone photo; keep its composition."
+            else "Render as an ordinary unprocessed phone camera capture with natural exposure and white balance." to
+                "Make the new image look like an ordinary phone photo with natural exposure and white balance."
+        else if (meaning.captureStyle == CaptureStyle.REAL_CAMERA && !wantsStudio && !wantsCinematic)
+            cues["capture"] = "Keep camera capture and physical lighting plausible for the requested scene." to
+                "Make the image physically plausible as a real camera photo of this scene."
+        if (meaning.compositionBehavior == CompositionBehavior.NATURAL_ACTION && !wantsPose && !wantsStudio && !edit)
+            cues["composition"] = "Let posture and gaze follow the action naturally; avoid staged gestures." to
+                "Show the subject in a natural moment: posture and gaze should follow the action, without posing."
+        if (meaning.processingLevel == ProcessingLevel.MINIMAL && !wantsBeauty && !wantsCinematic)
+            cues["processing"] = "Avoid visible beauty retouch, artificial HDR and aggressive sharpening; do not add defects." to
+                "Keep processing unobtrusive: no beauty retouch, fake HDR or hard sharpening. Do not add defects."
+
+        val capabilities = mutableSetOf<String>()
+        if (references.isNotEmpty() && info.referenceInput() != dev.flak.ai.domain.Support.UNSUPPORTED) capabilities += "references"
+        if (references.size > 1 && info.maxReferences()?.let { references.size <= it } == true) capabilities += "multiple_references"
+        if (output.has("aspect_ratio") && info.param("aspect_ratio") != null) capabilities += "aspect_ratio"
+        if (output.has("resolution") && info.param("resolution") != null) capabilities += "resolution"
+        // Only published structured parameters are used; no imaginary provider controls.
+        val negative = meaning.prohibitedDefaults.filterNot { item ->
+            (item == "beauty retouch" && wantsBeauty) || (item == "artificial HDR" && wantsCinematic) ||
+                (item == "posed gestures" && wantsPose)
+        }
+        if (negative.isNotEmpty() && info.param("negative_prompt") != null && !output.has("negative_prompt")) {
+            val spec = info.param("negative_prompt")
+            if (spec is ParamSpec.Free) {
+                output.put("negative_prompt", negative.joinToString(", "))
+                capabilities += "negative_prompt"
+            }
+        }
+        val packet = cues.values.joinToString(if (adapter == "images-api") " " else "\n") {
+            if (adapter == "images-api") it.first else it.second
+        }
+        return PresetCompilation(
+            if (packet.isBlank()) prompt else prompt.trimEnd() + "\n" + packet,
+            output, meaning, adapter, capabilities, presets,
+        )
+    }
+}

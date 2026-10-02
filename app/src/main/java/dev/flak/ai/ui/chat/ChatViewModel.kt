@@ -68,6 +68,8 @@ data class ChatUiState(
     val incognito: Boolean = false,
     /** This chat's own settings (for a chat not created yet: what was already chosen in it). */
     val config: ChatConfig = ChatConfig(),
+    val requestPreset: dev.flak.ai.domain.visual.ImagePresetState = dev.flak.ai.domain.visual.ImagePresetState.INHERIT,
+    val globalImagePreset: dev.flak.ai.domain.visual.ImagePresetState = dev.flak.ai.domain.visual.ImagePresetState.SYSTEM,
 )
 
 /** Ephemeral viewport for returning from the media viewer to the same conversation. */
@@ -170,6 +172,7 @@ constructor(
     val draftGeneration = MutableStateFlow(0)
     private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     private val mode = MutableStateFlow(ComposerMode.CHAT)
+    private val requestPreset = MutableStateFlow(dev.flak.ai.domain.visual.ImagePresetState.INHERIT)
     private val attaching = MutableStateFlow(false)
     private val _effects = MutableSharedFlow<ChatEffect>(extraBufferCapacity = 4)
     val effects = _effects.asSharedFlow()
@@ -282,9 +285,14 @@ constructor(
                     attaching = extras.attaching,
                     incognito = c?.incognito ?: extras.pending.incognito,
                     config = config,
+                    globalImagePreset = dev.flak.ai.domain.visual.ImagePresetState.parse(
+                        settings[dev.flak.ai.domain.visual.ImagePresetState.KEY],
+                        dev.flak.ai.domain.visual.ImagePresetState.SYSTEM,
+                    ),
                 )
             }
             .combine(owner) { s, o -> s.copy(projectName = o.projectName, agentName = o.name, ownerType = o.type, ownerAvatar = o.avatar, ownerId = o.id) }
+            .combine(requestPreset) { s, p -> s.copy(requestPreset = p) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatUiState())
 
     private data class ComposerExtras(
@@ -403,7 +411,7 @@ constructor(
     fun selectReferences(ids: List<String>?) = updateConfig { it.copy(references = ids) }
 
     /** The global values a chat follows while its own setting is "Глобально". */
-    data class GlobalDefaults(val adaptation: String? = null, val fidelity: String? = null, val web: Boolean = false, val reasoning: String? = null, val temperature: Double? = null, val imageRoutingMode: String? = null, val legacyImageModel: String? = null)
+    data class GlobalDefaults(val adaptation: String? = null, val fidelity: String? = null, val web: Boolean = false, val reasoning: String? = null, val temperature: Double? = null, val imageRoutingMode: String? = null, val legacyImageModel: String? = null, val imagePreset: String? = null)
 
     val globalDefaults: StateFlow<GlobalDefaults> =
         prefs.values
@@ -416,6 +424,7 @@ constructor(
                     temperature = GenerationOptions.fromJson(s["generation"]).temperature,
                     imageRoutingMode = s[ImageRoutingMode.KEY],
                     legacyImageModel = s[ModelSlot.IMAGE.key],
+                    imagePreset = s[dev.flak.ai.domain.visual.ImagePresetState.KEY],
                 )
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GlobalDefaults())
@@ -527,7 +536,10 @@ constructor(
     fun pasteText(text: String) = updateDraft(draft.value + text)
 
     fun stop() {
-        session.current.value?.let(engine::cancel)
+        session.current.value?.let { conversationId ->
+            dev.flak.ai.domain.background.JobLog.event("CANCEL_CLICKED", detail = "conversation=$conversationId")
+            engine.cancel(conversationId)
+        }
     }
 
     /** When the user last tapped Send (T0 of the time-to-first-token trace). */
@@ -576,6 +588,10 @@ constructor(
     }
 
     fun chooseImageRoutingMode(value: ImageRoutingMode?) = updateConfig { it.copy(imageRoutingMode = value?.name) }
+
+    fun chooseRequestPreset(value: dev.flak.ai.domain.visual.ImagePresetState) {
+        requestPreset.value = value
+    }
 
     /** Saves the original bytes via MediaStore; success is reported only after the item is finalized. */
     fun saveImage(value: String): Unit {
@@ -765,6 +781,7 @@ constructor(
         draft.value = ""
         draftGeneration.update { it + 1 }
         attachments.value = emptyList()
+        requestPreset.value = dev.flak.ai.domain.visual.ImagePresetState.INHERIT
         dao.consumeDraft(c.id, title.take(60).ifBlank { "Вкладення" }, System.currentTimeMillis())
     }
 
@@ -783,6 +800,7 @@ constructor(
             return
         }
         val documents = files.filterNot { it.isImage }
+        val preset = requestPreset.value
         // One user turn: images, files and the user's own words, stored as separate parts.
         dao.save(
             Message(
@@ -790,9 +808,10 @@ constructor(
                 role = "user",
                 text = text,
                 images = JSONArray(imagesOut.map { it.value }).toString(),
-                meta =
-                    if (documents.isEmpty()) "{}"
-                    else JSONObject().put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size) })).toString(),
+                meta = JSONObject().apply {
+                    if (documents.isNotEmpty()) put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size) }))
+                    if (preset.mode != dev.flak.ai.domain.visual.PresetMode.INHERIT) put(dev.flak.ai.domain.visual.ImagePresetState.KEY, preset.encode())
+                }.toString(),
             )
         )
         consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() })
@@ -822,6 +841,7 @@ constructor(
         prefs.set("summary.${c.id}", "")
         prefs.set("summaryHash.${c.id}", "")
         prefs.set("summaryFormat.${c.id}", "")
+        prefs.set("summaryState.${c.id}", "")
         draftJob?.cancel()
         draft.value = ""
         draftGeneration.update { it + 1 }
@@ -842,7 +862,9 @@ constructor(
             notices.post("Попередній запит зупинено; надсилаю новий")
         }
         val refs = files.filter { it.isImage }
-        dao.save(Message(conversationId = c.id, role = "user", text = prompt, images = JSONArray(refs.map { it.value }).toString(), meta = JSONObject().put("mode", "image").toString()))
+        val preset = requestPreset.value
+        dao.save(Message(conversationId = c.id, role = "user", text = prompt, images = JSONArray(refs.map { it.value }).toString(), meta = JSONObject().put("mode", "image")
+            .apply { if (preset.mode != dev.flak.ai.domain.visual.PresetMode.INHERIT) put(dev.flak.ai.domain.visual.ImagePresetState.KEY, preset.encode()) }.toString()))
         consumeDraft(c, prompt)
         mode.value = ComposerMode.CHAT
         engine.generate(dao.conversation(c.id) ?: c, provider, model, chatSettings().copy(forceImage = true))
