@@ -183,6 +183,20 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
     /** UNKNOWN means the provider may already have accepted a billable synchronous POST. */
     @Volatile var remoteRequestState = "NOT_SENT"
     @Volatile var transportFailure = ""
+    @Volatile var responseOutcome = "UNKNOWN"
+    @Volatile var providerHttpStatus = 0
+    @Volatile var responseBytes = -1L
+    @Volatile var imageCount = 0
+    @Volatile var providerContentType = ""
+    @Volatile var providerRequestId = ""
+    @Volatile var providerStatus = ""
+    @Volatile var providerSchema = ""
+    @Volatile var providerGenerationId = ""
+    @Volatile var providerErrorCode = ""
+    @Volatile var providerErrorMessage = ""
+    @Volatile var providerHasData = ""
+    @Volatile var providerHasOutput = ""
+    @Volatile var providerHasMessage = ""
 
     fun stage(next: ImageExecutionStage) {
         if (currentStage == next) return
@@ -322,6 +336,20 @@ class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
             .put("providerAttempts", providerAttempts)
             .put("remoteRequestState", remoteRequestState)
             .put("transportFailure", transportFailure)
+            .put("responseOutcome", responseOutcome)
+            .put("providerHttpStatus", providerHttpStatus)
+            .put("responseBytes", responseBytes)
+            .put("imageCount", imageCount)
+            .put("providerContentType", providerContentType)
+            .put("providerRequestId", providerRequestId)
+            .put("providerStatus", providerStatus)
+            .put("providerSchema", providerSchema)
+            .put("providerGenerationId", providerGenerationId)
+            .put("providerErrorCode", providerErrorCode)
+            .put("providerErrorMessage", providerErrorMessage)
+            .put("providerHasData", providerHasData)
+            .put("providerHasOutput", providerHasOutput)
+            .put("providerHasMessage", providerHasMessage)
             .put("adaptationMode", adaptationMode)
             .put("presetMode", presetMode)
             .put("presetIds", JSONArray(presetIds))

@@ -1,5 +1,6 @@
 package dev.flak.ai
 
+import dev.flak.ai.data.ChatConfig
 import dev.flak.ai.domain.ModelInfo
 import dev.flak.ai.domain.visual.*
 import org.json.JSONArray
@@ -27,6 +28,42 @@ class ImagePresetTest {
         assertEquals(global, ImagePresetState.resolve(global, ImagePresetState.INHERIT, ImagePresetState.INHERIT))
         assertEquals(ImagePresetState.SYSTEM, ImagePresetState.resolve(ImagePresetState.INHERIT, ImagePresetState.INHERIT, ImagePresetState.INHERIT))
         assertEquals(request, ImagePresetState.parse(request.encode()))
+    }
+
+    @Test fun stickySelectionIsStoredSeparatelyFromEachRequestSnapshot() {
+        val selected = custom(ImagePreset.RAW_PHONE)
+        val config = ChatConfig(selectedImagePreset = selected.encode())
+        val reopened = ChatConfig.parse(config.toJson())
+        assertEquals(selected, ImagePresetState.selected(reopened.selectedImagePreset, reopened.imagePreset, null))
+        val firstRequest = ImagePresetState.selected(reopened.selectedImagePreset, reopened.imagePreset, null)
+        val secondRequest = ImagePresetState.selected(reopened.selectedImagePreset, reopened.imagePreset, null)
+        assertEquals(selected, firstRequest)
+        assertEquals(selected, secondRequest)
+        assertEquals(ImagePresetState.SYSTEM, ImagePresetState.selected(ImagePresetState.SYSTEM.encode(), null, null))
+        assertEquals(ImagePresetState.AUTO, ImagePresetState.selected(null, null, null))
+        assertEquals(ImagePresetState.AUTO, ImagePresetState.selected(null, null, ""))
+        assertEquals(ImagePresetState.INHERIT, ImagePresetState.selected(null, selected.encode(), null))
+    }
+
+    @Test fun automaticModeResolvesPerRequestWithoutReplacingSelectedMode() {
+        val selected = ImagePresetState.AUTO
+        val phone = ImagePresetCompiler.resolveAutomatic(selected, "зроби звичайне випадкове фото з телефона")
+        val candid = ImagePresetCompiler.resolveAutomatic(selected, "ніби випадково сфотографували")
+        val preserved = ImagePresetCompiler.resolveAutomatic(selected, "збережи все як на цьому фото, тільки зміни одяг", referenceRoles = listOf("EDIT_SOURCE"), edit = true, hasReferences = true)
+        assertEquals(custom(ImagePreset.RAW_PHONE), phone)
+        assertEquals(custom(ImagePreset.CANDID), candid)
+        assertEquals(custom(ImagePreset.PRESERVE_FRAME), preserved)
+        assertEquals(ImagePresetState.AUTO, selected)
+        assertEquals(ImagePresetState.AUTO, ImagePresetState.parse(selected.encode()))
+    }
+
+    @Test fun automaticModeRespectsExplicitStyleAndManualSelection() {
+        assertEquals(ImagePresetState.SYSTEM,
+            ImagePresetCompiler.resolveAutomatic(ImagePresetState.AUTO, "Зроби студійний портрет, ніби випадкове фото"))
+        val manual = custom(ImagePreset.REAL_PHOTO)
+        assertEquals(manual, ImagePresetCompiler.resolveAutomatic(manual, "зроби фото з телефона"))
+        assertEquals(ImagePresetState.SYSTEM, ImagePresetCompiler.resolveAutomatic(ImagePresetState.SYSTEM, "зроби фото з телефона"))
+        assertEquals(ImagePresetState.INHERIT, ImagePresetCompiler.resolveAutomatic(ImagePresetState.INHERIT, "зроби фото з телефона"))
     }
 
     @Test fun systemAddsNoVisualLayer() {

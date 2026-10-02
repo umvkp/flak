@@ -43,6 +43,8 @@ data class ImageRequest(
     val rawParameters: String = "{}",
     /** Elapsed network phase measurements; no payload, prompt or credentials. */
     val networkStage: ((String, Long) -> Unit)? = null,
+    /** Sanitized response metadata for local diagnostics; never contains the prompt or key. */
+    val responseMetadata: ((String, String) -> Unit)? = null,
 )
 
 data class ImageResult(
@@ -51,6 +53,13 @@ data class ImageResult(
     val usage: JSONObject?,
     val text: String = "",
 )
+
+/** Older OpenRouter configurations inherited the OpenAI path before its image endpoint existed. */
+internal fun imageRequestPath(config: ProviderEntity): String =
+    if (config.baseUrl.contains("openrouter.ai") && config.imagePath.trim('/') == "images/generations") "images"
+    else config.imagePath
+
+private val IMAGE_RESPONSE_KEY = Regex("[A-Za-z0-9_-]{1,40}")
 
 interface ImageProvider {
     suspend fun generateImages(config: ProviderEntity, request: ImageRequest): ImageResult
@@ -245,7 +254,8 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
 
     @OptIn(InternalCoroutinesApi::class)
     private suspend fun execute(p: ProviderEntity, req: Request, bodyText: String, model: String = "",
-        networkStage: ((String, Long) -> Unit)? = null): String =
+        networkStage: ((String, Long) -> Unit)? = null,
+        responseMetadata: ((String, String) -> Unit)? = null): String =
         withContext(Dispatchers.IO) {
             val start = System.currentTimeMillis()
             var uploadStart = 0L
@@ -278,7 +288,11 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 }
             try {
                 call.execute().use { res ->
+                    networkStage?.invoke("httpStatus", res.code.toLong())
+                    responseMetadata?.invoke("contentType", res.header("Content-Type").orEmpty().take(120))
+                    responseMetadata?.invoke("requestId", (res.header("x-request-id") ?: res.header("request-id") ?: res.header("cf-ray")).orEmpty().take(120))
                     val raw = res.body?.string().orEmpty()
+                    networkStage?.invoke("responseBytes", raw.length.toLong())
                     inspect(p, req, bodyText, res.code, res.headers, raw, start, model)
                     if (!res.isSuccessful) throw failure(p, req, res, raw)
                     raw
@@ -306,9 +320,15 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     }
 
     private suspend fun post(p: ProviderEntity, path: String, body: JSONObject, model: String = "",
-        networkStage: ((String, Long) -> Unit)? = null): JSONObject {
+        networkStage: ((String, Long) -> Unit)? = null,
+        responseMetadata: ((String, String) -> Unit)? = null): JSONObject {
         val req = request(p, path, body)
-        return jsonBody(execute(p, req, body.toString(), model, networkStage), p, path)
+        val raw = execute(p, req, body.toString(), model, networkStage, responseMetadata)
+        return try { jsonBody(raw, p, path) }
+        catch (e: ApiFailure) {
+            networkStage?.invoke("responseParseError", 1)
+            throw e
+        }
     }
 
     override suspend fun models(config: ProviderEntity): List<CatalogModel> {
@@ -493,7 +513,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         val info = request.model
         val params = JSONObject(request.parameters.toString())
         mergeParameters(params, request.rawParameters, info.capabilities.parameters.takeIf { it.isNotEmpty() }?.plus(setOf("provider", "size", "image_size")))
-        return when {
+        val result = when {
             info.api == ModelApi.CHAT -> chatImages(config, request, params)
             config.baseUrl.contains("openrouter.ai") -> {
                 val body = JSONObject().put("model", info.id).put("prompt", request.prompt)
@@ -507,15 +527,37 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                         ),
                     )
                 params.keys().forEach { body.put(it, params.get(it)) }
-                parseImages(post(config, config.imagePath, body, info.id, request.networkStage), config.name)
+                val response = post(config, imageRequestPath(config), body, info.id, request.networkStage, request.responseMetadata)
+                observeImageResponse(response, request)
+                parseImages(response, config.name)
             }
             request.references.isNotEmpty() -> editImages(config, request, params)
             else -> {
                 val body = JSONObject().put("model", info.id).put("prompt", request.prompt)
                 params.keys().forEach { body.put(it, params.get(it)) }
-                parseImages(post(config, config.imagePath, body, info.id, request.networkStage), config.name)
+                val response = post(config, imageRequestPath(config), body, info.id, request.networkStage, request.responseMetadata)
+                observeImageResponse(response, request)
+                parseImages(response, config.name)
             }
         }
+        request.networkStage?.invoke("imageCount", result.images.size.toLong())
+        return result
+    }
+
+    private fun observeImageResponse(result: JSONObject, request: ImageRequest) {
+        val report = request.responseMetadata ?: return
+        val safeKeys = result.keys().asSequence().filter { it.matches(IMAGE_RESPONSE_KEY) }.take(20).joinToString(",")
+        report("schema", safeKeys)
+        report("providerStatus", result.optString("status").ifBlank { result.optString("state") }.take(40))
+        report("generationId", result.optString("id").ifBlank { result.optString("generation_id") }.take(120))
+        result.optJSONObject("error")?.let { error ->
+            report("errorCode", error.optString("code").take(80))
+            // Provider messages can echo part of the prompt. Keep diagnostics payload-free.
+            report("errorMessage", "Provider reported an image error")
+        }
+        report("hasData", (result.optJSONArray("data")?.length() ?: 0).toString())
+        report("hasOutput", (result.optJSONArray("output")?.length() ?: 0).toString())
+        report("hasMessage", result.has("message").toString())
     }
 
     private fun parseImages(result: JSONObject, provider: String): ImageResult {
@@ -530,7 +572,11 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                     else -> null
                 }
             }
-        if (images.isEmpty()) throw ApiFailure("EmptyResponse", "Provider returned no image bytes or URL: ${result.toString().take(2000)}", provider = provider)
+        if (images.isEmpty() && result.optString("status").lowercase() in setOf("pending", "queued", "processing", "in_progress"))
+            throw ApiFailure("UnsupportedFeature", "Provider returned a pending image job without a supported result endpoint", provider = provider)
+        if (images.isEmpty()) throw ApiFailure("EmptyResponse",
+            "Successful provider response contained no image payload (dataItems=${data.length()}, fields=${result.keys().asSequence().joinToString(",")})",
+            provider = provider)
         return ImageResult(images, result.optJSONObject("usage"))
     }
 
@@ -553,8 +599,11 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         val path = config.imagePath.replace("generations", "edits").let { if (it == config.imagePath) "images/edits" else it }
         val b = Request.Builder().url(url(config, path)).post(multipart.build())
         headers(config, b)
-        val raw = execute(config, b.build(), "multipart: prompt + ${request.references.size} image(s)", request.model.id, request.networkStage)
-        return parseImages(jsonBody(raw, config, path), config.name)
+        val raw = execute(config, b.build(), "multipart: prompt + ${request.references.size} image(s)", request.model.id,
+            request.networkStage, request.responseMetadata)
+        val response = jsonBody(raw, config, path)
+        observeImageResponse(response, request)
+        return parseImages(response, config.name)
     }
 
     /** Chat models with image output (OpenRouter `modalities`). */

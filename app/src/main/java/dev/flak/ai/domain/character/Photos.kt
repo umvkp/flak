@@ -961,9 +961,10 @@ constructor(
             t.sceneContext = scene.toJson().apply { remove("updated") }.toString()
             t.negativePrompt = lock?.avoid?.joinToString(", ").orEmpty()
         }
-        // The structured scene is authoritative, but the current user's explicit styling and
-        // emphasis must also reach the provider. A scene-brief model may omit those soft details.
-        val providerPrompt = prompt + sourceGuide + if (userAction && latestUserText.isNotBlank())
+        // The structured scene is authoritative. Include the current turn's literal wording only
+        // when that turn independently asks for an image; an incidental discussion of a photo
+        // must never be smuggled into the provider prompt as a new scene instruction.
+        val providerPrompt = prompt + sourceGuide + if (userAction && isExplicitImageRequestText(latestUserText, context.edit))
             "\nLatest user request: $latestUserText"
         else ""
         val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(providerPrompt, scene.clothing.isNotBlank()) else providerPrompt
@@ -1050,6 +1051,20 @@ constructor(
         )
     }
 }
+
+private val photoDiscussion = Regex("(?iu)(розбер[іие]м[оі]ся|розбер[іие]ться|поговор[іи]мо|обговор[іи]мо|аналіз|чому|поясни|що не так|discuss|analy[sz]e|why did)")
+private val explicitPhotoAction = Regex("(?iu)(зроби|створи|згенеруй|намалюй|зміни|відредагуй|перероби|make|create|generate|draw|edit|change)")
+
+internal fun isExplicitImageRequestText(text: String, edit: Boolean = false): Boolean =
+    text.isNotBlank() && (!photoDiscussion.containsMatchIn(text) || explicitPhotoAction.containsMatchIn(text)) &&
+    dev.flak.ai.domain.visual.MultimodalIntentRouter.route(
+        text,
+        dev.flak.ai.domain.visual.RouterContext(
+            type = dev.flak.ai.data.ConversationType.CHARACTER,
+            hasActiveImage = edit,
+            activeImageIsCharacter = edit,
+        ),
+    ).intent.isImage
 
 /** Appearance sentences from the user's canon/description, used only when no visual identity or references exist. */
 fun appearanceLines(character: Character): String {

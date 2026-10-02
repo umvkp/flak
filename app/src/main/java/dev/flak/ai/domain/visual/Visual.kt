@@ -262,9 +262,12 @@ constructor(
         // A safe Retry replays its frozen provider prompt; compiling the current preset again
         // would stack a second visual instruction packet on top of the original request.
         if (replay?.optJSONObject("providerPayload")?.optString("prompt")?.isNotBlank() == true) return ImagePresetState.SYSTEM
-        val global = ImagePresetState.parse(preferences.values.first()[ImagePresetState.KEY], ImagePresetState.SYSTEM)
-        val chat = ImagePresetState.parse(dev.flak.ai.data.ChatConfig.of(c).imagePreset)
-        val request = ImagePresetState.parse(runCatching { JSONObject(user?.meta ?: "{}") }.getOrNull()?.optString(ImagePresetState.KEY))
+        val globalRaw = preferences.values.first()[ImagePresetState.KEY]
+        val global = ImagePresetState.parse(globalRaw, ImagePresetState.AUTO)
+        val config = dev.flak.ai.data.ChatConfig.of(c)
+        val chat = ImagePresetState.parse(config.imagePreset)
+        val selected = ImagePresetState.selected(config.selectedImagePreset, config.imagePreset, globalRaw)
+        val request = ImagePresetState.parse(runCatching { JSONObject(user?.meta ?: "{}") }.getOrNull()?.optString(ImagePresetState.KEY), selected)
         val resolved = ImagePresetState.resolve(global, chat, request)
         dev.flak.ai.domain.background.JobLog.event("PRESET_STATE_RESOLVED", detail =
             "state=${resolved.mode} ids=${resolved.presets.joinToString("+") { it.name }.ifBlank { "SYSTEM" }}")

@@ -98,7 +98,11 @@ class MarkdownRenderer(context: Context, dark: Boolean, textSizePx: Float) {
     /** Already-rendered blocks (e.g. scrolled back into view) come back instantly at full height. */
     fun cached(markdown: String): Spanned? = synchronized(this) { cache.get(markdown) }
 
-    private val cache = android.util.LruCache<String, Spanned>(400)
+    // Bound by source characters instead of item count: a few long streamed answers could
+    // otherwise retain hundreds of full documents after the user had left the chat.
+    private val cache = object : android.util.LruCache<String, Spanned>(1_000_000) {
+        override fun sizeOf(key: String, value: Spanned): Int = key.length + value.length
+    }
 }
 
 val LocalMarkdown = staticCompositionLocalOf<MarkdownRenderer?> { null }
@@ -119,6 +123,10 @@ sealed interface Segment {
     data class Table(val headers: List<String>, val rows: List<List<String>>) : Segment
 }
 
+private val FENCE_LINE = Regex("^\\s*(```+|~~~+)\\s*([\\w#+.-]*)\\s*$")
+private val LIST_LINE = Regex("^\\s*([-*+]|\\d{1,9}[.)])\\s")
+private val TABLE_DELIMITER = Regex(":?-{3,}:?")
+
 /** Splits fenced code out of Markdown; an unterminated fence (while streaming) is still code. */
 fun segments(text: String): List<Segment> {
     val out = mutableListOf<Segment>()
@@ -127,7 +135,7 @@ fun segments(text: String): List<Segment> {
     var i = 0
     while (i < lines.size) {
         val line = lines[i]
-        val fence = Regex("^\\s*(```+|~~~+)\\s*([\\w#+.-]*)\\s*$").find(line)
+        val fence = FENCE_LINE.find(line)
         if (fence != null) {
             if (prose.isNotEmpty()) {
                 out += Segment.Prose(prose.toString().trimEnd('\n'))
@@ -179,10 +187,9 @@ fun proseBlocks(text: String): List<String> {
     if (current.isNotBlank()) blocks += current.toString().trimEnd('\n')
     // A list continuing after a blank line must stay with its list so numbering and nesting hold.
     val merged = mutableListOf<String>()
-    val listLine = Regex("^\\s*([-*+]|\\d{1,9}[.)])\\s")
     for (b in blocks) {
         val prev = merged.lastOrNull()
-        if (prev != null && listLine.containsMatchIn(prev.lineSequence().last()) && (listLine.containsMatchIn(b) || b.startsWith("  ") || b.startsWith("\t"))) merged[merged.lastIndex] = prev + "\n\n" + b
+        if (prev != null && LIST_LINE.containsMatchIn(prev.lineSequence().last()) && (LIST_LINE.containsMatchIn(b) || b.startsWith("  ") || b.startsWith("\t"))) merged[merged.lastIndex] = prev + "\n\n" + b
         else merged += b
     }
     return merged
@@ -202,7 +209,7 @@ internal fun proseAndTables(text: String): List<Segment> {
         val header = tableCells(lines[i])
         val delimiter = lines.getOrNull(i + 1)?.let(::tableCells)
         if (header != null && delimiter != null && header.size == delimiter.size &&
-            delimiter.all { it.matches(Regex(":?-{3,}:?")) }) {
+            delimiter.all { it.matches(TABLE_DELIMITER) }) {
             flush()
             i += 2
             val rows = mutableListOf<List<String>>()

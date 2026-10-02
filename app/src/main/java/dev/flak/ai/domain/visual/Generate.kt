@@ -57,9 +57,12 @@ suspend fun generateAdapted(
     val first = if (frozenPrompt != null) Adaptation(prompt, frozenPrompt, mode, listOf("exact request replay"))
         else PromptAdapter.adapt(prompt, mode, signals, lock)
     if (!ephemeral) ImageDebug.log(first, references.size)
+    val resolvedPreset = ImagePresetCompiler.resolveAutomatic(
+        preset, userRequest, first.adapted, labels, edit, references.isNotEmpty(),
+    )
     fun compile(adaptation: Adaptation): PresetCompilation =
         if (modelInfo == null) PresetCompilation(adaptation.adapted, JSONObject(parameters.toString()), PresetIntent(), "none", emptySet(), emptySet())
-        else ImagePresetCompiler.compile(adaptation.adapted, preset, edit, modelInfo, references, parameters, userRequest)
+        else ImagePresetCompiler.compile(adaptation.adapted, resolvedPreset, edit, modelInfo, references, parameters, userRequest)
     val compiled = compile(first)
     trace?.let {
         it.presetMode = preset.mode.name
@@ -68,9 +71,9 @@ suspend fun generateAdapted(
         it.presetCapabilities = compiled.capabilitiesUsed.toList()
     }
     dev.flak.ai.domain.background.JobLog.event("PRESET_INTENTS_RESOLVED", trace?.requestId.orEmpty(),
-        "ids=${compiled.applied.joinToString("+") { it.name }.ifBlank { "SYSTEM" }} edit=$edit")
+        "selected=${preset.mode} resolved=${resolvedPreset.mode} ids=${compiled.applied.joinToString("+") { it.name }.ifBlank { "SYSTEM" }} edit=$edit")
     dev.flak.ai.domain.background.JobLog.event("PRESET_COMPILED", trace?.requestId.orEmpty(),
-        "cues=${compiled.prompt.length - first.adapted.length} mode=${preset.mode}")
+        "cues=${compiled.prompt.length - first.adapted.length} mode=${resolvedPreset.mode}")
     dev.flak.ai.domain.background.JobLog.event("PRESET_PROVIDER_ADAPTED", trace?.requestId.orEmpty(),
         "provider=${target.first.name} model=${target.second.id} adapter=${compiled.adapter} capabilities=${compiled.capabilitiesUsed.joinToString("+")}")
     trace?.let {

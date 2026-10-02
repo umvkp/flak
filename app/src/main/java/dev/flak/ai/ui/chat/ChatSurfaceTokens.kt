@@ -9,8 +9,10 @@ internal object ChatSurfaceTokens {
     val regularSideInset = 16.dp
     val messageGap = 20.dp
     val documentBlockGap = 8.dp
-    // Reference controls begin about 78dp below the screen top on Pixel 10: status inset + 54dp.
-    val topControlOffset = 54.dp
+    // Applied after the actual safeDrawing top inset; the controls stay below the status bar
+    // without pinning them to one phone's status-bar height.
+    val topControlOffset = 44.dp
+    val topControlSize = 44.dp
     val topScrollClearance = 118.dp
     val composerRadius = 24.dp
     val darkBackground = Color.Black

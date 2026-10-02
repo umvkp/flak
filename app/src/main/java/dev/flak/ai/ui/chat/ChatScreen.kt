@@ -345,49 +345,42 @@ fun ChatScreen(
     }
 }
 
-/** Vertical padding inside the header's model selector. */
-private val SelectorPadding = 4.dp
-
-/**
- * A text style's real line height at the current font scale. With Android 14+ non-linear font
- * scaling Compose scales an sp line height in proportion to the (scaled) font size, not by itself.
- */
-private fun androidx.compose.ui.unit.Density.lineHeightDp(style: androidx.compose.ui.text.TextStyle): androidx.compose.ui.unit.Dp =
-    if (style.fontSize.isSp && style.lineHeight.isSp) style.fontSize.toDp() * (style.lineHeight.value / style.fontSize.value) else style.lineHeight.toDp()
-
-/**
- * "New chat" moves into the overflow menu when the window is narrow for its font size (effective
- * width in text units), so the model name keeps the header's width. Pure; unit-tested.
- */
-internal fun compactChatActions(widthDp: Float, fontScale: Float) = widthDp / fontScale.coerceAtLeast(1f) < 340f
-
 @Composable
 private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var modelDetails by remember { mutableStateOf(false) }
     val c = state.conversation
+    val dark = LocalDarkTheme.current
+    val controlColor = if (dark) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh
+    val controlInk = if (dark) androidx.compose.ui.graphics.Color(0xFFF7F7F7) else MaterialTheme.colorScheme.onSurface
     Row(
         modifier.fillMaxWidth().padding(top = ChatSurfaceTokens.topControlOffset, start = 12.dp, end = 12.dp).testTag("chat-header"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         callbacks.openDrawer?.let { open ->
-            Surface(shape = CircleShape, color = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = if (LocalReferenceChatPalette.current) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(44.dp)) {
+            Surface(shape = CircleShape, color = controlColor, contentColor = controlInk,
+                modifier = Modifier.size(ChatSurfaceTokens.topControlSize).testTag("chat-header-menu-surface")) {
                 Box {
-                    IconButton(open) { Icon(themedIcon("menu", Icons.Default.Menu), "Відкрити меню") }
+                    IconButton(open, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
+                        Icon(themedIcon("menu", Icons.Default.Menu), "Відкрити меню", tint = controlInk)
+                    }
                     if (state.incognito) Icon(Icons.Outlined.VisibilityOff, "Тимчасовий чат", Modifier.align(Alignment.BottomEnd).size(14.dp).testTag("incognito-indicator"))
                     else if (state.ownerType == ConversationType.CHARACTER) Icon(Icons.Outlined.Face, "Персонаж", Modifier.align(Alignment.BottomEnd).size(14.dp))
                     else if (state.ownerType == ConversationType.AGENT) Icon(Icons.Outlined.SmartToy, "Агент", Modifier.align(Alignment.BottomEnd).size(14.dp))
                 }
             }
-        } ?: Spacer(Modifier.size(44.dp))
-        Surface(shape = CircleShape, color = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = if (LocalReferenceChatPalette.current) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface) {
+        } ?: Spacer(Modifier.size(ChatSurfaceTokens.topControlSize))
+        Surface(shape = CircleShape, color = controlColor, contentColor = controlInk,
+            modifier = Modifier.testTag("chat-header-actions-surface")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(callbacks.newChat, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.EditNote, "Новий чат") }
+            IconButton(callbacks.newChat, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
+                Icon(Icons.Outlined.EditNote, "Новий чат", tint = controlInk)
+            }
             Box {
-                IconButton({ menu = true }, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.MoreVert, "Дії з чатом") }
+                IconButton({ menu = true }, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
+                    Icon(Icons.Default.MoreVert, "Дії з чатом", tint = controlInk)
+                }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
                     DropdownMenuItem(
                         text = {

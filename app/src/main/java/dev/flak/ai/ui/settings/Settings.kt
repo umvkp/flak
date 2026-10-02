@@ -3,8 +3,12 @@
 package dev.flak.ai.ui.settings
 
 import android.net.Uri
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
@@ -55,6 +59,7 @@ import dev.flak.ai.domain.theme.ThemeSpec
 import dev.flak.ai.ui.theme.LocalThemeMetrics
 import dev.flak.ai.ui.theme.themedIcon
 import dev.flak.ai.data.ThemeImportResult
+import dev.flak.ai.R
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -211,8 +216,8 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                     }
                     item {
                         dev.flak.ai.ui.components.ImagePresetPicker(
-                            "Image presets за замовчуванням",
-                            dev.flak.ai.domain.visual.ImagePresetState.parse(settings[dev.flak.ai.domain.visual.ImagePresetState.KEY], dev.flak.ai.domain.visual.ImagePresetState.SYSTEM),
+                            stringResource(R.string.image_preset_default_title),
+                            dev.flak.ai.domain.visual.ImagePresetState.parse(settings[dev.flak.ai.domain.visual.ImagePresetState.KEY], dev.flak.ai.domain.visual.ImagePresetState.AUTO),
                             null,
                         ) { vm.set(dev.flak.ai.domain.visual.ImagePresetState.KEY, it.encode()) }
                     }
@@ -301,6 +306,34 @@ fun SettingText(label: String, key: String, settings: Map<String, String>, vm: S
 
 private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsViewModel) {
     item { SettingText("Ваше ім’я для привітання", "displayName", settings, vm) }
+    item {
+        val context = LocalContext.current
+        var selected by remember { mutableStateOf(AppLanguageSettings.selected(context)) }
+        Text(stringResource(R.string.setting_language), style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.selectableGroup().testTag("app-language-setting")) {
+            AppLanguage.entries.forEach { language ->
+                val label = stringResource(when (language) {
+                    AppLanguage.SYSTEM -> R.string.setting_language_system
+                    AppLanguage.UKRAINIAN -> R.string.setting_language_uk
+                    AppLanguage.ENGLISH -> R.string.setting_language_en
+                    AppLanguage.RUSSIAN -> R.string.setting_language_ru
+                })
+                ListItem(
+                    headlineContent = { Text(label) },
+                    leadingContent = { RadioButton(selected == language, null) },
+                    modifier = Modifier.fillMaxWidth().selectable(selected == language, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                        if (selected != language) {
+                            AppLanguageSettings.set(context, language)
+                            selected = language
+                            var current: Context? = context
+                            while (current is ContextWrapper && current !is Activity) current = current.baseContext
+                            (current as? Activity)?.recreate()
+                        }
+                    },
+                )
+            }
+        }
+    }
     item { Hint("Версія, оновлення й що нового — у «Про FlaK»; дані для звіту про помилку — у «Для розробників» → «Діагностика».") }
 }
 

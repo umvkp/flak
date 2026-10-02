@@ -65,6 +65,7 @@ class AppUiTest {
     @Before
     fun setUp() {
         hilt.inject()
+        AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.UKRAINIAN)
         WorkManagerTestInitHelper.initializeTestWorkManager(
             ApplicationProvider.getApplicationContext(),
             Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
@@ -76,7 +77,7 @@ class AppUiTest {
         runBlocking {
             session.awaitRestored()
             session.open(null)
-            listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft").forEach { prefs.set(it, "") }
+            listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft", dev.flak.ai.domain.visual.ImagePresetState.KEY).forEach { prefs.set(it, "") }
             // Preferences survive Robolectric Activity scenarios within this class. A module
             // gate test must not disable media for the next, unrelated UI test.
             prefs.set("moduleAudio", "true")
@@ -494,6 +495,7 @@ class AppUiTest {
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
         compose.onNodeWithText("Персонажі").performClick()
+        seen("Міра")
         compose.onNodeWithText("Міра").performClick()
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("Міра нова")
         compose.onNodeWithText("Зберегти").performClick()
@@ -887,9 +889,74 @@ class AppUiTest {
         launch()
         compose.onNodeWithContentDescription("Інструменти і режими").performClick()
         seen("Генератор ·", substring = true)
-        compose.onNodeWithContentDescription("Змінити модель зображень").assertExists()
+        compose.onNodeWithTag("image-tool-config").performClick()
+        compose.onNodeWithText("Змінити модель зображень").assertExists()
         runBlocking { prefs.set(MediaModule.PHOTO.key, "false") }
         seen("Генерацію зображень вимкнено")
+    }
+
+    @Test
+    fun imagePresetConfigurationStaysCompactAndPersistsWhenPickerCollapses() {
+        val chat = runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("theme", "Dark")
+            Conversation(title = "Preset UI").also { dao.save(it); session.open(it.id) }
+        }
+        launch()
+        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        compose.onNodeWithTag("image-tool-config-content").assertDoesNotExist()
+        compose.onNodeWithText("Пресет: Автоматично", substring = true).assertExists()
+        shot("rc18_tools_presets_collapsed")
+        compose.onNodeWithTag("image-tool-config").performClick()
+        compose.onNodeWithTag("image-tool-config-content").assertExists()
+        shot("rc18_tools_presets_expanded")
+        compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").performScrollTo().performClick()
+        waitFor { runBlocking { dao.conversation(chat.id)?.config?.selectedImagePreset?.contains("RAW_PHONE") == true } }
+        compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").assertIsSelected()
+        compose.onNodeWithTag("image-tool-config").performClick()
+        waitFor { compose.onAllNodesWithTag("image-tool-config-content").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Пресет: Звичайне фото з телефона", substring = true).assertExists()
+        compose.onNodeWithTag("image-tool-config").performClick()
+        compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").assertIsSelected()
+    }
+
+    @Test
+    fun selectedImagePresetReachesTwoSuccessiveProviderRequests() {
+        val chat = runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            Conversation(title = "Sticky preset").also { dao.save(it); session.open(it.id) }
+        }
+        val png = pngOf(8, 8)
+        TestServer.handler = { request ->
+            if (request.path!!.endsWith("/images"))
+                MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", png))).toString())
+            else TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]")
+        }
+        launch()
+        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        compose.onNodeWithTag("image-tool-config").performClick()
+        compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").performScrollTo().performClick()
+        waitFor { runBlocking { dao.conversation(chat.id)?.config?.selectedImagePreset?.contains("RAW_PHONE") == true } }
+        compose.onAllNodesWithText("Створити зображення").onLast().performClick()
+
+        fun sendImage(text: String, expectedRequests: Int) {
+            val previousAssistantId = lastAssistant()?.id
+            compose.onNodeWithContentDescription("Повідомлення").performTextInput(text)
+            compose.onNodeWithContentDescription("Створити зображення").performClick()
+            waitFor { TestServer.requests.count { it.path?.endsWith("/images") == true } == expectedRequests }
+            waitFor { lastAssistant()?.let { it.id != previousAssistantId && it.status == "Completed" && JSONArray(it.images).length() == 1 } == true }
+        }
+        sendImage("Фото синього автомобіля", 1)
+        assertTrue(runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset!!.contains("RAW_PHONE") })
+        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        compose.onAllNodesWithText("Створити зображення").onLast().performClick()
+        sendImage("Фото зеленого автомобіля", 2)
+
+        val requests = TestServer.requests.filter { it.path?.endsWith("/images") == true }
+        requests.forEach { request ->
+            assertTrue(JSONObject(request.body.clone().readUtf8()).getString("prompt").contains("ordinary"))
+        }
+        assertTrue(runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset!!.contains("RAW_PHONE") })
     }
 
     /** TASKS #4: switching the text / image model or a chat setting mid-generation keeps Stop, and Stop still stops. */

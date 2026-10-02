@@ -21,7 +21,6 @@ import dev.flak.ai.domain.ModelInfo
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
-import dev.flak.ai.ui.chat.compactChatActions
 import dev.flak.ai.ui.models.ModelIdentity
 import dev.flak.ai.ui.models.ModelNames
 import javax.inject.Inject
@@ -393,10 +392,5 @@ class ModelNameUiTest {
         // Drawn ids only gain invisible break opportunities after separators.
         assertEquals(LONG, dev.flak.ai.ui.models.breakableId(LONG).replace("\u200B", ""))
         assertEquals("provider/\u200Bvery-\u200Blong", dev.flak.ai.ui.models.breakableId("provider/very-long"))
-        // Narrow or large-font windows move "Новий чат" into the menu; ordinary phones keep it.
-        assertTrue(compactChatActions(320f, 1f))
-        assertTrue(compactChatActions(411f, 1.3f))
-        assertFalse(compactChatActions(360f, 1f))
-        assertFalse(compactChatActions(430f, 1.2f))
     }
 }

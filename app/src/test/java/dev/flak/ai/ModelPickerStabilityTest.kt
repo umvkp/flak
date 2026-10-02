@@ -71,7 +71,8 @@ class ModelPickerStabilityTest {
         assertEquals(before.top, after!!.top, 0.5f)
 
         // Fling past the end of the list, frame by frame: nothing may bounce.
-        fun handleTop() = compose.onNodeWithContentDescription("Drag handle", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        // Measure the sheet's own scroll viewport; Material's drag-handle description is localized.
+        fun handleTop() = compose.onAllNodes(hasScrollToNodeAction()).onLast().fetchSemanticsNode().boundsInRoot.top
         fun rowTop() = compose.onAllNodesWithText("Zeta Model 130", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top ?: -1f
         val handle0 = handleTop()
         val row0 = rowTop()

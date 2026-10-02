@@ -91,8 +91,28 @@ class CharacterImmersionContextTest {
         dao.save(conv)
         dao.save(Message(conversationId = conv.id, role = "user", text = "привіт"))
         val system = assembler.assemble(conv.id, ContextAssembler.Options(model = "test")).system
-        assertTrue("the model must be anchored to the user's own conversation language", system.contains("Reply in the same language the user is writing in"))
+        assertTrue("the model must use the configured response language", system.contains("Follow the configured response language"))
         assertTrue("must explicitly hold even during an intense/emotional moment", system.contains("even in an intense, emotional, or romantic moment"))
+        assertTrue("system language participates in the assembled prompt", system.contains("Default response language"))
+        assertTrue("Ukrainian must be idiomatic without making the character formal", system.contains("phrase each line as a native speaker naturally would"))
+        assertTrue("casual YULIA-style phrasing remains allowed", system.contains("Keep your own casual voice, jokes, irony and short fragments"))
+        assertFalse("the malformed example must never become an example to imitate", system.contains("ти там кавою замість їжі живий"))
+    }
+
+    @Test
+    fun characterSystemInstructionsPrecedeUnmodifiedUnicodeUserTurn() = runBlocking {
+        val c = Character(id = "yulia-language", name = "Юлія", description = "Розмовляє живо, з іронією.")
+        characters.save(c)
+        val conv = Conversation.character(c)
+        dao.save(conv)
+        val userText = "Ти що, знову на самій каві?"
+        dao.save(Message(conversationId = conv.id, role = "user", text = userText))
+        val turns = assembler.assemble(conv.id, ContextAssembler.Options(model = "test")).turns
+        assertEquals("system", turns.first().role)
+        assertTrue(turns.first().text.contains("You are Юлія"))
+        assertTrue(turns.first().text.contains("Розмовляє живо, з іронією."))
+        assertEquals("user", turns.last().role)
+        assertEquals(userText, turns.last().text)
     }
 
     /**

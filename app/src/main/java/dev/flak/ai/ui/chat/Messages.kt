@@ -181,6 +181,9 @@ sealed interface ChatItem {
 fun chatItems(messages: List<Message>): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
     var lastAssistant = -1
+    // Gather tool messages mutably and materialize the immutable item once. A long tool turn
+    // otherwise copied the whole accumulated list for every callback while the chat recomposed.
+    val toolsByAssistant = mutableMapOf<Int, MutableList<Message>>()
     messages.forEach { m ->
         when (m.role) {
             "user" -> {
@@ -193,8 +196,7 @@ fun chatItems(messages: List<Message>): List<ChatItem> {
             }
             "tool" -> {
                 if (lastAssistant >= 0) {
-                    val a = out[lastAssistant] as ChatItem.Assistant
-                    out[lastAssistant] = a.copy(tools = a.tools + m)
+                    toolsByAssistant.getOrPut(lastAssistant) { mutableListOf() }.add(m)
                 } else out += ChatItem.Tool(m)
             }
             else -> {
@@ -202,6 +204,9 @@ fun chatItems(messages: List<Message>): List<ChatItem> {
                 lastAssistant = out.lastIndex
             }
         }
+    }
+    toolsByAssistant.forEach { (index, tools) ->
+        out[index] = (out[index] as ChatItem.Assistant).copy(tools = tools)
     }
     val lastIndex = out.indexOfLast { it is ChatItem.Assistant }
     if (lastIndex >= 0) out[lastIndex] = (out[lastIndex] as ChatItem.Assistant).copy(last = true)
@@ -952,6 +957,15 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                                 view.status?.let { "HTTP: $it" },
                                 view.requestId.takeIf { it.isNotBlank() }?.let { "Request ID: $it" },
                                 imageDetails?.optString("imageModel")?.takeIf { it.isNotBlank() }?.let { "Модель зображень: $it" },
+                                imageDetails?.optString("imageResponseOutcome")?.takeIf { it.isNotBlank() }?.let { "Статус FlaK: $it" },
+                                imageDetails?.optString("providerStatus")?.takeIf { it.isNotBlank() }?.let { "Статус провайдера: $it" },
+                                imageDetails?.optInt("providerHttpStatus")?.takeIf { it > 0 }?.let { "HTTP провайдера: $it" },
+                                imageDetails?.optString("providerContentType")?.takeIf { it.isNotBlank() }?.let { "Content-Type: $it" },
+                                imageDetails?.optString("providerRequestId")?.takeIf { it.isNotBlank() }?.let { "Provider request ID: $it" },
+                                imageDetails?.optString("providerGenerationId")?.takeIf { it.isNotBlank() }?.let { "Generation ID: $it" },
+                                imageDetails?.optString("providerSchema")?.takeIf { it.isNotBlank() }?.let { "Поля відповіді: $it" },
+                                imageDetails?.optString("providerErrorCode")?.takeIf { it.isNotBlank() }?.let { "Код помилки провайдера: $it" },
+                                imageDetails?.optString("providerErrorMessage")?.takeIf { it.isNotBlank() }?.let { "Помилка провайдера: $it" },
                                 imageDetails?.optString("adaptationMode")?.takeIf { it.isNotBlank() }?.let { "Режим адаптації: $it" },
                                 imageDetails?.optString("originalIntent")?.takeIf { it.isNotBlank() }?.let { "Оригінальний запит: $it" },
                                 imageDetails?.optString("compiledPrompt")?.takeIf { it.isNotBlank() }?.let { "Перший промпт: $it" },

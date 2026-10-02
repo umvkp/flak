@@ -51,12 +51,18 @@ internal sealed interface MessageBlock {
 private fun proseKind(markdown: String): ProseKind {
     val first = markdown.lineSequence().firstOrNull()?.trimStart().orEmpty()
     return when {
-        first.matches(Regex("#{1,3}\\s+.*")) -> ProseKind.HEADING
-        first.matches(Regex("(?:\\*{3,}|-{3,}|_{3,})\\s*")) -> ProseKind.HORIZONTAL_RULE
+        first.matches(HEADING_LINE) -> ProseKind.HEADING
+        first.matches(HORIZONTAL_RULE_LINE) -> ProseKind.HORIZONTAL_RULE
         first.startsWith('>') -> ProseKind.BLOCK_QUOTE
-        first.matches(Regex("[-*+]\\s+\\[[ xX]]\\s+.*")) -> ProseKind.CHECKLIST
-        first.matches(Regex("\\d{1,9}[.)]\\s+.*")) -> ProseKind.ORDERED_LIST
-        first.matches(Regex("[-*+]\\s+.*")) -> ProseKind.UNORDERED_LIST
+        first.matches(CHECKLIST_LINE) -> ProseKind.CHECKLIST
+        first.matches(ORDERED_LINE) -> ProseKind.ORDERED_LIST
+        first.matches(UNORDERED_LINE) -> ProseKind.UNORDERED_LIST
         else -> ProseKind.PARAGRAPH
     }
 }
+
+private val HEADING_LINE = Regex("#{1,3}\\s+.*")
+private val HORIZONTAL_RULE_LINE = Regex("(?:\\*{3,}|-{3,}|_{3,})\\s*")
+private val CHECKLIST_LINE = Regex("[-*+]\\s+\\[[ xX]]\\s+.*")
+private val ORDERED_LINE = Regex("\\d{1,9}[.)]\\s+.*")
+private val UNORDERED_LINE = Regex("[-*+]\\s+.*")

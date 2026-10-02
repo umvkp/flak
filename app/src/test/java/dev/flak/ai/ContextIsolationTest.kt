@@ -195,12 +195,14 @@ class ContextIsolationTest {
     }
 
     @Test
-    fun mainChatHasNoSystemContextAtAll() {
+    fun mainChatHasOnlyTheDefaultLanguageSystemContext() {
         val body = JSONObject(send(Conversation.main(), "Hello"))
         val messages = body.getJSONArray("messages")
-        assertEquals(1, messages.length())
-        assertEquals("user", messages.getJSONObject(0).getString("role"))
-        assertEquals("Hello", messages.getJSONObject(0).getString("content"))
+        assertEquals(2, messages.length())
+        assertEquals("system", messages.getJSONObject(0).getString("role"))
+        assertTrue(messages.getJSONObject(0).getString("content").contains("Default response language"))
+        assertEquals("user", messages.getJSONObject(1).getString("role"))
+        assertEquals("Hello", messages.getJSONObject(1).getString("content"))
     }
 
     @Test

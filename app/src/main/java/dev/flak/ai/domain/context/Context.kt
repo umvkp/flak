@@ -1,5 +1,7 @@
 package dev.flak.ai.domain.context
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.agent.AgentInstructions
@@ -33,6 +35,7 @@ enum class PartKind(val defaultTitle: String) {
     SUMMARY("Earlier conversation summary"),
     CHARACTER_REFERENCES("Character reference files"),
     CHAT_INSTRUCTIONS("Instructions for this chat (set by the user in the chat settings)"),
+    DEFAULT_LANGUAGE("Default response language"),
 }
 
 /** The chosen model does not accept image input; images are never sent as text instead. */
@@ -158,7 +161,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // language that kind of scene is more strongly associated with in its training,
                         // instead of staying anchored to the user's own. A standing instruction, not a
                         // post-generation language filter or per-phrase check.
-                        append("\nReply in the same language the user is writing in in their latest message; never switch language mid-conversation and never mix two languages within one reply, even in an intense, emotional, or romantic moment — the conversation's language is the user's own, not whichever language this kind of scene is usually written in.")
+                        append("\nFollow the configured response language unless the user explicitly asks for another language. Never switch language mid-conversation or mix two languages within one reply, even in an intense, emotional, or romantic moment.")
+                        // Language quality is independent of character polish. Keep conversational
+                        // fragments and humor, but avoid literal translation and malformed syntax.
+                        append("\nWhen replying in Ukrainian, phrase each line as a native speaker naturally would. Keep your own casual voice, jokes, irony and short fragments; do not make the reply formal or literary. Silently check word forms, agreement and idiomatic phrasing before sending; rewrite any awkward literal translation or broken construction in natural Ukrainian.")
                         // DEVICE FAIL (sections 19-20): a plain, low-key message ("Юльчик.") produced a
                         // malformed, over-amplified romantic reply that did not follow from what was
                         // actually said. Root cause: nothing bounded reply intensity to what the current
@@ -504,6 +510,7 @@ constructor(
     private val characters: CharacterDao,
     private val visualHistory: VisualReferenceHistory,
     private val visual: VisualDao,
+    @ApplicationContext private val appContext: Context,
 ) {
     private val providers: List<ContextProvider> = listOf(project, agent, character, memory, knowledge)
 
@@ -674,6 +681,14 @@ constructor(
         }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.
         if (chat.memory == false) parts.removeAll { it.kind == PartKind.MEMORY }
+        val defaultLanguage = when (dev.flak.ai.data.AppLanguageSettings.resolved(appContext).language) {
+            "uk" -> "Ukrainian"
+            "ru" -> "Russian"
+            else -> "English"
+        }
+        parts += ContextPart(PartKind.DEFAULT_LANGUAGE,
+            "Respond in $defaultLanguage by default. Use a different language only when the user explicitly requests it. Keep the owner's existing voice and conversational style.",
+            0, required = true)
         // The chat's own instructions follow the owner's (character/agent/project) instructions.
         chat.system?.takeIf { it.isNotBlank() }?.let { text ->
             val after = parts.indexOfLast { it.kind in setOf(PartKind.CHARACTER_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS) } + 1

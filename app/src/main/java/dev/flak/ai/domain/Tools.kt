@@ -386,17 +386,29 @@ constructor(
             maySend.set(request.model.api == dev.flak.ai.domain.ModelApi.CHAT)
             trace?.remoteRequestState = if (maySend.get()) "UNKNOWN" else "NOT_SENT"
             try {
-                return client.generateImages(provider, request).also { trace?.remoteRequestState = "COMPLETED" }
+                return client.generateImages(provider, request).also {
+                    trace?.remoteRequestState = "COMPLETED"
+                    trace?.responseOutcome = "COMPLETED_WITH_IMAGE"
+                    dev.flak.ai.domain.background.JobLog.event("IMAGE_PROVIDER_RESULT", trace?.requestId.orEmpty(),
+                        "outcome=COMPLETED_WITH_IMAGE status=${trace?.providerHttpStatus ?: 0} images=${it.images.size}")
+                }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (rejected: ApiFailure) {
                 trace?.remoteRequestState = "PROVIDER_RESPONSE"
+                trace?.responseOutcome = when {
+                    trace?.providerStatus?.lowercase() in setOf("pending", "queued", "processing", "in_progress") -> "PENDING"
+                    rejected.kind == "EmptyResponse" -> "COMPLETED_WITHOUT_IMAGE"
+                    rejected.status != null -> "PROVIDER_REJECTED_OR_ERROR"
+                    else -> "RESPONSE_PARSE_ERROR"
+                }
                 dev.flak.ai.domain.background.JobLog.event(
-                    if ((rejected.status ?: 0) in 400..499) "PROVIDER_REJECTION" else "PROVIDER_HTTP_ERROR",
-                    trace?.requestId.orEmpty(), "status=${rejected.status ?: 0}")
+                    "IMAGE_PROVIDER_RESULT", trace?.requestId.orEmpty(),
+                    "outcome=${trace?.responseOutcome} status=${rejected.status ?: trace?.providerHttpStatus ?: 0} reason=${rejected.kind}")
                 throw rejected
             } catch (failure: IOException) {
                 val reason = transportFailure(failure)
+                trace?.responseOutcome = "TRANSPORT_ERROR"
                 trace?.transportFailure = reason
                 trace?.remoteRequestState = if (maySend.get()) "UNKNOWN" else "NOT_SENT"
                 dev.flak.ai.domain.background.JobLog.event(reason, trace?.requestId.orEmpty(),
@@ -508,12 +520,30 @@ constructor(
                 "waitForHeadersMs" -> trace?.waitForHeadersMs = ms
                 "responseStart" -> trace?.stage(ImageExecutionStage.RESPONSE)
                 "responseBodyMs" -> trace?.responseBodyMs = ms
+                "httpStatus" -> trace?.providerHttpStatus = ms.toInt()
+                "responseBytes" -> trace?.responseBytes = ms
+                "responseParseError" -> trace?.responseOutcome = "RESPONSE_PARSE_ERROR"
+                "imageCount" -> trace?.imageCount = ms.toInt()
+            }
+        }
+        val responseMetadata: (String, String) -> Unit = { key, value ->
+            when (key) {
+                "contentType" -> trace?.providerContentType = value
+                "requestId" -> trace?.providerRequestId = value
+                "schema" -> trace?.providerSchema = value
+                "providerStatus" -> trace?.providerStatus = value
+                "generationId" -> trace?.providerGenerationId = value
+                "errorCode" -> trace?.providerErrorCode = value
+                "errorMessage" -> trace?.providerErrorMessage = value
+                "hasData" -> trace?.providerHasData = value
+                "hasOutput" -> trace?.providerHasOutput = value
+                "hasMessage" -> trace?.providerHasMessage = value
             }
         }
         val result =
             try {
                 try {
-                    sendImageRequest(provider, dev.flak.ai.network.ImageRequest(info, outgoingPrompt, encoded, params, rawToSend, networkStage), trace, maySend)
+                    sendImageRequest(provider, dev.flak.ai.network.ImageRequest(info, outgoingPrompt, encoded, params, rawToSend, networkStage, responseMetadata), trace, maySend)
                 } catch (failure: dev.flak.ai.domain.ApiFailure) {
                     val reason = providerMessage(failure.raw).ifBlank { failure.raw }
                     if (!dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(reason)) throw failure
@@ -530,7 +560,7 @@ constructor(
                         it.providerAttempts += 1; it.providerRejectionReason = reason.take(500)
                     }
                     dev.flak.ai.domain.visual.ImageDebug.line("PROMPT BUDGET RETRY", "before=$compiledPromptLength after=${shorter.length} limit=${dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: "unknown"}")
-                    sendImageRequest(provider, dev.flak.ai.network.ImageRequest(info, shorter, encoded, params, rawToSend, networkStage), trace, maySend)
+                    sendImageRequest(provider, dev.flak.ai.network.ImageRequest(info, shorter, encoded, params, rawToSend, networkStage, responseMetadata), trace, maySend)
                 }
             } catch (e: dev.flak.ai.domain.ApiFailure) {
                 // A route that refuses a parameter the metadata listed: remembered, so a Retry is

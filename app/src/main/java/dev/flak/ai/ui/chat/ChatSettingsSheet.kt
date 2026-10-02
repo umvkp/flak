@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,6 +26,7 @@ import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.ImageRoutingMode
 import dev.flak.ai.domain.visual.AdaptationMode
 import dev.flak.ai.domain.visual.FidelityMode
+import dev.flak.ai.R
 
 /**
  * This chat's own settings. Every row starts at "Глобально" (the value from Settings); choosing
@@ -72,9 +74,16 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
 
             Text("Зображення", style = MaterialTheme.typography.titleMedium)
             dev.flak.ai.ui.components.ImagePresetPicker(
-                "Image presets цього чату",
+                stringResource(R.string.image_preset_chat_title),
                 dev.flak.ai.domain.visual.ImagePresetState.parse(config.imagePreset),
-                "Глобально (${dev.flak.ai.domain.visual.ImagePresetState.parse(global.imagePreset, dev.flak.ai.domain.visual.ImagePresetState.SYSTEM).presets.joinToString(" + ") { it.label }.ifBlank { "SYSTEM" }})",
+                stringResource(R.string.image_preset_global_value,
+                    dev.flak.ai.domain.visual.ImagePresetState.parse(global.imagePreset, dev.flak.ai.domain.visual.ImagePresetState.AUTO).let { selected ->
+                        when (selected.mode) {
+                            dev.flak.ai.domain.visual.PresetMode.AUTO -> stringResource(R.string.tools_image_preset_auto)
+                            dev.flak.ai.domain.visual.PresetMode.SYSTEM -> stringResource(R.string.tools_image_preset_none)
+                            else -> dev.flak.ai.ui.components.imagePresetSummary(selected.presets)
+                        }
+                    }),
             ) { next -> update { it.copy(imagePreset = if (next.mode == dev.flak.ai.domain.visual.PresetMode.INHERIT) null else next.encode()) } }
             Choice(
                 "Генерація зображень",

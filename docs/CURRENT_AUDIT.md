@@ -1,4 +1,18 @@
-# Поточний аудит FlaK RC-17 — 2026-10-02
+# Поточний аудит FlaK RC-18 — 2026-10-02
+
+## RC-18: актуальний source
+
+| Напрям | Зроблено | Що лишається |
+| --- | --- | --- |
+| Cancel у PREPARING | Fix RC17, матриця гонок і точні lifecycle logs збережені; доведений RC16 ART abort був `JobCancellationException` на fatal path | Один patched Pixel 10 smoke пройшов раніше; RC18 і всі фази на телефоні ще не перевірені |
+| Chat UI/UX | Темний header: окреме коло + спільна capsule, порожній центр; документний assistant, bubble користувача, fenced code одним surface, таблиці з одним горизонтальним viewport, composer та action row. Прибрано мертву логіку старого selector; обмежено Markdown cache за розміром, прискорено складання chat items. Актуальні Robolectric screenshots: `docs/screenshots/rc18_chat_dark.png`, `docs/screenshots/rc18_tools_presets_collapsed.png`, `docs/screenshots/rc18_tools_presets_expanded.png` | Усі референсні стани side-by-side на фізичному Pixel 10 не перевірені; повну 1:1 відповідність не стверджуємо. Особливо лишаються selection після scroll/recycling, IME, streaming, motion і точна типографіка |
+| Image Presets | Tools row компактний; picker single-choice. Chat-scoped selected mode зберігається через success/failure/retry, AUTO окремий від SYSTEM і щоразу компілює новий request; manual не auto-resolve. Тести перевіряють UI та персистентний backend state | Реальний cross-provider image QA і viewport picker на Pixel 10 ще потрібні; семантичний AUTO є правилами за наміром, а не LLM-оцінювачем |
+| Image response | OpenRouter legacy path нормалізовано на `/images`; збираємо sanitized status, content type, request ID, schema, image count; порожній 2xx/parse error/provider failure розрізняються | [Документація OpenRouter Image API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) описує для Seedream синхронний `data[].b64_json` і не публікує pending-only result endpoint. Тому не вигадуємо poll або повторний платний POST; якщо такий payload з'явиться, він явно діагностується як unsupported capability |
+| Мова | System locale resolver і default AI response language: `uk`, `ru`, і English для всіх інших; нові Tools/Settings labels локалізовані. YULIA отримала вузьку перевірку природної української без зміни характеру | Багато старих UI-літералів залишаються українськими; повний англомовний fallback у всьому застосунку не виконано |
+
+Повний JVM/Robolectric прогін: **753/753 PASS**, 0 failures/errors/skips; `lintDebug` завершився успішно. Новий UI-тест фактично перевіряє preset в двох послідовних provider requests. `aapt` підтвердив `dev.flak.ai`, `versionCode 44`, `0.9.0-rc.18`, target API 37. `apksigner` підтвердив постійний GriM release-сертифікат SHA-256 `e6b51b05623d36ea0f26ad578c33cf7b9274b426b33624ce85c52c7cf4314f7b`. Це перевірки source/APK, а не Pixel 10 проходження.
+
+## Історичний аудит RC-17
 
 Це стан **поточного source**, а не заднім числом змінені результати старих APK. Історичні розділи `TASKS.md`, `CHANGELOG.md` і `RELEASE_NOTES.md` описують тодішні збірки. `version.properties` є джерелом версії. Pixel 10 раніше підключався через ADB; один patched RC-16 Cancel у PREPARING успішно перевірено. Новий RC-17 повністю на пристрої не перевірено: зараз `adb devices` не показує телефон.
 

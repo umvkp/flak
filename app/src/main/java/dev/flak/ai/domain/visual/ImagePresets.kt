@@ -15,7 +15,7 @@ enum class ImagePreset(val label: String) {
     MINIMAL_PROCESSING("Мінімальна обробка"),
 }
 
-enum class PresetMode { INHERIT, SYSTEM, CUSTOM }
+enum class PresetMode { INHERIT, AUTO, SYSTEM, CUSTOM }
 
 /** Explicit scope state. SYSTEM means zero user visual presets, even if a parent has CUSTOM. */
 data class ImagePresetState(val mode: PresetMode, val presets: Set<ImagePreset> = emptySet()) {
@@ -26,8 +26,10 @@ data class ImagePresetState(val mode: PresetMode, val presets: Set<ImagePreset> 
 
     companion object {
         val INHERIT = ImagePresetState(PresetMode.INHERIT)
+        val AUTO = ImagePresetState(PresetMode.AUTO)
         val SYSTEM = ImagePresetState(PresetMode.SYSTEM)
         const val KEY = "imagePreset"
+        const val SELECTED_KEY = "selectedImagePreset"
 
         fun parse(raw: String?, default: ImagePresetState = INHERIT): ImagePresetState {
             if (raw.isNullOrBlank()) return default
@@ -46,6 +48,10 @@ data class ImagePresetState(val mode: PresetMode, val presets: Set<ImagePreset> 
 
         fun resolve(global: ImagePresetState, conversation: ImagePresetState, request: ImagePresetState): ImagePresetState =
             listOf(request, conversation, global).firstOrNull { it.mode != PresetMode.INHERIT } ?: SYSTEM
+
+        /** Preserve older explicit chat/global choices; fresh chats start in AUTO. */
+        fun selected(raw: String?, legacyChat: String?, legacyGlobal: String?): ImagePresetState =
+            parse(raw, if (!legacyChat.isNullOrBlank() || !legacyGlobal.isNullOrBlank()) INHERIT else AUTO)
     }
 }
 
@@ -76,6 +82,40 @@ data class PresetCompilation(
 
 /** Preset semantics stay here. Adapters only select supported representation and parameters. */
 object ImagePresetCompiler {
+    /** AUTO is resolved from this request only; the saved selected mode is never replaced. */
+    fun resolveAutomatic(
+        selected: ImagePresetState,
+        userRequest: String,
+        scene: String = "",
+        referenceRoles: List<String> = emptyList(),
+        edit: Boolean = false,
+        hasReferences: Boolean = false,
+    ): ImagePresetState {
+        if (selected.mode != PresetMode.AUTO) return selected
+        val current = userRequest.lowercase(java.util.Locale.ROOT)
+        val context = scene.lowercase(java.util.Locale.ROOT)
+        fun mentions(text: String, vararg terms: String) = terms.any { it in text }
+        // The request's explicit style always wins over a cosmetic automatic preference.
+        if (mentions(current, "студійн", "студийн", "studio", "editorial", "кінематограф", "кинематограф", "cinematic", "illustration", "ілюстрац", "рисунок", "малюнок")) return ImagePresetState.SYSTEM
+        val preserve = mentions(current, "збережи все", "залиш усе", "не змінюй нічого", "тільки зміни", "тільки заміни", "keep everything", "preserve everything", "change only")
+        if (edit && hasReferences && preserve) return ImagePresetState(PresetMode.CUSTOM, setOf(ImagePreset.PRESERVE_FRAME))
+        if (mentions(current, "з телефона", "на телефон", "телефонне фото", "phone photo", "phone snapshot", "smartphone", "звичайне фото"))
+            return ImagePresetState(PresetMode.CUSTOM, setOf(ImagePreset.RAW_PHONE))
+        if (mentions(current, "випадков", "невимушен", "непостанов", "candid", "accidental snapshot", "caught off guard"))
+            return ImagePresetState(PresetMode.CUSTOM, setOf(ImagePreset.CANDID))
+        if (mentions(current, "без ретуш", "мінімальн", "без обробк", "unprocessed", "minimal processing", "no retouch"))
+            return ImagePresetState(PresetMode.CUSTOM, setOf(ImagePreset.MINIMAL_PROCESSING))
+        if (mentions(current, "реальне фото", "фотореаліст", "photoreal", "real photo"))
+            return ImagePresetState(PresetMode.CUSTOM, setOf(ImagePreset.REAL_PHOTO))
+        // Only an explicit continuation lets the established scene influence this fresh decision.
+        val continuation = mentions(current, "так само", "як раніше", "той самий кадр", "same scene", "as before")
+        if (continuation && edit && hasReferences && referenceRoles.any { it.contains("EDIT_SOURCE", true) })
+            return ImagePresetState(PresetMode.CUSTOM, setOf(ImagePreset.PRESERVE_FRAME))
+        if (continuation && mentions(context, "телефон", "phone camera", "phone photo"))
+            return ImagePresetState(PresetMode.CUSTOM, setOf(ImagePreset.RAW_PHONE))
+        return ImagePresetState.SYSTEM
+    }
+
     fun intent(presets: Set<ImagePreset>, edit: Boolean): PresetIntent {
         val camera = when {
             ImagePreset.RAW_PHONE in presets -> CaptureStyle.PHONE_CAMERA
@@ -107,7 +147,8 @@ object ImagePresetCompiler {
         parameters: JSONObject,
         userRequest: String = prompt,
     ): PresetCompilation {
-        val presets = if (selection.mode == PresetMode.CUSTOM) selection.presets else emptySet()
+        val effective = resolveAutomatic(selection, userRequest, prompt, edit = edit, hasReferences = references.isNotEmpty())
+        val presets = if (effective.mode == PresetMode.CUSTOM) effective.presets else emptySet()
         val meaning = intent(presets, edit)
         val output = JSONObject(parameters.toString())
         val adapter = if (info.api == ModelApi.IMAGES) "images-api" else "multimodal-chat"
@@ -147,8 +188,8 @@ object ImagePresetCompiler {
             cues["capture"] = "Keep camera capture and physical lighting plausible for the requested scene." to
                 "Make the image physically plausible as a real camera photo of this scene."
         if (meaning.compositionBehavior == CompositionBehavior.NATURAL_ACTION && !wantsPose && !wantsStudio && !edit)
-            cues["composition"] = "Let posture and gaze follow the action naturally; avoid staged gestures." to
-                "Show the subject in a natural moment: posture and gaze should follow the action, without posing."
+            cues["composition"] = "Capture an unposed moment within the requested scene. Let posture and gaze follow the action, with plausible hand contact; keep identity, clothing and setting as specified. Avoid staged gestures or artificial defects." to
+                "Within the requested scene, show an unposed moment. Let posture and gaze follow the action, with plausible contact; preserve specified identity, clothing and setting. Do not invent defects."
         if (meaning.processingLevel == ProcessingLevel.MINIMAL && !wantsBeauty && !wantsCinematic)
             cues["processing"] = "Avoid visible beauty retouch, artificial HDR and aggressive sharpening; do not add defects." to
                 "Keep processing unobtrusive: no beauty retouch, fake HDR or hard sharpening. Do not add defects."

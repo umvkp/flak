@@ -27,6 +27,8 @@ data class ChatConfig(
     val imageRoutingMode: String? = null,
     /** Explicit image preset scope: INHERIT / SYSTEM / CUSTOM, encoded as structured JSON. */
     val imagePreset: String? = null,
+    /** Sticky selection in this chat's Tools sheet. Null is an unmigrated/default selection. */
+    val selectedImagePreset: String? = null,
     /** Tools (image generation, web, device actions…) offered to the model in this chat. */
     val tools: Boolean? = null,
     /** Use and update long-term memory (agents/characters) from this chat. */
@@ -48,6 +50,7 @@ data class ChatConfig(
                 imageModel?.let { put("imageModel", it) }
                 imageRoutingMode?.let { put("imageRoutingMode", it) }
                 imagePreset?.let { put("imagePreset", it) }
+                selectedImagePreset?.let { put("selectedImagePreset", it) }
                 tools?.let { put("tools", it) }
                 memory?.let { put("memory", it) }
                 references?.let { put("references", JSONArray(it)) }
@@ -69,6 +72,7 @@ data class ChatConfig(
                 imageModel = str("imageModel")?.takeIf { it.isNotBlank() },
                 imageRoutingMode = str("imageRoutingMode")?.takeIf { ImageRoutingMode.parse(it) != null },
                 imagePreset = str("imagePreset"),
+                selectedImagePreset = str("selectedImagePreset"),
                 tools = bool("tools"),
                 memory = bool("memory"),
                 references = o.optJSONArray("references")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },

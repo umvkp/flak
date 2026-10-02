@@ -5,6 +5,8 @@ package dev.flak.ai.ui.chat
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,11 +34,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import coil.compose.AsyncImage
 import dev.flak.ai.ui.components.ChatTextKeyboardOptions
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
@@ -47,6 +51,10 @@ import dev.flak.ai.ui.theme.LocalReferenceChatPalette
 import dev.flak.ai.ui.theme.themedIcon
 import dev.flak.ai.ui.components.ToolGlyph
 import dev.flak.ai.ui.components.ToolGlyphIcon
+import dev.flak.ai.R
+import dev.flak.ai.domain.visual.ImagePreset
+import dev.flak.ai.domain.visual.ImagePresetState
+import dev.flak.ai.domain.visual.PresetMode
 import java.io.File
 
 data class ComposerActions(
@@ -72,11 +80,6 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
     var toolsSheet by remember { mutableStateOf(false) }
-    val effectiveImagePreset = dev.flak.ai.domain.visual.ImagePresetState.resolve(
-        state.globalImagePreset,
-        dev.flak.ai.domain.visual.ImagePresetState.parse(state.config.imagePreset),
-        state.requestPreset,
-    )
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
@@ -151,20 +154,6 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                             if (state.mode == ComposerMode.IMAGE) Icons.Outlined.Image else Icons.Outlined.TravelExplore,
                             state.mode.label,
                         ) { actions.onMode(ComposerMode.CHAT) }
-                    }
-                    AnimatedVisibility(state.requestPreset.mode != dev.flak.ai.domain.visual.PresetMode.INHERIT, enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
-                        ActiveChip(Icons.Outlined.Image, if (state.requestPreset.mode == dev.flak.ai.domain.visual.PresetMode.SYSTEM) "SYSTEM" else state.requestPreset.presets.joinToString(" + ") { it.label }) {
-                            actions.onRequestPreset(dev.flak.ai.domain.visual.ImagePresetState.INHERIT)
-                        }
-                    }
-                    AnimatedVisibility(state.requestPreset.mode == dev.flak.ai.domain.visual.PresetMode.INHERIT &&
-                        (state.mode == ComposerMode.IMAGE || effectiveImagePreset.mode == dev.flak.ai.domain.visual.PresetMode.CUSTOM),
-                        enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
-                        AssistChip(
-                            onClick = { toolsSheet = true },
-                            label = { Text(if (effectiveImagePreset.mode == dev.flak.ai.domain.visual.PresetMode.SYSTEM) "SYSTEM" else effectiveImagePreset.presets.joinToString(" + ") { it.label }, maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Outlined.Image, null, Modifier.size(18.dp)) },
-                        )
                     }
                     AnimatedVisibility(state.mode == ComposerMode.CHAT && state.web, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(Icons.Outlined.Language, "Веб") { actions.onToggleWeb() }
@@ -312,98 +301,5 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: () -> Unit) {
-    ModalBottomSheet(dismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            Text("Інструменти", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            ListItem(
-                headlineContent = { Text("Deep Research") },
-                supportingContent = { Text("План → пошук → джерела → звіт з цитатами" + (state.researchModel?.let { " · ${it.info.name}" } ?: "")) },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.RESEARCH) },
-                trailingContent = { RadioButton(state.mode == ComposerMode.RESEARCH, null) },
-                modifier = Modifier.clickable {
-                    actions.onMode(if (state.mode == ComposerMode.RESEARCH) ComposerMode.CHAT else ComposerMode.RESEARCH)
-                    dismiss()
-                },
-            )
-            ListItem(
-                headlineContent = { Text("Створити зображення") },
-                supportingContent = { Text(if (state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED)
-                    "Генерацію зображень вимкнено" else when (state.imageRoutingMode) {
-                    dev.flak.ai.data.ImageRoutingMode.PRIMARY_MODEL -> when {
-                        state.imageModel == null -> "Оберіть генератор зображень"
-                        state.imageAvailability != dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE -> "Генератор зображень недоступний"
-                        state.imageModel == state.model -> "Основна модель · ${state.imageModel.info.name}"
-                        else -> "Генератор · ${state.imageModel.info.name}"
-                    }
-                    dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR -> state.imageModel?.info?.name ?: "Окремий генератор не вибрано"
-                    dev.flak.ai.data.ImageRoutingMode.NONE -> "Генерацію вимкнено"
-                }) },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.IMAGE) },
-                // "photo" is the same chat-scoped image-model slot ChatSettingsSheet's own "Модель
-                // зображень" row uses — a first-class way to change the image generator right from
-                // here, not only from that other sheet, without resetting the mode toggle or this
-                // conversation's own referents/state.
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (state.imageRoutingMode != dev.flak.ai.data.ImageRoutingMode.NONE)
-                            IconButton({ actions.onPickModel("photo"); dismiss() }) { Icon(Icons.Outlined.Edit, "Змінити модель зображень") }
-                        RadioButton(state.mode == ComposerMode.IMAGE, null)
-                    }
-                },
-                modifier = Modifier.clickable(enabled = state.imageAvailability != dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED) {
-                    actions.onMode(if (state.mode == ComposerMode.IMAGE) ComposerMode.CHAT else ComposerMode.IMAGE)
-                    dismiss()
-                },
-            )
-            Column(Modifier.padding(horizontal = 24.dp)) {
-                dev.flak.ai.ui.components.ImagePresetPicker("Image presets · наступний запит", state.requestPreset, "Як у цьому чаті", actions.onRequestPreset)
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
-            ListItem(
-                headlineContent = { Text("Пошук в інтернеті") },
-                supportingContent = {
-                    Text(
-                        if (state.canWeb) "Відповіді з джерелами та цитатами"
-                        else "Недоступно для цієї моделі: потрібен OpenRouter, Anthropic, вбудований пошук моделі або tool calling + ключ пошуку"
-                    )
-                },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.WEB) },
-                trailingContent = { Switch(state.web, { actions.onToggleWeb() }, enabled = state.canWeb) },
-                modifier = Modifier.clickable(enabled = state.canWeb) { actions.onToggleWeb() },
-            )
-            val reasoning = state.model?.info?.reasoning
-            if (reasoning?.supported == true) {
-                ListItem(
-                    headlineContent = { Text("Міркування") },
-                    supportingContent = { Text("Модель думає перед відповіддю. Зміст міркувань не показується.") },
-                    leadingContent = { ToolGlyphIcon(ToolGlyph.REASONING) },
-                )
-                Row(Modifier.padding(horizontal = 24.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val options = buildList {
-                        add(null)
-                        if (!reasoning.mandatory) add("none")
-                        addAll(reasoning.efforts.filter { it != "none" })
-                    }
-                    options.forEach { effort ->
-                        FilterChip(state.reasoning == effort, { actions.onReasoning(effort) }, label = { Text(effortLabel(effort)) })
-                    }
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
-            ListItem(
-                headlineContent = { Text("Модель") },
-                supportingContent = { Text(state.model?.info?.name ?: "Не вибрано") },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.MODEL) },
-                modifier = Modifier.clickable {
-                    dismiss()
-                    actions.onPickModel("text")
-                },
-            )
-        }
     }
 }

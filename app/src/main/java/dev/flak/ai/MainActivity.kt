@@ -1,6 +1,7 @@
 package dev.flak.ai
 
 import android.content.Intent
+import android.content.Context
 import android.app.ActivityManager
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.content.edit
 import dagger.hilt.android.AndroidEntryPoint
 import dev.flak.ai.data.Session
+import dev.flak.ai.data.AppLanguageSettings
 import dev.flak.ai.domain.android.ActivityBridge
 import dev.flak.ai.domain.background.AppVisibility
 import dev.flak.ai.domain.background.JobLog
@@ -22,6 +24,9 @@ import dev.flak.ai.ui.shell.FlakApp
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageSettings.localizedContext(newBase))
+    }
     @Inject lateinit var bridge: ActivityBridge
     @Inject lateinit var visibility: AppVisibility
     @Inject lateinit var generationRuntime: GenerationRuntime
