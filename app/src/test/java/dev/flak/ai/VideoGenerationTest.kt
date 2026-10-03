@@ -152,4 +152,24 @@ class VideoGenerationTest {
             assertEquals("INPUT_REFERENCES", meta.getString("videoTransport"))
         } finally { file.delete() }
     }
+
+    @Test fun firstFrameVideoPayloadUsesFrameImagesWithoutDroppingTheImage() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = java.io.File(ctx.filesDir, "video-first-frame.png")
+        android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            file.outputStream().use { compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            recycle()
+        }
+        try {
+            TestServer.handler = { MockResponse().setResponseCode(503).setBody("service unavailable") }
+            runCatching { client.submitVideo(provider, model.id, "Юлія йде вулицею", ModelInfo.parse(raw),
+                listOf("image/png|${file.absolutePath}"), "FIRST_FRAME") }
+            val body = JSONObject(TestServer.requests.single { it.method == "POST" }.body.clone().readUtf8())
+            assertFalse(body.has("input_references"))
+            val frames = body.getJSONArray("frame_images")
+            assertEquals(1, frames.length())
+            assertEquals("first_frame", frames.getJSONObject(0).getString("frame_type"))
+            assertTrue(frames.getJSONObject(0).getJSONObject("image_url").getString("url").startsWith("data:image/png;base64,"))
+        } finally { file.delete() }
+    }
 }

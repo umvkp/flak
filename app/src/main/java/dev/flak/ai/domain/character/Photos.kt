@@ -403,7 +403,7 @@ object CharacterImagePromptCompiler {
         // Photo style never names a person, so it can never replace the subject.
         val prompt =
             buildString {
-                val person = listOf(identity.face, identity.eyes, identity.skin, identity.body, identity.features).filter { it.isNotBlank() }.joinToString("; ")
+                val person = listOf(identity.face, identity.eyes, identity.skin, identity.body, identity.hair, identity.features).filter { it.isNotBlank() }.joinToString("; ")
                 val appearance = listOf(person, if (continuingShot) identity.defaultAppearance else identityOnlyLines(identity.defaultAppearance), fallbackAppearance)
                     .map(String::trim).filter(String::isNotBlank).distinct().joinToString("; ")
                 if (request.type != "ENVIRONMENT") {
@@ -1086,7 +1086,7 @@ fun characterVideoInput(character: Character, request: String, allReferences: Li
     val rules = CharacterInstructions.sections(character)
     val refs = allReferences.filter { !it.isDocument && it.enabled }
         .sortedWith(compareBy<CharacterReference> { if (it.role == "PRIMARY") 0 else 1 }.thenBy { it.sortOrder }.thenBy { it.created })
-    val nativeRefs = info.capabilities.vision || info.param("input_references") != null ||
+    val nativeRefs = info.param("input_references") != null ||
         info.raw.optBoolean("supported_input_references")
     val firstFrame = info.raw.optJSONArray("supported_frame_images")?.let { values ->
         (0 until values.length()).any { values.optString(it) == "first_frame" }
@@ -1095,6 +1095,7 @@ fun characterVideoInput(character: Character, request: String, allReferences: Li
         refs.isEmpty() -> "TEXT"
         nativeRefs -> "INPUT_REFERENCES"
         firstFrame -> "FIRST_FRAME"
+        info.capabilities.vision -> "INPUT_REFERENCES"
         else -> "TEXT"
     }
     if (refs.isNotEmpty() && transport == "TEXT" && appearance.isBlank())

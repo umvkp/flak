@@ -58,6 +58,16 @@ class CharacterVideoInputTest {
         }
     }
 
+    @Test fun firstFrameOnlyModelUsesFrameTransportAndRejectsSilentReferenceLoss() {
+        val frameOnly = ModelInfo.parse("""{"id":"frame","_api":"videos","architecture":{"input_modalities":["text","image"],"output_modalities":["video"]},"supported_frame_images":["first_frame"],"supported_durations":[4]}""")
+        val single = characterVideoInput(character, "Іди вулицею", refs.take(1), frameOnly)
+        assertEquals("FIRST_FRAME", single.transport)
+        assertEquals(listOf("face"), single.references.map { it.id })
+        assertThrows(IllegalStateException::class.java) {
+            characterVideoInput(character, "Іди вулицею", refs, frameOnly)
+        }
+    }
+
     @Test fun videoPromptInspectorShowsExactlyThePersistedProviderPrompt() {
         val input = characterVideoInput(character, "Зніми коротке відео", refs, imageVideo)
         val meta = JSONObject().put("videoRequest", "Зніми коротке відео")
@@ -78,5 +88,14 @@ class CharacterVideoInputTest {
             assertTrue(prompt().contains("Зелені очі"))
             assertTrue(prompt().contains("standing outdoors"))
         }
+    }
+
+    @Test fun structuredHairFieldReachesThePhotoPrompt() {
+        val identity = VisualIdentity(face = "oval face", hair = "short copper hair")
+        val prompt = CharacterImagePromptCompiler.compile(identity, VisualScene(), StateSnapshot(),
+            PhotoRequest("PORTRAIT", "", "standing outdoors", null, null, true), emptyList(), "",
+            name = character.name, hasReferences = true).first
+        assertTrue(prompt.contains("oval face"))
+        assertTrue(prompt.contains("short copper hair"))
     }
 }
