@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flak.ai.ui.theme.Tokens
 import dev.flak.ai.data.Notices
+import dev.flak.ai.R
 
 /**
  * The single visual format for every transient user-facing notice in FLAK: connection status,
@@ -99,7 +101,7 @@ fun FlakNotice(
             }
             if (notice.action != null || notice.details.isNotBlank()) {
                 IconButton(onClick = { onDismiss?.invoke() }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = "Закрити", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.image_close), modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

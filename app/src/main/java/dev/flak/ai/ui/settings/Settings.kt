@@ -403,7 +403,7 @@ private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsVie
             }
         }
     }
-    item { Hint("Версія, оновлення й що нового — у «Про FlaK»; дані для звіту про помилку — у «Для розробників» → «Діагностика».") }
+    item { Hint(stringResource(R.string.settings_general_about_hint)) }
 }
 
 private fun LazyListScope.appearance(settings: Map<String, String>, vm: SettingsViewModel) {

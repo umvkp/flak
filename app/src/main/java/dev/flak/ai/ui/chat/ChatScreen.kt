@@ -40,9 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.combinedClickable
-import dev.flak.ai.ui.models.ModelIdentity
-import dev.flak.ai.ui.models.ModelIdentitySheet
-import dev.flak.ai.ui.models.ModelTitleText
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
@@ -371,15 +368,13 @@ fun ChatScreen(
 @Composable
 private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
-    var modelDetails by remember { mutableStateOf(false) }
     val c = state.conversation
     val dark = LocalDarkTheme.current
     val controlColor = if (dark) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh
     val controlInk = if (dark) ChatSurfaceTokens.darkControlInk else MaterialTheme.colorScheme.onSurface
     // Pinned to the top of the screen under the system status bar. The pill is rendered INLINE in
     // this Row (menu · pill · actions) instead of as a separate floating element, so it can never
-    // drift over a chat message. The pill itself is bounded to 60% of the available middle slot
-    // and ellipsises its name; menu and actions stay at fixed size and never get pushed off-screen.
+    // drift over a chat message. The middle slot is weighted; menu and actions stay at fixed size.
     Row(
         modifier.fillMaxWidth().padding(top = ChatSurfaceTokens.topControlOffset, start = ChatSurfaceTokens.topControlSideInset, end = ChatSurfaceTokens.topControlSideInset).testTag("chat-header"),
         verticalAlignment = Alignment.CenterVertically,
@@ -393,14 +388,13 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
             }
         } ?: Spacer(Modifier.size(ChatSurfaceTokens.topControlSize))
         // The pill lives in the flexible middle of the row, between the menu and the actions.
-        // It never claims more than 60% of the bar's width; on a tight device the name ellipsises
-        // instead of pushing the icons off-screen. fillMaxWidth(0.6f) bounds it to the middle slot.
+        // The weighted middle slot takes only the space left by the fixed action buttons.
         // Keep height content-sized: fillMaxHeight here consumes the chat viewport.
         Box(
             Modifier.weight(1f).padding(start = 8.dp, end = 8.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            ActiveContextPill(state, onClick = callbacks.openContext, modifier = Modifier.fillMaxWidth(0.6f))
+            ActiveContextPill(state, onClick = callbacks.openContext, modifier = Modifier.fillMaxWidth())
         }
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("chat-header-actions-surface")) {
@@ -413,23 +407,6 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                     Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions), tint = MaterialTheme.colorScheme.onSurface)
                 }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 8.dp) {
-                    // "Змінити модель" already shows the model name as a subtitle, so no separate
-                    // "Model" row is needed below — that would just duplicate the same action.
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(stringResource(R.string.chat_change_model))
-                                 state.model?.let { ModelTitleText(ModelIdentity.of(it), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                            }
-                        },
-                        onClick = { menu = false; callbacks.pickModel("text") },
-                         leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
-                         trailingIcon = { if (state.model != null) IconButton({ menu = false; modelDetails = true }, Modifier.testTag("chat-header-model-details")) {
-                             Icon(Icons.Default.Info, stringResource(R.string.chat_model_details), Modifier.size(18.dp))
-                         } },
-                        modifier = Modifier.testTag("chat-header-selector"),
-                    )
-                    HorizontalDivider()
                     MenuRow(Icons.Outlined.Tune, stringResource(R.string.chat_settings)) { menu = false; callbacks.openSettings() }
                     if (c != null) {
                         if (!c.incognito) {
@@ -448,8 +425,6 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
             }
         }
     }
-    val model = state.model
-    if (modelDetails && model != null) ModelIdentitySheet(ModelIdentity.of(model)) { modelDetails = false }
 }
 
 @Composable

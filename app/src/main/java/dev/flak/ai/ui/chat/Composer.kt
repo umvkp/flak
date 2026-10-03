@@ -24,9 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -100,22 +98,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
             toolsRequested = false
         }
     }
-    val inputFocus = remember { FocusRequester() }
-    var inputFocused by remember { mutableStateOf(false) }
-    var restoreFocusAfterSend by remember { mutableStateOf(false) }
-    fun sendKeepingFocus() {
-        restoreFocusAfterSend = inputFocused
-        actions.onSend()
-    }
-    LaunchedEffect(draftGeneration) {
-        // Clearing a sent draft replaces the IME connection to reject stale autocorrect callbacks.
-        // Restore focus to the replacement only when Send came from the focused composer.
-        if (restoreFocusAfterSend) {
-            withFrameNanos { }
-            inputFocus.requestFocus()
-            restoreFocusAfterSend = false
-        }
-    }
+    val currentDraftGeneration = rememberUpdatedState(draftGeneration)
+    fun sendKeepingFocus() = actions.onSend()
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
@@ -148,21 +132,13 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                // DEVICE FAIL: right after Send clears the draft, a trailing IME callback (autocorrect
-                // finalizing its own composition, predictive text) could still fire onValueChange with
-                // the IME's own STALE pre-clear buffer, visually reviving already-sent text even though
-                // this field's `draft` input had already gone back to "". Keying on draftGeneration (bumped
-                // only on a send/clear, never on a normal keystroke) forces Compose to fully discard and
-                // recreate this text field — and its IME connection — so a stale callback from the OLD
-                // instance can never reach the new one.
+                // Keep the same field/IME connection across Send. Ignore callbacks retained by the
+                // previous draft generation instead of recreating the focused field.
                 val fieldDescription = stringResource(R.string.chat_message_field)
-                key(draftGeneration) {
                 BasicTextField(
                     draft,
-                    actions.onDraft,
+                    { value -> if (draftGeneration == currentDraftGeneration.value) actions.onDraft(value) },
                     Modifier.fillMaxWidth()
-                        .focusRequester(inputFocus)
-                        .onFocusChanged { inputFocused = it.isFocused }
                         // Short windows (landscape + keyboard) keep most of the height for the chat.
                         .heightIn(min = 24.dp, max = if (LocalWindowInfo.current.containerSize.height < 1400) 96.dp else 200.dp)
                         .onPreviewKeyEvent { e ->
@@ -178,7 +154,6 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     keyboardOptions = ChatTextKeyboardOptions,
                     maxLines = 10,
                 )
-                }
             }
             Row(Modifier.fillMaxWidth().height(ChatSurfaceTokens.composerActionRowHeight).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({

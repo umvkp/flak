@@ -115,13 +115,21 @@ constructor(
                         notices.post("${p.name}: ${n.kind.title}", n.raw)
                     }
                 }
-                notices.post(AppLanguageSettings.plural(appContext, R.plurals.lib_deleted_items, total, total))
+                notices.post(AppLanguageSettings.plural(appContext, R.plurals.model_catalog_refreshed, total, total))
                 availability.refresh(force = true)
             } finally {
                 refreshing.value = false
                 catalogVersion.update { it + 1 }
             }
         }
+
+    /** Existing installations may still have a catalog cached before the video endpoint was added. */
+    fun ensureVideoCatalog() = viewModelScope.launch {
+        val key = "videoCatalogChecked.${dev.flak.ai.BuildConfig.VERSION_NAME}"
+        if (prefs.values.first()[key] == "true") return@launch
+        if (catalog.value.orEmpty().none { ModelSlot.VIDEO.accepts(it.info) }) refresh().join()
+        prefs.set(key, "true")
+    }
 }
 
 /** Quick filters; single choice. IMAGE means image generation, never vision. */
@@ -217,11 +225,19 @@ fun ModelPickerSheet(
     val scope = rememberCoroutineScope()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var closing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.checkAvailability() }
+    LaunchedEffect(sheet) {
+        snapshotFlow { sheet.currentValue }.first { it == SheetValue.Expanded }
+        vm.checkAvailability()
+    }
+    LaunchedEffect(slot, sheet) {
+        if (slot == ModelSlot.VIDEO) {
+            snapshotFlow { sheet.currentValue }.first { it == SheetValue.Expanded }
+            vm.ensureVideoCatalog()
+        }
+    }
     // While closing, catalog and selection stay frozen so nothing changes under the finger.
     val liveCatalog by vm.catalog.collectAsStateWithLifecycle()
     var frozen by remember { mutableStateOf<Pair<List<CatalogEntry>?, Map<ModelSlot, String>?>?>(null) }
-    if (closing && frozen == null) frozen = liveCatalog to liveSelections
     val catalog = if (frozen != null) frozen!!.first else liveCatalog
     val selections = if (frozen != null) frozen!!.second else liveSelections
     val local = remember(providers) { providers.filter { ProviderLocality.isLocal(it) }.map { it.id }.toSet() }
@@ -310,10 +326,11 @@ fun ModelPickerSheet(
                             item(key = "none", contentType = "none") {
                                 NoneRow(selected = pageSelectedRef.isBlank()) {
                                     if (!closing) {
+                                        frozen = liveCatalog to liveSelections
                                         closing = true
-                                        keyboard?.hide()
                                         scope.launch {
                                             sheet.hide()
+                                            keyboard?.hide()
                                             vm.clear(pageSlot)
                                             dismiss()
                                         }
@@ -341,10 +358,11 @@ fun ModelPickerSheet(
                                     onClick = {
                                         // Hide first, then apply (the selection moves "recent" and the check mark).
                                         if (!closing) {
+                                            frozen = liveCatalog to liveSelections
                                             closing = true
-                                            keyboard?.hide()
                                             scope.launch {
                                                 sheet.hide()
+                                                keyboard?.hide()
                                                 if (onPicked != null) onPicked(e) else vm.select(pageSlot, e)
                                                 dismiss()
                                             }
@@ -368,9 +386,9 @@ internal fun capabilityIconKeys(info: ModelInfo): List<Pair<androidx.compose.ui.
     buildList {
         val c = info.capabilities
         val matrix = info.capabilityMatrix()
+        if (matrix[Capability.VIDEO_GENERATION] == Support.SUPPORTED) add(Icons.Outlined.Videocam to R.string.model_capability_video_generation)
         if (c.supportsImageGeneration) add(Icons.Outlined.Image to R.string.model_capability_image_generation)
         if (c.supportsVision) add(Icons.Outlined.Visibility to R.string.model_capability_vision)
-        if (matrix[Capability.VIDEO_GENERATION] == Support.SUPPORTED) add(Icons.Outlined.Videocam to R.string.model_capability_video_generation)
         if (matrix[Capability.AUDIO_OUTPUT] == Support.SUPPORTED) add(Icons.Outlined.VolumeUp to R.string.model_capability_audio_generation)
         if (c.supportsTools) add(Icons.Outlined.Build to R.string.model_capability_tools)
         if (info.reasoning.supported) add(Icons.Outlined.Psychology to R.string.model_capability_reasoning)
@@ -521,7 +539,9 @@ fun capabilityBadges(info: ModelInfo): List<String> =
 /** An age hint is shown only when the provider explicitly declares the model category. */
 internal fun ModelInfo.declaresAdultContent(): Boolean {
     val labels = raw.optJSONArray("tags")?.let { tags -> (0 until tags.length()).map { tags.optString(it).lowercase() } }.orEmpty()
-    return raw.optBoolean("adult", false) || raw.optBoolean("nsfw", false) || labels.any { it in setOf("adult", "18+", "nsfw") }
+    val rating = raw.optString("content_rating").lowercase()
+    return raw.optBoolean("adult", false) || raw.optBoolean("nsfw", false) || raw.optBoolean("is_nsfw", false) ||
+        rating in setOf("adult", "18+", "nsfw") || labels.any { it in setOf("adult", "18+", "nsfw") }
 }
 
 fun priceLine(info: ModelInfo): String? {

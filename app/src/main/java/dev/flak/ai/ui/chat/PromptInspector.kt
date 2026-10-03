@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -72,7 +74,10 @@ data class PromptInspection(
             val sections = sectionsJson?.keys()?.asSequence()?.map { it to sectionsJson.optString(it) }?.toList().orEmpty()
             val diagnostics = trace?.keys()?.asSequence()?.filter { it != "sections" }?.map { it to trace.opt(it).toString() }?.toList().orEmpty()
             val original = visual?.optString("rawRequest")?.takeIf { it.isNotBlank() } ?: a?.optString("original")?.takeIf { it.isNotBlank() } ?: sectionsJson?.optString("USER IMAGE REQUEST").orEmpty()
-            val final = a?.optString("adapted")?.takeIf { it.isNotBlank() } ?: visual?.optString("prompt")?.takeIf { it.isNotBlank() } ?: sectionsJson?.optString("FINAL COMPILED PROMPT").orEmpty()
+            val final = visual?.optString("prompt")?.takeIf { it.isNotBlank() }
+                ?: imageFailure?.optString("finalPrompt")?.takeIf { it.isNotBlank() }
+                ?: a?.optString("adapted")?.takeIf { it.isNotBlank() }
+                ?: sectionsJson?.optString("FINAL COMPILED PROMPT").orEmpty()
             if (original.isBlank() && final.isBlank() && sections.isEmpty()) return null
             val reasons = a?.optJSONArray("reasons")?.let { r -> (0 until r.length()).map { r.getString(it) } }.orEmpty()
             val noteRes =
@@ -156,15 +161,16 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean) {
     val context = LocalContext.current
     val motion = LocalMotion.current
     AnimatedVisibility(expanded, enter = expandVertically(motion.quick(220)) + fadeIn(motion.quick(220)), exit = shrinkVertically(motion.quick(180)) + fadeOut(motion.quick(120))) {
-        Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp).testTag("prompt-inspector"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+            .padding(top = 2.dp, bottom = 6.dp).testTag("prompt-inspector"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             @Composable
             fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Label(stringResource(R.string.chat_pi_original))
-            SelectionContainer { Text(inspection.original.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall) }
+            SelectionContainer { Text(inspection.original.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface) }
             inspection.mode?.let { mode ->
                 Label(stringResource(R.string.chat_pi_adaptation))
                 val note = inspection.noteRes?.let { stringResource(it) } ?: inspection.note
-                Text(AdaptationMode.of(mode).title + note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                Text(AdaptationMode.of(mode).title + note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             }
             if (inspection.unchanged) Text(stringResource(R.string.chat_pi_sent_unchanged), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Label(stringResource(R.string.chat_pi_final_prompt))
@@ -175,6 +181,7 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean) {
                 Text(
                     inspection.final.ifBlank { inspection.original }.ifBlank { "—" },
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("final-prompt-text"),
                 )
             }

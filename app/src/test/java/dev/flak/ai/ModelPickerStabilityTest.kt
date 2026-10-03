@@ -55,7 +55,8 @@ class ModelPickerStabilityTest {
         ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
+        compose.onNodeWithTag("chat-settings-model-picker").performClick()
         compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("Zeta Model 130"))
         compose.waitForIdle()
         val before = compose.onNodeWithText("Zeta Model 130", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot

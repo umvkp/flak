@@ -5,6 +5,7 @@ import dagger.hilt.android.testing.*
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.network.ProviderClient
+import dev.flak.ai.ui.models.declaresAdultContent
 import dev.flak.ai.testing.*
 import javax.inject.Inject
 import kotlinx.coroutines.*
@@ -53,6 +54,10 @@ class VideoGenerationTest {
         assertTrue(ModelSlot.VIDEO.accepts(info)); assertFalse(ModelSlot.TEXT.accepts(info)); assertFalse(ModelSlot.IMAGE.accepts(info))
         assertEquals(Support.SUPPORTED, info.capabilityMatrix()[Capability.VIDEO_GENERATION])
         assertFalse(ModelSlot.VIDEO.accepts(ModelInfo.parse("""{"id":"vision","architecture":{"input_modalities":["video"],"output_modalities":["text"]}}""")))
+        val topLevel = ModelInfo.parse("""{"id":"generator","input_modalities":["text"],"output_modalities":["video"],"content_rating":"18+"}""")
+        assertTrue(ModelSlot.VIDEO.accepts(topLevel))
+        assertEquals(Support.SUPPORTED, topLevel.capabilityMatrix()[Capability.VIDEO_GENERATION])
+        assertTrue(topLevel.declaresAdultContent())
     }
     @Test fun submitPollDownloadPersistsOneResultAndNeverUsesUntrustedUrls(): Unit = runBlocking {
         val (c, user) = seed(); complete()

@@ -23,7 +23,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 @Config(sdk = [36], qualifiers = "w411dp-h923dp")
 class ChatSurfaceRc6Test {
     @get:Rule val compose = createComposeRule()
-    @Test fun sendReplacesDraftConnectionWithoutLosingInputFocus() {
+    @Test fun repeatedSendsKeepTheSameFocusedField() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         var draft by mutableStateOf("hello")
         var generation by mutableIntStateOf(0)
@@ -31,11 +31,14 @@ class ChatSurfaceRc6Test {
         compose.setContent { FlakTheme { Composer(ChatUiState(), draft, generation, actions) } }
         val field = compose.onNodeWithContentDescription(app.getString(R.string.chat_message_field))
         field.performClick().assertIsFocused()
-        compose.onNodeWithContentDescription(app.getString(R.string.chat_send)).performClick()
-        compose.waitForIdle()
-        field.assertIsFocused().assertTextEquals("")
-        field.performTextInput("next")
-        field.assertIsFocused().assertTextEquals("next")
+        val fieldId = field.fetchSemanticsNode().id
+        repeat(10) { index ->
+            compose.onNodeWithContentDescription(app.getString(R.string.chat_send)).performClick()
+            compose.waitForIdle()
+            field.assertIsFocused().assertTextEquals("")
+            assertEquals(fieldId, field.fetchSemanticsNode().id)
+            if (index < 9) field.performTextInput("next $index")
+        }
     }
     @Test fun unchangedPromptStillDisplaysAndCopiesFinalText() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
@@ -43,6 +46,23 @@ class ChatSurfaceRc6Test {
         compose.onNodeWithTag("final-prompt-text").assertTextEquals("Original prompt").assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.chat_pi_copy_final)).performClick()
         assertEquals("Original prompt", app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+    }
+    @Test fun longFinalPromptRemainsVisibleAndCopiesExactly() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val prompt = (1..100).joinToString("\n") { "Scene detail $it: natural daylight and accurate hands." }
+        compose.setContent { FlakTheme { Surface { PromptInspectorPanel(PromptInspection("Short request", null, "", prompt, mapOf("FACE" to 1)), true) } } }
+        compose.onNodeWithTag("final-prompt-text").assertExists()
+        compose.onNodeWithText(app.getString(R.string.chat_pi_copy_final)).performScrollTo().performClick()
+        assertEquals(prompt, app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+    }
+    @Test fun inspectorUsesPromptActuallySentRatherThanAnEarlierAdaptation() {
+        val visual = org.json.JSONObject().put("rawRequest", "user request")
+            .put("prompt", "final provider prompt")
+            .put("adaptation", org.json.JSONObject().put("adapted", "older adaptation"))
+            .put("referenceTags", org.json.JSONObject().put("FACE", 1))
+        val inspection = PromptInspection.from(visual, null)!!
+        assertEquals("final provider prompt", inspection.final)
+        assertEquals(1, inspection.referenceCount)
     }
     @Test fun imageHasOneModelCaptionAndItNeverOverlapsActionButtons() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()

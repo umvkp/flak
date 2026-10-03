@@ -120,6 +120,7 @@
     <string name="model_picker_title">Модель</string>
     <string name="model_picker_reset">Сбросить</string>
     <string name="model_picker_refresh">Обновить каталог и статусы</string>
+    <plurals name="model_catalog_refreshed"><item quantity="one">Каталог обновлён: %1$d модель</item><item quantity="few">Каталог обновлён: %1$d модели</item><item quantity="many">Каталог обновлён: %1$d моделей</item><item quantity="other">Каталог обновлён: %1$d модели</item></plurals>
     <string name="model_search_placeholder">Поиск моделей и провайдеров</string>
     <string name="model_search_clear">Очистить</string>
     <string name="model_picker_empty">Ничего не найдено</string>
@@ -245,6 +246,7 @@
     <string name="settings_section_actions_subtitle">Будильники, карты, камера, разрешения</string>
     <string name="settings_section_developer_subtitle">Диагностика, Network Inspector, кэш</string>
     <string name="settings_section_about_subtitle">Версия, обновления, что нового</string>
+    <string name="settings_general_about_hint">Версия, обновления и что нового — в «О FlaK»; данные для сообщения об ошибке — в «Для разработчиков» → «Диагностика».</string>
     <string name="settings_group_basic">Основное</string>
     <string name="settings_group_ai">Искусственный интеллект</string>
     <string name="settings_group_data">Данные</string>

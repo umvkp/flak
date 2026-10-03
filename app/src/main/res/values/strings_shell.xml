@@ -114,6 +114,7 @@
     <string name="model_picker_title">Model</string>
     <string name="model_picker_reset">Reset</string>
     <string name="model_picker_refresh">Refresh catalog and statuses</string>
+    <plurals name="model_catalog_refreshed"><item quantity="one">Catalog refreshed: %1$d model</item><item quantity="other">Catalog refreshed: %1$d models</item></plurals>
     <string name="model_search_placeholder">Search models and providers</string>
     <string name="model_search_clear">Clear</string>
     <string name="model_picker_empty">Nothing found</string>
@@ -239,6 +240,7 @@
     <string name="settings_section_actions_subtitle">Alarms, maps, camera, permissions</string>
     <string name="settings_section_developer_subtitle">Diagnostics, Network Inspector, cache</string>
     <string name="settings_section_about_subtitle">Version, updates, what\'s new</string>
+    <string name="settings_general_about_hint">Version, updates and what\'s new are in About FlaK; data for a bug report is in For developers → Diagnostics.</string>
     <string name="settings_group_basic">Basics</string>
     <string name="settings_group_ai">Artificial intelligence</string>
     <string name="settings_group_data">Data</string>

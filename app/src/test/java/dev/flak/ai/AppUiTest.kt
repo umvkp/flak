@@ -253,7 +253,8 @@ class AppUiTest {
         launch()
         compose.onNodeWithContentDescription("Додати файл, фото або вміст буфера").assertExists()
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
+        compose.onNodeWithTag("chat-settings-model-picker").performClick()
         seen("Модель", substring = true)
         // The imported glyph changes presentation only; drawer and route callbacks remain FlaK-owned.
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -361,7 +362,8 @@ class AppUiTest {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
+        compose.onNodeWithTag("chat-settings-model-picker").performClick()
         shot("08_model_picker")
         compose.onNodeWithText("Пошук моделей і провайдерів").performTextInput("grok")
         waitFor { compose.onAllNodesWithText("Grok", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -371,6 +373,7 @@ class AppUiTest {
         waitFor { session.pending.value.model.startsWith("or|x-ai/grok") }
         assertEquals("or|anthropic/claude-opus-5.5", runBlocking { prefs.values.first()["textModel"] })
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
         seen("Grok", substring = true)
     }
 
@@ -655,7 +658,7 @@ class AppUiTest {
         val after = compose.onNodeWithTag("chat-header").fetchSemanticsNode().boundsInRoot
         assertEquals("floating controls must not move with the model name", before, after)
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").assertIsDisplayed()
+        compose.onNodeWithText("Налаштування чату").assertIsDisplayed()
     }
 
     @Test
@@ -702,7 +705,8 @@ class AppUiTest {
         }
         launch()
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
+        compose.onNodeWithTag("chat-settings-model-picker").performClick()
         compose.onNodeWithTag("model-list").performScrollToNode(hasText("Zeta Model 130"))
         compose.waitForIdle()
         fun bounds(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
@@ -742,7 +746,8 @@ class AppUiTest {
         // Reopen; quick filters (membership checked through the list's collection size, since
         // a lazy list only composes visible rows).
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
+        compose.onNodeWithTag("chat-settings-model-picker").performClick()
         fun listRows() = compose.onNodeWithTag("model-list").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.CollectionInfo].rowCount
         val catalog = runBlocking { dao.catalog("or") + dao.catalog("loc") }.map { dev.flak.ai.domain.ModelInfo.parse(it.raw, it.image) }
         compose.onNode(hasText("Зображення") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Checkbox)).performClick()
@@ -2085,7 +2090,8 @@ class AppUiTest {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
+        compose.onNodeWithTag("chat-settings-model-picker").performClick()
         compose.onNodeWithText("Пошук моделей і провайдерів").performTextInput("claude opus 5.5")
         waitFor { compose.onAllNodesWithContentDescription("Дії з моделлю", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithContentDescription("Дії з моделлю", substring = true).onFirst().performClick()

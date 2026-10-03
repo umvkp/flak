@@ -211,7 +211,7 @@ constructor(
         viewModelScope.launch {
             runCatching { dev.flak.ai.ui.components.saveImageToGallery(context, File(path), mime) }
                 .onSuccess { uri ->
-                    notices.post("Зображення збережено", "Відкрити") {
+                    notices.imageSaved {
                         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                 }

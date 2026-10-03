@@ -81,10 +81,16 @@ data class ModelInfo(
             val arch = o.optJSONObject("architecture")
             var input =
                 arch?.optJSONArray("input_modalities")?.strings()
+                    ?: o.optJSONArray("input_modalities")?.strings()
+                    ?: o.optJSONObject("capabilities")?.optJSONArray("input_modalities")?.strings()
                     ?: modalityPart(arch?.optString("modality"), true)
             var output =
                 arch?.optJSONArray("output_modalities")?.strings()
+                    ?: o.optJSONArray("output_modalities")?.strings()
+                    ?: o.optJSONObject("capabilities")?.optJSONArray("output_modalities")?.strings()
                     ?: modalityPart(arch?.optString("modality"), false)
+            if (o.optJSONObject("capabilities")?.optBoolean("video_generation") == true && "video" !in output)
+                output = output + "video"
             // Providers that publish no modalities (plain OpenAI-style /models): central fallback.
             if (o.optString("_api") == "videos") {
                 input = input.ifEmpty { listOf("text") }

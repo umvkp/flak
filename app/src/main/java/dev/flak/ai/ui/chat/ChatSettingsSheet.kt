@@ -2,6 +2,8 @@
 
 package dev.flak.ai.ui.chat
 
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -34,11 +36,14 @@ import dev.flak.ai.R
  */
 @Composable
 fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String) -> Unit, dismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun openPicker(slot: String) { scope.launch { sheetState.hide(); dismiss(); pickModel(slot) } }
     val config = state.config
     val references by vm.characterReferences.collectAsStateWithLifecycle()
     val global by vm.globalDefaults.collectAsStateWithLifecycle()
     fun update(transform: (ChatConfig) -> ChatConfig) = vm.updateConfig(transform)
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("chat-settings")) {
+    ModalBottomSheet(dismiss, sheetState = sheetState, modifier = Modifier.testTag("chat-settings")) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(R.string.chat_settings), style = MaterialTheme.typography.titleLarge)
             Text(
@@ -51,7 +56,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             )
             OutlinedButton(vm::useGlobalDefaults, enabled = !config.copy(references = null).inheritsEverything || !state.conversation?.modelOverride.isNullOrBlank()) { Text(stringResource(R.string.chat_settings_use_global)) }
 
-            ModelLink(stringResource(R.string.chat_model), state.model, stringResource(R.string.chat_pick_model)) { pickModel("text") }
+            ModelLink(stringResource(R.string.chat_model), state.model, stringResource(R.string.chat_pick_model), "chat-settings-model-picker") { openPicker("text") }
             if (state.ownerType == ConversationType.CHARACTER) SettingInfo(stringResource(R.string.chat_character), state.agentName.orEmpty(), stringResource(R.string.chat_settings_character_hint))
             if (state.ownerType == ConversationType.AGENT) SettingInfo(stringResource(R.string.chat_agent), state.agentName.orEmpty(), stringResource(R.string.chat_settings_agent_hint))
 
@@ -98,7 +103,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
                 config.imageRoutingMode ?: if (config.imageModel != null) ImageRoutingMode.SEPARATE_GENERATOR.name else null,
             ) { v -> vm.chooseImageRoutingMode(v?.let(ImageRoutingMode::valueOf)) }
             if (state.imageRoutingMode != ImageRoutingMode.NONE)
-                ModelLink(stringResource(R.string.chat_settings_image_generator), state.imageModel, stringResource(R.string.chat_pick_image_model)) { pickModel("photo") }
+                ModelLink(stringResource(R.string.chat_settings_image_generator), state.imageModel, stringResource(R.string.chat_pick_image_model)) { openPicker("photo") }
             Choice(stringResource(R.string.chat_settings_fidelity), stringResource(R.string.chat_settings_global_value, FidelityMode.of(global.fidelity).title), FidelityMode.entries.map { it.name to it.title }, config.fidelity) { v -> update { it.copy(fidelity = v) } }
             if (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.AGENT)
                 Choice(stringResource(R.string.chat_settings_memory), stringResource(R.string.chat_settings_global_value, on), listOf("true" to stringResource(R.string.chat_settings_memory_use), "false" to stringResource(R.string.chat_settings_memory_skip)), config.memory?.toString()) { v -> update { it.copy(memory = v?.toBooleanStrict()) } }
@@ -121,9 +126,9 @@ private fun chatEffortLabel(v: String?): String =
 
 /** A model row: display name · provider, then the exact id; everything wraps, nothing is cut. */
 @Composable
-private fun ModelLink(title: String, entry: dev.flak.ai.data.CatalogEntry?, empty: String, onClick: () -> Unit) {
+private fun ModelLink(title: String, entry: dev.flak.ai.data.CatalogEntry?, empty: String, tag: String = "chat-settings-image-picker", onClick: () -> Unit) {
     val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable(onClick = onClick).padding(vertical = 6.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(identity?.let { "${it.title} · ${it.provider}" } ?: empty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

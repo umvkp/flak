@@ -1,5 +1,8 @@
 package dev.flak.ai.data
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.R
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +14,7 @@ import kotlinx.coroutines.launch
 
 /** Short user-visible notices posted by any feature. */
 @Singleton
-class Notices @Inject constructor() {
+class Notices @Inject constructor(@ApplicationContext private val context: Context) {
     enum class Icon { IMAGE }
     data class Notice(val text: String, val details: String = "", val id: Long = System.nanoTime(), val actionLabel: String? = null, val action: (() -> Unit)? = null, val icon: Icon? = null) {
         val transient get() = action == null && details.isBlank() && text.length <= 60
@@ -31,6 +34,11 @@ class Notices @Inject constructor() {
     /** Snackbar with one action (e.g. "Відкрити", "Повторити"). */
     fun post(text: String, actionLabel: String, action: () -> Unit) {
         _events.tryEmit(Notice(text, actionLabel = actionLabel, action = action))
+    }
+
+    fun imageSaved(action: () -> Unit) {
+        _events.tryEmit(Notice(AppLanguageSettings.text(context, R.string.image_saved),
+            actionLabel = AppLanguageSettings.text(context, R.string.image_open), action = action, icon = Icon.IMAGE))
     }
 }
 

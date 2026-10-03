@@ -356,6 +356,7 @@ private fun Shell(shell: ShellViewModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    var styledSnackbar by remember { mutableStateOf<Notices.Notice?>(null) }
     var transient by remember { mutableStateOf<Notices.Notice?>(null) }
     var transientVisible by remember { mutableStateOf(false) }
     var chatComposerHeight by remember { mutableStateOf(96.dp) }
@@ -382,6 +383,7 @@ private fun Shell(shell: ShellViewModel) {
             transientVisible = false
             scope.launch {
                 snackbar.currentSnackbarData?.dismiss()
+                styledSnackbar = n.takeIf { it.icon == Notices.Icon.IMAGE && it.action != null }
                 val result = snackbar.showSnackbar(n.text, actionLabel = n.actionLabel,
                     withDismissAction = n.action != null || n.details.isNotBlank(),
                     duration = if (n.action != null || n.details.isNotBlank() || n.text.length > 60) SnackbarDuration.Long else SnackbarDuration.Short)
@@ -667,7 +669,12 @@ private fun Shell(shell: ShellViewModel) {
                 }
             }
             val noticeBottom = if (route == Routes.CHAT) chatComposerHeight + 8.dp else 24.dp
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = noticeBottom))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = noticeBottom)) { data ->
+                val styled = styledSnackbar?.takeIf { it.text == data.visuals.message && it.actionLabel == data.visuals.actionLabel }
+                if (styled != null) FlakNotice(styled, onAction = data::performAction, onDismiss = data::dismiss,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                else Snackbar(data)
+            }
             AnimatedVisibility(
                 visible = transientVisible && transient != null,
                 modifier = Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = noticeBottom),

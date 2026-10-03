@@ -176,7 +176,8 @@ class ModelNameUiTest {
 
     private fun openPicker() {
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        compose.onNodeWithTag("chat-header-selector").performClick()
+        compose.onNodeWithText("Налаштування чату").performClick()
+        compose.onNodeWithTag("chat-settings-model-picker").performClick()
         waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -211,13 +212,9 @@ class ModelNameUiTest {
         assertTrue("floating header height ${dp(header.height)} dp", dp(header.height) <= maxHeightDp + 12f)
         assertNoHorizontalOverflow("chat-header")
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        val displayTitle = ModelIdentity("OpenRouter", EXP, expected).title
-        waitFor { compose.onAllNodes(hasTestTag("chat-header-model") and hasText(displayTitle), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        val subtitleNode = compose.onNodeWithTag("chat-header-model", useUnmergedTree = true)
-        val subtitle = layoutOf(subtitleNode)
-        assertTrue("subtitle ≤ 2 lines", subtitle.lineCount <= 2)
-        assertTrue("subtitle lines are clipped", subtitle.size.height >= subtitle.multiParagraph.height - 0.5f)
-        assertNoHorizontalOverflow("chat-header-selector")
+        compose.onNodeWithText("Налаштування чату").assertExists()
+        compose.onAllNodesWithTag("chat-header-selector").assertCountEquals(0)
+        compose.onAllNodesWithTag("chat-header-model").assertCountEquals(0)
     }
 
     private fun checkIdentitySheet(id: String) {
@@ -294,13 +291,7 @@ class ModelNameUiTest {
         compose.onNodeWithContentDescription("Новий чат").assertIsDisplayed()
         checkHeader("DeepSeek: DeepSeek V4 Flash Vision Exp", maxHeightDp = 64.5f)
         shot("m320_header_display_name")
-        // The current model is in overflow; its exact id remains available from details.
-        compose.onNodeWithTag("chat-header-model-details").performClick()
-        // Provider, display name, exact id and a copy action.
-        seenText("OpenRouter")
-        assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Exp", "model-identity-sheet")
-        checkIdentitySheet(EXP)
-        shot("m320_header_identity_sheet")
+        // The overflow contains settings but no duplicate model selector.
     }
 
     @Test
@@ -309,10 +300,6 @@ class ModelNameUiTest {
         launch()
         checkHeader(LONG, maxHeightDp = 64.5f)
         shot("m320_header_long_id")
-        compose.onNodeWithTag("chat-header-model-details").performClick()
-        seenText(LONG_PROVIDER)
-        seenText("Провайдер не публікує назву")
-        checkIdentitySheet(LONG)
     }
 
     @Test
