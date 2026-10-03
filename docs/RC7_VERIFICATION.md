@@ -1,5 +1,12 @@
 # RC7 verification — 2026-10-03
 
+## Post-candidate source fixes (no new APK)
+
+- Commit `d0c7923` fixes the Send composer being recreated on every cleared draft; the focused field now persists. It also sequences Chat Settings dismissal before Model Picker, stabilizes picker state while closing, makes the actual final image prompt visible and scrollable, removes the duplicate model row from chat `⋮`, expands the character chip into its available slot, recognizes additional video/18+ metadata, refreshes old video catalogs once, and uses the FLAK themed image-saved notice.
+- `:app:compileDebugKotlin` passed; the full `:app:testDebugUnitTest` suite passed with **783 tests, 0 failures** after updating tests that expected the removed menu row and the old notice constructor. Android SDK XML schema and annotation-processor compatibility warnings remain. These results cover local source behavior; they do not establish a physical IME or animation pass.
+- No release APK was built or installed for these fixes, and `version.properties` was not changed. `adb devices -l` returned no connected device, so Pixel 10 Send, picker motion, dark/light appearance and image notice still require a device pass. The photo viewer and its animation files were not changed.
+- A full-app localization audit was added to `plan.md` as an open task. The General hint was moved to language resources; other hardcoded UI strings remain.
+
 Candidate: `1.0.0-rc.7`, versionCode `55`. This document records only checks performed on RC7 source/artifacts. Previous physical RC6 evidence remains in `docs/RC6_VERIFICATION.md`.
 
 ## Changes reviewed

@@ -1,5 +1,11 @@
 # FlaK RC7 — source complete, device gate pending
 
+## New localization task — open
+
+Audit the whole application for user-visible Kotlin/Compose text outside Android string resources. The General screen already showed mixed Ukrainian/English text when English was selected. Cover every screen, dialog, sheet, menu, snackbar, error, placeholder, button, onboarding and system notice, including Chat, Model Picker, Projects, Agents and image/video flows. Keep the same keys in English `values/`, Ukrainian `values-uk/` and Russian `values-ru/`, with correct plural and format placeholders. System follows the device language; manually selecting a language updates all UI immediately. Preserve brand/model names, technical IDs and user/AI content. Add a key-parity check and a hardcoded-visible-text audit; verify each language on the main screens and run compilation/tests. Do not alter layout or unrelated behavior. Report every remaining hardcoded or untranslated visible string explicitly; do not mark this task complete after fixing General alone.
+
+Initial audit on 2026-10-03 found 272 direct Kotlin UI text/literal patterns, including untranslated notices in Characters and Research. The three resource directories currently have equal key sets, but that does not imply complete localization. `settings_general_about_hint` was localized in the source fix commit `d0c7923`; the application-wide audit remains open.
+
 Version: `1.0.0-rc.7`, code `55`. RC7 continues the RC6 source without clearing user data. The intended Pixel 10 target is `58051FDCR006GM`.
 
 ## RC7 scope

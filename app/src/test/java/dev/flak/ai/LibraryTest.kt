@@ -58,7 +58,7 @@ class LibraryTest {
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
         hilt.inject()
-        vm = LibraryViewModel(ApplicationProvider.getApplicationContext(), dao, visual, Notices(), session)
+        vm = LibraryViewModel(ApplicationProvider.getApplicationContext(), dao, visual, Notices(ApplicationProvider.getApplicationContext()), session)
         dir = File.createTempFile("lib", "").apply {
             delete()
             mkdirs()
