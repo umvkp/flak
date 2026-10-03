@@ -46,10 +46,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.flak.ai.R
 import dev.flak.ai.data.Message
 import dev.flak.ai.data.uid
 import dev.flak.ai.ui.components.*
@@ -81,6 +83,8 @@ data class ChatCallbacks(
     /** A new temporary chat of the same kind as the open one. */
     val newIncognito: () -> Unit = {},
     val openSettings: () -> Unit = {},
+    /** Opens the chat's full context inspector. Defaults to settings when no inspector exists. */
+    val openContext: () -> Unit = {},
 )
 
 @Composable
@@ -261,31 +265,51 @@ fun ChatScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         containerColor = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface,
     ) { padding ->
-        // The list fills the whole area and scrolls under the composer; its bottom content padding
-        // equals the composer's measured height, so the last line always ends above the input.
-        // imePadding is applied once, here, for both.
-        Box(Modifier.padding(padding).fillMaxSize().consumeWindowInsets(padding).imePadding()) {
-            AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
-                if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp)) { Landing(state, callbacks, onSuggestion) }
-                else
-                    androidx.compose.runtime.CompositionLocalProvider(LocalChatSelectionState provides selectionState) {
-                    MessageList(
-                        items,
-                        state,
-                        list,
-                        onRetry,
-                        onContinue,
-                        onEdit = { editing = it },
-                        onBranch,
-                        { path ->
-                            onViewportChange(conversationId, currentViewport())
-                            leavingForViewer = true
-                            callbacks.openImage(path)
-                        },
-                        onDelete,
-                        bottomInset = composerDp,
-                        focus = focus,
-                        onFocused = onFocused,
+        // The chat uses a Column so the top bar is a real first child at the top of the layout,
+        // not an alignment that Compose may relocate inside an AnimatedContent transition. The
+        // message list / landing then take the remaining vertical space (weight=1f) and never
+        // overlap the bar. imePadding is applied once on the outer Column for both the list and
+        // the composer.
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .consumeWindowInsets(padding)
+                .imePadding(),
+        ) {
+            // Top bar pinned to the top under the status bar. statusBarsPadding gives it the
+            // correct inset on all devices; topControlOffset adds the small breathing room
+            // matching the rest of the chrome.
+            ChatTopBar(
+                state,
+                callbacks,
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = ChatSurfaceTokens.topControlOffset),
+            )
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
+                    if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp)) { Landing(state, callbacks, onSuggestion) }
+                    else
+                        androidx.compose.runtime.CompositionLocalProvider(LocalChatSelectionState provides selectionState) {
+                        MessageList(
+                            items,
+                            state,
+                            list,
+                            onRetry,
+                            onContinue,
+                            onEdit = { editing = it },
+                            onBranch,
+                            { path ->
+                                onViewportChange(conversationId, currentViewport())
+                                leavingForViewer = true
+                                callbacks.openImage(path)
+                            },
+                            onDelete,
+                            bottomInset = composerDp,
+                            focus = focus,
+                            onFocused = onFocused,
                         followState = follow,
                         onLoadEarlier = onLoadEarlier,
                     )
@@ -314,7 +338,7 @@ fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, "До останнього повідомлення")
+                    Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
                 }
             }
             val surface = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface
@@ -332,13 +356,13 @@ fun ChatScreen(
                     .padding(top = 12.dp)
             ) {
                 // Composer aligns with the readable chat column on wide windows.
-                Composer(state, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + 24.dp).padding(start = 12.dp, end = 12.dp, top = 4.dp).navigationBarsPadding().padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
+                Composer(state, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).navigationBarsPadding().padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
             }
-            ChatTopBar(state, callbacks, Modifier.align(Alignment.TopCenter))
+            }
         }
     }
     editing?.let { message ->
-        EditTextDialog("Редагувати повідомлення", message.text, singleLine = false, dismiss = { editing = null }) {
+        EditTextDialog(stringResource(R.string.chat_edit_message), message.text, singleLine = false, dismiss = { editing = null }) {
             onEdit(message, it)
             editing = null
         }
@@ -352,40 +376,52 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
     val c = state.conversation
     val dark = LocalDarkTheme.current
     val controlColor = if (dark) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh
-    val controlInk = if (dark) androidx.compose.ui.graphics.Color(0xFFF7F7F7) else MaterialTheme.colorScheme.onSurface
+    val controlInk = if (dark) ChatSurfaceTokens.darkControlInk else MaterialTheme.colorScheme.onSurface
+    // Pinned to the top of the screen under the system status bar. The pill is rendered INLINE in
+    // this Row (menu · pill · actions) instead of as a separate floating element, so it can never
+    // drift over a chat message. The pill itself is bounded to 60% of the available middle slot
+    // and ellipsises its name; menu and actions stay at fixed size and never get pushed off-screen.
     Row(
-        modifier.fillMaxWidth().padding(top = ChatSurfaceTokens.topControlOffset, start = 12.dp, end = 12.dp).testTag("chat-header"),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier.fillMaxWidth().padding(top = ChatSurfaceTokens.topControlOffset, start = ChatSurfaceTokens.topControlSideInset, end = ChatSurfaceTokens.topControlSideInset).testTag("chat-header"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         callbacks.openDrawer?.let { open ->
-            Surface(shape = CircleShape, color = controlColor, contentColor = controlInk,
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(ChatSurfaceTokens.topControlSize).testTag("chat-header-menu-surface")) {
-                Box {
-                    IconButton(open, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
-                        Icon(themedIcon("menu", Icons.Default.Menu), "Відкрити меню", tint = controlInk)
-                    }
-                    if (state.incognito) Icon(Icons.Outlined.VisibilityOff, "Тимчасовий чат", Modifier.align(Alignment.BottomEnd).size(14.dp).testTag("incognito-indicator"))
-                    else if (state.ownerType == ConversationType.CHARACTER) Icon(Icons.Outlined.Face, "Персонаж", Modifier.align(Alignment.BottomEnd).size(14.dp))
-                    else if (state.ownerType == ConversationType.AGENT) Icon(Icons.Outlined.SmartToy, "Агент", Modifier.align(Alignment.BottomEnd).size(14.dp))
+                IconButton(open, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
+                    Icon(themedIcon("menu", Icons.Default.Menu), stringResource(R.string.chat_open_menu), tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
         } ?: Spacer(Modifier.size(ChatSurfaceTokens.topControlSize))
-        Surface(shape = CircleShape, color = controlColor, contentColor = controlInk,
+        // The pill lives in the flexible middle of the row, between the menu and the actions.
+        // It never claims more than 60% of the bar's width; on a tight device the name ellipsises
+        // instead of pushing the icons off-screen. fillMaxWidth(0.6f) bounds it to the middle slot.
+        // No fillMaxHeight here: a Row with a fillMaxHeight child stretches to the parent's
+        // max intrinsic height, which inside a Column.weight(1f) container becomes the whole
+        // chat area and pushes every other row off-screen.
+        Box(
+            Modifier.weight(1f).padding(start = 8.dp, end = 8.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            ActiveContextPill(state, onClick = callbacks.openContext, modifier = Modifier.fillMaxWidth(0.6f))
+        }
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("chat-header-actions-surface")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(callbacks.newChat, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
-                Icon(Icons.Outlined.EditNote, "Новий чат", tint = controlInk)
+                Icon(Icons.Outlined.EditNote, stringResource(R.string.chat_new_chat), tint = MaterialTheme.colorScheme.onSurface)
             }
             Box {
                 IconButton({ menu = true }, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
-                    Icon(Icons.Default.MoreVert, "Дії з чатом", tint = controlInk)
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions), tint = MaterialTheme.colorScheme.onSurface)
                 }
-                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
+                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 8.dp) {
+                    // "Змінити модель" already shows the model name as a subtitle, so no separate
+                    // "Model" row is needed below — that would just duplicate the same action.
                     DropdownMenuItem(
                         text = {
                             Column {
-                                Text("Змінити модель")
+                                Text(stringResource(R.string.chat_change_model))
                                 state.model?.let { ModelTitleText(ModelIdentity.of(it), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             }
                         },
@@ -393,21 +429,19 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                         leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
                         modifier = Modifier.testTag("chat-header-selector"),
                     )
-                    state.model?.let { MenuRow(Icons.Outlined.Info, "Деталі моделі") { menu = false; modelDetails = true } }
-                    MenuRow(Icons.Outlined.Tune, "Налаштування чату") { menu = false; callbacks.openSettings() }
-                    if (!state.incognito) MenuRow(Icons.Outlined.VisibilityOff, "Тимчасовий чат") { menu = false; callbacks.newIncognito() }
+                    HorizontalDivider()
+                    MenuRow(Icons.Outlined.Tune, stringResource(R.string.chat_settings)) { menu = false; callbacks.openSettings() }
                     if (c != null) {
-                        HorizontalDivider()
                         if (!c.incognito) {
-                            MenuRow(Icons.Outlined.DriveFileRenameOutline, "Перейменувати") { menu = false; callbacks.rename() }
-                            MenuRow(Icons.Outlined.PushPin, if (c.pinned) "Відкріпити" else "Закріпити") { menu = false; callbacks.togglePin() }
-                            MenuRow(Icons.Outlined.ContentCopy, "Дублювати") { menu = false; callbacks.duplicate() }
+                            MenuRow(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.chat_rename)) { menu = false; callbacks.rename() }
+                            MenuRow(Icons.Outlined.PushPin, stringResource(R.string.chat_pin)) { menu = false; callbacks.togglePin() }
                         }
-                        MenuRow(Icons.Outlined.Share, "Поділитися Markdown") { menu = false; callbacks.export(false) }
-                        MenuRow(Icons.Outlined.DataObject, "Експорт JSON") { menu = false; callbacks.export(true) }
                         HorizontalDivider()
-                        if (c.incognito) MenuRow(Icons.Outlined.Close, "Закрити тимчасовий чат", MaterialTheme.colorScheme.error) { menu = false; callbacks.delete() }
-                        else MenuRow(Icons.Outlined.Delete, "Видалити", MaterialTheme.colorScheme.error) { menu = false; callbacks.delete() }
+                        MenuRow(Icons.Outlined.Share, stringResource(R.string.chat_share_markdown)) { menu = false; callbacks.export(false) }
+                        MenuRow(Icons.Outlined.DataObject, stringResource(R.string.chat_export_json)) { menu = false; callbacks.export(true) }
+                        HorizontalDivider()
+                        if (c.incognito) MenuRow(Icons.Outlined.Close, stringResource(R.string.chat_close_temporary_chat), MaterialTheme.colorScheme.error) { menu = false; callbacks.delete() }
+                        else MenuRow(Icons.Outlined.Delete, stringResource(R.string.chat_delete), MaterialTheme.colorScheme.error) { menu = false; callbacks.delete() }
                     }
                 }
             }
@@ -431,14 +465,14 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
     val minHeight = maxHeight
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minHeight).readableWidth(ContentWidth.Chat).padding(horizontal = 28.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
         Text(
-            if (state.greetingName.isNotBlank()) "Привіт, ${state.greetingName}" else "Привіт",
+            if (state.greetingName.isNotBlank()) stringResource(R.string.chat_greeting_named, state.greetingName) else stringResource(R.string.chat_greeting),
             style = MaterialTheme.typography.displaySmall.copy(brush = Brand.textBrush(dark)),
         )
         Text(
             when {
-                state.agentName != null -> "${state.agentName} готовий до роботи"
-                state.projectName != null -> "Проєкт «${state.projectName}»"
-                else -> "Чим можу допомогти?"
+                state.agentName != null -> stringResource(R.string.chat_agent_ready, state.agentName)
+                state.projectName != null -> stringResource(R.string.chat_project_title, state.projectName)
+                else -> stringResource(R.string.chat_how_can_i_help)
             },
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
@@ -450,8 +484,8 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
                     Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Під’єднайте провайдера", style = MaterialTheme.typography.titleMedium)
-                        Text("OpenRouter, OpenAI, Gemini, Anthropic, xAI, Mistral, Groq або власний endpoint. Ключ зберігається зашифровано.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.chat_connect_provider), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.chat_connect_provider_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -460,16 +494,19 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.SmartToy, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(16.dp))
-                    Text("Оберіть текстову модель", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.chat_pick_text_model), style = MaterialTheme.typography.titleMedium)
                 }
             }
         else
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Suggestion(Icons.Outlined.Image, "Створити зображення") { onSuggestion("", ComposerMode.IMAGE) }
-                Suggestion(Icons.Outlined.TravelExplore, "Deep Research") { onSuggestion("", ComposerMode.RESEARCH) }
-                Suggestion(Icons.Outlined.EditNote, "Допоможи з текстом") { onSuggestion("Допоможи покращити цей текст:\n", ComposerMode.CHAT) }
-                Suggestion(Icons.Outlined.Lightbulb, "Поясни тему") { onSuggestion("Поясни простими словами: ", ComposerMode.CHAT) }
-                Suggestion(Icons.Outlined.Code, "Код") { onSuggestion("Напиши код, який ", ComposerMode.CHAT) }
+                val textHelpPrompt = stringResource(R.string.chat_suggest_text_help_prompt)
+                val explainPrompt = stringResource(R.string.chat_suggest_explain_prompt)
+                val codePrompt = stringResource(R.string.chat_suggest_code_prompt)
+                Suggestion(Icons.Outlined.Image, stringResource(R.string.chat_create_image)) { onSuggestion("", ComposerMode.IMAGE) }
+                Suggestion(Icons.Outlined.TravelExplore, stringResource(R.string.chat_mode_research)) { onSuggestion("", ComposerMode.RESEARCH) }
+                Suggestion(Icons.Outlined.EditNote, stringResource(R.string.chat_suggest_text_help)) { onSuggestion(textHelpPrompt, ComposerMode.CHAT) }
+                Suggestion(Icons.Outlined.Lightbulb, stringResource(R.string.chat_suggest_explain)) { onSuggestion(explainPrompt, ComposerMode.CHAT) }
+                Suggestion(Icons.Outlined.Code, stringResource(R.string.chat_suggest_code)) { onSuggestion(codePrompt, ComposerMode.CHAT) }
             }
     }
     }
