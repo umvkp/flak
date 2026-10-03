@@ -1,12 +1,12 @@
 # FlaK — архітектура
 
-Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (схема v18), DataStore, WorkManager, OkHttp.
+Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (поточна схема v21), DataStore, WorkManager, OkHttp. Версія джерел — `1.0.0-rc.7`/code 55; release APK, створений раніше, не містить пізніших source-виправлень із `d0c7923`.
 
 ## Шари
 
 | Пакет | Відповідальність |
 |---|---|
-| `data/` | Room-сутності й DAO (`LumaDao`, `CharacterDao`, `MemoryDao`, `RunDao`, `VisualDao`, `ResearchDao`), міграції 1→18, DataStore `Preferences`, Keystore `Credentials`, резервні копії (`Backup`, `BackupRestore`). |
+| `data/` | Room-сутності й DAO (`LumaDao`, `CharacterDao`, `MemoryDao`, `RunDao`, `VisualDao`, `ResearchDao`), міграції 1→21, DataStore `Preferences`, Keystore `Credentials`, резервні копії (`Backup`, `BackupRestore`). |
 | `network/` | `ProviderClient`: нормалізація OpenAI-сумісних, Anthropic і OpenRouter API, SSE, генерація/редагування зображень, маскування секретів у діагностиці. |
 | `domain/context/` | `ConversationResolver` → `ConversationScope` (Main / Project / Agent / Character / Orphaned) за типом і власником чату; `ContextAssembler` будує запит лише з даних цього scope; `ModelResolver`: чат → власник → проєкт → глобально. |
 | `domain/ChatEngine` | Одна відповідь: scope → мультимодальна маршрутизація → контекст → стрім провайдера → цикл інструментів → збереження → фонова безперервність. `RequestTrace` — таймінги етапів і переходи станів однієї відповіді. |
@@ -15,6 +15,8 @@
 | `domain/research/` | Deep Research: `ResearchEngine` (PLAN→QUERIES→SEARCH→READ→ANALYZE→GAPS→SYNTH→VALIDATE з чекпойнтом), web fetcher із SSRF-захистом, перевірка цитат, `ResearchTools` для агентів. |
 | `domain/android/` | Дії на пристрої з валідацією аргументів і підтвердженням; чесні статуси (виконано / відкрито UI / відмовлено). |
 | `ui/` | Compose-екрани; `adaptive/` — класи розмірів вікна, двопанельні макети, ширини читабельних колонок. |
+
+Після початкового RC7: композер зберігає той самий `BasicTextField` після Send; Chat Settings ховається до відкриття Model Picker; фінальний image prompt показує фактично надісланий текст у прокручуваній області. Каталог моделей нормалізує додаткові Video/18+ метадані, а застарілий video cache оновлюється один раз. `AppLanguageSettings` задає явний вибір en/uk/ru або системну мову, проте повний перенос видимих текстів у ресурси ще відкритий.
 
 ## Ізоляція контексту
 
@@ -67,7 +69,7 @@ Preparing → Connecting (callStart … connectionAcquired; «Надсилаю �
 новий процес → reconcileInterrupted(): незавершені завдання старого процесу → INTERRUPTED («Генерацію перервано» + Повторити), без повторного надсилання
 ```
 
-Чому сервіс, а не WorkManager для генерації: запит до провайдера — один довгий HTTP-запит без ID віддаленого завдання; WorkManager після смерті процесу перезапустив би `doWork`, тобто вдруге згенерував би (і оплатив) зображення. Deep Research, навпаки, має чекпойнти й відновлюється з WorkManager.
+Для синхронної генерації зображення запит до провайдера може бути одним довгим HTTP-запитом без ID віддаленого завдання; автоматичний повтор після смерті процесу міг би двічі створити платну генерацію. Відео має окремий асинхронний OpenRouter create/poll/content шлях: відомий remote job ID можна опитувати знову, але неоднозначний create не повторюється автоматично. Deep Research має чекпойнти й відновлюється з WorkManager.
 
 ## Політика вмісту
 

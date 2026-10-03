@@ -7,7 +7,7 @@
 - No release APK was built or installed for these fixes, and `version.properties` was not changed. `adb devices -l` returned no connected device, so Pixel 10 Send, picker motion, dark/light appearance and image notice still require a device pass. The photo viewer and its animation files were not changed.
 - A full-app localization audit was added to `plan.md` as an open task. The General hint was moved to language resources; other hardcoded UI strings remain.
 
-Candidate: `1.0.0-rc.7`, versionCode `55`. This document records only checks performed on RC7 source/artifacts. Previous physical RC6 evidence remains in `docs/RC6_VERIFICATION.md`.
+The previous signed candidate is `1.0.0-rc.7`, versionCode `55`, built before the post-candidate source fixes above. This document separates that artifact's checks from the newer source-only checks. Previous physical RC6 evidence remains in `docs/RC6_VERIFICATION.md`.
 
 ## Changes reviewed
 
@@ -20,14 +20,14 @@ Candidate: `1.0.0-rc.7`, versionCode `55`. This document records only checks per
 
 - Focused video/chat surface tests: 12 passed after correcting the mock server path assertion.
 - A first full source run: 781 tests, 3 failures. Two were stale UI/version expectations and one was the release-notes gate for the newly incremented RC7 version. The three focused reruns passed after updating tests and docs.
-- Final full JVM suite on the current RC7 source: **781 tests, 0 failures**.
+- Full JVM suite on the earlier signed RC7 candidate source: **781 tests, 0 failures**. The newer source-only fixes were retested separately above: **783 tests, 0 failures**.
 - No paid provider call was used; video tests run against local mock responses.
 
 ## Artifact and device verification
 
-- `:app:assembleRelease` completed with the external release signing environment. `aapt dump badging`: `dev.flak.ai`, versionCode `55`, versionName `1.0.0-rc.7`.
+- For the earlier candidate only, `:app:assembleRelease` completed with the external release signing environment. `aapt dump badging`: `dev.flak.ai`, versionCode `55`, versionName `1.0.0-rc.7`.
 - `apksigner verify`: valid v2 signature, one signer, release certificate SHA-256 `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`. APK SHA-256: `0497b558143ac43305d03cd6da10fc5b72c716a1e811f36b1db44c7515162746`.
-- Source tar.gz and zip: prepared from the committed source snapshot; hashes are recorded alongside the artifacts.
+- Earlier source tar.gz and zip were prepared from the candidate snapshot; they do not include `d0c7923` or later commits. Their hashes are recorded alongside those artifacts.
 - Pixel 10 `58051FDCR006GM`: not visible in `adb devices -l` during this RC7 work. Installation and on-device screenshots are pending; no uninstall or data clear has been performed.
 
 ## Open checks

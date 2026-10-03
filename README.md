@@ -8,6 +8,10 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 
 RC7 extends the short model label to video, adjusts spacing above images, and adds an OpenRouter text-to-video route with persisted jobs and local MP4 playback. The Tools sheet keeps a stable height while presets expand.
 
+The current source also contains post-candidate chat fixes (`d0c7923`): the composer stays mounted after Send, Chat Settings closes before the Model Picker opens, the final image prompt is readable and scrollable, the duplicate model menu item is gone, the character chip uses the available width, and video/adult catalog metadata and the image-saved notice are handled more consistently. These changes are **not in the previously signed RC7 APK**. The latest source passed `compileDebugKotlin` and 783 JVM/Robolectric tests; Pixel 10 was absent from ADB, so keyboard and animation behavior still need a physical check. No new release APK or source archive was made for these patches.
+
+Localization is incomplete. The General settings hint was moved to English/Ukrainian/Russian resources, but an initial scan found at least 272 direct UI text/literal patterns across the app. Full extraction, translation-key/format checks and language-by-language verification remain open in [the plan](plan.md); matching resource key counts alone do not establish coverage.
+
 **Verification is not implied by this feature list.** See [RC7 verification](docs/RC7_VERIFICATION.md) for current source tests, physical Pixel 10 checks and open gates; [RC6 verification](docs/RC6_VERIFICATION.md) records the previous installed candidate. Historical notes that called Google PKCE/custom-scheme authorization working were not supported by an end-to-end test.
 
 ## Build

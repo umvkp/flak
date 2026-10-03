@@ -2,6 +2,14 @@
 
 **Актуальний source-аудит і матриця незакритого backlog:** [CURRENT_AUDIT.md](CURRENT_AUDIT.md). Нижчі RC-розділи зберігають історію відповідних ревізій; їхні старі `FAIL`/`TODO` і кількість тестів не слід читати як автоматичний стан нового HEAD.
 
+## Поточний RC7 source і відкриті перевірки (2026-10-03)
+
+- [x] Точкові source-виправлення чату й пікера, фінального промпту, chip персонажа, Video/18+ і сповіщення про збережене фото (`d0c7923`).
+- [x] Компіляція debug та повний JVM/Robolectric прогін: **783 тести, 0 помилок**. Докладно: [RC7_VERIFICATION.md](RC7_VERIFICATION.md).
+- [ ] Фізичний Pixel 10: Send із відкритою IME 5–10 разів, швидкі open/close Model Picker, короткий/довгий final prompt, dark/light, Video filter, Snackbar; `adb devices -l` порожній під час останньої спроби.
+- [ ] Повна локалізація UI для English/Українська/Русский/System: інвентаризувати прямі тексти, перенести до ресурсів, перевірити keys/plurals/formats та всі основні екрани. Початковий пошук: щонайменше 272 кандидати; General hint виправлено, решта не верифікована.
+- [ ] Після завершення й перевірки змін підвищити версію та зібрати новий підписаний release APK і source tar/zip без secrets. Попередній RC7 APK не включає source-виправлення `d0c7923`.
+
 ## RC-17 chat surface, image presets і пакет випуску (2026-10-02)
 
 - Вимоги з 21 скріншота зіставлено як один набір станів. Плаваючий header, документна відповідь, user bubble, action row і composer реалізовано з централізованими `ChatSurfaceTokens`. Markdown розбито на provider-neutral стабільні блоки; fenced code має один surface та foreground-only syntax; таблиці мають справжні рядки й один горизонтальний viewport. Robolectric-скріни: `app/build/screens/09_chat_dark.png`, `60_wide_table_dark.png`.

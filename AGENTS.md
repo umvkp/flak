@@ -14,6 +14,11 @@
 
 ## Changelog
 
+### Поточний source після RC7 APK (2026-10-03)
+- `version.properties` залишається `1.0.0-rc.7`/code 55. Попередній підписаний RC7 APK і source-архіви не містять `d0c7923`; не називати їх збіркою з поточного HEAD.
+- `d0c7923`: композер зберігає той самий focused TextField після Send; налаштування чату закриваються до відкриття Model Picker; final prompt показує надісланий текст; меню моделі без дубля; chip персонажа ширший; Video/18+ metadata/cache та image-saved notice виправлені. `compileDebugKotlin` і 783/783 JVM/Robolectric тестів пройшли. На Pixel 10 ці зміни не перевірені: ADB не показав пристрою.
+- Повна локалізація en/uk/ru/System відкрита: переклад General hint не закриває щонайменше 272 кандидатів із прямими UI-літералами. Не позначати локалізацію або фізичний QA завершеними до повного аудиту; поточний план — `plan.md`, доказовий журнал — `docs/RC7_VERIFICATION.md`.
+
 ### RC7 / v1.0.0-rc.7 (VERSION_CODE=55)
 - Continue the RC6 fixes. Video generation uses OpenRouter's async videos API, not a text or image fallback. Preserve accepted remote job IDs and never silently replay an ambiguous create request.
 - Keep one short model label above text, photo and video; full provider/name/ID are available on tap. Align the image label's vertical spacing.

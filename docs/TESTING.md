@@ -1,5 +1,7 @@
 # Тестування
 
+Поточний source-стан `1.0.0-rc.7` після `d0c7923`: `:app:compileDebugKotlin` успішно, `:app:testDebugUnitTest` — **783 тести, 0 failures/errors** (JDK 21, offline). Є попередження Android SDK XML schema й annotation processor, не нові помилки Kotlin у зміненому коді. Ці тести не підтверджують фактичну IME-анімацію, плавність Model Picker, live-провайдерів або dark/light QA на Pixel 10; пристрій був відсутній в ADB. Раніше підписаний RC7 APK не включає ці source-виправлення. Деталі — `docs/RC7_VERIFICATION.md`.
+
 Запускайте Gradle з JDK 21: Robolectric для API 36 не запускається на JDK 17. Ціль Java/Kotlin застосунку залишається 17.
 
 ```

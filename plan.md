@@ -1,10 +1,12 @@
-# FlaK RC7 — source complete, device gate pending
+# FlaK RC7 — поточний вихідний код і відкриті перевірки
 
-## New localization task — open
+Поточний код містить виправлення `d0c7923`, документальне уточнення `ec8899f` і поточну версію `1.0.0-rc.7` / code `55`. Після початкового підписаного RC7 APK виправлено Send/composer, перехід Chat Settings → Model Picker, фінальний промпт, меню `⋮`, плашку персонажа, метадані Video/18+ та сповіщення про збережене фото. Ці зміни перевірено компіляцією і 783 JVM/Robolectric тестами без помилок. Нового release APK або вихідних архівів із ними немає; на Pixel 10 їх не перевірено, бо пристрій не видно через ADB. Деталі й межі попереднього артефакту — `docs/RC7_VERIFICATION.md`.
 
-Audit the whole application for user-visible Kotlin/Compose text outside Android string resources. The General screen already showed mixed Ukrainian/English text when English was selected. Cover every screen, dialog, sheet, menu, snackbar, error, placeholder, button, onboarding and system notice, including Chat, Model Picker, Projects, Agents and image/video flows. Keep the same keys in English `values/`, Ukrainian `values-uk/` and Russian `values-ru/`, with correct plural and format placeholders. System follows the device language; manually selecting a language updates all UI immediately. Preserve brand/model names, technical IDs and user/AI content. Add a key-parity check and a hardcoded-visible-text audit; verify each language on the main screens and run compilation/tests. Do not alter layout or unrelated behavior. Report every remaining hardcoded or untranslated visible string explicitly; do not mark this task complete after fixing General alone.
+## Повний аудит локалізації — відкрито
 
-Initial audit on 2026-10-03 found 272 direct Kotlin UI text/literal patterns, including untranslated notices in Characters and Research. The three resource directories currently have equal key sets, but that does not imply complete localization. `settings_general_about_hint` was localized in the source fix commit `d0c7923`; the application-wide audit remains open.
+Перевірити весь застосунок на видимі тексти Kotlin/Compose поза ресурсами Android. Екран «Загальні» вже показав змішані українську й англійську при вибраній English. Охопити всі екрани, діалоги, панелі, меню, сповіщення, помилки, підказки, кнопки, початкове налаштування та системні повідомлення, зокрема Chat, Model Picker, Projects, Agents, фото й відео. Зберегти однакові ключі в англійському `values/`, українському `values-uk/` та російському `values-ru/` з правильними plurals і форматними аргументами. System має брати мову пристрою; ручний вибір — одразу перемикати весь UI. Не перекладати бренди, назви моделей, технічні ID та вміст користувача/ШІ. Додати автоматичну перевірку ключів і прямих видимих рядків; пройти основні екрани кожною мовою, виконати компіляцію й тести. Не змінювати дизайн або сторонню логіку. У фінальному звіті явно назвати всі рядки, що лишилися поза локалізацією; переклад лише «Загальних» не закриває це завдання.
+
+Початковий аудит 2026-10-03 знайшов 272 прямих шаблони UI-літералів у Kotlin, зокрема неперекладені сповіщення в Characters і Research. Три каталоги ресурсів наразі мають однакові набори ключів, але це не доводить повноту локалізації. `settings_general_about_hint` локалізовано в `d0c7923`; загальний аудит залишається відкритим.
 
 Version: `1.0.0-rc.7`, code `55`. RC7 continues the RC6 source without clearing user data. The intended Pixel 10 target is `58051FDCR006GM`.
 
@@ -13,7 +15,7 @@ Version: `1.0.0-rc.7`, code `55`. RC7 continues the RC6 source without clearing 
 - One short model label above text, image and video. The image label has extra top spacing; tapping the label opens full provider, catalog name and ID.
 - OpenRouter text-to-video route: dedicated model catalog, asynchronous create/poll/content endpoints, saved local MP4, playback, stop/resume of a known remote job. An ambiguous create response is never replayed automatically. Initial duration is the shortest offered; 720p is preferred when supported.
 - Shared Tools sheet keeps a stable height when presets expand. Opening it after the keyboard is hidden has a bounded wait.
-- Focused and full source tests, signed build and physical verification are tracked in `docs/RC7_VERIFICATION.md`.
+- Попередні focused/full тести та підписану збірку, а також нові перевірки вихідного коду окремо від фізичної перевірки, зафіксовано в `docs/RC7_VERIFICATION.md`.
 
 ## Gates still requiring real external state
 
