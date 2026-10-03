@@ -6,3 +6,8 @@ local.properties
 .idea/
 release/
 dist/
+**/.DS_Store
+/*.png
+/FLAK-v*-release.apk*
+/FLAK-v*-source.tar.gz
+/FLAK-v*-source.zip
