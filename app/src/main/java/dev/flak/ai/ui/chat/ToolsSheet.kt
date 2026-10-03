@@ -68,8 +68,9 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val windowHeight = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
+    // Screen configuration stays fixed while the IME animates; containerSize does not.
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val sheetHeight = remember(configuration.orientation, configuration.screenWidthDp) { configuration.screenHeightDp.dp * 0.65f }
     fun pick(slot: String) {
         if (closing) return
         closing = true
@@ -81,7 +82,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
     }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheetState) {
         // Preset expansion changes the scroll document, not the sheet animation anchors.
-        Column(Modifier.fillMaxWidth().height(windowHeight * 0.65f).verticalScroll(scroll).padding(bottom = 16.dp).testTag("tools-scroll")) {
+        Column(Modifier.fillMaxWidth().height(sheetHeight).verticalScroll(scroll).padding(bottom = 16.dp).testTag("tools-scroll")) {
             Text(
                 stringResource(R.string.tools_title),
                 style = MaterialTheme.typography.titleLarge,
@@ -160,7 +161,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
             }
 
             // ── Video generation ────────────────────────────────────────────
-            ToolCard(
+            if (state.videoModuleEnabled) ToolCard(
                 icon = ToolGlyph.VIDEO,
                 title = stringResource(R.string.tools_create_video),
                 subtitle = when {

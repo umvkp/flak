@@ -284,7 +284,7 @@ fun FlakApp(shell: ShellViewModel = hiltViewModel()) {
     val selected = appearance ?: return
     FlakTheme(selected.mode, selected.dynamic, selected.palette, selected.imported) {
         val renderer = rememberMarkdownRenderer()
-        CompositionLocalProvider(LocalMarkdown provides renderer) { ProvideWindowLayout { Shell(shell) } }
+        CompositionLocalProvider(LocalMarkdown provides renderer, LocalNotices provides shell.notices) { ProvideWindowLayout { Shell(shell) } }
     }
 }
 
@@ -357,8 +357,6 @@ private fun Shell(shell: ShellViewModel) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var styledSnackbar by remember { mutableStateOf<Notices.Notice?>(null) }
-    var transient by remember { mutableStateOf<Notices.Notice?>(null) }
-    var transientVisible by remember { mutableStateOf(false) }
     var chatComposerHeight by remember { mutableStateOf(96.dp) }
     val context = LocalContext.current
     val chatVm: ChatViewModel = hiltViewModel()
@@ -372,31 +370,18 @@ private fun Shell(shell: ShellViewModel) {
     var renaming by remember { mutableStateOf<Conversation?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
     LaunchedEffect(Unit) {
-        shell.notices.events.collect { n ->
-            if (n.transient) {
-                if (transientVisible && transient?.text == n.text && transient?.icon == n.icon) return@collect
-                snackbar.currentSnackbarData?.dismiss()
-                transient = n
-                transientVisible = true
-                return@collect
-            }
-            transientVisible = false
-            scope.launch {
-                snackbar.currentSnackbarData?.dismiss()
-                styledSnackbar = n.takeIf { it.icon == Notices.Icon.IMAGE && it.action != null }
+        shell.notices.events.collectLatest { n ->
+            snackbar.currentSnackbarData?.dismiss()
+            styledSnackbar = n
+            try {
                 val result = snackbar.showSnackbar(n.text, actionLabel = n.actionLabel,
                     withDismissAction = n.action != null || n.details.isNotBlank(),
                     duration = if (n.action != null || n.details.isNotBlank() || n.text.length > 60) SnackbarDuration.Long else SnackbarDuration.Short)
                 if (result == SnackbarResult.ActionPerformed) n.action?.invoke()
+            } finally {
+                if (styledSnackbar?.id == n.id) styledSnackbar = null
             }
         }
-    }
-    LaunchedEffect(transient?.id) {
-        if (transient == null) return@LaunchedEffect
-        delay(2_400)
-        transientVisible = false
-        if (!reducedMotion) delay(180)
-        transient = null
     }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: Routes.CHAT
@@ -670,30 +655,10 @@ private fun Shell(shell: ShellViewModel) {
             }
             val noticeBottom = if (route == Routes.CHAT) chatComposerHeight + 8.dp else 24.dp
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = noticeBottom)) { data ->
-                val styled = styledSnackbar?.takeIf { it.text == data.visuals.message && it.actionLabel == data.visuals.actionLabel }
-                if (styled != null) FlakNotice(styled, onAction = data::performAction, onDismiss = data::dismiss,
+                val notice = styledSnackbar?.takeIf { it.text == data.visuals.message && it.actionLabel == data.visuals.actionLabel }
+                    ?: Notices.Notice(data.visuals.message, actionLabel = data.visuals.actionLabel)
+                FlakNotice(notice, onAction = data::performAction, onDismiss = data::dismiss,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                else Snackbar(data)
-            }
-            AnimatedVisibility(
-                visible = transientVisible && transient != null,
-                modifier = Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = noticeBottom),
-                enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 },
-                exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(160)) + slideOutVertically(tween(160)) { it / 3 },
-            ) {
-                transient?.let { notice ->
-                    val visuals = LocalThemeVisualColors.current
-                    Surface(shape = RoundedCornerShape(LocalThemeShapes.current.notice), color = visuals.noticeBackground,
-                        tonalElevation = dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (notice.icon == Notices.Icon.IMAGE) Icon(Icons.Outlined.Image, contentDescription = null,
-                                tint = visuals.noticeText, modifier = Modifier.size(18.dp))
-                            Text(notice.text, color = visuals.noticeText, style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
             }
         }
     }

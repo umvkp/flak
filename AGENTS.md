@@ -4,7 +4,7 @@
 
 - Finish requested UI and UX work alongside backend changes. Do not mark a release complete while a known requested chat surface defect remains.
 - For chat presentation, use the user-provided ChatGPT mobile screenshots as the visual geometry and interaction reference across states. Keep FlaK branding, provider and model selection, storage, generation, attachments and other existing capabilities.
-- Keep the chat document and composer responsive. Assistant text is an unbubbled document; user text is a right-aligned bubble. Use stable message IDs, preserve selection while scrolling, and stop automatic following when the user scrolls up.
+- Keep the chat document and composer responsive. Assistant text uses a content-sized themed bubble, including while streaming; user text is a right-aligned bubble. Use stable message IDs, preserve selection while scrolling, and stop automatic following when the user scrolls up.
 - Fenced code uses one rounded surface, a fixed header with language and raw-code copy, and one horizontal body viewport. Syntax tokens may affect foreground color or weight only. Inline code has its own renderer.
 - Wide Markdown tables use one horizontal viewport. Do not substitute plain Markdown text or a second card.
 - Keep Image Preset selection as chat configuration: AUTO stays AUTO after a request, and request cleanup only clears its transient resolved preset. The Tools row stays compact; its picker is single selection.
@@ -15,6 +15,7 @@
 ## Changelog
 
 ### Поточний source після RC7 APK (2026-10-03)
+- Після наступних локальних змін character photo/video беруть стабільну зовнішність із профілю та активні референси; відео передає підтримувані нативні image references або використовує опис. Не заявляти про підтверджену схожість чи фізичний Pixel 10 pass без реального запуску. Поточний debug build/source відрізняються від підписаного RC7 APK.
 - `version.properties` залишається `1.0.0-rc.7`/code 55. Попередній підписаний RC7 APK і source-архіви не містять `d0c7923`; не називати їх збіркою з поточного HEAD.
 - `d0c7923`: композер зберігає той самий focused TextField після Send; налаштування чату закриваються до відкриття Model Picker; final prompt показує надісланий текст; меню моделі без дубля; chip персонажа ширший; Video/18+ metadata/cache та image-saved notice виправлені. `compileDebugKotlin` і 783/783 JVM/Robolectric тестів пройшли. На Pixel 10 ці зміни не перевірені: ADB не показав пристрою.
 - Повна локалізація en/uk/ru/System відкрита: переклад General hint не закриває щонайменше 272 кандидатів із прямими UI-літералами. Не позначати локалізацію або фізичний QA завершеними до повного аудиту; поточний план — `plan.md`, доказовий журнал — `docs/RC7_VERIFICATION.md`.

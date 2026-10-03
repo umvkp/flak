@@ -176,7 +176,8 @@ data class IdentitySet(
 
 /**
  * Which character references a generation may use. The canonical face references are always sent;
- * a chat's own selection ("Референси для цього чату") adds to them, otherwise the default set does.
+ * a chat's own selection ("Референси для цього чату") adds to them, otherwise every enabled
+ * profile image is passed along in deterministic order.
  * Disabled references and text files are never image references.
  */
 data class ReferenceSelection(val references: List<CharacterReference>, val explicit: Boolean, val identity: IdentitySet = IdentitySet(null, emptyList(), emptyList())) {
@@ -186,7 +187,7 @@ data class ReferenceSelection(val references: List<CharacterReference>, val expl
             val chosen = config.references
             val identity = IdentitySet.of(all)
             return if (chosen != null) ReferenceSelection(photos.filter { it.id in chosen }, explicit = true, identity = identity)
-            else ReferenceSelection(photos.filter { it.inDefaultSet }, explicit = false, identity = identity)
+            else ReferenceSelection(photos, explicit = false, identity = identity)
         }
 
         fun tagCounts(refs: List<CharacterReference>): Map<String, Int> =

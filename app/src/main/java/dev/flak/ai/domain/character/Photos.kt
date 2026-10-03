@@ -404,6 +404,8 @@ object CharacterImagePromptCompiler {
         val prompt =
             buildString {
                 val person = listOf(identity.face, identity.eyes, identity.skin, identity.body, identity.features).filter { it.isNotBlank() }.joinToString("; ")
+                val appearance = listOf(person, if (continuingShot) identity.defaultAppearance else identityOnlyLines(identity.defaultAppearance), fallbackAppearance)
+                    .map(String::trim).filter(String::isNotBlank).distinct().joinToString("; ")
                 if (request.type != "ENVIRONMENT") {
                     append("Subject: ")
                     append(name.ifBlank { "the character" })
@@ -412,8 +414,9 @@ object CharacterImagePromptCompiler {
                         append("; exactly the person in the face reference images: same face and facial proportions, same eye colour, same skin tone, same apparent age and body build. Outfit, hairstyle, pose, lighting, background and camera angle may change; the face may not. Do not replace them with a different or generic person")
                     else append("; keep the same face in every photo, as described below")
                     append(". ")
-                    if (person.isNotBlank()) append("Appearance: ").append(person).append(". ")
-                    else if (!hasReferences && fallbackAppearance.isNotBlank()) append("Appearance: ").append(fallbackAppearance.take(400)).append(". ")
+                    // A face reference augments the user's written appearance; it never suppresses
+                    // it. Previously a blank structured identity plus references yielded only a name.
+                    if (appearance.isNotBlank()) append("Appearance: ").append(appearance).append(". ")
                 } else if (name.isNotBlank()) append("Photo taken by ").append(name).append(". ")
                 if (legend.isNotBlank()) append(legend).append(' ')
                 val canon = if (continuingShot) identity.visualCanon else identityOnlyLines(identity.visualCanon)
@@ -486,27 +489,17 @@ object CharacterImagePromptCompiler {
     /**
      * References of this character only, identity first: the canonical face references (primary,
      * then secondary) are in EVERY request, body/proportion references for full-body shots; then the
-     * chat's own selection, or — by default — hair/style references relevant to the photo type (and
-     * outfit references too, for a body shot). Pose and scene photos are situational and only used
-     * when chosen for the chat.
+     * chat's own selection, or — by default — every enabled image in the character profile.
+     * Identity stays first; no profile reference is silently dropped by a local photo-type heuristic.
      */
-    fun pickReferences(type: String, selection: ReferenceSelection, max: Int = MAX_SELECTED, wardrobeRelation: WardrobeRelation = WardrobeRelation.KEEP): List<CharacterReference> {
+    fun pickReferences(type: String, selection: ReferenceSelection): List<CharacterReference> {
         val id = selection.identity
-        val bodyShot = type in setOf("FULL_BODY", "MIRROR", "OUTFIT", "CANDID")
-        val identity = id.faces + if (bodyShot) id.body else emptyList()
+        val identity = id.faces + id.body
         val order = compareBy<CharacterReference> { it.priority }.thenBy { it.sortOrder }.thenBy { it.created }
-        val extras =
-            if (selection.explicit) selection.references
-            else {
-                val wanted =
-                    when {
-                        type == "ENVIRONMENT" -> setOf(ReferenceTag.STYLE, ReferenceTag.SCENE)
-                        bodyShot -> if (wardrobeRelation == WardrobeRelation.KEEP) setOf(ReferenceTag.HAIR, ReferenceTag.STYLE, ReferenceTag.OUTFIT) else setOf(ReferenceTag.HAIR, ReferenceTag.STYLE)
-                        else -> setOf(ReferenceTag.HAIR, ReferenceTag.STYLE)
-                    }
-                selection.references.filter { r -> r.tagList.any { it in wanted } && r.tagList.none { it.identity } }
-            }
-        return (identity + extras.filter { r -> r !in identity && (bodyShot || r.tagList.none { it == ReferenceTag.BODY || it == ReferenceTag.ANATOMY } || selection.explicit) }.sortedWith(order)).distinctBy { it.id }.take(max)
+        val extras = selection.references
+        // An active profile reference must not disappear silently when the photo type changes.
+        // Transport capacity is validated by the caller against the selected model.
+        return (identity + extras.sortedWith(order)).filter { it.enabled && !it.isDocument }.distinctBy { it.id }
     }
 
     /** What each reference image is for, in the order they are sent (the model reads this). */
@@ -572,8 +565,6 @@ object CharacterImagePromptCompiler {
         }
         return o
     }
-
-    const val MAX_SELECTED = 6
 
     /** Label sent with a character reference image, e.g. "CHARACTER_REFERENCE:FACE+HAIR". */
     fun label(ref: CharacterReference) = "CHARACTER_REFERENCE:" + ref.tagList.ifEmpty { listOf(ReferenceTag.OTHER) }.joinToString("+") { it.name }
@@ -858,7 +849,7 @@ constructor(
         // Never "reference dropped → text-to-image → a different person presented as the character".
         if (identityRequired && !acceptsRefs) throw dev.flak.ai.domain.visual.ReferenceNotSupported(target.model.id, compatibleImageModel(target.provider.id))
         val maxRefs = info.maxReferences()
-        var refs = if (acceptsRefs) CharacterImagePromptCompiler.pickReferences(request.type, selection, wardrobeRelation = context.wardrobeRelation) else emptyList()
+        var refs = if (acceptsRefs) CharacterImagePromptCompiler.pickReferences(request.type, selection) else emptyList()
         // The attachment just promoted above (if any) is now sent as an identity reference in [refs]
         // instead — sending it again here would duplicate the same image in the request.
         val missingUserRefs = context.userReferences.filter { it != promotedAttachment && !java.io.File(it.substringAfter('|')).isFile }
@@ -879,7 +870,8 @@ constructor(
                 previous = null
                 room = maxRefs
             }
-            refs = refs.take(room.coerceAtLeast(0))
+            if (refs.size > room.coerceAtLeast(0))
+                throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Модель не вміщує всі активні референси персонажа; виберіть сумісну модель або вимкніть зайві референси")
             room -= refs.size
             userRefs = userRefs.take(room.coerceAtLeast(0))
             room -= userRefs.size
@@ -946,6 +938,8 @@ constructor(
         }
         if (identityRequired && sent.none { it.second == "IDENTITY_PRIMARY_FACE" || it.second == "IDENTITY_FACE" })
             throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Канонічний референс обличчя не ввійшов у запит моделі")
+        dev.flak.ai.domain.background.JobLog.event("IMAGE_INPUT_READY", context.trace?.requestId.orEmpty(),
+            "model=${target.model.id} modality=image references=${sent.size} appearanceInjected=${characterAppearance(character).isNotBlank()} transport=${when { sent.isEmpty() -> "none"; info.api == dev.flak.ai.domain.ModelApi.CHAT -> "image_url"; target.provider.baseUrl.contains("openrouter.ai") -> "input_references"; else -> "multipart" }}")
         val sourceGuide = if (context.requiredPrevious) context.sourceAssignments.joinToString(" ", prefix = "\nEdit source assignments: Image 1 is the primary edit base. ") { (image, field) ->
             val index = sent.indexOfFirst { it.first == image } + 1
             "Use $field only from reference image $index; preserve the base for other features."
@@ -1066,17 +1060,69 @@ internal fun isExplicitImageRequestText(text: String, edit: Boolean = false): Bo
         ),
     ).intent.isImage
 
-/** Appearance sentences from the user's canon/description, used only when no visual identity or references exist. */
+/** User-authored appearance from legacy fields, even when native image references are present. */
 fun appearanceLines(character: Character): String {
     val cue = Regex("(?iu)(волос|очі|очима|зріст|обличч|шкір|блондин|брюнет|рудa|руда|веснян|статур|фігур|hair|eyes|tall|short|face|skin|blonde|brunette|freckles|build|appearance|зовніш|виглядає|looks)")
-    return identityOnlyLines(character.canon + ". " + character.description).split(". ").filter { cue.containsMatchIn(it) }.joinToString(". ").take(400)
+    val profileIdentity = CharacterProfile.parse(character.profile).identity
+    return identityOnlyLines(listOf(character.canon, character.description, profileIdentity).filter(String::isNotBlank).joinToString(". "))
+        .split(". ").filter { cue.containsMatchIn(it) }.distinct().joinToString(". ")
+}
+
+/** Stable user-authored appearance shared by character photo and video requests. */
+fun characterAppearance(character: Character): String {
+    val identity = VisualIdentity.parse(character.visualIdentity)
+    return listOf(identity.face, identity.eyes, identity.skin, identity.body, identity.features,
+        identity.hair, identityOnlyLines(identity.defaultAppearance), identityOnlyLines(identity.visualCanon), appearanceLines(character))
+        .map(String::trim).filter(String::isNotBlank).distinct().joinToString("; ")
+}
+
+data class CharacterVideoInput(val prompt: String, val references: List<CharacterReference>, val transport: String,
+    val appearanceInjected: Boolean)
+
+/** Build video input from this character only; never infer looks from the name or another chat. */
+fun characterVideoInput(character: Character, request: String, allReferences: List<CharacterReference>, info: ModelInfo): CharacterVideoInput {
+    val appearance = characterAppearance(character)
+    val style = VisualIdentity.parse(character.visualIdentity).preferredStyle
+    val rules = CharacterInstructions.sections(character)
+    val refs = allReferences.filter { !it.isDocument && it.enabled }
+        .sortedWith(compareBy<CharacterReference> { if (it.role == "PRIMARY") 0 else 1 }.thenBy { it.sortOrder }.thenBy { it.created })
+    val nativeRefs = info.capabilities.vision || info.param("input_references") != null ||
+        info.raw.optBoolean("supported_input_references")
+    val firstFrame = info.raw.optJSONArray("supported_frame_images")?.let { values ->
+        (0 until values.length()).any { values.optString(it) == "first_frame" }
+    } == true
+    val transport = when {
+        refs.isEmpty() -> "TEXT"
+        nativeRefs -> "INPUT_REFERENCES"
+        firstFrame -> "FIRST_FRAME"
+        else -> "TEXT"
+    }
+    if (refs.isNotEmpty() && transport == "TEXT" && appearance.isBlank())
+        throw IllegalStateException("Ця відеомодель не підтримує референси, а опис зовнішності персонажа порожній")
+    if (transport == "FIRST_FRAME" && refs.size > 1)
+        throw IllegalStateException("Ця відеомодель підтримує лише один кадр, але персонаж має кілька активних референсів")
+    val transported = when (transport) {
+        "INPUT_REFERENCES" -> refs
+        "FIRST_FRAME" -> refs.take(1)
+        else -> emptyList()
+    }
+    val prompt = buildString {
+        append("Subject: ").append(character.name).append(".\n")
+        if (appearance.isNotBlank()) append("Appearance: ").append(appearance).append(".\n")
+        append("Current request: ").append(request.trim()).append("\n")
+        listOf(style, rules["IMAGE_STYLE"].orEmpty()).filter { it.isNotBlank() }.distinct()
+            .takeIf { it.isNotEmpty() }?.let { append("Style: ").append(it.joinToString("; ")).append("\n") }
+        rules["IMAGE_RULES"]?.takeIf { it.isNotBlank() }?.let { append("Constraints: ").append(it).append("\n") }
+        if (transported.isNotEmpty()) append("Keep the character's identity consistent with the provided reference image(s).\n")
+    }.trim()
+    return CharacterVideoInput(prompt, transported, transport, appearance.isNotBlank())
 }
 
 /** Freeform legacy descriptions may mix stable facial traits with an old outfit or location. */
 private fun identityOnlyLines(raw: String): String {
     val identity = Regex("(?iu)(волос|очі|очима|зріст|обличч|шкір|блондин|брюнет|рудa|руда|веснян|статур|фігур|hair|eyes|height|face|skin|blonde|brunette|freckles|build|appearance)")
     val scene = Regex("(?iu)(білизн|бралет|трус|прозор|одяг|сукн|ліжк|вікн|телефон|поз[аи]|освітлен|lingerie|bralette|panties|sheer|transparent|outfit|wearing|clothing|bed|window|phone|pose|lighting|camera|f/?8|medium.format)")
-    return raw.split('\n', '.', ';', ',').map(String::trim).filter { it.isNotBlank() && identity.containsMatchIn(it) && !scene.containsMatchIn(it) }.distinct().joinToString(". ").take(400)
+    return raw.split('\n', '.', ';', ',').map(String::trim).filter { it.isNotBlank() && identity.containsMatchIn(it) && !scene.containsMatchIn(it) }.distinct().joinToString(". ")
 }
 
 /** No image model is resolved for this conversation (character → project → app). */

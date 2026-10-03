@@ -4,7 +4,6 @@ package dev.flak.ai.ui.chat
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.media.MediaPlayer
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -133,6 +132,7 @@ private fun VoiceMessage(message: Message) {
     }
     if (!safe) return
     val scope = rememberCoroutineScope()
+    val notices = LocalNotices.current
     val savedText = stringResource(R.string.chat_voice_saved)
     val saveFailedText = stringResource(R.string.chat_voice_save_failed)
     val saveAudio = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { uri ->
@@ -141,7 +141,7 @@ private fun VoiceMessage(message: Message) {
                 context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
                     ?: error("Не вдалося відкрити файл")
             }.isSuccess }
-            Toast.makeText(context, if (saved) savedText else saveFailedText, Toast.LENGTH_SHORT).show()
+            notices?.post(if (saved) savedText else saveFailedText)
         }
     }
     val active = VoicePlayback.owner == message.id
@@ -535,9 +535,13 @@ fun AssistantMessage(
     val video = remember(message.meta) { runCatching { JSONObject(message.meta).optString("video") }.getOrDefault("") }
     // Context preparation is internal work. Keep STOP in the composer, but do not render a
     // separate assistant status message before ordinary text or Character output exists.
-    if (status == GenerationState.Preparing && meta.mode != "image" && shown.isBlank()) return
+    if (status == GenerationState.Preparing && meta.mode !in setOf("image", "video") && shown.isBlank()) return
     // Prompt inspector: only where an image prompt was built (and possibly adapted); collapsed by default.
-    val inspection = remember(message.meta) { PromptInspection.from(meta.visual, runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull()) }
+    val inspection = remember(message.meta) {
+        val raw = runCatching { JSONObject(message.meta) }.getOrDefault(JSONObject())
+        PromptInspection.from(meta.visual, raw.optJSONObject("imageFailure"))
+            ?: PromptInspection.fromVideo(raw)
+    }
     var promptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
     if (meta.researchId.isNotBlank()) {
         // Deep Research lives in the chat as a live card (plan → progress → report).
@@ -563,15 +567,20 @@ fun AssistantMessage(
         }
         // Image turns surface a single live stage (GenerationCanvas) below — not a text bubble —
         // so we skip the text-bubble block for image turns while the stage is the source of truth.
-        // Text turns use one bubble: empty "Пише…" header while preparing, then the streaming text
-        // replaces it. There is no separate FlakMark row above the bubble any more.
-        val isImageTurn = meta.mode == "image"
-        if (!isImageTurn || shown.isNotEmpty() || status == GenerationState.Streaming) {
-            // Assistant replies are a full-width, selectable document, not a second message bubble.
+        // Text turns use the same content-sized themed bubble from first token to completion.
+        val isMediaTurn = meta.mode == "image" || meta.mode == "video"
+        if (!isMediaTurn || shown.isNotEmpty() && meta.mode != "video" || status == GenerationState.Streaming && meta.mode != "video") {
+            // Keep this surface tied to the message itself. Markdown and the writing indicator
+            // share its measured bounds, so switching state does not create a second card.
             Box(Modifier.fillMaxWidth().testTag("assistant-content")) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("assistant-bubble")) {
-                        if (active && shown.isEmpty() && status != GenerationState.Streaming) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(0.9f).wrapContentHeight().testTag("assistant-bubble"),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        if (active && shown.isEmpty()) {
                             val statusLabel = when (status) {
                                 GenerationState.Connecting -> message.diagnostics.ifBlank { stringResource(R.string.chat_phase_connecting) }
                                 GenerationState.Preparing -> stringResource(R.string.chat_phase_preparing)
@@ -656,8 +665,15 @@ fun AssistantMessage(
             ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, phaseMeta.optString("imagePhase"), phaseMeta.optLong("imagePhaseStartedAt", message.created))
         }
         if (video.isNotBlank()) GeneratedVideo(video)
-        if (meta.mode == "video" && active) {
-            Text(stringResource(R.string.video_remote_retention), style = MaterialTheme.typography.bodySmall,
+        else if (meta.mode == "video" && active) {
+            Surface(Modifier.fillMaxWidth().padding(top = 10.dp).aspectRatio(16f / 9f).testTag("video-generation-preview"),
+                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Box(contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.video_generating), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // One failure chain → one compact card. The error that ended the turn wins; an image
@@ -780,7 +796,7 @@ fun AssistantMessage(
                 if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }
             }
         else if (inspection != null && !active) Row(Modifier.offset(x = (-10).dp)) { PromptDisclosure(promptOpen) { promptOpen = !promptOpen } }
-        if (inspection != null) PromptInspectorPanel(inspection, promptOpen)
+        if (inspection != null) PromptInspectorPanel(inspection, promptOpen) { promptOpen = false }
     }
     source?.let { n -> meta.citations.getOrNull(n - 1)?.let { SourceSheet(listOf(it), n) { source = null } } ?: run { source = null } }
     if (sources) SourceSheet(meta.citations, null) { sources = false }
@@ -900,15 +916,26 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
     val (title, detail, _) = remember(name, arguments) { action?.confirmation?.invoke(dev.flak.ai.domain.android.ActionArgs(args)) ?: Triple(name, "", "") }
     var expanded by remember { mutableStateOf(false) }
     val ok = status == "SUCCESS" || status == "OPENED_UI"
+    if (disabledToken.isNotBlank()) {
+        val label = stringResource(if (name == "take_photo" || name == "record_video") R.string.chat_camera_disabled else R.string.chat_action_disabled)
+        FlakNotice(dev.flak.ai.data.Notices.Notice(label, actionLabel = if (settingsRoute.isNotBlank()) stringResource(R.string.chat_enable) else null,
+            tone = dev.flak.ai.data.Notices.Tone.WARNING),
+            onAction = if (settingsRoute.isNotBlank()) ({ openSettings?.invoke(settingsRoute) }) else null,
+            modifier = Modifier.fillMaxWidth().testTag("device-action-disabled"))
+        return
+    }
+    val palette = noticePalette(MaterialTheme.colorScheme, dev.flak.ai.ui.theme.LocalThemeSemanticColors.current,
+        if (running || ok) dev.flak.ai.data.Notices.Tone.INFO else dev.flak.ai.data.Notices.Tone.ERROR)
     Surface(
         shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact),
-        color = if (!running && !ok && status.isNotBlank()) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        color = palette.container,
+        contentColor = palette.title,
         modifier = Modifier.fillMaxWidth().animateContentSize(LocalMotion.current.spring()),
         onClick = { expanded = !expanded },
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.PhoneAndroid, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.PhoneAndroid, null, Modifier.size(18.dp), tint = palette.icon)
                 Spacer(Modifier.width(10.dp))
                 Text(
                     listOf(title, detail.lineSequence().firstOrNull().orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
@@ -918,7 +945,7 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
                     modifier = Modifier.weight(1f),
                 )
                 if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Text(actionStatusLabel(status), style = MaterialTheme.typography.labelMedium, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                else Text(actionStatusLabel(status), style = MaterialTheme.typography.labelMedium, color = palette.action)
             }
             if (expanded && outcome != null) {
                 Spacer(Modifier.height(6.dp))
@@ -996,8 +1023,10 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
     // surface as the rest of the message chrome. Color comes from the active theme — errorContainer
     // for a failed operation, surfaceContainerHigh for a benign cancellation, so the text on top
     // is always `on*` of the same color and stays readable in every theme.
-    val cardColor = if (cancelled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer
-    val cardContent = if (cancelled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
+    val palette = noticePalette(MaterialTheme.colorScheme, dev.flak.ai.ui.theme.LocalThemeSemanticColors.current,
+        if (cancelled) dev.flak.ai.data.Notices.Tone.INFO else dev.flak.ai.data.Notices.Tone.ERROR)
+    val cardColor = palette.container
+    val cardContent = palette.title
     val panelShape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel)
     Surface(
         shape = panelShape,
@@ -1016,11 +1045,12 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                     },
                     null,
                     Modifier.size(20.dp),
+                    tint = palette.icon,
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(view.title, style = MaterialTheme.typography.titleSmall)
-                    if (view.explanation.isNotBlank()) Text(view.explanation, style = MaterialTheme.typography.bodySmall, color = cardContent.copy(alpha = 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (view.explanation.isNotBlank()) Text(view.explanation, style = MaterialTheme.typography.bodySmall, color = palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

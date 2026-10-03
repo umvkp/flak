@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import dev.flak.ai.data.Conversation
 import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.Message
+import dev.flak.ai.domain.GenerationState
 import dev.flak.ai.ui.chat.*
 import dev.flak.ai.ui.theme.FlakTheme
 import org.junit.Assert.*
@@ -37,6 +38,13 @@ class ChatHeaderRegressionTest {
         compose.onNodeWithTag("active-context-pill").assertIsDisplayed()
         // Markdown uses a native selectable TextView, not a Compose Text semantics node.
         compose.onNodeWithTag("assistant-bubble").assertIsDisplayed()
+        val finishedBubble = compose.onNodeWithTag("assistant-bubble").fetchSemanticsNode().boundsInRoot
+        assertTrue("Assistant bubble should hug its text: $finishedBubble", finishedBubble.height < 200f)
+        compose.runOnIdle { state = state.copy(messages = listOf(Message(id = "m", conversationId = "c", role = "assistant",
+            text = "Visible history", status = GenerationState.Streaming.name))) }
+        compose.onNodeWithTag("assistant-bubble").assertIsDisplayed()
+        val streamingBubble = compose.onNodeWithTag("assistant-bubble").fetchSemanticsNode().boundsInRoot
+        assertTrue("Streaming bubble should hug its text: $streamingBubble", streamingBubble.height < 200f)
         compose.onNodeWithTag("composer").assertIsDisplayed()
         val header = compose.onNodeWithTag("chat-header").fetchSemanticsNode().boundsInRoot
         val composer = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot

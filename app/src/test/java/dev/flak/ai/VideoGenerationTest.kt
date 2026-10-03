@@ -24,6 +24,7 @@ class VideoGenerationTest {
     @get:Rule val hilt = HiltAndroidRule(this)
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
     @Inject lateinit var jobs: GenerationJobDao
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var client: ProviderClient
@@ -55,9 +56,10 @@ class VideoGenerationTest {
         assertEquals(Support.SUPPORTED, info.capabilityMatrix()[Capability.VIDEO_GENERATION])
         assertFalse(ModelSlot.VIDEO.accepts(ModelInfo.parse("""{"id":"vision","architecture":{"input_modalities":["video"],"output_modalities":["text"]}}""")))
         val topLevel = ModelInfo.parse("""{"id":"generator","input_modalities":["text"],"output_modalities":["video"],"content_rating":"18+"}""")
-        assertTrue(ModelSlot.VIDEO.accepts(topLevel))
+        assertFalse(ModelSlot.VIDEO.accepts(topLevel)) // Metadata alone cannot use the dedicated videos API.
         assertEquals(Support.SUPPORTED, topLevel.capabilityMatrix()[Capability.VIDEO_GENERATION])
         assertTrue(topLevel.declaresAdultContent())
+        assertFalse(ModelSlot.VIDEO.accepts(ModelInfo.parse("""{"id":"chat-video","_api":"videos","supported_durations":[]}""")))
     }
     @Test fun submitPollDownloadPersistsOneResultAndNeverUsesUntrustedUrls(): Unit = runBlocking {
         val (c, user) = seed(); complete()
@@ -113,5 +115,41 @@ class VideoGenerationTest {
         assertEquals(GenerationState.Failed.name, answer.status)
         assertFalse(JSONObject(answer.meta).has("video"))
         assertTrue(dao.libraryItemsForConversation(c.id).isEmpty())
+    }
+    @Test fun characterVideoPostCarriesAppearanceAndNativeReferenceBytes() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = java.io.File(ctx.filesDir, "character-video-ref.png")
+        android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            file.outputStream().use { compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            recycle()
+        }
+        try {
+            val character = Character(id = "video-character", name = "Юлія",
+                visualIdentity = dev.flak.ai.domain.character.VisualIdentity(defaultAppearance = "distinctive cheek freckles and auburn hair").toJson().toString())
+            characters.save(character)
+            characters.save(CharacterReference(id = "video-face", characterId = character.id, path = file.absolutePath, role = "PRIMARY"))
+            val c = Conversation.character(character)
+            dao.save(c)
+            val imageVideo = model.copy(raw = JSONObject(raw).put("architecture",
+                JSONObject().put("input_modalities", org.json.JSONArray().put("text").put("image"))
+                    .put("output_modalities", org.json.JSONArray().put("video"))).toString())
+            dao.save(provider); dao.saveModels(listOf(imageVideo))
+            val user = Message(conversationId = c.id, role = "user", text = "Юлія, зніми відео на вулиці", meta = "{\"mode\":\"video\"}")
+            dao.save(user)
+            TestServer.handler = { MockResponse().setResponseCode(503).setBody("service unavailable") }
+            withTimeout(15_000) { engine.generateVideo(c, provider, imageVideo, user)!!.join() }
+            assertTrue("No POST; answer=${dao.history(c.id).last()}; jobs=${jobs.forConversation(c.id)}; requests=${TestServer.requests.map { it.path }}",
+                TestServer.requests.any { it.method == "POST" })
+            val request = TestServer.requests.single { it.method == "POST" }
+            val payload = JSONObject(request.body.clone().readUtf8())
+            assertTrue(payload.getString("prompt").contains("distinctive cheek freckles and auburn hair"))
+            assertTrue(payload.getString("prompt").contains(user.text))
+            val refs = payload.getJSONArray("input_references")
+            assertEquals(1, refs.length())
+            assertTrue(refs.getJSONObject(0).getJSONObject("image_url").getString("url").startsWith("data:image/png;base64,"))
+            val meta = JSONObject(dao.history(c.id).last().meta)
+            assertEquals(1, meta.getInt("videoReferenceCount"))
+            assertEquals("INPUT_REFERENCES", meta.getString("videoTransport"))
+        } finally { file.delete() }
     }
 }

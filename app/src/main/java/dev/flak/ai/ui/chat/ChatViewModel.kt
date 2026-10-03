@@ -12,6 +12,7 @@ import dev.flak.ai.R
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
+import dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy
 import dev.flak.ai.network.dialect
 import java.io.File
 import javax.inject.Inject
@@ -64,6 +65,8 @@ data class ChatUiState(
     val imageAvailability: dev.flak.ai.domain.context.ModelResolver.ImageAvailability = dev.flak.ai.domain.context.ModelResolver.ImageAvailability.NO_MODEL,
     val videoModel: CatalogEntry? = null,
     val videoAvailability: dev.flak.ai.domain.context.ModelResolver.ImageAvailability = dev.flak.ai.domain.context.ModelResolver.ImageAvailability.NO_MODEL,
+    val videoModuleEnabled: Boolean = true,
+    val audioModuleEnabled: Boolean = true,
     val researchModel: CatalogEntry? = null,
     val attachments: List<Attachment> = emptyList(),
     val mode: ComposerMode = ComposerMode.CHAT,
@@ -313,10 +316,13 @@ constructor(
                     },
                     videoModel = video,
                     videoAvailability = when {
+                        !MediaModule.VIDEO.enabled(settings) -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED
                         video == null -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.NO_MODEL
-                        !video.info.capabilities.supportsVideoGeneration -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION
+                        !video.info.executableVideo -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION
                         else -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE
                     },
+                    videoModuleEnabled = MediaModule.VIDEO.enabled(settings),
+                    audioModuleEnabled = MediaModule.AUDIO.enabled(settings),
                     researchModel = research,
                     attachments = extras.attachments,
                     mode = extras.mode,
@@ -865,7 +871,9 @@ constructor(
             return@withLock
         }
         if (mode.value != ComposerMode.RESEARCH) offerNotifications()
-        when (mode.value) {
+        val requestedMode = if (mode.value == ComposerMode.CHAT && files.isEmpty() &&
+            CharacterIntentDecisionPolicy.requestsVideoGeneration(text)) ComposerMode.VIDEO else mode.value
+        when (requestedMode) {
             ComposerMode.CHAT -> sendChat(text, files)
             ComposerMode.IMAGE -> sendImage(text, files)
             ComposerMode.VIDEO -> sendVideo(text, files)
@@ -875,13 +883,16 @@ constructor(
 
     /** Explicit text-to-video; never silently drop attachments or use a text fallback. */
     private suspend fun sendVideo(text: String, files: List<Attachment>) {
+        if (!MediaModule.VIDEO.enabled(prefs.values.first())) {
+            notices.post(str(R.string.tools_video_unavailable)); return
+        }
         val video = state.value.videoModel
         if (video == null) {
             notices.post(str(R.string.chat_vm_no_video_model), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             return
         }
         val provider = dao.provider(video.entity.providerId) ?: return
-        if (dialect(provider) != Dialect.OPENROUTER || video.info.api != ModelApi.VIDEOS || video.info.raw.optJSONArray("supported_durations").let { it == null || it.length() == 0 }) {
+        if (dialect(provider) != Dialect.OPENROUTER || !video.info.executableVideo) {
             notices.post(str(R.string.video_provider_unsupported)); return
         }
         if (files.isNotEmpty()) { notices.post(str(R.string.video_text_only)); return }

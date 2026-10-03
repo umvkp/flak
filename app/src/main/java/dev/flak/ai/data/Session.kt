@@ -16,29 +16,32 @@ import kotlinx.coroutines.launch
 @Singleton
 class Notices @Inject constructor(@ApplicationContext private val context: Context) {
     enum class Icon { IMAGE }
-    data class Notice(val text: String, val details: String = "", val id: Long = System.nanoTime(), val actionLabel: String? = null, val action: (() -> Unit)? = null, val icon: Icon? = null) {
-        val transient get() = action == null && details.isBlank() && text.length <= 60
-    }
+    enum class Tone { INFO, SUCCESS, WARNING, ERROR }
+    data class Notice(val text: String, val details: String = "", val id: Long = System.nanoTime(), val actionLabel: String? = null,
+        val action: (() -> Unit)? = null, val icon: Icon? = null, val tone: Tone = Tone.INFO)
 
     private val _events = MutableSharedFlow<Notice>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val events = _events.asSharedFlow()
 
-    fun post(text: String, details: String = "") {
-        _events.tryEmit(Notice(text, details))
+    fun post(text: String, details: String = "", tone: Tone = Tone.INFO) {
+        _events.tryEmit(Notice(text, details, tone = tone))
     }
+
+    fun error(text: String, details: String = "") = post(text, details, Tone.ERROR)
+    fun warning(text: String, details: String = "") = post(text, details, Tone.WARNING)
 
     fun imageModel(name: String) {
         _events.tryEmit(Notice(name, icon = Icon.IMAGE))
     }
 
     /** Snackbar with one action (e.g. "Відкрити", "Повторити"). */
-    fun post(text: String, actionLabel: String, action: () -> Unit) {
-        _events.tryEmit(Notice(text, actionLabel = actionLabel, action = action))
+    fun post(text: String, actionLabel: String, tone: Tone = Tone.INFO, action: () -> Unit) {
+        _events.tryEmit(Notice(text, actionLabel = actionLabel, action = action, tone = tone))
     }
 
     fun imageSaved(action: () -> Unit) {
         _events.tryEmit(Notice(AppLanguageSettings.text(context, R.string.image_saved),
-            actionLabel = AppLanguageSettings.text(context, R.string.image_open), action = action, icon = Icon.IMAGE))
+            actionLabel = AppLanguageSettings.text(context, R.string.image_open), action = action, icon = Icon.IMAGE, tone = Tone.SUCCESS))
     }
 }
 

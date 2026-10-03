@@ -44,6 +44,14 @@
     <string name="video_stopped_remote">Stopped waiting. The provider may continue rendering and charge for the video.</string>
     <string name="video_remote_retention">The provider temporarily retains video output. Stop ends local waiting, not the remote render.</string>
     <string name="video_play">Play video</string>
+    <string name="video_pause">Pause video</string>
+    <string name="chat_pi_faces">Faces: %1$d</string>
+    <string name="video_fullscreen">Open full screen</string>
+    <string name="video_save">Save video</string>
+    <string name="video_saved">Video saved</string>
+    <string name="video_save_failed">Could not save or open video</string>
+    <string name="chat_camera_disabled">Camera is disabled for this character</string>
+    <string name="chat_action_disabled">This action is disabled for this character</string>
     <string name="video_resume">Retrieve existing video job</string>
     <string name="video_playback_failed">Playback failed · retry</string>
 </resources>

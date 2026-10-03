@@ -58,7 +58,6 @@ import dev.flak.ai.domain.visual.ImagePresetState
 import dev.flak.ai.domain.visual.PresetMode
 import java.io.File
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 data class ComposerActions(
     val onDraft: (String) -> Unit,
@@ -86,14 +85,10 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     var toolsRequested by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val ime = WindowInsets.ime
     LaunchedEffect(toolsRequested) {
         if (toolsRequested) {
             focusManager.clearFocus()
             keyboard?.hide()
-            withTimeoutOrNull(900) { snapshotFlow { ime.getBottom(density) }.first { it == 0 } }
-            withFrameNanos { }
             toolsSheet = true
             toolsRequested = false
         }
@@ -164,7 +159,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 }
                 IconButton({ toolsRequested = true }) { Icon(Icons.Outlined.Tune, stringResource(R.string.chat_tools_and_modes)) }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedVisibility(state.mode != ComposerMode.CHAT, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
+                    AnimatedVisibility(state.mode != ComposerMode.CHAT && state.mode != ComposerMode.VIDEO, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(
                             if (state.mode == ComposerMode.IMAGE) Icons.Outlined.Image else Icons.Outlined.TravelExplore,
                             stringResource(state.mode.labelRes),
@@ -177,7 +172,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                         ActiveChip(Icons.Outlined.Psychology, stringResource(R.string.chat_reasoning_chip, effortLabel(state.reasoning))) { actions.onReasoning(null) }
                     }
                 }
-                AnimatedVisibility(draft.isEmpty() && !state.running && actions.onVoice != null && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
+                AnimatedVisibility(draft.isEmpty() && !state.running && state.audioModuleEnabled && actions.onVoice != null && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
                     IconButton({ actions.onVoice?.invoke() }) { Icon(Icons.Outlined.Mic, stringResource(R.string.chat_voice_input)) }
                 }
                 SendButton(state.running && !sendsCancellation, canSend, state.mode) {

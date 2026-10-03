@@ -61,6 +61,11 @@ data class ModelInfo(
     /** Where [inputModalities]/[outputModalities] came from: "provider", "hint" (FlaK's fallback list) or "none". */
     val modalitySource: String = "provider",
 ) {
+    /** Dedicated video endpoint plus a usable duration are required by the current transport. */
+    val executableVideo: Boolean get() = api == ModelApi.VIDEOS && capabilities.video &&
+        raw.optJSONArray("supported_durations")?.let { durations ->
+            (0 until durations.length()).any { durations.optInt(it) > 0 }
+        } == true
     val vendor: String
         get() = id.substringBefore('/', "").ifBlank { name.substringBefore(':', "") }
 
@@ -316,6 +321,6 @@ fun ModelInfo.capabilityMatrix(): Map<Capability, Support> {
         // No provider list publishes realtime sessions; only realtime models name themselves so.
         Capability.REALTIME_VOICE to if (lowerId.contains("realtime")) Support.SUPPORTED else Support.UNKNOWN,
         Capability.VIDEO_INPUT to fromInput("video"),
-        Capability.VIDEO_GENERATION to fromOutput("video"),
+        Capability.VIDEO_GENERATION to if (api == ModelApi.VIDEOS || "video" in outputModalities) Support.SUPPORTED else fromOutput("video"),
     )
 }

@@ -23,7 +23,7 @@ enum class ModelSlot(val key: String, val label: String) {
             TEXT,
             RESEARCH -> info.api == ModelApi.CHAT && info.capabilities.text
             IMAGE -> info.capabilities.images
-            VIDEO -> info.capabilities.video
+            VIDEO -> info.executableVideo
             EMBEDDING -> info.api == ModelApi.EMBEDDINGS || info.capabilities.embeddings
         }
 

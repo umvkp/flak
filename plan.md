@@ -1,5 +1,11 @@
 # FlaK RC7 — поточний вихідний код і відкриті перевірки
 
+## Поточний пріоритет: character references (після RC7 APK)
+
+- Фото й відео мають брати сталу зовнішність із профілю персонажа, не вважати ім’я описом. Активні image references мають доходити до payload через підтримуваний маршрут; несумісність моделі не повинна тихо прибирати потрібні референси.
+- Вікно «Фінальний промпт» показує фактичний текст запиту; діагностика payload зазначає модель, модальність, кількість референсів, додану зовнішність і спосіб передачі без ключів та байтів зображень.
+- Локальний прогін: 792 JVM/Robolectric тести без помилок, debug APK зібрано. Жива схожість фото/відео, Pixel 10 та 20 циклів анімацій залишаються відкритими, доки телефон відсутній в ADB; жоден новий release APK не створювати для цієї source-only роботи.
+
 Поточний код містить виправлення `d0c7923`, документальне уточнення `ec8899f` і поточну версію `1.0.0-rc.7` / code `55`. Після початкового підписаного RC7 APK виправлено Send/composer, перехід Chat Settings → Model Picker, фінальний промпт, меню `⋮`, плашку персонажа, метадані Video/18+ та сповіщення про збережене фото. Ці зміни перевірено компіляцією і 783 JVM/Robolectric тестами без помилок. Нового release APK або вихідних архівів із ними немає; на Pixel 10 їх не перевірено, бо пристрій не видно через ADB. Деталі й межі попереднього артефакту — `docs/RC7_VERIFICATION.md`.
 
 ## Повний аудит локалізації — відкрито
@@ -44,7 +50,7 @@ Version: `1.0.0-rc.6`, code `54`; installed on Pixel 10 over RC5/code 53 without
 - Live Google consent and a real Sheet create/fill require the correct Cloud Android client/API/consent setup and account authorization. Until that succeeds, this gate remains open.
 - A biometric success, cancellation, cold start, <3-minute return, ≥3-minute return and Recents need physical verification with the device owner.
 - No paid generation is needed for UI fixture tests; live image/video/provider fidelity is not claimed by those tests.
-- Video is not implemented beyond model selection: `ChatViewModel.sendVideo()` emits a not-implemented notice. Add a provider request, persisted job/result and chat video renderer before claiming this feature complete.
+- Video has a dedicated OpenRouter request, persisted job/result and local chat renderer. Live provider output and device playback still need verification.
 - The user-recorded Tools sheet glitch while the keyboard changes height still needs a physical-device reproduction/fix.
 
 ## Release procedure

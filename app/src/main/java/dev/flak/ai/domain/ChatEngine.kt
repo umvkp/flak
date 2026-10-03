@@ -84,6 +84,7 @@ constructor(
     private val voiceTurn: dev.flak.ai.domain.character.CharacterVoiceTurn,
     private val voiceMedia: dev.flak.ai.domain.character.CharacterVoiceMedia,
     private val photos: CharacterPhotos,
+    private val characters: CharacterDao,
     private val androidTools: dev.flak.ai.domain.android.AndroidToolRegistry,
     private val androidActions: dev.flak.ai.domain.android.AndroidActionExecutor,
     private val visual: dev.flak.ai.domain.visual.VisualEngine,
@@ -247,7 +248,8 @@ constructor(
 
     init {
         scope.launch {
-            val resumableVideos = jobDao.unfinished().filter { it.kind == GenerationJob.KIND_VIDEO && it.remoteJobId.isNotBlank() && it.state != JobState.CANCEL_REQUESTED.name }
+            val videoEnabled = MediaModule.VIDEO.enabled(preferences.values.first())
+            val resumableVideos = jobDao.unfinished().filter { videoEnabled && it.kind == GenerationJob.KIND_VIDEO && it.remoteJobId.isNotBlank() && it.state != JobState.CANCEL_REQUESTED.name }
             reconcileInterrupted()
             dao.recoverStreams(bootTime)
             runs.recover(System.currentTimeMillis())
@@ -781,7 +783,25 @@ constructor(
                 if (record.remoteJobId.isBlank()) {
                     record = record.copy(state = JobState.SENDING.name)
                     jobDao.save(record)
-                    val accepted = client.submitVideo(provider, model.id, requireNotNull(user).text, modelRepository.info(model))
+                    val rawPrompt = requireNotNull(user).text
+                    val info = modelRepository.info(model)
+                    val owner = resolver.resolve(conversation.id)
+                    val characterInput = (owner as? ConversationScope.CharacterChat)?.let { owned ->
+                        dev.flak.ai.domain.character.characterVideoInput(owned.character, rawPrompt,
+                            characters.references(owned.character.id), info)
+                    }
+                    val prompt = characterInput?.prompt ?: rawPrompt
+                    val references = characterInput?.references.orEmpty().map { ref ->
+                        require(java.io.File(ref.path).isFile) { "Character reference is missing: ${ref.id}" }
+                        "${ref.mime}|${ref.path}"
+                    }
+                    meta.put("videoPrompt", prompt).put("videoRequest", rawPrompt).put("videoReferenceCount", references.size)
+                        .put("videoTransport", characterInput?.transport ?: "TEXT")
+                    answer = answer.copy(meta = meta.toString())
+                    dao.save(answer)
+                    dev.flak.ai.domain.background.JobLog.event("VIDEO_INPUT_READY", record.id,
+                        "model=${model.id} modality=video references=${references.size} appearanceInjected=${characterInput?.appearanceInjected == true} transport=${characterInput?.transport ?: "TEXT"}")
+                    val accepted = client.submitVideo(provider, model.id, prompt, info, references, characterInput?.transport ?: "TEXT")
                     val remote = accepted.getString("id")
                     require(remote.matches(Regex("[A-Za-z0-9_-]{1,200}")))
                     withContext(NonCancellable) {

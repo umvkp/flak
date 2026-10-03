@@ -1,5 +1,12 @@
 # RC7 verification — 2026-10-03
 
+## Newer source work (not in signed RC7)
+
+- Character photo/video prompt assembly now incorporates stable profile appearance; active image references are included in supported provider payloads. A model reference limit reports a failure before sending instead of silently dropping character images. Video diagnostics record model, modality, reference count, appearance injection and transport method without image bytes or credentials.
+- The prompt inspector displays the actual stored image/video prompt; the copy action uses that visible text. The assistant response bubble, semantic notice presentation, stable Tools sheet and local video player were also changed.
+- These are source/debug changes only. `version.properties`, the signed release APK and source archives were not updated. Pixel 10 was absent from `adb devices`; real provider appearance matching, playback, animation stress tests and dark/light device checks remain unverified. Local fixture tests cannot prove generated identity fidelity.
+- Final local run after these edits: `:app:testDebugUnitTest` **792 tests, 0 failures, 0 errors**; `:app:assembleDebug` passed. The debug APK is `app/build/outputs/apk/debug/FlaK-1.0.0-rc.7-debug.apk` and was not installed. Mock HTTP integration tests inspect actual image/video request bodies, including prompt text and encoded reference images; no paid provider generation was performed.
+
 ## Post-candidate source fixes (no new APK)
 
 - Commit `d0c7923` fixes the Send composer being recreated on every cleared draft; the focused field now persists. It also sequences Chat Settings dismissal before Model Picker, stabilizes picker state while closing, makes the actual final image prompt visible and scrollable, removes the duplicate model row from chat `⋮`, expands the character chip into its available slot, recognizes additional video/18+ metadata, refreshes old video catalogs once, and uses the FLAK themed image-saved notice.

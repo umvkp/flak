@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -207,7 +208,9 @@ fun StreamingDots(modifier: Modifier = Modifier, color: Color = MaterialTheme.co
             )
             Box(
                 Modifier
-                    .size((6 * scale).dp)
+                    // Scale only the drawing. A changing measured width moved the status text.
+                    .size(6.dp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(CircleShape)
                     .background(color),
             )

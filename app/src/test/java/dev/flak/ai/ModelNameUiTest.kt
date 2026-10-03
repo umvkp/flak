@@ -145,8 +145,13 @@ class ModelNameUiTest {
         if (scope == "model-list") compose.onNodeWithTag(scope).performScrollToNode(hasText(text))
         waitFor { compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val nodes = compose.onAllNodes(matcher, useUnmergedTree = true)
+        var displayed = 0
         repeat(nodes.fetchSemanticsNodes().size) { i ->
             val node = nodes[i]
+            // Provider text exists in both a sticky header and a row. Scrolling to the row
+            // may legitimately leave the header copy outside the viewport.
+            if (!node.isDisplayed()) return@repeat
+            displayed++
             node.assertIsDisplayed()
             val layout = layoutOf(node)
             println("SHOWN «$text» in $scope: lines=${layout.lineCount} width=${dp(layout.size.width.toFloat())}dp ${(0 until layout.lineCount).map { layout.layoutInput.text.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).replace("​", "") }}")
@@ -162,6 +167,7 @@ class ModelNameUiTest {
             val bounds = node.fetchSemanticsNode().boundsInRoot
             assertTrue("«$text» overflows the window: $bounds", bounds.left >= -0.5f && bounds.right <= metrics.widthPixels + 0.5f)
         }
+        assertTrue("«$text» has a visible copy in $scope", displayed > 0)
     }
 
     /** Every node of [root] (unmerged) lies within the window horizontally. */

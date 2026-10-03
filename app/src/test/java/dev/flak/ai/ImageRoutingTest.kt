@@ -360,6 +360,24 @@ class ImageRoutingTest {
 
     private fun references(body: JSONObject) = body.optJSONArray("input_references")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getJSONObject("image_url").getString("url") } }.orEmpty()
 
+    @Test
+    fun characterPhotoAndRepeatSendAppearanceAndEveryActiveProfileImage() = runBlocking {
+        val c = characters.character("mira")!!
+        characters.save(c.copy(visualIdentity = dev.flak.ai.domain.character.VisualIdentity(
+            defaultAppearance = "distinctive auburn hair and cheek freckles").toJson().toString()))
+        val bodyBytes = png(7)
+        referenceStore.add("mira", "body.png", bodyBytes, "image/png", tags = listOf(ReferenceTag.BODY))
+        repeat(2) {
+            val result = send(chat(), "Скинь селфі")
+            assertEquals("Completed", result.status)
+            val payload = imageBodies().last()
+            assertTrue(payload.getString("prompt").contains("distinctive auburn hair and cheek freckles"))
+            assertEquals(2, references(payload).size)
+            assertEquals(faceDataUri(), references(payload).first())
+            assertTrue(references(payload)[1].startsWith("data:image/png;base64,"))
+        }
+    }
+
     // ---- 1: the canonical FACE bytes reach a reference-capable model, exactly ----
 
     @Test

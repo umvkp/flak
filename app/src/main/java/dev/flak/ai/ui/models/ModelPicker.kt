@@ -212,7 +212,7 @@ fun ModelPickerSheet(
     val reducedMotion = LocalMotion.current.reduced
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { slot = if (onPicked == null) ModelSlot.entries[it] else initial } }
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(PickerFilter.ALL) }
+    val filter = PickerFilter.ALL
     var details by remember { mutableStateOf<CatalogEntry?>(null) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -278,23 +278,6 @@ fun ModelPickerSheet(
                 singleLine = true,
                 shape = CircleShape,
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PickerFilter.entries.forEach { f ->
-                    FilterChip(
-                        selected = f == filter,
-                        onClick = { filter = f },
-                        label = { Text(stringResource(f.labelRes), style = MaterialTheme.typography.labelMedium) },
-                        shape = CircleShape
-                    )
-                }
-            }
             HorizontalPager(pager, Modifier.weight(1f)) { page ->
                 val pageSlot = if (onPicked == null) ModelSlot.entries[page] else initial
                 // Membership is frozen across background status changes; only a user-driven

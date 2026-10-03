@@ -30,6 +30,10 @@ object CharacterIntentDecisionPolicy {
         else -> MediaIntent.TEXT
     }
 
+    /** Explicit generation command, not a general mention such as “what is video?”. */
+    private val videoRequest = Regex("(?iu)(?<![\\p{L}])(зніми|зняти|зроби|створи|згенеруй|запиши|скинь|зніміть|зробіть|create|make|generate|record|shoot)\\s+(?:мені\\s+|a\\s+|me\\s+)?(?:коротке\\s+|short\\s+)?(відео|відеоролик|ролик|кліп|video|clip)(?![\\p{L}])")
+    fun requestsVideoGeneration(text: String): Boolean = text.trim().matches(Regex("(?iu)(відео|video|кліп|clip)[!. ]*")) || videoRequest.containsMatchIn(text)
+
     fun needsModel(base: RoutedIntent, context: RouterContext, text: String, pendingClarification: Boolean,
         unresolvedFailedModification: Boolean): Boolean {
         if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason != "no image request") return true

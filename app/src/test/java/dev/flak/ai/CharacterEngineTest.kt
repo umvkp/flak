@@ -367,9 +367,9 @@ class CharacterEngineTest {
             }
         val selection = ReferenceSelection(refs, explicit = false, identity = IdentitySet.of(refs))
         val selfie = CharacterImagePromptCompiler.pickReferences("SELFIE", selection)
-        assertTrue(selfie.size in 2..4)
+        assertEquals(refs.size, selfie.size)
         assertEquals("r0", selfie.first().id) // PRIMARY — the canonical face — always leads
-        assertTrue(selfie.none { it.role == "BODY" })
+        assertTrue(selfie.any { it.role == "BODY" })
         assertTrue(CharacterImagePromptCompiler.pickReferences("FULL_BODY", selection).any { it.role == "BODY" })
     }
 

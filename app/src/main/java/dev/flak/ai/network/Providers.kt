@@ -320,9 +320,20 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     }
 
     /** Dedicated OpenRouter async API, not an assumed OpenAI-compatible contract. */
-    suspend fun submitVideo(p: ProviderEntity, model: String, prompt: String, info: ModelInfo): JSONObject {
+    suspend fun submitVideo(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
+        references: List<String> = emptyList(), transport: String = "TEXT"): JSONObject {
         require(dialect(p) == Dialect.OPENROUTER)
         val body = JSONObject().put("model", model).put("prompt", prompt)
+        if (references.isNotEmpty()) {
+            val encoded = references.map { ref ->
+                JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", ImageInput.dataUrl(ref)))
+            }
+            when (transport) {
+                "INPUT_REFERENCES" -> body.put("input_references", JSONArray(encoded))
+                "FIRST_FRAME" -> body.put("frame_images", JSONArray().put(encoded.first().put("frame_type", "first_frame")))
+                else -> error("References require a supported video transport")
+            }
+        }
         val durations = info.raw.optJSONArray("supported_durations") ?: error("Text-to-video durations are unavailable")
         val shortest = (0 until durations.length()).map { durations.getInt(it) }.filter { it > 0 }.minOrNull()
             ?: error("Text-to-video durations are unavailable")

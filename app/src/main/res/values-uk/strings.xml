@@ -44,6 +44,14 @@
     <string name="video_stopped_remote">Очікування зупинено. Провайдер може продовжити генерацію та списати кошти.</string>
     <string name="video_remote_retention">Провайдер тимчасово зберігає відео. Стоп завершує локальне очікування, а не віддалену генерацію.</string>
     <string name="video_play">Відтворити відео</string>
+    <string name="video_pause">Призупинити відео</string>
+    <string name="chat_pi_faces">Обличчя: %1$d</string>
+    <string name="video_fullscreen">Відкрити на весь екран</string>
+    <string name="video_save">Зберегти відео</string>
+    <string name="video_saved">Відео збережено</string>
+    <string name="video_save_failed">Не вдалося зберегти або відкрити відео</string>
+    <string name="chat_camera_disabled">Камера вимкнена для цього персонажа</string>
+    <string name="chat_action_disabled">Цю дію вимкнено для цього персонажа</string>
     <string name="video_resume">Отримати результат наявного відеозапиту</string>
     <string name="video_playback_failed">Помилка відтворення · повторити</string>
 </resources>

@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +34,7 @@ import dev.flak.ai.R
 import dev.flak.ai.data.ReferenceTag
 import dev.flak.ai.domain.visual.AdaptationMode
 import dev.flak.ai.ui.components.copyToClipboard
+import dev.flak.ai.ui.components.FlakBottomSheet
 import dev.flak.ai.ui.theme.LocalMotion
 import org.json.JSONObject
 
@@ -67,6 +69,12 @@ data class PromptInspection(
     val referenceCount get() = references.values.sum()
 
     companion object {
+        fun fromVideo(meta: JSONObject): PromptInspection? =
+            meta.optString("videoPrompt").takeIf { it.isNotBlank() }?.let { prompt ->
+                PromptInspection(meta.optString("videoRequest"), null, "", prompt,
+                    mapOf("CHARACTER_REFERENCE" to meta.optInt("videoReferenceCount")))
+            }
+
         fun from(visual: JSONObject?, imageFailure: JSONObject?): PromptInspection? {
             val a = visual?.optJSONObject("adaptation") ?: imageFailure?.optJSONObject("adaptation")
             val trace = visual?.optJSONObject("trace") ?: imageFailure?.optJSONObject("trace")
@@ -157,14 +165,23 @@ fun PromptDisclosure(expanded: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean) {
+@OptIn(ExperimentalMaterial3Api::class)
+fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDismiss: () -> Unit = {}) {
     val context = LocalContext.current
-    val motion = LocalMotion.current
-    AnimatedVisibility(expanded, enter = expandVertically(motion.quick(220)) + fadeIn(motion.quick(220)), exit = shrinkVertically(motion.quick(180)) + fadeOut(motion.quick(120))) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())
-            .padding(top = 2.dp, bottom = 6.dp).testTag("prompt-inspector"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (expanded) FlakBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.8f)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp)
+            .testTag("prompt-inspector"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             @Composable
             fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The final prompt comes first. Expanding the inspector must not land at the tail of
+            // the chat item (where only References and Copy were visible on a phone).
+            Label(stringResource(R.string.chat_pi_final_prompt))
+            SelectionContainer {
+                Text(inspection.final.ifBlank { inspection.original }.ifBlank { "—" },
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("final-prompt-text"))
+            }
             Label(stringResource(R.string.chat_pi_original))
             SelectionContainer { Text(inspection.original.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface) }
             inspection.mode?.let { mode ->
@@ -173,24 +190,15 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean) {
                 Text(AdaptationMode.of(mode).title + note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             }
             if (inspection.unchanged) Text(stringResource(R.string.chat_pi_sent_unchanged), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Label(stringResource(R.string.chat_pi_final_prompt))
-            // Always show the actual prompt text — even when unchanged (so a user opening the
-            // inspector can still see the final prompt the provider received). Long prompts wrap;
-            // the surrounding Column is already scrollable.
-            SelectionContainer {
-                Text(
-                    inspection.final.ifBlank { inspection.original }.ifBlank { "—" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("final-prompt-text"),
-                )
-            }
             if (inspection.referenceCount > 0)
                 Text(
                     stringResource(R.string.chat_pi_references, inspection.referenceCount, inspection.references.entries.map { (k, v) -> "${referenceTagLabel(k)}: $v" }.joinToString(" · ")),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            val faceCount = inspection.references.filterKeys { it.contains("FACE", ignoreCase = true) }.values.sum()
+            Text(stringResource(R.string.chat_pi_faces, faceCount), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton({ copyToClipboard(context, inspection.final.ifBlank { inspection.original }, "FlaK prompt") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
                 Text(stringResource(R.string.chat_pi_copy_final), style = MaterialTheme.typography.labelMedium)
             }

@@ -139,11 +139,10 @@ class ProductFeaturesTest {
         )
         val defaults = ReferenceSelection.forChat(all, ChatConfig())
         assertFalse(defaults.explicit)
-        assertEquals(setOf("scene", "outfit", "face2", "face1"), defaults.references.map { it.id }.toSet())
-        // Selfie: identity first, in the manual order; scene/outfit are not relevant here.
-        assertEquals(listOf("face1", "face2"), CharacterImagePromptCompiler.pickReferences("SELFIE", defaults).map { it.id })
-        // Full body: face first, then outfit (a random scene/style photo never outranks identity).
-        assertEquals(listOf("face1", "face2", "outfit"), CharacterImagePromptCompiler.pickReferences("FULL_BODY", defaults).map { it.id })
+        assertEquals(setOf("scene", "outfit", "face2", "face1", "extra"), defaults.references.map { it.id }.toSet())
+        // All enabled profile photos are transported; identity photos remain first.
+        assertEquals(listOf("face1", "face2", "outfit", "extra", "scene"), CharacterImagePromptCompiler.pickReferences("SELFIE", defaults).map { it.id })
+        assertEquals(listOf("face1", "face2", "outfit", "extra", "scene"), CharacterImagePromptCompiler.pickReferences("FULL_BODY", defaults).map { it.id })
         // "Select" in the chat: the canonical face is still forced in even when the user didn't pick
         // it themselves — identity is never optional — then the chosen extras; a disabled one is
         // never sent even if it was chosen before being disabled.
