@@ -261,7 +261,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             var uploadStart = 0L
             var bodySent = 0L
             var headersStart = 0L
-            val measured = if (networkStage == null) http else http.newBuilder().retryOnConnectionFailure(false).eventListener(object : EventListener() {
+            val measured = if (networkStage == null) http else http.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).eventListener(object : EventListener() {
                 override fun requestHeadersStart(call: Call) {
                     uploadStart = System.currentTimeMillis()
                     networkStage("requestHeadersStart", 0)
@@ -319,6 +319,72 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         return jsonBody(execute(p, req, ""), p, path)
     }
 
+    /** Dedicated OpenRouter async API, not an assumed OpenAI-compatible contract. */
+    suspend fun submitVideo(p: ProviderEntity, model: String, prompt: String, info: ModelInfo): JSONObject {
+        require(dialect(p) == Dialect.OPENROUTER)
+        val body = JSONObject().put("model", model).put("prompt", prompt)
+        val durations = info.raw.optJSONArray("supported_durations") ?: error("Text-to-video durations are unavailable")
+        val shortest = (0 until durations.length()).map { durations.getInt(it) }.filter { it > 0 }.minOrNull()
+            ?: error("Text-to-video durations are unavailable")
+        body.put("duration", shortest)
+        info.raw.optJSONArray("supported_resolutions")?.strings()?.let { resolutions ->
+            (resolutions.find { it == "720p" } ?: resolutions.firstOrNull())?.let { body.put("resolution", it) }
+        }
+        info.raw.optJSONArray("supported_aspect_ratios")?.strings()?.let { ratios ->
+            (ratios.find { it == "16:9" } ?: ratios.firstOrNull())?.let { body.put("aspect_ratio", it) }
+        }
+        return post(p, "videos", body, model, networkStage = { _, _ -> })
+    }
+
+    private fun videoPath(id: String): String {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,200}"))) { "Invalid video job ID" }
+        return "videos/$id"
+    }
+
+    suspend fun videoStatus(p: ProviderEntity, id: String): JSONObject {
+        require(dialect(p) == Dialect.OPENROUTER)
+        return get(p, videoPath(id))
+    }
+
+    /** Authenticated same-origin endpoint only; never trust a response-supplied URL. */
+    @OptIn(InternalCoroutinesApi::class)
+    suspend fun downloadVideo(p: ProviderEntity, id: String, destination: java.io.File) = withContext(Dispatchers.IO) {
+        require(dialect(p) == Dialect.OPENROUTER)
+        val req = request(p, videoPath(id) + "/content?index=0")
+        val call = http.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req)
+        val handle = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { if (it != null) call.cancel() }
+        val partial = java.io.File(destination.path + ".part")
+        try {
+            call.execute().use { res ->
+                if (!res.isSuccessful) throw failure(p, req, res, res.body?.string().orEmpty().take(2000))
+                require(res.header("Content-Type").orEmpty().substringBefore(';') in setOf("video/mp4", "application/octet-stream")) { "Invalid video content type" }
+                val input = res.body?.byteStream() ?: error("Missing video body")
+                partial.outputStream().use { output ->
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 250L * 1024 * 1024) { "Video exceeds 250 MB" }
+                        output.write(buffer, 0, count)
+                    }
+                    require(total >= 12) { "Empty video" }
+                }
+                val head = partial.inputStream().use { stream -> ByteArray(12).also { stream.read(it) } }
+                require(String(head, 4, 4, Charsets.US_ASCII) == "ftyp") { "Invalid MP4 body" }
+                check(partial.renameTo(destination)) { "Cannot store video" }
+            }
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
+            throw e
+        } finally {
+            handle.dispose()
+            partial.delete()
+        }
+    }
+
     private suspend fun post(p: ProviderEntity, path: String, body: JSONObject, model: String = "",
         networkStage: ((String, Long) -> Unit)? = null,
         responseMetadata: ((String, String) -> Unit)? = null): JSONObject {
@@ -351,6 +417,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                     .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it).put("_api", api) } }
             val images = extra("images/models", "images").map { normalizeModel(it, true) }
             val embeddings = extra("embeddings/models", "embeddings").map { normalizeModel(it) }
+            val videos = extra("videos/models", "videos").map { normalizeModel(it) }
             // Speech-only models are published by a separate filtered catalog, not the
             // default chat listing. Keep their voice metadata and endpoint identity.
             val speech = extra("models?output_modalities=speech", "speech").map { normalizeModel(it) }
@@ -363,6 +430,8 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             models += images
             models += embeddings.filter { e -> models.none { it.id == e.id } }
             models += speech.filter { s -> models.none { it.id == s.id } }
+            models.removeAll { existing -> videos.any { it.id == existing.id } }
+            models += videos
         }
         return models.distinctBy { it.id }
     }

@@ -14,6 +14,11 @@
 
 ## Changelog
 
+### RC7 / v1.0.0-rc.7 (VERSION_CODE=55)
+- Continue the RC6 fixes. Video generation uses OpenRouter's async videos API, not a text or image fallback. Preserve accepted remote job IDs and never silently replay an ambiguous create request.
+- Keep one short model label above text, photo and video; full provider/name/ID are available on tap. Align the image label's vertical spacing.
+- Keep the Tools sheet stable as presets expand and avoid an unbounded IME wait. Source and device evidence belongs in `docs/RC7_VERIFICATION.md`.
+
 ### RC6 / v1.0.0-rc.6 (VERSION_CODE=54)
 - Retain bebcd54 header-height fix; use one safeDrawing inset/one top offset. Restore assistant document, elapsed image stage and non-overlapping single caption.
 - Preserve focused composer across keyed draft replacement after Send; do not hide the IME as a side effect of clearing the sent text.

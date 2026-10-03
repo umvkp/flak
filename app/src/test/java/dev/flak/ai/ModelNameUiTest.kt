@@ -367,14 +367,14 @@ class ModelNameUiTest {
         // Compact action row keeps the full name in semantics and opens its full identity.
         compose.onNodeWithTag("chat-list").performScrollToNode(hasText("DeepSeek V4 Flash Vision Exp"))
         compose.onNode(hasText("DeepSeek V4 Flash Vision Exp") and hasTestTag("assistant-model"), useUnmergedTree = true).assertExists()
-        // An unnamed model: the exact id (not its last segment), on at most two lines, inside the window.
-        compose.onNodeWithTag("chat-list").performScrollToNode(hasText(LONG))
-        val longLabel = compose.onNode(hasText(LONG) and hasTestTag("assistant-model"), useUnmergedTree = true)
+        // A compact label shows the last segment; the full ID remains in the detail sheet.
+        val shortName = LONG.substringAfterLast('/')
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasText(shortName))
+        val longLabel = compose.onNode(hasText(shortName) and hasTestTag("assistant-model"), useUnmergedTree = true)
         val layout = layoutOf(longLabel)
         println("MESSAGE long id lines=${layout.lineCount} overflow=${layout.hasVisualOverflow}")
         assertTrue("message header stays short", layout.lineCount <= 2)
         assertTrue(longLabel.fetchSemanticsNode().boundsInRoot.right <= metrics.widthPixels + 0.5f)
-        assertTrue(compose.onAllNodesWithText(LONG.substringAfterLast('/'), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         shot("m320_message_headers")
         longLabel.performClick()
         seenText(LONG_PROVIDER)

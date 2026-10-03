@@ -2,13 +2,13 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current candidate: 1.0.0-rc.6 (code 54)
+## Current candidate: 1.0.0-rc.7 (code 55)
 
 `version.properties` is the version source of truth. The RC5 blocking header-height bug was fixed in `bebcd54`; RC6 removes duplicate top spacing, restores the unbubbled assistant document, and adds app-lock/notification privacy and Google Sheets write tooling.
 
-RC6 also places one short model label above assistant text and images, with full identity on tap, and restores the free-form generation animation. Video generation remains an explicit unfinished route; model selection alone does not submit a video request.
+RC7 extends the short model label to video, adjusts spacing above images, and adds an OpenRouter text-to-video route with persisted jobs and local MP4 playback. The Tools sheet keeps a stable height while presets expand.
 
-**Verification is not implied by this feature list.** See [RC6 verification](docs/RC6_VERIFICATION.md) for exact source tests, physical Pixel 10 checks, open failures and external blockers. Historical notes that called Google PKCE/custom-scheme authorization working were not supported by an end-to-end test.
+**Verification is not implied by this feature list.** See [RC7 verification](docs/RC7_VERIFICATION.md) for current source tests, physical Pixel 10 checks and open gates; [RC6 verification](docs/RC6_VERIFICATION.md) records the previous installed candidate. Historical notes that called Google PKCE/custom-scheme authorization working were not supported by an end-to-end test.
 
 ## Build
 

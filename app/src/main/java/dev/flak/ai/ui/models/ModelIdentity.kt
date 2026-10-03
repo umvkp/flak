@@ -86,7 +86,8 @@ private fun stripVendorPrefix(raw: String, id: String, provider: String): String
     val leading = prefix.substringBefore(' ').filter(Char::isLetterOrDigit).lowercase()
     val idVendor = id.substringBefore('/').filter(Char::isLetterOrDigit).lowercase()
     val providerName = provider.filter(Char::isLetterOrDigit).lowercase()
-    return if (leading == idVendor || (leading.length >= 4 && idVendor.startsWith(leading)) || leading == providerName) rest else raw
+    val publishedAlias = (leading == "kling" && idVendor == "kwaivgi") || (leading == "spacexai" && idVendor == "xai")
+    return if (publishedAlias || leading == idVendor || (leading.length >= 4 && idVendor.startsWith(leading)) || leading == providerName) rest else raw
 }
 
 /**

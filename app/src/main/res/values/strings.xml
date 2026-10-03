@@ -37,4 +37,13 @@
     <string name="image_preset_preserve_frame">Preserve frame</string>
     <string name="image_preset_candid">Candid moment</string>
     <string name="image_preset_minimal_processing">Minimal processing</string>
+    <string name="video_provider_unsupported">Video generation requires an OpenRouter video model. Refresh the provider catalog.</string>
+    <string name="video_text_only">This video flow supports text prompts only. Remove attachments before sending.</string>
+    <string name="video_acceptance_unknown">The earlier request may have been accepted. It cannot be repeated automatically; submit a new prompt only if you accept a possible second charge.</string>
+    <string name="video_generating">Generating video…</string>
+    <string name="video_stopped_remote">Stopped waiting. The provider may continue rendering and charge for the video.</string>
+    <string name="video_remote_retention">The provider temporarily retains video output. Stop ends local waiting, not the remote render.</string>
+    <string name="video_play">Play video</string>
+    <string name="video_resume">Retrieve existing video job</string>
+    <string name="video_playback_failed">Playback failed · retry</string>
 </resources>

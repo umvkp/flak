@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.github.takahirom.roborazzi.captureRoboImage
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h923dp")
@@ -61,6 +62,7 @@ class ChatSurfaceRc6Test {
         val more = compose.onNodeWithContentDescription(app.getString(R.string.chat_more_actions)).fetchSemanticsNode().boundsInRoot
         assertTrue("model should precede image actions", model.bottom < more.top)
         assertTrue("model exceeds document width", model.right <= parent.right)
+        compose.onRoot().captureRoboImage("build/outputs/rc7-image-label.png")
         file.delete()
     }
     @Test fun toolsSelectSlotsWithoutInsertingToolNames() {
@@ -74,6 +76,48 @@ class ChatSurfaceRc6Test {
         compose.onNodeWithText(image).assertIsDisplayed()
         compose.onNodeWithText(video).assertIsDisplayed()
         compose.onNodeWithText(research).assertIsDisplayed().performClick()
+        compose.waitForIdle()
         assertEquals("research", chosen); assertEquals("", inserted); assertTrue(dismissed)
+    }
+    @Test fun videoHasOneBoundedModelLabelAboveResultAndDetailsRemainClickable() {
+        val message = dev.flak.ai.data.Message(conversationId = "c", role = "assistant", created = 1,
+            model = "vendor/very-long-video-model-name-".repeat(8), provider = "OpenRouter",
+            meta = """{"mode":"video","video":"video/mp4|/missing-fixture.mp4"}""")
+        compose.setContent { FlakTheme { Box(Modifier.width(411.dp)) {
+            AssistantMessage(ChatItem.Assistant(message, emptyList(), true), false, {}, {}, {}, {}, {})
+        } } }
+        compose.onAllNodesWithTag("assistant-model").assertCountEquals(1)
+        val label = compose.onNodeWithTag("assistant-model").fetchSemanticsNode().boundsInRoot
+        val result = compose.onNodeWithTag("generated-video").fetchSemanticsNode().boundsInRoot
+        val parent = compose.onNodeWithTag("assistant-message").fetchSemanticsNode().boundsInRoot
+        assertTrue(label.bottom <= result.top); assertTrue(label.right <= parent.right)
+        compose.onRoot().captureRoboImage("build/outputs/rc7-video-label.png")
+        compose.onNodeWithTag("assistant-model").performClick()
+        compose.onNodeWithText("OpenRouter", substring = true).assertExists()
+    }
+    @Test fun expandingPresetsKeepsToolsSheetHeightStable() {
+        compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) {
+            ToolsSheet(ChatUiState(), ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}), {})
+        } } }
+        val before = compose.onNodeWithTag("tools-scroll").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("image-tool-config").performClick()
+        compose.waitForIdle()
+        val after = compose.onNodeWithTag("tools-scroll").fetchSemanticsNode().boundsInRoot
+        assertEquals(before.top, after.top, 1f); assertEquals(before.height, after.height, 1f)
+        compose.onNodeWithTag("image-tool-config-content").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/rc7-tools-expanded.png")
+    }
+    @Test fun textHasOneShortModelLabelAboveAnswer() {
+        val message = dev.flak.ai.data.Message(conversationId = "c", role = "assistant", created = 1,
+            model = "vendor/short-model", provider = "OpenRouter", text = "A selectable answer")
+        compose.setContent { FlakTheme { Box(Modifier.width(411.dp)) {
+            AssistantMessage(ChatItem.Assistant(message, emptyList(), true), false, {}, {}, {}, {}, {})
+        } } }
+        compose.onAllNodesWithTag("assistant-model").assertCountEquals(1)
+        compose.onNodeWithTag("assistant-model").assertTextEquals("short-model")
+        val label = compose.onNodeWithTag("assistant-model").fetchSemanticsNode().boundsInRoot
+        val answer = compose.onNodeWithTag("assistant-content").fetchSemanticsNode().boundsInRoot
+        assertTrue(label.bottom <= answer.top)
+        compose.onRoot().captureRoboImage("build/outputs/rc7-text-label.png")
     }
 }

@@ -873,19 +873,26 @@ constructor(
         }
     } }
 
-    /**
-     * Video generation route. Mirrors [sendImage] (similar request shape: provider-prefixed prompt,
-     * aspect ratio, model selection) but routes to the video model and the video engine. For now
-     * this is a thin wrapper that rejects with a clear notice if no video model is configured;
-     * the actual video generation is wired through the visual engine in a follow-up.
-     */
+    /** Explicit text-to-video; never silently drop attachments or use a text fallback. */
     private suspend fun sendVideo(text: String, files: List<Attachment>) {
         val video = state.value.videoModel
         if (video == null) {
             notices.post(str(R.string.chat_vm_no_video_model), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             return
         }
-        notices.post(str(R.string.chat_vm_video_not_implemented))
+        val provider = dao.provider(video.entity.providerId) ?: return
+        if (dialect(provider) != Dialect.OPENROUTER || video.info.api != ModelApi.VIDEOS || video.info.raw.optJSONArray("supported_durations").let { it == null || it.length() == 0 }) {
+            notices.post(str(R.string.video_provider_unsupported)); return
+        }
+        if (files.isNotEmpty()) { notices.post(str(R.string.video_text_only)); return }
+        require(text.isNotBlank()) { str(R.string.chat_placeholder_video) }
+        val c = ensureConversation()
+        if (c.id in engine.active.value) engine.cancelAndJoin(c.id)
+        val user = Message(conversationId = c.id, role = "user", text = text, meta = "{\"mode\":\"video\"}")
+        dao.save(user)
+        consumeDraft(c, text)
+        mode.value = ComposerMode.CHAT
+        engine.generateVideo(c, provider, video.entity, user)
     }
 
     private suspend fun consumeDraft(c: Conversation, title: String) {
@@ -1010,6 +1017,16 @@ constructor(
     }
 
     fun retry() = launch {
+        val current = session.current.value?.let { dao.history(it).lastOrNull() }
+        if (current != null && runCatching { JSONObject(current.meta).optString("mode") }.getOrNull() == "video") {
+            val job = jobDao.forMessage(current.id)
+            if (job != null && job.remoteJobId.isNotBlank()) {
+                val provider = dao.provider(job.providerId) ?: return@launch
+                val model = models.resolve("${job.providerId}|${job.model}")?.second ?: return@launch
+                engine.generateVideo(dao.conversation(current.conversationId) ?: return@launch, provider, model, null, job)
+            } else notices.post(str(R.string.video_acceptance_unknown))
+            return@launch
+        }
         val (provider, model) = textModel()
         val c = ensureConversation()
         // A second tap while the previous attempt runs is ignored (no race, no duplicate answer).

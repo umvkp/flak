@@ -532,6 +532,7 @@ fun AssistantMessage(
     // Only the user-visible reply: service blocks (<internal_state>, <thinking>…) are never shown,
     // also in messages stored before they were split off.
     val shown = remember(message.text, status) { dev.flak.ai.domain.HiddenBlocks.split(message.text, complete = status != GenerationState.Streaming).visible }
+    val video = remember(message.meta) { runCatching { JSONObject(message.meta).optString("video") }.getOrDefault("") }
     // Context preparation is internal work. Keep STOP in the composer, but do not render a
     // separate assistant status message before ordinary text or Character output exists.
     if (status == GenerationState.Preparing && meta.mode != "image" && shown.isBlank()) return
@@ -546,16 +547,16 @@ fun AssistantMessage(
     Column(modifier.fillMaxWidth().entrance(message.created, enabled = meta.mode != "image").testTag("assistant-message").semantics(mergeDescendants = false) {}) {
         // One model label for the whole assistant turn, before its text or generated media.
         // Keep the actions below the result free of a second copy of the name.
-        if (identity.title.isNotBlank() && (shown.isNotBlank() || meta.mode == "image" || active || message.audio.isNotBlank())) {
+        if (identity.title.isNotBlank() && (shown.isNotBlank() || meta.mode in setOf("image", "video") || active || message.audio.isNotBlank())) {
             Text(
-                identity.title,
+                identity.title.substringAfterLast('/'),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp)
+                    .padding(top = if (meta.mode == "image" || meta.mode == "video") 8.dp else 0.dp, bottom = 6.dp)
                     .clickable(onClickLabel = identity.displayName.ifBlank { identity.id }) { modelDetails = true }
                     .testTag("assistant-model"),
             )
@@ -654,6 +655,11 @@ fun AssistantMessage(
             val phaseMeta = remember(message.meta) { runCatching { JSONObject(message.meta) }.getOrDefault(JSONObject()) }
             ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, phaseMeta.optString("imagePhase"), phaseMeta.optLong("imagePhaseStartedAt", message.created))
         }
+        if (video.isNotBlank()) GeneratedVideo(video)
+        if (meta.mode == "video" && active) {
+            Text(stringResource(R.string.video_remote_retention), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         // One failure chain → one compact card. The error that ended the turn wins; an image
         // failure is its operation context, not a second card.
         val failure: Pair<NormalizedError, Boolean>? =
@@ -682,7 +688,11 @@ fun AssistantMessage(
                 imageDetails = runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull(),
             )
         }
-        if (item.last && !running && failure == null && (status == GenerationState.Cancelled || meta.truncated)) {
+        if (meta.mode == "video" && item.last && !running && video.isBlank() &&
+            runCatching { JSONObject(message.meta).optString("videoJobId") }.getOrDefault("").isNotBlank()) {
+            TextButton(onRetry) { Text(stringResource(R.string.video_resume)) }
+        }
+        if (meta.mode != "video" && item.last && !running && failure == null && (status == GenerationState.Cancelled || meta.truncated)) {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -694,11 +704,11 @@ fun AssistantMessage(
                 TextButton(onContinue) { Text(stringResource(R.string.chat_continue)) }
             }
         }
-        // Actions + model name belong to this message: one compact row directly under the bubble,
+        // Actions belong to this message; the only model name is above the response.
         // reserved while the answer is being generated so nothing below shifts when the icons appear.
         // Model name is one line + ellipsis; actions follow the supplied reference: Copy, Share, More, Sources.
         val imageResult = meta.mode == "image" && images.isNotEmpty()
-        if (shown.isNotBlank() || images.isNotEmpty() || active)
+        if (shown.isNotBlank() || images.isNotEmpty() || video.isNotBlank() || active)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -722,6 +732,11 @@ fun AssistantMessage(
                         Action(themedIcon("retry", Icons.Outlined.Refresh), stringResource(R.string.chat_regenerate), enabled = !running) { photo.regenerate(message) }
                     }
                     Action(Icons.Outlined.Share, stringResource(R.string.chat_share_image)) { shareImageFile(context, images.first()) }
+                 } else if (video.isNotBlank()) {
+                     val shareScope = rememberCoroutineScope()
+                     Action(Icons.Outlined.Share, stringResource(R.string.chat_share)) {
+                         shareScope.launch { shareFile(context, File(video.substringAfter('|')), "video/mp4") }
+                     }
                  } else {
                      val copyAnswerLabel = stringResource(R.string.chat_copy_answer)
                      Action(themedIcon("copy", Icons.Outlined.ContentCopy), copyAnswerLabel) { copyToClipboard(context, shown, copyAnswerLabel) }
@@ -739,13 +754,13 @@ fun AssistantMessage(
                          val copyTextLabel = stringResource(R.string.chat_copy_text)
                          val branchFromAnswerLabel = stringResource(R.string.chat_branch_from_answer)
                          val rememberLabel = stringResource(R.string.chat_remember)
-                         if (!imageResult && item.last) DropdownMenuItem({ Text(regenerateLabel) }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(themedIcon("retry", Icons.Outlined.Refresh), null) })
+                          if (!imageResult && meta.mode != "video" && item.last) DropdownMenuItem({ Text(regenerateLabel) }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(themedIcon("retry", Icons.Outlined.Refresh), null) })
                          if (feedbackAction != null) {
                              DropdownMenuItem({ Text(goodAnswerLabel) }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
                              DropdownMenuItem({ Text(badAnswerLabel) }, { menu = false; feedbackAction(message, "down") }, leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) })
                          }
                           if (imageResult && shown.isNotBlank()) DropdownMenuItem({ Text(copyTextLabel) }, { menu = false; copyToClipboard(context, shown, copyTextLabel) }, leadingIcon = { Icon(themedIcon("copy", Icons.Outlined.ContentCopy), null) })
-                         if (!imageResult) DropdownMenuItem({ Text(branchFromAnswerLabel) }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
+                          if (!imageResult) DropdownMenuItem({ Text(branchFromAnswerLabel) }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
                          LocalRememberMessage.current?.let { remember ->
                              DropdownMenuItem({ Text(rememberLabel) }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
                          }

@@ -59,6 +59,8 @@ import dev.flak.ai.domain.visual.ImagePreset
 import dev.flak.ai.domain.visual.ImagePresetState
 import dev.flak.ai.domain.visual.PresetMode
 import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class ComposerActions(
     val onDraft: (String) -> Unit,
@@ -83,6 +85,21 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
     var toolsSheet by remember { mutableStateOf(false) }
+    var toolsRequested by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val ime = WindowInsets.ime
+    LaunchedEffect(toolsRequested) {
+        if (toolsRequested) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            withTimeoutOrNull(900) { snapshotFlow { ime.getBottom(density) }.first { it == 0 } }
+            withFrameNanos { }
+            toolsSheet = true
+            toolsRequested = false
+        }
+    }
     val inputFocus = remember { FocusRequester() }
     var inputFocused by remember { mutableStateOf(false) }
     var restoreFocusAfterSend by remember { mutableStateOf(false) }
@@ -170,7 +187,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 }) {
                     Icon(themedIcon("attach", Icons.Default.Add), stringResource(R.string.chat_attach_description))
                 }
-                IconButton({ toolsSheet = true }) { Icon(Icons.Outlined.Tune, stringResource(R.string.chat_tools_and_modes)) }
+                IconButton({ toolsRequested = true }) { Icon(Icons.Outlined.Tune, stringResource(R.string.chat_tools_and_modes)) }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     AnimatedVisibility(state.mode != ComposerMode.CHAT, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(

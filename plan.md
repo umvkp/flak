@@ -1,3 +1,21 @@
+# FlaK RC7 — source complete, device gate pending
+
+Version: `1.0.0-rc.7`, code `55`. RC7 continues the RC6 source without clearing user data. The intended Pixel 10 target is `58051FDCR006GM`.
+
+## RC7 scope
+
+- One short model label above text, image and video. The image label has extra top spacing; tapping the label opens full provider, catalog name and ID.
+- OpenRouter text-to-video route: dedicated model catalog, asynchronous create/poll/content endpoints, saved local MP4, playback, stop/resume of a known remote job. An ambiguous create response is never replayed automatically. Initial duration is the shortest offered; 720p is preferred when supported.
+- Shared Tools sheet keeps a stable height when presets expand. Opening it after the keyboard is hidden has a bounded wait.
+- Focused and full source tests, signed build and physical verification are tracked in `docs/RC7_VERIFICATION.md`.
+
+## Gates still requiring real external state
+
+- Pixel 10 must be visible through ADB before installing and inspecting RC7. Do not claim a physical pass from Robolectric screenshots.
+- Live video generation costs provider credits; fixture tests validate the route but not provider output quality. Live Google consent/Sheets, biometric unlock, lockscreen notifications and the keyboard transition still need appropriate on-device/account checks.
+
+## Previous candidate
+
 # FlaK RC6 — verified work and remaining gates
 
 Version: `1.0.0-rc.6`, code `54`; installed on Pixel 10 over RC5/code 53 without clearing data. The blocking header-height fix `bebcd54` is retained, not reverted.

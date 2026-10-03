@@ -91,6 +91,7 @@ data class GenerationJob(
         const val KIND_CHAT = "CHAT"
         const val KIND_IMAGE = "IMAGE"
         const val KIND_VOICE = "VOICE"
+        const val KIND_VIDEO = "VIDEO"
     }
 }
 

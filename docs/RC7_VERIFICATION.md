@@ -1,0 +1,29 @@
+# RC7 verification — 2026-10-03
+
+Candidate: `1.0.0-rc.7`, versionCode `55`. This document records only checks performed on RC7 source/artifacts. Previous physical RC6 evidence remains in `docs/RC6_VERIFICATION.md`.
+
+## Changes reviewed
+
+- The model name is rendered once above assistant text, generated images and videos; tapping it opens full identity. The image/video label has additional top spacing to balance the gap around it.
+- Video uses OpenRouter's asynchronous model catalog, create, poll and authenticated content endpoints. A locally downloaded MP4 is stored with the message and library entry, except in incognito. A known remote job can resume polling without a second create request. If create acceptance is uncertain, automatic replay is blocked.
+- Downloads ignore server-supplied URLs, disallow redirects, enforce a 250 MB ceiling and check the MP4 header before publishing a result. The initial request chooses the shortest offered duration and 720p where available.
+- Tools sheet height stays stable when image presets expand; opening after the keyboard has a bounded wait.
+
+## Source verification
+
+- Focused video/chat surface tests: 12 passed after correcting the mock server path assertion.
+- A first full source run: 781 tests, 3 failures. Two were stale UI/version expectations and one was the release-notes gate for the newly incremented RC7 version. The three focused reruns passed after updating tests and docs.
+- Final full JVM suite on the current RC7 source: **781 tests, 0 failures**.
+- No paid provider call was used; video tests run against local mock responses.
+
+## Artifact and device verification
+
+- `:app:assembleRelease` completed with the external release signing environment. `aapt dump badging`: `dev.flak.ai`, versionCode `55`, versionName `1.0.0-rc.7`.
+- `apksigner verify`: valid v2 signature, one signer, release certificate SHA-256 `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`. APK SHA-256: `0497b558143ac43305d03cd6da10fc5b72c716a1e811f36b1db44c7515162746`.
+- Source tar.gz and zip: prepared from the committed source snapshot; hashes are recorded alongside the artifacts.
+- Pixel 10 `58051FDCR006GM`: not visible in `adb devices -l` during this RC7 work. Installation and on-device screenshots are pending; no uninstall or data clear has been performed.
+
+## Open checks
+
+- Physically inspect model-label spacing, keyboard/Tools transition, chat navigation and video playback on Pixel 10. A fixture screenshot is not a phone pass.
+- Live OpenRouter video output and billing behavior, Google consent/Sheets write, biometric/system-code flows and lockscreen notification privacy need their external environments. No paid generation is used solely to verify this RC.

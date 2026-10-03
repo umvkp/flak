@@ -9,6 +9,7 @@ enum class ModelApi {
     IMAGES,
     EMBEDDINGS,
     SPEECH,
+    VIDEOS,
 }
 
 /** A typed parameter a provider declares for a model (OpenRouter image schemas, etc.). */
@@ -85,6 +86,10 @@ data class ModelInfo(
                 arch?.optJSONArray("output_modalities")?.strings()
                     ?: modalityPart(arch?.optString("modality"), false)
             // Providers that publish no modalities (plain OpenAI-style /models): central fallback.
+            if (o.optString("_api") == "videos") {
+                input = input.ifEmpty { listOf("text") }
+                output = output.ifEmpty { listOf("video") }
+            }
             val published = input.isNotEmpty() || output.isNotEmpty()
             val hint = if (!published) CapabilityRegistry.hint(o.optString("id").ifBlank { o.optString("name") }) else null
             if (hint != null) {
@@ -97,6 +102,7 @@ data class ModelInfo(
                     declaredApi == "images" -> ModelApi.IMAGES
                     declaredApi == "embeddings" -> ModelApi.EMBEDDINGS
                     declaredApi == "speech" -> ModelApi.SPEECH
+                    declaredApi == "videos" -> ModelApi.VIDEOS
                     declaredApi == "chat" -> ModelApi.CHAT
                     o.optString("endpoints").contains("/images/") -> ModelApi.IMAGES
                     output == listOf("embeddings") || output.contains("embeddings") ->
@@ -156,6 +162,7 @@ data class ModelInfo(
                     webSearch = "web_search_options" in supported,
                     files = input.contains("file"),
                     audio = input.contains("audio"),
+                    video = output.contains("video"),
                 )
             val id = o.optString("id").ifBlank { o.optString("name").removePrefix("models/") }
             return ModelInfo(

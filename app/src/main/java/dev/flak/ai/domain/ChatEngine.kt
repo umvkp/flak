@@ -247,9 +247,15 @@ constructor(
 
     init {
         scope.launch {
+            val resumableVideos = jobDao.unfinished().filter { it.kind == GenerationJob.KIND_VIDEO && it.remoteJobId.isNotBlank() && it.state != JobState.CANCEL_REQUESTED.name }
             reconcileInterrupted()
             dao.recoverStreams(bootTime)
             runs.recover(System.currentTimeMillis())
+            for (job in resumableVideos) {
+                val c = dao.conversation(job.conversationId) ?: continue
+                val target = modelRepository.resolve("${job.providerId}|${job.model}") ?: continue
+                generateVideo(c, target.first, target.second, null, job)
+            }
         }
     }
 
@@ -266,7 +272,7 @@ constructor(
         for (job in unfinished) {
             if (job.created >= bootTime || job.id in runtime.running.value) continue
             val stopRequested = job.state == JobState.CANCEL_REQUESTED.name
-            val remoteUnknown = !stopRequested && job.kind == GenerationJob.KIND_IMAGE &&
+            val remoteUnknown = !stopRequested && job.kind in setOf(GenerationJob.KIND_IMAGE, GenerationJob.KIND_VIDEO) && job.remoteJobId.isBlank() &&
                 job.state in setOf(JobState.SENDING.name, JobState.RUNNING.name, JobState.GENERATING.name)
             val recoveredKind = when {
                 stopRequested -> ErrorKind.Cancelled
@@ -739,6 +745,94 @@ constructor(
         register(conversation.id, job, jobId)
         job.start()
         return job
+    }
+
+    /** A video uses the same application-scoped ownership and Stop registry as text/images. */
+    @Synchronized
+    fun generateVideo(conversation: Conversation, provider: ProviderEntity, model: ModelEntity,
+        user: Message?, resume: GenerationJob? = null): Job? {
+        if (jobs[conversation.id] != null) return null
+        require(resume == null || resume.remoteJobId.isNotBlank())
+        val job = scope.launch(start = CoroutineStart.LAZY) { runVideo(conversation, provider, model, user, resume) }
+        register(conversation.id, job)
+        job.start()
+        return job
+    }
+
+    private suspend fun runVideo(conversation: Conversation, provider: ProviderEntity, model: ModelEntity,
+        user: Message?, resume: GenerationJob?) {
+        var answer = resume?.let { dao.message(it.messageId) } ?: Message(conversationId = conversation.id,
+            role = "assistant", model = model.id, provider = provider.name, status = GenerationState.Connecting.name,
+            meta = "{\"mode\":\"video\"}")
+        var record = resume?.copy(state = JobState.GENERATING.name, error = "", notified = false)
+            ?: GenerationJob(conversationId = conversation.id, messageId = answer.id, requestMessageId = user?.id.orEmpty(),
+                kind = GenerationJob.KIND_VIDEO, providerId = provider.id, provider = provider.name,
+                model = model.id, prompt = user?.text.orEmpty().take(500))
+        val meta = JSONObject(answer.meta).apply { remove("error") }
+        var destination: File? = null
+        var saved = false
+        try {
+            withContext(NonCancellable) {
+                answer = answer.copy(status = GenerationState.ToolCall.name, meta = meta.toString(), diagnostics = ui(dev.flak.ai.R.string.video_generating))
+                database.withTransaction { dao.save(answer); jobDao.save(record) }
+                runtime.begin(dev.flak.ai.domain.background.RunningJob(record.id, conversation.id, GenerationJob.KIND_VIDEO, provider.name, model.id, ui(dev.flak.ai.R.string.video_generating)))
+            }
+            withTimeout(30 * 60_000L) {
+                if (record.remoteJobId.isBlank()) {
+                    record = record.copy(state = JobState.SENDING.name)
+                    jobDao.save(record)
+                    val accepted = client.submitVideo(provider, model.id, requireNotNull(user).text, modelRepository.info(model))
+                    val remote = accepted.getString("id")
+                    require(remote.matches(Regex("[A-Za-z0-9_-]{1,200}")))
+                    withContext(NonCancellable) {
+                        record = record.copy(remoteJobId = remote, state = JobState.GENERATING.name)
+                        jobDao.save(record)
+                        meta.put("videoJobId", remote)
+                        answer = answer.copy(meta = meta.toString())
+                        dao.save(answer)
+                    }
+                }
+                while (true) {
+                    val response = client.videoStatus(provider, record.remoteJobId)
+                    when (response.optString("status")) {
+                        "completed" -> break
+                        "failed", "cancelled", "expired" -> throw ApiFailure("ProviderError", response.optString("error").take(2000), provider = provider.name)
+                        "pending", "in_progress", "queued" -> delay(30_000)
+                        else -> throw ApiFailure("ProviderError", "Unknown video job status", provider = provider.name)
+                    }
+                }
+                val directory = File(appContext.filesDir, "media").apply { mkdirs() }
+                val file = File(directory, "${answer.id}.mp4")
+                destination = file
+                client.downloadVideo(provider, record.remoteJobId, file)
+                meta.put("video", "video/mp4|${file.absolutePath}")
+                withContext(NonCancellable) {
+                    database.withTransaction {
+                        dao.save(answer.copy(status = GenerationState.Completed.name, diagnostics = "", meta = meta.toString()))
+                        if (!conversation.incognito) dao.save(LibraryItem(path = file.path, mime = "video/mp4", kind = LibraryKind.VIDEO, source = LibrarySource.GENERATED,
+                            displayName = model.name, size = file.length(), conversationId = conversation.id))
+                        record = record.copy(state = JobState.COMPLETED.name, status = "", updated = System.currentTimeMillis())
+                        jobDao.save(record)
+                    }
+                    saved = true
+                }
+            }
+        } catch (e: Exception) {
+            val cancelled = e is CancellationException && e !is TimeoutCancellationException
+            val error = if (cancelled) NormalizedError(ErrorKind.Cancelled, ui(dev.flak.ai.R.string.video_stopped_remote), provider.name)
+                else e.normalized(provider.name)
+            withContext(NonCancellable) {
+                meta.remove("video")
+                meta.put("error", error.toJson())
+                dao.save(answer.copy(status = if (cancelled) GenerationState.Cancelled.name else GenerationState.Failed.name, diagnostics = "", meta = meta.toString()))
+                record = record.copy(state = (if (cancelled) JobState.CANCELLED else if (record.state == JobState.SENDING.name && record.remoteJobId.isBlank()) JobState.RECOVERY_REQUIRED else JobState.FAILED).name,
+                    error = error.toJson().toString(), status = "", updated = System.currentTimeMillis())
+                jobDao.save(record)
+            }
+        } finally {
+            if (!saved) destination?.delete()
+            withContext(NonCancellable) { runtime.finished(record) }
+        }
     }
 
     /**

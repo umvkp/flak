@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import dev.flak.ai.ui.components.ToolGlyph
 import dev.flak.ai.ui.components.ToolGlyphIcon
 import dev.flak.ai.ui.theme.LocalMotion
 import dev.flak.ai.ui.theme.LocalThemeShapes
+import kotlinx.coroutines.launch
 
 /**
  * Shared "Інструменти" sheet, used for all chat types: regular chat, character, agent, project.
@@ -63,8 +65,23 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
     val motion = LocalMotion.current
     var imageConfigurationOpen by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    ModalBottomSheet(dismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = 16.dp)) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val windowHeight = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
+    fun pick(slot: String) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            sheetState.hide()
+            dismiss()
+            actions.onPickModel(slot)
+        }
+    }
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheetState) {
+        // Preset expansion changes the scroll document, not the sheet animation anchors.
+        Column(Modifier.fillMaxWidth().height(windowHeight * 0.65f).verticalScroll(scroll).padding(bottom = 16.dp).testTag("tools-scroll")) {
             Text(
                 stringResource(R.string.tools_title),
                 style = MaterialTheme.typography.titleLarge,
@@ -105,8 +122,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                         // Open the per-chat image model picker. The composer follows the model
                         // choice — see ChatViewModel.chooseImageModel — so the tool name is
                         // never inserted into the input field.
-                        actions.onPickModel("image")
-                        dismiss()
+                        pick("image")
                     }
                 },
             )
@@ -157,8 +173,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                 onClick = {
                     // Open the per-chat video model picker. chooseVideoModel then switches the
                     // composer to video mode; nothing is ever written into the input field.
-                    actions.onPickModel("video")
-                    dismiss()
+                    pick("video")
                 },
             )
 
@@ -172,8 +187,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                 onClick = {
                     // Open the per-chat research model picker. chooseResearchModel then
                     // switches the composer to research mode.
-                    actions.onPickModel("research")
-                    dismiss()
+                    pick("research")
                 },
             )
         }

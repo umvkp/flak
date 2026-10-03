@@ -507,6 +507,7 @@ fun capabilityBadges(info: ModelInfo): List<String> =
             ModelApi.IMAGES -> add("Image")
             ModelApi.EMBEDDINGS -> add("Embeddings")
             ModelApi.SPEECH -> add("Speech")
+            ModelApi.VIDEOS -> add("Video")
             ModelApi.CHAT -> if (info.capabilities.images) add("Image out")
         }
         if (info.capabilities.vision) add("Vision")

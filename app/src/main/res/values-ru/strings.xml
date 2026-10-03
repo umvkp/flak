@@ -37,4 +37,13 @@
     <string name="image_preset_preserve_frame">Сохранить кадр</string>
     <string name="image_preset_candid">Непостановочный момент</string>
     <string name="image_preset_minimal_processing">Минимальная обработка</string>
+    <string name="video_provider_unsupported">Для генерации видео нужна видеомодель OpenRouter. Обновите каталог провайдера.</string>
+    <string name="video_text_only">Этот режим видео поддерживает только текстовые запросы. Уберите вложения перед отправкой.</string>
+    <string name="video_acceptance_unknown">Предыдущий запрос мог быть принят. Автоматический повтор запрещён; отправьте новый запрос лишь при согласии на возможное повторное списание.</string>
+    <string name="video_generating">Генерирую видео…</string>
+    <string name="video_stopped_remote">Ожидание остановлено. Провайдер может продолжить генерацию и списать средства.</string>
+    <string name="video_remote_retention">Провайдер временно хранит видео. Стоп завершает локальное ожидание, а не удалённую генерацию.</string>
+    <string name="video_play">Воспроизвести видео</string>
+    <string name="video_resume">Получить результат существующего видеозапроса</string>
+    <string name="video_playback_failed">Ошибка воспроизведения · повторить</string>
 </resources>

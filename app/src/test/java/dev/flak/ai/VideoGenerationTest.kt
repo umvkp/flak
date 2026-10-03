@@ -1,0 +1,112 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.*
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.*
+import dev.flak.ai.network.ProviderClient
+import dev.flak.ai.testing.*
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONObject
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class VideoGenerationTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var jobs: GenerationJobDao
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var client: ProviderClient
+    private val raw = """{"id":"google/veo-3.1-lite","name":"Google: Veo 3.1 Lite","_api":"videos","supported_durations":[8,4,6],"supported_resolutions":["720p","1080p"],"supported_aspect_ratios":["16:9","9:16"]}"""
+    private val provider get() = ProviderEntity(id = "video", name = "OpenRouter", baseUrl = TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+    private val model get() = ModelEntity(id = "google/veo-3.1-lite", providerId = provider.id, name = "Google: Veo 3.1 Lite", raw = raw)
+    @Before fun setup() { hilt.inject(); TestServer.reset(); credentials.put(provider.id, "test-video-key") }
+    @After fun cleanup() { TestServer.reset() }
+    private suspend fun seed(): Pair<Conversation, Message> {
+        dao.save(provider); dao.saveModels(listOf(model))
+        val c = Conversation()
+        dao.save(c)
+        val user = Message(conversationId = c.id, role = "user", text = "A paper boat floating on calm water", meta = "{\"mode\":\"video\"}")
+        dao.save(user)
+        return c to user
+    }
+    private fun complete() {
+        TestServer.handler = { r -> when {
+            r.method == "POST" -> MockResponse().setResponseCode(202).setBody("""{"id":"job_123","status":"pending","polling_url":"https://evil.test/steal"}""")
+            r.path!!.contains("/content") -> MockResponse().setHeader("Content-Type", "video/mp4").setBody(okio.Buffer().write(byteArrayOf(0,0,0,24) + "ftypisom0000".toByteArray()))
+            else -> MockResponse().setBody("""{"status":"completed","unsigned_urls":["https://evil.test/steal"]}""")
+        } }
+    }
+    @Test fun catalogVideoIsNotVideoInputOrAnImageHint() = runBlocking {
+        TestServer.handler = { r -> MockResponse().setBody(if (r.path!!.endsWith("videos/models")) """{"data":[$raw]}""" else """{"data":[]}""") }
+        val info = ModelInfo.parse(client.models(provider).single().raw)
+        assertEquals(ModelApi.VIDEOS, info.api)
+        assertTrue(ModelSlot.VIDEO.accepts(info)); assertFalse(ModelSlot.TEXT.accepts(info)); assertFalse(ModelSlot.IMAGE.accepts(info))
+        assertEquals(Support.SUPPORTED, info.capabilityMatrix()[Capability.VIDEO_GENERATION])
+        assertFalse(ModelSlot.VIDEO.accepts(ModelInfo.parse("""{"id":"vision","architecture":{"input_modalities":["video"],"output_modalities":["text"]}}""")))
+    }
+    @Test fun submitPollDownloadPersistsOneResultAndNeverUsesUntrustedUrls(): Unit = runBlocking {
+        val (c, user) = seed(); complete()
+        withTimeout(15_000) { engine.generateVideo(c, provider, model, user)!!.join() }
+        val answer = dao.history(c.id).last()
+        assertEquals(GenerationState.Completed.name, answer.status)
+        val file = java.io.File(JSONObject(answer.meta).getString("video").substringAfter('|'))
+        assertTrue(file.isFile)
+        assertEquals("job_123", jobs.forMessage(answer.id)!!.remoteJobId)
+        assertEquals(LibraryKind.VIDEO, dao.libraryItemsForConversation(c.id).single().kind)
+        assertEquals(1, TestServer.requests.count { it.method == "POST" })
+        val payload = JSONObject(TestServer.requests.first { it.method == "POST" }.body.clone().readUtf8())
+        assertEquals(4, payload.getInt("duration")); assertEquals("720p", payload.getString("resolution"))
+        assertTrue(TestServer.requests.mapNotNull { it.path }.all { it.startsWith("/v1/videos") })
+        assertTrue(engine.active.value.isEmpty()); file.delete()
+    }
+    @Test fun ambiguousSubmitIsNeverAutomaticallyReplayed() = runBlocking {
+        val (c, user) = seed()
+        TestServer.handler = { MockResponse().setResponseCode(503).setBody("service unavailable") }
+        withTimeout(15_000) { engine.generateVideo(c, provider, model, user)!!.join() }
+        assertEquals(1, TestServer.requests.size)
+        assertEquals(JobState.RECOVERY_REQUIRED, jobs.forConversation(c.id).single().jobState)
+        assertEquals(GenerationState.Failed.name, dao.history(c.id).last().status)
+        assertTrue(engine.active.value.isEmpty())
+    }
+    @Test fun stopPersistsRemoteIdAndResumeOnlyPollsWithoutAnotherCharge(): Unit = runBlocking {
+        val (c, user) = seed()
+        TestServer.handler = { r -> MockResponse().setBody(if (r.method == "POST") """{"id":"job_123","status":"pending"}""" else """{"status":"in_progress"}""") }
+        val active = engine.generateVideo(c, provider, model, user)!!
+        assertNull(engine.generateVideo(c, provider, model, user))
+        withTimeout(15_000) { while (jobs.forConversation(c.id).firstOrNull()?.remoteJobId.isNullOrBlank()) delay(20) }
+        engine.cancelAndJoin(c.id); active.join()
+        val stopped = jobs.forConversation(c.id).single()
+        assertEquals(JobState.CANCELLED, stopped.jobState)
+        assertEquals("job_123", stopped.remoteJobId)
+        val posts = TestServer.requests.count { it.method == "POST" }
+        complete()
+        withTimeout(15_000) { engine.generateVideo(c, provider, model, null, stopped)!!.join() }
+        assertEquals(posts, TestServer.requests.count { it.method == "POST" })
+        val answer = dao.history(c.id).last()
+        assertEquals(GenerationState.Completed.name, answer.status)
+        java.io.File(JSONObject(answer.meta).getString("video").substringAfter('|')).delete()
+    }
+    @Test fun invalidDownloadIsNotPublishedAsVideo() = runBlocking {
+        val (c, user) = seed()
+        TestServer.handler = { r -> when {
+            r.method == "POST" -> MockResponse().setBody("""{"id":"job_123"}""")
+            r.path!!.contains("/content") -> MockResponse().setHeader("Content-Type", "video/mp4").setBody("not-a-real-video-content")
+            else -> MockResponse().setBody("""{"status":"completed"}""")
+        } }
+        withTimeout(15_000) { engine.generateVideo(c, provider, model, user)!!.join() }
+        val answer = dao.history(c.id).last()
+        assertEquals(GenerationState.Failed.name, answer.status)
+        assertFalse(JSONObject(answer.meta).has("video"))
+        assertTrue(dao.libraryItemsForConversation(c.id).isEmpty())
+    }
+}
