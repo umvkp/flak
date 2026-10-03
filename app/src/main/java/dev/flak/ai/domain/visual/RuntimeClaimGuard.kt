@@ -25,10 +25,10 @@ internal object RuntimeClaimGuard {
         return if (nominated.isNotEmpty()) nominated else if (decision.optBoolean("unsupported_runtime_claim", false)) candidates else emptyList()
     }
 
-    fun suppress(prose: String, spans: List<String>): String {
+    fun suppress(prose: String, spans: List<String>, replacement: String = "Цю дію з фото не підтверджено."): String {
         var result = prose
         spans.distinct().sortedByDescending(String::length).forEach { span ->
-            result = result.replaceFirst(span, "Цю дію з фото не підтверджено.")
+            result = result.replaceFirst(span, replacement)
         }
         return result
     }

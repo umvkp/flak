@@ -23,6 +23,10 @@ data class ChatConfig(
     val fidelity: String? = null,
     /** Image model for this chat ("providerId|modelId"). */
     val imageModel: String? = null,
+    /** Video model for this chat ("providerId|modelId"). */
+    val videoModel: String? = null,
+    /** Research model for this chat ("providerId|modelId"). */
+    val researchModel: String? = null,
     /** Null follows the global policy (or preserves a legacy explicit generator selection). */
     val imageRoutingMode: String? = null,
     /** Explicit image preset scope: INHERIT / SYSTEM / CUSTOM, encoded as structured JSON. */
@@ -48,6 +52,8 @@ data class ChatConfig(
                 adaptation?.let { put("adaptation", it) }
                 fidelity?.let { put("fidelity", it) }
                 imageModel?.let { put("imageModel", it) }
+                videoModel?.let { put("videoModel", it) }
+                researchModel?.let { put("researchModel", it) }
                 imageRoutingMode?.let { put("imageRoutingMode", it) }
                 imagePreset?.let { put("imagePreset", it) }
                 selectedImagePreset?.let { put("selectedImagePreset", it) }
@@ -70,6 +76,8 @@ data class ChatConfig(
                 adaptation = str("adaptation"),
                 fidelity = str("fidelity"),
                 imageModel = str("imageModel")?.takeIf { it.isNotBlank() },
+                videoModel = str("videoModel")?.takeIf { it.isNotBlank() },
+                researchModel = str("researchModel")?.takeIf { it.isNotBlank() },
                 imageRoutingMode = str("imageRoutingMode")?.takeIf { ImageRoutingMode.parse(it) != null },
                 imagePreset = str("imagePreset"),
                 selectedImagePreset = str("selectedImagePreset"),

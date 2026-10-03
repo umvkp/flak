@@ -550,15 +550,27 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         report("schema", safeKeys)
         report("providerStatus", result.optString("status").ifBlank { result.optString("state") }.take(40))
         report("generationId", result.optString("id").ifBlank { result.optString("generation_id") }.take(120))
-        result.optJSONObject("error")?.let { error ->
-            report("errorCode", error.optString("code").take(80))
-            // Provider messages can echo part of the prompt. Keep diagnostics payload-free.
-            report("errorMessage", "Provider reported an image error")
+        when (val error = result.opt("error")) {
+            is JSONObject -> {
+                report("errorCode", error.optString("code").take(80))
+                // The real provider text reaches only the local diagnostics modal (message meta),
+                // never logcat; strip image payloads and key-like runs before storing it.
+                report("errorMessage", sanitizeProviderMessage(error.optString("message").ifBlank { error.optJSONObject("metadata")?.optString("raw").orEmpty() }))
+            }
+            is String -> if (error.isNotBlank()) report("errorMessage", sanitizeProviderMessage(error))
         }
         report("hasData", (result.optJSONArray("data")?.length() ?: 0).toString())
         report("hasOutput", (result.optJSONArray("output")?.length() ?: 0).toString())
         report("hasMessage", result.has("message").toString())
     }
+
+    /** Provider error text for local diagnostics: no data URIs, no long base64/key-like runs, one line. */
+    internal fun sanitizeProviderMessage(text: String): String =
+        text.replace(Regex("data:[\\w/+.-]+;base64,[A-Za-z0-9+/=]+"), "[image data]")
+            .replace(Regex("[A-Za-z0-9+/_=-]{48,}"), "[redacted]")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(300)
 
     private fun parseImages(result: JSONObject, provider: String): ImageResult {
         val data = result.optJSONArray("data") ?: JSONArray()
@@ -574,6 +586,13 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             }
         if (images.isEmpty() && result.optString("status").lowercase() in setOf("pending", "queued", "processing", "in_progress"))
             throw ApiFailure("UnsupportedFeature", "Provider returned a pending image job without a supported result endpoint", provider = provider)
+        // HTTP 2xx carrying an error object is a provider error, not an empty success.
+        if (images.isEmpty() && result.has("error")) {
+            val error = result.opt("error")
+            val body = JSONObject().put("error", error).toString()
+            val message = (error as? JSONObject)?.optString("message").orEmpty().ifBlank { error?.toString().orEmpty() }
+            throw ApiFailure(errorKind(200, "$body $message"), body, 200, provider = provider)
+        }
         if (images.isEmpty()) throw ApiFailure("EmptyResponse",
             "Successful provider response contained no image payload (dataItems=${data.length()}, fields=${result.keys().asSequence().joinToString(",")})",
             provider = provider)

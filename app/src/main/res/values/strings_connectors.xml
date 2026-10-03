@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Connectors hub -->
+    <string name="connectors_title">Connectors</string>
+    <string name="connectors_subtitle">Connect third-party services to use them in FLAK. Tokens are stored encrypted on this device and never sent to our servers.</string>
+    <string name="connectors_section_coming_soon">Coming soon</string>
+    <string name="connectors_more_title">More connectors</string>
+    <string name="connectors_more_subtitle">GitHub, Notion, Slack, OneDrive — coming in a future release.</string>
+
+    <!-- Status strings -->
+    <string name="connectors_google_connected">Connected</string>
+    <string name="connectors_connecting">Connecting…</string>
+    <string name="connectors_expired">Reconnect required</string>
+    <string name="connectors_not_connected">Not connected</string>
+    <string name="connectors_status_connected">Connected</string>
+    <string name="connectors_status_connecting">Connecting</string>
+    <string name="connectors_status_expired">Expired</string>
+    <string name="connectors_status_error">Error</string>
+    <string name="connectors_status_off">Off</string>
+
+    <!-- Google connector -->
+    <string name="connectors_google_title">Google</string>
+    <string name="connectors_google_account_unknown">Google account</string>
+    <string name="connectors_google_error">Connection error</string>
+    <string name="connectors_google_expired">Session expired</string>
+    <string name="connectors_google_expired_body">Your Google session expired. Reconnect to continue.</string>
+    <string name="connectors_google_not_connected">Not connected</string>
+    <string name="connectors_google_not_connected_body">Connect your Google account to use Drive, Docs and Sheets in FLAK.</string>
+    <string name="connectors_awaiting_consent">Awaiting Google sign-in</string>
+    <string name="connectors_awaiting_consent_body">Complete the consent screen in the browser tab and return to FLAK.</string>
+    <string name="connectors_exchanging">Exchanging authorization code…</string>
+    <string name="connectors_client_id_title">OAuth Client ID</string>
+    <string name="connectors_client_id_body">Paste the OAuth 2.0 client ID from Google Cloud Console (type: Web application, redirect URI: dev.flak.ai:/oauth2callback).</string>
+    <string name="connectors_client_id_placeholder">1234567890-abc…apps.googleusercontent.com</string>
+    <string name="connectors_connect">Connect</string>
+    <string name="connectors_reconnect">Reconnect</string>
+
+    <!-- Scopes -->
+    <string name="connectors_scope_drive">Google Drive</string>
+    <string name="connectors_scope_docs">Google Docs</string>
+    <string name="connectors_scope_sheets">Google Sheets</string>
+
+    <!-- Services -->
+    <string name="connectors_service_drive">Drive</string>
+    <string name="connectors_service_drive_body">Browse and select files for context</string>
+    <string name="connectors_service_docs">Docs</string>
+    <string name="connectors_service_docs_body">Open and read documents</string>
+    <string name="connectors_service_sheets">Sheets</string>
+    <string name="connectors_service_sheets_body">Read ranges of a spreadsheet</string>
+
+    <!-- Disconnect -->
+    <string name="connectors_disconnect">Disconnect</string>
+    <string name="connectors_disconnect_body">Remove all stored Google tokens and account info</string>
+
+    <!-- Help -->
+    <string name="connectors_help_title">How FLAK uses your data</string>
+    <string name="connectors_help_body">Drive and Docs are read access. Sheets can create and fill spreadsheets on your request, with a preview and confirmation before each write. Google Play services handles consent and token refresh; tokens are sent only to Google APIs. Disconnect to revoke access.</string>
+    <string name="connectors_android_setup">Google authorization requires a Cloud Android client for dev.flak.ai and the release signing certificate, enabled Drive/Docs/Sheets APIs, and an authorized test account or published consent screen. A pasted Web client ID or custom-scheme redirect is not supported.</string>
+    <string name="sheets_confirm_title">Confirm Google Sheets write (update may overwrite cells)</string>
+    <string name="sheets_confirm_write">Write</string>
+
+    <!-- Drive picker -->
+    <string name="connectors_picker_drive_title">Google Drive</string>
+    <string name="connectors_picker_docs_title">Google Docs</string>
+    <string name="connectors_picker_sheets_title">Google Sheets</string>
+    <string name="connectors_picker_search_placeholder">Search files</string>
+    <string name="connectors_picker_loading">Loading…</string>
+    <string name="connectors_picker_empty_title">No files found</string>
+    <string name="connectors_picker_empty_body">Try a different search, or check that the account has files of this type.</string>
+    <string name="connectors_picker_error_title">Couldn’t load files</string>
+
+    <!-- Settings: Connectors entry -->
+    <string name="settings_connectors_title">Connectors</string>
+    <string name="settings_connectors_subtitle">Google, and more</string>
+</resources>

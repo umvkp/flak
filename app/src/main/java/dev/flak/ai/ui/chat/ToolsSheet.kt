@@ -7,28 +7,28 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flak.ai.R
@@ -38,147 +38,225 @@ import dev.flak.ai.domain.visual.PresetMode
 import dev.flak.ai.ui.components.ToolGlyph
 import dev.flak.ai.ui.components.ToolGlyphIcon
 import dev.flak.ai.ui.theme.LocalMotion
+import dev.flak.ai.ui.theme.LocalThemeShapes
 
+/**
+ * Shared "Інструменти" sheet, used for all chat types: regular chat, character, agent, project.
+ *
+ * The sheet shows the same cards in the same order with the same behavior everywhere. It does
+ * not branch on owner type, does not show owner-specific entries, and never inserts a tool name
+ * into the input field.
+ *
+ *   1. Image generation — opens the per-chat image model picker. Mode is set automatically once
+ *      the user picks a generator.
+ *   2. Image presets — collapsible under the image card (sticky for the chat).
+ *   3. Video generation — opens the per-chat video model picker.
+ *   4. Deep Research — opens the per-chat research model picker.
+ *
+ * Cards are compact (12dp internal padding, 36dp icon, 4dp vertical gap) and there are no
+ * dividers between them. Web search and reasoning are not part of this sheet — web access is
+ * owned by the character's profile (or the project/agent it inherits from), reasoning effort is
+ * owned by the per-chat model and adjusted from the chat settings sheet.
+ */
 @Composable
 internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: () -> Unit) {
     val motion = LocalMotion.current
     var imageConfigurationOpen by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     ModalBottomSheet(dismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.tools_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.tools_deep_research)) },
-                supportingContent = { Text(stringResource(R.string.tools_deep_research_subtitle) + (state.researchModel?.let { " · ${it.info.name}" } ?: "")) },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.RESEARCH) },
-                trailingContent = { RadioButton(state.mode == ComposerMode.RESEARCH, null) },
-                modifier = Modifier.clickable {
-                    actions.onMode(if (state.mode == ComposerMode.RESEARCH) ComposerMode.CHAT else ComposerMode.RESEARCH)
-                    dismiss()
-                },
+        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = 16.dp)) {
+            Text(
+                stringResource(R.string.tools_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.tools_create_image)) },
-                supportingContent = {
-                    val modelSubtitle = if (state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED)
-                    stringResource(R.string.tools_image_unavailable) else when (state.imageRoutingMode) {
-                    dev.flak.ai.data.ImageRoutingMode.PRIMARY_MODEL -> when {
-                        state.imageModel == null -> stringResource(R.string.tools_choose_image_model)
-                        state.imageAvailability != dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE -> stringResource(R.string.tools_image_generator_unavailable)
-                        state.imageModel == state.model -> stringResource(R.string.tools_primary_model, state.imageModel.info.name)
-                        else -> stringResource(R.string.tools_generator_model, state.imageModel.info.name)
-                    }
-                    dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR -> state.imageModel?.info?.name ?: stringResource(R.string.tools_separate_generator_missing)
-                    dev.flak.ai.data.ImageRoutingMode.NONE -> stringResource(R.string.tools_image_off)
-                    }
-                    Column {
-                        Text(modelSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (state.selectedPresetMode.mode != PresetMode.INHERIT) {
-                            val label = when (state.selectedPresetMode.mode) {
-                                PresetMode.AUTO -> stringResource(R.string.tools_image_preset_auto)
-                                PresetMode.SYSTEM -> stringResource(R.string.tools_image_preset_none)
-                                else -> dev.flak.ai.ui.components.imagePresetSummary(state.selectedPresetMode.presets)
-                            }
-                            Text(stringResource(R.string.tools_image_preset_value, label), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+
+            // ── Image generation ────────────────────────────────────────────
+            ToolCard(
+                icon = ToolGlyph.IMAGE,
+                title = stringResource(R.string.tools_create_image),
+                subtitle = when {
+                    state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED ->
+                        stringResource(R.string.tools_image_unavailable)
+                    state.imageModel == null -> stringResource(R.string.tools_choose_image_model)
+                    state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION ->
+                        stringResource(R.string.tools_image_generator_unavailable)
+                    state.imageModel == state.model -> stringResource(R.string.tools_primary_model, state.imageModel.info.name)
+                    else -> stringResource(R.string.tools_generator_model, state.imageModel.info.name)
                 },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.IMAGE) },
-                // "photo" is the same chat-scoped image-model slot ChatSettingsSheet's own "Модель
-                // зображень" row uses — a first-class way to change the image generator right from
-                // here, not only from that other sheet, without resetting the mode toggle or this
-                // conversation's own referents/state.
-                trailingContent = {
+                trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (state.imageRoutingMode != dev.flak.ai.data.ImageRoutingMode.NONE)
-                            IconButton({ imageConfigurationOpen = !imageConfigurationOpen }, Modifier.testTag("image-tool-config")) {
-                                Icon(Icons.Outlined.Edit, stringResource(R.string.tools_image_configuration))
+                            IconButton(
+                                onClick = { imageConfigurationOpen = !imageConfigurationOpen },
+                                modifier = Modifier.size(32.dp).testTag("image-tool-config"),
+                            ) {
+                                Icon(
+                                    if (imageConfigurationOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    stringResource(R.string.tools_image_configuration),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
-                        RadioButton(state.mode == ComposerMode.IMAGE, null)
+                        RadioButton(state.mode == ComposerMode.IMAGE, null, modifier = Modifier.size(32.dp).testTag("tool-radio-image"))
                     }
                 },
-                modifier = Modifier.clickable(enabled = state.imageAvailability != dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED) {
-                    actions.onMode(if (state.mode == ComposerMode.IMAGE) ComposerMode.CHAT else ComposerMode.IMAGE)
-                    dismiss()
+                onClick = {
+                    if (state.imageAvailability != dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED) {
+                        // Open the per-chat image model picker. The composer follows the model
+                        // choice — see ChatViewModel.chooseImageModel — so the tool name is
+                        // never inserted into the input field.
+                        actions.onPickModel("image")
+                        dismiss()
+                    }
                 },
             )
+
+            // ── Image presets (collapse under the image card) ──────────────
             AnimatedVisibility(
                 imageConfigurationOpen,
                 enter = expandVertically(motion.quick(220)) + fadeIn(motion.quick(220)),
                 exit = shrinkVertically(motion.quick(180)) + fadeOut(motion.quick(120)),
             ) {
-                Column(Modifier.testTag("image-tool-config-content")) {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.tools_change_image_model)) },
-                        supportingContent = { Text(state.imageModel?.info?.name ?: stringResource(R.string.tools_choose_image_model)) },
-                        leadingContent = { ToolGlyphIcon(ToolGlyph.MODEL) },
-                        trailingContent = { Icon(Icons.Default.ChevronRight, null) },
-                        modifier = Modifier.clickable { actions.onPickModel("photo"); dismiss() },
-                    )
-                    Text(stringResource(R.string.tools_image_preset), style = MaterialTheme.typography.labelLarge,
+                Column(Modifier.padding(horizontal = 24.dp).testTag("image-tool-config-content")) {
+                    Text(
+                        stringResource(R.string.tools_image_preset),
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                    )
                     Column(Modifier.selectableGroup()) {
                         val options = listOf(
                             ImagePresetState.AUTO to stringResource(R.string.tools_image_preset_auto),
                             ImagePresetState.SYSTEM to stringResource(R.string.tools_image_preset_none),
-                            ImagePresetState.INHERIT to stringResource(R.string.tools_image_preset_inherit),
                         ) + ImagePreset.entries.map { ImagePresetState(PresetMode.CUSTOM, setOf(it)) to dev.flak.ai.ui.components.imagePresetDisplayName(it) }
                         options.forEach { (selection, label) ->
-                            val selected = selection == state.selectedPresetMode
-                            ListItem(
-                                headlineContent = { Text(label) },
-                                leadingContent = { RadioButton(selected, null) },
-                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                modifier = Modifier.fillMaxWidth().testTag("image-preset-${selection.mode}-${selection.presets.firstOrNull()?.name ?: "none"}")
-                                    .selectable(selected = selected, role = Role.RadioButton) { actions.onRequestPreset(selection) },
+                            val selected = selection.mode == state.selectedPresetMode.mode &&
+                                (selection.mode != PresetMode.CUSTOM || selection.presets.first() == state.selectedPresetMode.presets.minByOrNull { it.ordinal })
+                            PresetOption(
+                                label = label,
+                                selected = selected,
+                                onClick = { actions.onRequestPreset(selection) },
+                                testTag = "image-preset-${selection.mode}-${selection.presets.firstOrNull()?.name ?: "none"}",
                             )
                         }
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.tools_web_search)) },
-                supportingContent = {
-                    Text(
-                        if (state.canWeb) stringResource(R.string.tools_web_available)
-                        else stringResource(R.string.tools_web_unavailable)
-                    )
+
+            // ── Video generation ────────────────────────────────────────────
+            ToolCard(
+                icon = ToolGlyph.VIDEO,
+                title = stringResource(R.string.tools_create_video),
+                subtitle = when {
+                    state.videoModel == null -> stringResource(R.string.tools_choose_video_model)
+                    state.videoAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION ->
+                        stringResource(R.string.tools_video_generator_unavailable)
+                    else -> state.videoModel.info.name
                 },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.WEB) },
-                trailingContent = { Switch(state.web, { actions.onToggleWeb() }, enabled = state.canWeb) },
-                modifier = Modifier.clickable(enabled = state.canWeb) { actions.onToggleWeb() },
+                trailing = { RadioButton(state.mode == ComposerMode.VIDEO, null, modifier = Modifier.size(32.dp).testTag("tool-radio-video")) },
+                onClick = {
+                    // Open the per-chat video model picker. chooseVideoModel then switches the
+                    // composer to video mode; nothing is ever written into the input field.
+                    actions.onPickModel("video")
+                    dismiss()
+                },
             )
-            val reasoning = state.model?.info?.reasoning
-            if (reasoning?.supported == true) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.tools_reasoning)) },
-                    supportingContent = { Text(stringResource(R.string.tools_reasoning_hint)) },
-                    leadingContent = { ToolGlyphIcon(ToolGlyph.REASONING) },
-                )
-                Row(Modifier.padding(horizontal = 24.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val options = buildList {
-                        add(null)
-                        if (!reasoning.mandatory) add("none")
-                        addAll(reasoning.efforts.filter { it != "none" })
-                    }
-                    options.forEach { effort ->
-                        FilterChip(state.reasoning == effort, { actions.onReasoning(effort) }, label = { Text(effortLabel(effort)) })
-                    }
+
+            // ── Deep Research (last; the most disruptive tool) ─────────────
+            ToolCard(
+                icon = ToolGlyph.RESEARCH,
+                title = stringResource(R.string.tools_deep_research),
+                subtitle = state.researchModel?.let { stringResource(R.string.tools_generator_model, it.info.name) }
+                    ?: stringResource(R.string.tools_choose_research_model),
+                trailing = { RadioButton(state.mode == ComposerMode.RESEARCH, null, modifier = Modifier.size(32.dp).testTag("tool-radio-research")) },
+                onClick = {
+                    // Open the per-chat research model picker. chooseResearchModel then
+                    // switches the composer to research mode.
+                    actions.onPickModel("research")
+                    dismiss()
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Single tool row, compact: 12dp internal padding, 36dp icon, 1-line title, 1-line subtitle,
+ * trailing slot. No leading divider; the surrounding 4dp vertical padding is the only gap.
+ */
+@Composable
+private fun ToolCard(
+    icon: ToolGlyph,
+    title: String,
+    subtitle: String,
+    trailing: @Composable (() -> Unit)?,
+    onClick: (() -> Unit)?,
+) {
+    Surface(
+        onClick = onClick ?: {},
+        enabled = onClick != null,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(LocalThemeShapes.current.panel),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("tool-card-${title}"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    ToolGlyphIcon(icon, Modifier.size(18.dp))
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.tools_model)) },
-                supportingContent = { Text(state.model?.info?.name ?: stringResource(R.string.tools_model_missing)) },
-                leadingContent = { ToolGlyphIcon(ToolGlyph.MODEL) },
-                modifier = Modifier.clickable {
-                    dismiss()
-                    actions.onPickModel("text")
-                },
-            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(8.dp))
+                trailing()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetOption(label: String, selected: Boolean, onClick: () -> Unit, testTag: String) {
+    val selectedBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+        color = if (selected) selectedBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .heightIn(min = 36.dp)
+            .testTag(testTag),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

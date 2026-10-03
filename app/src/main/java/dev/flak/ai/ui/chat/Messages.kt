@@ -32,16 +32,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import dev.flak.ai.R
 import dev.flak.ai.data.Message
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.character.VoicePayload
@@ -128,13 +133,15 @@ private fun VoiceMessage(message: Message) {
     }
     if (!safe) return
     val scope = rememberCoroutineScope()
+    val savedText = stringResource(R.string.chat_voice_saved)
+    val saveFailedText = stringResource(R.string.chat_voice_save_failed)
     val saveAudio = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { uri ->
         if (uri != null) scope.launch {
             val saved = withContext(Dispatchers.IO) { runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
                     ?: error("Не вдалося відкрити файл")
             }.isSuccess }
-            Toast.makeText(context, if (saved) "Голосове збережено" else "Не вдалося зберегти голосове", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (saved) savedText else saveFailedText, Toast.LENGTH_SHORT).show()
         }
     }
     val active = VoicePlayback.owner == message.id
@@ -146,13 +153,13 @@ private fun VoiceMessage(message: Message) {
             else runCatching { VoicePlayback.play(message.id, path) }
         }, enabled = !active || playback != VoicePlayback.State.LOADING) {
             Icon(if (active && playback == VoicePlayback.State.PLAYING) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (active && playback == VoicePlayback.State.PLAYING) "Пауза" else "Прослухати голосове")
+                stringResource(if (active && playback == VoicePlayback.State.PLAYING) R.string.chat_pause else R.string.chat_play_voice))
         }
-        Text("Голосове · ${raw!!.optLong("durationMs") / 1000} с",
+        Text(stringResource(R.string.chat_voice_duration, raw!!.optLong("durationMs") / 1000),
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium)
-        if (active) IconButton({ VoicePlayback.stop(message.id) }) { Icon(Icons.Filled.Stop, "Зупинити голосове") }
-        IconButton({ saveAudio.launch("FlaK-${message.id.take(8)}.mp3") }) { Icon(Icons.Outlined.Download, "Зберегти голосове") }
+        if (active) IconButton({ VoicePlayback.stop(message.id) }) { Icon(Icons.Filled.Stop, stringResource(R.string.chat_stop_voice)) }
+        IconButton({ saveAudio.launch("FlaK-${message.id.take(8)}.mp3") }) { Icon(Icons.Outlined.Download, stringResource(R.string.chat_save_voice)) }
     }
 }
 
@@ -218,7 +225,7 @@ fun chatItems(messages: List<Message>): List<ChatItem> {
 fun ContextResetDivider(modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().testTag("context-reset").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-        Text("Контекст очищено", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.chat_context_cleared), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
@@ -269,7 +276,11 @@ data class FileRef(val name: String, val mime: String, val size: Long) {
     val label: String
         get() = listOfNotNull(typeLabel(), size.takeIf { it > 0 }?.let(::formatSize)).joinToString(" · ")
 
-    private fun typeLabel() =
+    /** [label] with localized size units (chat UI); the plain [label] keeps the shared formatter. */
+    @Composable
+    fun displayLabel(): String = listOfNotNull(typeLabel(), size.takeIf { it > 0 }?.let { formatSizeLocalized(it) }).joinToString(" · ")
+
+    internal fun typeLabel() =
         when {
             mime == "application/pdf" || name.endsWith(".pdf", true) -> "PDF"
             name.endsWith(".md", true) || mime == "text/markdown" -> "MD"
@@ -283,6 +294,15 @@ fun formatSize(bytes: Long): String =
         bytes >= 1024 * 1024 -> "%.1f МБ".format(bytes / 1024f / 1024f)
         bytes >= 1024 -> "${bytes / 1024} КБ"
         else -> "$bytes Б"
+    }
+
+/** [formatSize] with units from resources, for composable call sites. */
+@Composable
+fun formatSizeLocalized(bytes: Long): String =
+    when {
+        bytes >= 1024 * 1024 -> stringResource(R.string.chat_size_mb, bytes / 1024f / 1024f)
+        bytes >= 1024 -> stringResource(R.string.chat_size_kb, bytes / 1024)
+        else -> stringResource(R.string.chat_size_b, bytes)
     }
 
 class MessageMeta(raw: String) {
@@ -338,10 +358,10 @@ private fun ImageStageStatus(label: String, phase: String, startedAt: Long) {
             now = System.currentTimeMillis()
         }
     }
-    val current = ImageExecutionStage.entries.firstOrNull { it.name == phase }
-    val seconds = if (current?.label == label && startedAt > 0) ((now - startedAt).coerceAtLeast(0) / 1000) else 0
-    Text(if (seconds > 0) "$label · ${seconds} с" else label,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    val seconds = if (startedAt > 0) ((now - startedAt).coerceAtLeast(0) / 1000) else 0
+    Text(if (seconds > 0) stringResource(R.string.chat_status_with_seconds, label, seconds) else label,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag("image-stage-status"))
 }
 
 /** Keeps entrance animation to newly created messages only; restored history appears still. */
@@ -355,6 +375,26 @@ private fun Modifier.entrance(created: Long, enabled: Boolean = true): Modifier 
         alpha = progress.value
         translationY = (1f - progress.value) * 24.dp.toPx()
     }
+}
+
+/**
+ * Reference bubble width: content-sized, capped at a fraction of the available document width
+ * rather than at one fixed dp value, so the proportion holds on 320–430dp phones alike.
+ */
+internal fun Modifier.userBubbleWidth(): Modifier = layout { measurable, constraints ->
+    val cap = if (constraints.hasBoundedWidth) (constraints.maxWidth * ChatSurfaceTokens.userBubbleMaxWidthFraction).toInt() else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = cap.coerceAtLeast(constraints.minWidth)))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/**
+ * Assistant bubble width: content-sized, capped at a wider fraction (~88%) than the user bubble
+ * so long replies stay readable without forcing the chat column wider than the document.
+ */
+internal fun Modifier.assistantBubbleWidth(): Modifier = layout { measurable, constraints ->
+    val cap = if (constraints.hasBoundedWidth) (constraints.maxWidth * ChatSurfaceTokens.assistantBubbleMaxWidthFraction).toInt() else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = cap.coerceAtLeast(constraints.minWidth)))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 @Composable
@@ -386,8 +426,8 @@ fun UserBubble(
                     val (w, h) = if (images.size == 1) fitBox(ratio, 220.dp, 260.dp) else fitBox(ratio, 140.dp, 110.dp)
                     AsyncImage(
                         File(path),
-                        "Вкладене зображення",
-                        Modifier.size(w, h).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = "Відкрити зображення") { onOpenImage(value) },
+                        stringResource(R.string.chat_attached_image),
+                        Modifier.size(w, h).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = stringResource(R.string.chat_open_image)) { onOpenImage(value) },
                         contentScale = ContentScale.Fit,
                     )
                 }
@@ -397,11 +437,12 @@ fun UserBubble(
                 meta.files.forEach { f ->
                     Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 280.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (f.label.startsWith("PDF")) Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(if (f.typeLabel() == "PDF") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (f.label.isNotBlank()) Text(f.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val fileLabel = f.displayLabel()
+                                if (fileLabel.isNotBlank()) Text(fileLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -417,7 +458,7 @@ fun UserBubble(
                     color = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) ChatSurfaceTokens.darkUserBubble else bubble.background,
                     contentColor = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) Color.White else bubble.content,
                     modifier =
-                        Modifier.widthIn(max = 320.dp)
+                        Modifier.userBubbleWidth()
                             .testTag("user-bubble")
                             .clip(bubbleShape)
                             .combinedClickable(
@@ -426,38 +467,38 @@ fun UserBubble(
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     menu = true
                                 },
-                                onClickLabel = "Дії з повідомленням",
+                                onClickLabel = stringResource(R.string.chat_message_actions),
                             ),
                 ) {
-                    val pad = dev.flak.ai.ui.theme.LocalThemeMetrics.current.messagePadding
-                    Text(visibleText, Modifier.padding(horizontal = pad, vertical = pad * (2f / 3f)), style = MaterialTheme.typography.bodyLarge)
+                    Text(visibleText, Modifier.padding(horizontal = ChatSurfaceTokens.userBubbleHorizontalPadding, vertical = ChatSurfaceTokens.userBubbleVerticalPadding), style = MaterialTheme.typography.bodyLarge)
                 }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Копіювати") }, {
-                        copyToClipboard(context, message.text)
+                     val copyLabel = stringResource(R.string.chat_copy)
+                     DropdownMenuItem({ Text(copyLabel) }, {
+                         copyToClipboard(context, message.text, copyLabel)
                         menu = false
                     }, leadingIcon = { Icon(themedIcon("copy", Icons.Default.ContentCopy), null) })
-                    DropdownMenuItem({ Text("Редагувати") }, {
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_edit)) }, {
                         onEdit(message)
                         menu = false
                     }, leadingIcon = { Icon(Icons.Default.Edit, null) })
-                    DropdownMenuItem({ Text("Гілка звідси") }, {
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_branch_from_here)) }, {
                         onBranch(message)
                         menu = false
                     }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
                     LocalRememberMessage.current?.let { remember ->
-                        DropdownMenuItem({ Text("Запам’ятати") }, {
+                        DropdownMenuItem({ Text(stringResource(R.string.chat_remember)) }, {
                             remember(message)
                             menu = false
                         }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
                     }
-                    DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, {
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) }, {
                         deleting = true
                         menu = false
                     }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
                 }
             }
-        if (deleting) ConfirmDialog("Видалити повідомлення?", "Цю дію неможливо скасувати.", dismiss = { deleting = false }) { onDelete(message) }
+        if (deleting) ConfirmDialog(stringResource(R.string.chat_delete_message_title), stringResource(R.string.chat_delete_message_body), dismiss = { deleting = false }) { onDelete(message) }
     }
 }
 
@@ -503,19 +544,56 @@ fun AssistantMessage(
         return
     }
     Column(modifier.fillMaxWidth().entrance(message.created, enabled = meta.mode != "image").testTag("assistant-message").semantics(mergeDescendants = false) {}) {
-        if (active) Row(verticalAlignment = Alignment.CenterVertically) {
-            FlakMark(size = 26.dp)
-            Spacer(Modifier.width(10.dp))
-            when (status) {
-                GenerationState.Connecting -> if (meta.mode == "image")
-                    ImageStageStatus(message.diagnostics.ifBlank { GenerationPhase.CONNECTING.label }, meta.imagePhase, meta.imagePhaseStartedAt)
-                else Text(message.diagnostics.ifBlank { "Підключення…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                GenerationState.Preparing -> Unit
-                GenerationState.Thinking -> Text("Міркую…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                GenerationState.ToolCall -> if (meta.mode == "image")
-                    ImageStageStatus(message.diagnostics.ifBlank { GenerationPhase.GENERATING.label }, meta.imagePhase, meta.imagePhaseStartedAt)
-                else Text("Працюю з інструментами…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                else -> Unit
+        // One model label for the whole assistant turn, before its text or generated media.
+        // Keep the actions below the result free of a second copy of the name.
+        if (identity.title.isNotBlank() && (shown.isNotBlank() || meta.mode == "image" || active || message.audio.isNotBlank())) {
+            Text(
+                identity.title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clickable(onClickLabel = identity.displayName.ifBlank { identity.id }) { modelDetails = true }
+                    .testTag("assistant-model"),
+            )
+        }
+        // Image turns surface a single live stage (GenerationCanvas) below — not a text bubble —
+        // so we skip the text-bubble block for image turns while the stage is the source of truth.
+        // Text turns use one bubble: empty "Пише…" header while preparing, then the streaming text
+        // replaces it. There is no separate FlakMark row above the bubble any more.
+        val isImageTurn = meta.mode == "image"
+        if (!isImageTurn || shown.isNotEmpty() || status == GenerationState.Streaming) {
+            // Assistant replies are a full-width, selectable document, not a second message bubble.
+            Box(Modifier.fillMaxWidth().testTag("assistant-content")) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("assistant-bubble")) {
+                        if (active && shown.isEmpty() && status != GenerationState.Streaming) {
+                            val statusLabel = when (status) {
+                                GenerationState.Connecting -> message.diagnostics.ifBlank { stringResource(R.string.chat_phase_connecting) }
+                                GenerationState.Preparing -> stringResource(R.string.chat_phase_preparing)
+                                GenerationState.Thinking -> stringResource(R.string.chat_thinking)
+                                GenerationState.ToolCall -> stringResource(R.string.chat_working_with_tools)
+                                else -> stringResource(R.string.chat_thinking)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("assistant-writing")) {
+                                StreamingDots(color = LocalContentColor.current.copy(alpha = 0.7f))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    stringResource(R.string.chat_writing) + " · " + statusLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalContentColor.current.copy(alpha = 0.85f),
+                                )
+                            }
+                        } else if (shown.isNotEmpty() || status == GenerationState.Streaming) {
+                            Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
+                                onCitation = { source = it }, selectionId = message.id)
+                        }
+                        if (message.audio.isNotBlank()) VoiceMessage(message)
+                    }
+                }
             }
         }
         // Image tools are shown by the single image state below (placeholder → result or error),
@@ -524,19 +602,6 @@ fun AssistantMessage(
         if (tools.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { tools.forEach { ToolCard(it) } }
-        }
-        if (shown.isNotEmpty() || status == GenerationState.Streaming || message.audio.isNotBlank()) {
-            Spacer(Modifier.height(ChatSurfaceTokens.documentBlockGap))
-            // Assistant replies are readable documents across the chat column. The user turn
-            // remains the only text bubble; image cards and voice attachments keep their own UI.
-            androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                Column(Modifier.fillMaxWidth().testTag("assistant-content")) {
-                    if (shown.isNotEmpty() || status == GenerationState.Streaming)
-                        Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
-                            onCitation = { source = it }, selectionId = message.id)
-                    if (message.audio.isNotBlank()) VoiceMessage(message)
-                }
-            }
         }
         val images = remember(message.images) { JSONArray(message.images).strings() }
         val generatingImage = meta.mode == "image" && images.isEmpty() && (status == GenerationState.Connecting || status == GenerationState.Preparing || status == GenerationState.ToolCall)
@@ -582,10 +647,12 @@ fun AssistantMessage(
                                 settling = images.isNotEmpty(),
                             )
                     }
-                    val caption = listOf(meta.imageProvider, identity.title.takeIf { meta.imageModel.isNotBlank() }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
-                    if (caption.isNotBlank()) Text(caption, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        if (generatingImage) {
+            val phaseMeta = remember(message.meta) { runCatching { JSONObject(message.meta) }.getOrDefault(JSONObject()) }
+            ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, phaseMeta.optString("imagePhase"), phaseMeta.optLong("imagePhaseStartedAt", message.created))
         }
         // One failure chain → one compact card. The error that ended the turn wins; an image
         // failure is its operation context, not a second card.
@@ -619,78 +686,82 @@ fun AssistantMessage(
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (meta.truncated) "Відповідь обрізано лімітом токенів" else message.diagnostics.ifBlank { "Генерацію зупинено" },
+                    if (meta.truncated) stringResource(R.string.chat_truncated_by_tokens) else message.diagnostics.ifBlank { stringResource(R.string.chat_generation_stopped) },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                TextButton(onContinue) { Text("Продовжити") }
+                TextButton(onContinue) { Text(stringResource(R.string.chat_continue)) }
             }
         }
-        // Actions belong to this message: a fixed compact row under the content (reserved while the
-        // answer is being generated, so nothing below shifts when the icons appear). Quick row
-        // follows the supplied reference: Copy, Share, More, Sources. Feedback and
-        // secondary actions stay reachable in the overflow menu.
+        // Actions + model name belong to this message: one compact row directly under the bubble,
+        // reserved while the answer is being generated so nothing below shifts when the icons appear.
+        // Model name is one line + ellipsis; actions follow the supplied reference: Copy, Share, More, Sources.
+        val imageResult = meta.mode == "image" && images.isNotEmpty()
         if (shown.isNotBlank() || images.isNotEmpty() || active)
-            Row(Modifier.height(36.dp).graphicsLayer { alpha = if (active) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = ChatSurfaceTokens.bubbleActionGap)
+                    .height(32.dp)
+                    .graphicsLayer { alpha = if (active) 0f else 1f },
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Action buttons on the left, model name on the right (clickable → identity sheet).
                 @Composable
                 fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
-                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = tint) }
-                val imageResult = meta.mode == "image" && images.isNotEmpty()
+                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(32.dp)) { Icon(icon, label, Modifier.size(16.dp), tint = tint) }
                 val feedbackAction = LocalMessageFeedback.current
                 val readAloud = LocalReadAloud.current
                 val reading = LocalReadingMessageId.current == message.id
                 var menu by remember { mutableStateOf(false) }
                 if (imageResult) {
-                    Action(themedIcon("copy", Icons.Outlined.ContentCopy), "Копіювати зображення") { copyImageFile(context, images.first()) }
+                    Action(themedIcon("copy", Icons.Outlined.ContentCopy), stringResource(R.string.chat_copy_image)) { copyImageFile(context, images.first()) }
                     LocalPhotoActions.current?.let { photo ->
-                        Action(themedIcon("retry", Icons.Outlined.Refresh), "Згенерувати ще раз", enabled = !running) { photo.regenerate(message) }
+                        Action(themedIcon("retry", Icons.Outlined.Refresh), stringResource(R.string.chat_regenerate), enabled = !running) { photo.regenerate(message) }
                     }
-                    Action(Icons.Outlined.Share, "Поділитися зображенням") { shareImageFile(context, images.first()) }
-                } else {
-                    Action(themedIcon("copy", Icons.Outlined.ContentCopy), "Копіювати відповідь") { copyToClipboard(context, shown) }
-                    if (readAloud != null) Action(if (reading) themedIcon("stop", Icons.Outlined.StopCircle) else themedIcon("readAloud", Icons.Outlined.VolumeUp), if (reading) "Зупинити читання" else "Читати вголос") { readAloud(message, shown) }
-                    Action(Icons.Outlined.Share, "Поділитися") { shareMessage(context, shown) }
+                    Action(Icons.Outlined.Share, stringResource(R.string.chat_share_image)) { shareImageFile(context, images.first()) }
+                 } else {
+                     val copyAnswerLabel = stringResource(R.string.chat_copy_answer)
+                     Action(themedIcon("copy", Icons.Outlined.ContentCopy), copyAnswerLabel) { copyToClipboard(context, shown, copyAnswerLabel) }
+                    val readAloudLabel = stringResource(if (reading) R.string.chat_stop_reading else R.string.chat_read_aloud)
+                    if (readAloud != null) Action(if (reading) themedIcon("stop", Icons.Outlined.StopCircle) else themedIcon("readAloud", Icons.Outlined.VolumeUp), readAloudLabel) { readAloud(message, shown) }
+                    val shareLabel = stringResource(R.string.chat_share)
+                    Action(Icons.Outlined.Share, shareLabel) { shareMessage(context, shown) }
                 }
                 Box {
-                    Action(themedIcon("more", Icons.Outlined.MoreVert), "Більше дій") { menu = true }
+                    Action(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.chat_more_actions)) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
-                        if (!imageResult && item.last) DropdownMenuItem({ Text("Згенерувати ще раз") }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(themedIcon("retry", Icons.Outlined.Refresh), null) })
-                        if (feedbackAction != null) {
-                            DropdownMenuItem({ Text("Гарна відповідь") }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
-                            DropdownMenuItem({ Text("Погана відповідь") }, { menu = false; feedbackAction(message, "down") }, leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) })
-                        }
-                        if (imageResult && shown.isNotBlank()) DropdownMenuItem({ Text("Копіювати текст") }, { menu = false; copyToClipboard(context, shown) }, leadingIcon = { Icon(themedIcon("copy", Icons.Outlined.ContentCopy), null) })
-                        if (!imageResult) DropdownMenuItem({ Text("Гілка з цієї відповіді") }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
-                        LocalRememberMessage.current?.let { remember ->
-                            DropdownMenuItem({ Text("Запам’ятати") }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
-                        }
-                        DropdownMenuItem({ Text("Деталі відповіді") }, { menu = false; info = true }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
-                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
+                         val regenerateLabel = stringResource(R.string.chat_regenerate)
+                         val goodAnswerLabel = stringResource(R.string.chat_good_answer)
+                         val badAnswerLabel = stringResource(R.string.chat_bad_answer)
+                         val copyTextLabel = stringResource(R.string.chat_copy_text)
+                         val branchFromAnswerLabel = stringResource(R.string.chat_branch_from_answer)
+                         val rememberLabel = stringResource(R.string.chat_remember)
+                         if (!imageResult && item.last) DropdownMenuItem({ Text(regenerateLabel) }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(themedIcon("retry", Icons.Outlined.Refresh), null) })
+                         if (feedbackAction != null) {
+                             DropdownMenuItem({ Text(goodAnswerLabel) }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
+                             DropdownMenuItem({ Text(badAnswerLabel) }, { menu = false; feedbackAction(message, "down") }, leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) })
+                         }
+                          if (imageResult && shown.isNotBlank()) DropdownMenuItem({ Text(copyTextLabel) }, { menu = false; copyToClipboard(context, shown, copyTextLabel) }, leadingIcon = { Icon(themedIcon("copy", Icons.Outlined.ContentCopy), null) })
+                         if (!imageResult) DropdownMenuItem({ Text(branchFromAnswerLabel) }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
+                         LocalRememberMessage.current?.let { remember ->
+                             DropdownMenuItem({ Text(rememberLabel) }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
+                         }
+                        DropdownMenuItem({ Text(stringResource(R.string.chat_answer_details)) }, { menu = false; info = true }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
+                        DropdownMenuItem({ Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
                     }
                 }
                 if (meta.citations.isNotEmpty())
                     Row(
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Джерела") { sources = true }.padding(horizontal = 5.dp, vertical = 6.dp),
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(R.string.chat_sources)) { sources = true }.padding(horizontal = 5.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(dev.flak.ai.ui.components.ReferenceGlyphs.sources, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(5.dp))
-                        Text("Джерела", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.chat_sources), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                if (identity.id.isNotBlank() && !active)
-                    dev.flak.ai.ui.models.ModelTitleText(
-                        identity,
-                        Modifier.widthIn(max = 132.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClickLabel = "Деталі моделі") { modelDetails = true }
-                            .padding(horizontal = 4.dp)
-                            .testTag("message-model"),
-                        style = MaterialTheme.typography.labelSmall.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }
             }
         else if (inspection != null && !active) Row(Modifier.offset(x = (-10).dp)) { PromptDisclosure(promptOpen) { promptOpen = !promptOpen } }
@@ -700,7 +771,7 @@ fun AssistantMessage(
     if (sources) SourceSheet(meta.citations, null) { sources = false }
     if (info) MessageInfoSheet(message, meta) { info = false }
     if (modelDetails) dev.flak.ai.ui.models.ModelIdentitySheet(identity) { modelDetails = false }
-    if (deleting) ConfirmDialog("Видалити повідомлення?", "Цю дію неможливо скасувати.", dismiss = { deleting = false }) { onDelete(message) }
+    if (deleting) ConfirmDialog(stringResource(R.string.chat_delete_message_title), stringResource(R.string.chat_delete_message_body), dismiss = { deleting = false }) { onDelete(message) }
 }
 
 @Composable
@@ -723,14 +794,14 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
             Box {
                 AsyncImage(
                     File(path),
-                    "Згенероване зображення",
+                    stringResource(R.string.chat_generated_image),
                     Modifier.size(w, side)
                         .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .blur(imageBlur)
                         .combinedClickable(
-                            onClickLabel = "Відкрити зображення",
-                            onLongClickLabel = "Дії із зображенням",
+                            onClickLabel = stringResource(R.string.chat_open_image),
+                            onLongClickLabel = stringResource(R.string.chat_image_actions),
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 menu = true
@@ -740,8 +811,8 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
                     onSuccess = { if (index == 0) onFirstLoaded() },
                 )
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Поділитися") }, { menu = false; dev.flak.ai.ui.components.shareImageFile(context, value) }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
-                    if (useAsReference != null) DropdownMenuItem({ Text("Змінювати саме це зображення") }, { menu = false; useAsReference(value) }, leadingIcon = { Icon(Icons.Outlined.AdsClick, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_share)) }, { menu = false; dev.flak.ai.ui.components.shareImageFile(context, value) }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
+                    if (useAsReference != null) DropdownMenuItem({ Text(stringResource(R.string.chat_edit_this_image)) }, { menu = false; useAsReference(value) }, leadingIcon = { Icon(Icons.Outlined.AdsClick, null) })
                 }
             }
         }
@@ -764,36 +835,40 @@ private fun toolIcon(name: String) =
         else -> Icons.Outlined.Build
     }
 
+@Composable
 private fun toolTitle(name: String, arguments: String): String {
-    val a = runCatching { JSONObject(arguments) }.getOrNull()
+    val a = remember(arguments) { runCatching { JSONObject(arguments) }.getOrNull() }
     return when (name) {
-        "web_search" -> "Шукаю: " + (a?.optString("query") ?: "")
-        "url_reader" -> "Читаю джерело: " + (a?.optString("url")?.substringAfter("://")?.substringBefore('/') ?: "")
-        "calculator" -> "Обчислюю: " + (a?.optString("expression")?.ifBlank { null } ?: arguments.take(60))
-        "project_search" -> "Шукаю у файлах проєкту: " + (a?.optString("query") ?: "")
-        "file_reader" -> "Аналізую файл: " + (a?.optString("name")?.ifBlank { "список файлів" } ?: "")
-        "generate_image" -> "Генерую зображення"
-        "http_request" -> "Виклик API: ${a?.optString("method") ?: ""} ${a?.optString("path") ?: ""}"
-        "current_datetime" -> "Дата і час"
-        "start_research" -> "Запускаю дослідження: " + (a?.optString("question") ?: "")
-        "check_research_status" -> "Перевіряю статус дослідження"
-        "read_research_report" -> "Читаю звіт дослідження"
-        "generate_character_image" -> "Створюю фото"
-        "fallback" -> "Резервна модель: $arguments"
+        "web_search" -> stringResource(R.string.chat_tool_searching, a?.optString("query") ?: "")
+        "url_reader" -> stringResource(R.string.chat_tool_reading_source, a?.optString("url")?.substringAfter("://")?.substringBefore('/') ?: "")
+        "calculator" -> stringResource(R.string.chat_tool_calculating, a?.optString("expression")?.ifBlank { null } ?: arguments.take(60))
+        "project_search" -> stringResource(R.string.chat_tool_project_search, a?.optString("query") ?: "")
+        "file_reader" -> stringResource(R.string.chat_tool_analyzing_file, a?.optString("name")?.ifBlank { stringResource(R.string.chat_tool_file_list) } ?: "")
+        "generate_image" -> stringResource(R.string.chat_tool_generating_image)
+        "http_request" -> stringResource(R.string.chat_tool_api_call, a?.optString("method") ?: "", a?.optString("path") ?: "")
+        "current_datetime" -> stringResource(R.string.chat_tool_datetime)
+        "start_research" -> stringResource(R.string.chat_tool_start_research, a?.optString("question") ?: "")
+        "check_research_status" -> stringResource(R.string.chat_tool_check_research)
+        "read_research_report" -> stringResource(R.string.chat_tool_read_report)
+        "generate_character_image" -> stringResource(R.string.chat_tool_creating_photo)
+        "fallback" -> stringResource(R.string.chat_tool_fallback, arguments)
         else -> name
     }
 }
 
-private val actionStatusLabels =
-    mapOf(
-        "SUCCESS" to "виконано",
-        "OPENED_UI" to "відкрито",
-        "CANCELLED" to "скасовано",
-        "PERMISSION_DENIED" to "немає дозволу",
-        "UNAVAILABLE" to "недоступно",
-        "INVALID_ARGUMENTS" to "некоректні параметри",
-        "FAILED" to "помилка",
-    )
+/** Device action outcome as a short lowercase status word; unknown statuses pass through. */
+@Composable
+private fun actionStatusLabel(status: String): String =
+    when (status) {
+        "SUCCESS" -> stringResource(R.string.chat_action_status_success)
+        "OPENED_UI" -> stringResource(R.string.chat_action_status_opened)
+        "CANCELLED" -> stringResource(R.string.chat_action_status_cancelled)
+        "PERMISSION_DENIED" -> stringResource(R.string.chat_action_status_permission_denied)
+        "UNAVAILABLE" -> stringResource(R.string.chat_action_status_unavailable)
+        "INVALID_ARGUMENTS" -> stringResource(R.string.chat_action_status_invalid_arguments)
+        "FAILED" -> stringResource(R.string.chat_action_status_failed)
+        else -> status.lowercase()
+    }
 
 /** Compact card for a real device action: what was requested and what actually happened. */
 @Composable
@@ -828,7 +903,7 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
                     modifier = Modifier.weight(1f),
                 )
                 if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Text(actionStatusLabels[status] ?: status.lowercase(), style = MaterialTheme.typography.labelMedium, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                else Text(actionStatusLabel(status), style = MaterialTheme.typography.labelMedium, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             }
             if (expanded && outcome != null) {
                 Spacer(Modifier.height(6.dp))
@@ -839,8 +914,8 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
                 Spacer(Modifier.height(8.dp))
                 Text(outcome?.optString("message").orEmpty(), style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { openSettings?.invoke(settingsRoute) }) { Text("Увімкнути") }
-                    TextButton(onClick = { resume?.invoke(disabledToken) }) { Text("Продовжити після увімкнення") }
+                    TextButton(onClick = { openSettings?.invoke(settingsRoute) }) { Text(stringResource(R.string.chat_enable)) }
+                    TextButton(onClick = { resume?.invoke(disabledToken) }) { Text(stringResource(R.string.chat_continue_after_enabling)) }
                 }
             }
         }
@@ -879,10 +954,10 @@ fun ToolCard(message: Message) {
                 )
                 when (status) {
                     "running" -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    "failed" -> Icon(Icons.Outlined.ErrorOutline, "Помилка інструмента", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                    else -> Icon(Icons.Default.Check, "Готово", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    "failed" -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.chat_tool_error), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                    else -> Icon(Icons.Default.Check, stringResource(R.string.chat_done), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) "Згорнути" else "Розгорнути", Modifier.size(20.dp))
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, stringResource(if (expanded) R.string.chat_collapse else R.string.chat_expand), Modifier.size(20.dp))
             }
             if (expanded) {
                 Spacer(Modifier.height(8.dp))
@@ -902,12 +977,20 @@ fun ToolCard(message: Message) {
 fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null) {
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
+    // The error card is a peer of the Tools menu cards: same compact panel radius, same neutral
+    // surface as the rest of the message chrome. Color comes from the active theme — errorContainer
+    // for a failed operation, surfaceContainerHigh for a benign cancellation, so the text on top
+    // is always `on*` of the same color and stays readable in every theme.
+    val cardColor = if (cancelled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer
+    val cardContent = if (cancelled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
+    val panelShape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel)
     Surface(
-        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact),
-        color = if (cancelled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+        shape = panelShape,
+        color = cardColor,
+        contentColor = cardContent,
         modifier = Modifier.fillMaxWidth().testTag("failure-card"),
     ) {
-        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 2.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Icon(
                     when {
@@ -918,19 +1001,18 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                     },
                     null,
                     Modifier.size(20.dp),
-                    tint = if (cancelled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(view.title, style = MaterialTheme.typography.titleSmall)
-                    if (view.explanation.isNotBlank()) Text(view.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (view.explanation.isNotBlank()) Text(view.explanation, style = MaterialTheme.typography.bodySmall, color = cardContent.copy(alpha = 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp)) {
-                if (suggested != null && !cancelled) TextButton(suggested.second, Modifier.testTag("use-suggested-model")) { Text("Використати ${suggested.first}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (onRetry != null) TextButton(onRetry) { Text("Повторити") }
-                if (onChangeModel != null && !cancelled) TextButton(onChangeModel) { Text(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) "Змінити генератор" else "Змінити модель") }
-                if (!cancelled) TextButton({ details = true }) { Text("Деталі") }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (suggested != null && !cancelled) TextButton(suggested.second, Modifier.testTag("use-suggested-model")) { Text(stringResource(R.string.chat_use_model, suggested.first), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (onRetry != null) TextButton(onRetry) { Text(stringResource(R.string.chat_retry)) }
+                if (onChangeModel != null && !cancelled) TextButton(onChangeModel) { Text(stringResource(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) R.string.chat_change_generator else R.string.chat_change_model)) }
+                if (!cancelled) TextButton({ details = true }) { Text(stringResource(R.string.chat_details)) }
             }
         }
     }
@@ -947,43 +1029,43 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                     SelectionContainer {
                         Text(
                             listOfNotNull(
-                                "Операція: ${view.operation.label}",
+                                stringResource(R.string.chat_detail_operation, view.operation.label),
                                 // The gateway only carried the request; the provider behind it decided.
                                 view.gateway.takeIf { it.isNotBlank() && view.downstream.isNotBlank() }?.let { "Gateway: $it" },
-                                if (view.downstream.isNotBlank()) "Provider: ${view.downstream}" else view.provider.takeIf { it.isNotBlank() }?.let { "Провайдер: $it" },
+                                if (view.downstream.isNotBlank()) "Provider: ${view.downstream}" else view.provider.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_provider, it) },
                                 view.reason.takeIf { it.isNotBlank() }?.let { "Reason: $it" },
                                 view.host.takeIf { it.isNotBlank() }?.let { "Host: $it" },
-                                "Тип помилки: ${view.typeLabel}",
+                                stringResource(R.string.chat_detail_error_type, view.typeLabel),
                                 view.status?.let { "HTTP: $it" },
                                 view.requestId.takeIf { it.isNotBlank() }?.let { "Request ID: $it" },
-                                imageDetails?.optString("imageModel")?.takeIf { it.isNotBlank() }?.let { "Модель зображень: $it" },
-                                imageDetails?.optString("imageResponseOutcome")?.takeIf { it.isNotBlank() }?.let { "Статус FlaK: $it" },
-                                imageDetails?.optString("providerStatus")?.takeIf { it.isNotBlank() }?.let { "Статус провайдера: $it" },
-                                imageDetails?.optInt("providerHttpStatus")?.takeIf { it > 0 }?.let { "HTTP провайдера: $it" },
+                                imageDetails?.optString("imageModel")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_image_model, it) },
+                                imageDetails?.optString("imageResponseOutcome")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_flak_status, it) },
+                                imageDetails?.optString("providerStatus")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_provider_status, it) },
+                                imageDetails?.optInt("providerHttpStatus")?.takeIf { it > 0 }?.let { stringResource(R.string.chat_detail_provider_http, it) },
                                 imageDetails?.optString("providerContentType")?.takeIf { it.isNotBlank() }?.let { "Content-Type: $it" },
                                 imageDetails?.optString("providerRequestId")?.takeIf { it.isNotBlank() }?.let { "Provider request ID: $it" },
                                 imageDetails?.optString("providerGenerationId")?.takeIf { it.isNotBlank() }?.let { "Generation ID: $it" },
-                                imageDetails?.optString("providerSchema")?.takeIf { it.isNotBlank() }?.let { "Поля відповіді: $it" },
-                                imageDetails?.optString("providerErrorCode")?.takeIf { it.isNotBlank() }?.let { "Код помилки провайдера: $it" },
-                                imageDetails?.optString("providerErrorMessage")?.takeIf { it.isNotBlank() }?.let { "Помилка провайдера: $it" },
-                                imageDetails?.optString("adaptationMode")?.takeIf { it.isNotBlank() }?.let { "Режим адаптації: $it" },
-                                imageDetails?.optString("originalIntent")?.takeIf { it.isNotBlank() }?.let { "Оригінальний запит: $it" },
-                                imageDetails?.optString("compiledPrompt")?.takeIf { it.isNotBlank() }?.let { "Перший промпт: $it" },
-                                imageDetails?.optString("providerRejectionReason")?.takeIf { it.isNotBlank() }?.let { "Перша відмова провайдера: $it" },
-                                imageDetails?.optString("adaptationChanged")?.takeIf { it.isNotBlank() }?.let { "Коригування FlaK: $it" },
-                                imageDetails?.optJSONArray("referenceRoles")?.takeIf { it.length() > 0 }?.let { "Ролі референсів: $it" },
-                                imageDetails?.optBoolean("adaptationTried")?.let { "Коригувальна спроба: ${if (it) "так" else "ні"}" },
-                                imageDetails?.optString("finalPrompt")?.takeIf { it.isNotBlank() && it != imageDetails.optString("compiledPrompt") }?.let { "Коригувальний промпт: $it" },
-                                imageDetails?.optInt("providerAttempts")?.takeIf { it > 0 }?.let { "Спроб до провайдера: $it" },
-                                imageDetails?.optString("imageRequestId")?.takeIf { it.isNotBlank() }?.let { "Лінія запиту: $it" },
-                                view.technical.takeIf { it.isNotBlank() }?.let { "Технічне повідомлення:\n${it.take(3000)}" },
+                                imageDetails?.optString("providerSchema")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_response_fields, it) },
+                                imageDetails?.optString("providerErrorCode")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_provider_error_code, it) },
+                                imageDetails?.optString("providerErrorMessage")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_provider_error, it) },
+                                imageDetails?.optString("adaptationMode")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_adaptation_mode, it) },
+                                imageDetails?.optString("originalIntent")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_original_request, it) },
+                                imageDetails?.optString("compiledPrompt")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_first_prompt, it) },
+                                imageDetails?.optString("providerRejectionReason")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_first_rejection, it) },
+                                imageDetails?.optString("adaptationChanged")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_flak_adjustment, it) },
+                                imageDetails?.optJSONArray("referenceRoles")?.takeIf { it.length() > 0 }?.let { stringResource(R.string.chat_detail_reference_roles, it.toString()) },
+                                imageDetails?.optBoolean("adaptationTried")?.let { stringResource(R.string.chat_detail_adaptation_attempt, stringResource(if (it) R.string.chat_yes else R.string.chat_no)) },
+                                imageDetails?.optString("finalPrompt")?.takeIf { it.isNotBlank() && it != imageDetails.optString("compiledPrompt") }?.let { stringResource(R.string.chat_detail_adapted_prompt, it) },
+                                imageDetails?.optInt("providerAttempts")?.takeIf { it > 0 }?.let { stringResource(R.string.chat_detail_provider_attempts, it) },
+                                imageDetails?.optString("imageRequestId")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_request_line, it) },
+                                view.technical.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_technical, it.take(3000)) },
                             ).joinToString("\n"),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
             },
-            confirmButton = { TextButton({ details = false }) { Text("Закрити") } },
+            confirmButton = { TextButton({ details = false }) { Text(stringResource(R.string.chat_close)) } },
         )
 }
 
@@ -1007,18 +1089,18 @@ fun ErrorCard(error: NormalizedError, diagnostics: String, onRetry: (() -> Unit)
                 Text(error.message, style = MaterialTheme.typography.bodyMedium)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ details = !details }) { Text(if (details) "Сховати деталі" else "Деталі") }
+                TextButton({ details = !details }) { Text(stringResource(if (details) R.string.chat_hide_details else R.string.chat_details)) }
                 Spacer(Modifier.weight(1f))
-                if (onRetry != null) FilledTonalButton(onRetry) { Text("Повторити") }
+                if (onRetry != null) FilledTonalButton(onRetry) { Text(stringResource(R.string.chat_retry)) }
             }
             if (details) {
                 val rows =
                     listOfNotNull(
-                        "Провайдер" to error.provider.ifBlank { "—" },
+                        stringResource(R.string.chat_provider) to error.provider.ifBlank { "—" },
                         "Endpoint" to error.endpoint.ifBlank { "—" },
                         "HTTP" to (error.status?.toString() ?: "—"),
                         "Request ID" to error.requestId.ifBlank { "—" },
-                        "Тип" to error.kind.name,
+                        stringResource(R.string.chat_type) to error.kind.name,
                     )
                 rows.forEach { (k, v) ->
                     Row(Modifier.padding(vertical = 2.dp)) {
@@ -1053,7 +1135,7 @@ fun SourcesRow(citations: List<Citation>, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Text("Джерела · ${citations.size}", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.chat_sources_count, citations.size), style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -1063,7 +1145,7 @@ fun SourceSheet(citations: List<Citation>, number: Int?, dismiss: () -> Unit) {
     val uri = LocalUriHandler.current
     FlakBottomSheet(dismiss) {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text(if (number != null) "Джерело [$number]" else "Джерела", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 6.dp)) }
+            item { Text(if (number != null) stringResource(R.string.chat_source_number, number) else stringResource(R.string.chat_sources), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 6.dp)) }
             itemsIndexed(citations, key = { _, c -> c.url }) { index, c ->
                 OutlinedCard(onClick = { runCatching { uri.openUri(c.url) } }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
@@ -1071,7 +1153,7 @@ fun SourceSheet(citations: List<Citation>, number: Int?, dismiss: () -> Unit) {
                             Badge("${number ?: (index + 1)}")
                             Spacer(Modifier.width(8.dp))
                             Text(c.domain, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, "Відкрити", Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.chat_open), Modifier.size(16.dp))
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(c.title.ifBlank { c.url }, style = MaterialTheme.typography.titleSmall)
@@ -1081,7 +1163,7 @@ fun SourceSheet(citations: List<Citation>, number: Int?, dismiss: () -> Unit) {
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            listOfNotNull(c.date.takeIf { it.isNotBlank() }?.let { "Опубліковано: $it" }, "Отримано: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.retrieved))}").joinToString(" · "),
+                            listOfNotNull(c.date.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_published, it) }, stringResource(R.string.chat_retrieved, java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.retrieved)))).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1097,31 +1179,31 @@ fun SourceSheet(citations: List<Citation>, number: Int?, dismiss: () -> Unit) {
 fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
     FlakBottomSheet(dismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Деталі відповіді", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.chat_answer_details), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(6.dp))
             val u = meta.usage
             fun num(vararg keys: String) = keys.firstNotNullOfOrNull { k -> u?.opt(k)?.takeIf { it != JSONObject.NULL } }?.toString()
             val reasoningTokens = u?.optJSONObject("completion_tokens_details")?.opt("reasoning_tokens")?.toString()
             listOf(
-                    "Провайдер" to message.provider,
-                    "Модель" to message.model,
-                    "Статус" to message.status,
-                    "Вхідні токени" to num("prompt_tokens", "input_tokens"),
-                    "Вихідні токени" to num("completion_tokens", "output_tokens"),
-                    "Усього" to num("total_tokens"),
-                    "Reasoning токени" to reasoningTokens,
-                    "Вартість" to num("cost")?.let { "$$it" },
-                    "Час до першого токена" to (meta.ttftBreakdown?.optLong("totalMs")?.takeIf { it > 0 }?.let { "$it мс від натискання" } ?: meta.ttft.takeIf { it > 0 }?.let { "$it мс" }),
-                    "Найповільніший етап" to meta.ttftBreakdown?.takeIf { it.optString("bottleneck").isNotBlank() }?.let { "${it.optString("bottleneck")} · ${it.optLong("bottleneckMs")} мс" },
-                    "Загальна тривалість" to meta.latency.takeIf { it > 0 }?.let { "$it мс" },
-                    "Причина завершення" to meta.finishReason.ifBlank { null },
-                    "Етапи запиту" to dev.flak.ai.domain.RequestTrace.describe(meta.timings).ifBlank { null },
-                    "Стани" to meta.states.takeIf { it.size > 1 }?.joinToString(" → "),
+                    stringResource(R.string.chat_provider) to message.provider,
+                    stringResource(R.string.chat_model) to message.model,
+                    stringResource(R.string.chat_status) to message.status,
+                    stringResource(R.string.chat_input_tokens) to num("prompt_tokens", "input_tokens"),
+                    stringResource(R.string.chat_output_tokens) to num("completion_tokens", "output_tokens"),
+                    stringResource(R.string.chat_total) to num("total_tokens"),
+                    stringResource(R.string.chat_reasoning_tokens) to reasoningTokens,
+                    stringResource(R.string.chat_cost) to num("cost")?.let { "$$it" },
+                    stringResource(R.string.chat_ttft) to (meta.ttftBreakdown?.optLong("totalMs")?.takeIf { it > 0 }?.let { stringResource(R.string.chat_ms_since_tap, it) } ?: meta.ttft.takeIf { it > 0 }?.let { stringResource(R.string.chat_ms, it) }),
+                    stringResource(R.string.chat_slowest_stage) to meta.ttftBreakdown?.takeIf { it.optString("bottleneck").isNotBlank() }?.let { stringResource(R.string.chat_stage_ms, it.optString("bottleneck"), it.optLong("bottleneckMs")) },
+                    stringResource(R.string.chat_total_duration) to meta.latency.takeIf { it > 0 }?.let { stringResource(R.string.chat_ms, it) },
+                    stringResource(R.string.chat_finish_reason) to meta.finishReason.ifBlank { null },
+                    stringResource(R.string.chat_request_stages) to dev.flak.ai.domain.RequestTrace.describe(meta.timings).ifBlank { null },
+                    stringResource(R.string.chat_states) to meta.states.takeIf { it.size > 1 }?.joinToString(" → "),
                 )
                 .filter { !it.second.isNullOrBlank() }
                 .forEach { (k, v) -> InfoRow(k, v!!) }
-            if (u == null) Text("Провайдер не повернув дані про використання.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (meta.reasoning) Text("Модель використовувала приховані міркування; їхній зміст не показується.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (u == null) Text(stringResource(R.string.chat_no_usage), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (meta.reasoning) Text(stringResource(R.string.chat_hidden_reasoning_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             meta.visual?.let { ImageRuntimeInspector(it) }
             meta.context?.let { ContextInspector(it, meta) }
         }
@@ -1132,36 +1214,51 @@ fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
 @Composable
 private fun ImageRuntimeInspector(v: JSONObject) {
     Spacer(Modifier.height(12.dp))
-    Text("Зображення: runtime", style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.chat_image_runtime), style = MaterialTheme.typography.titleMedium)
     fun s(k: String) = v.optString(k).takeIf { it.isNotBlank() && it != "null" }
+    val none = stringResource(R.string.chat_none)
+    val intentLabels = mapOf(
+        "GENERATE_IMAGE" to stringResource(R.string.chat_ri_intent_generate),
+        "EDIT_IMAGE" to stringResource(R.string.chat_ri_intent_edit),
+        "CONTINUE_IMAGE" to stringResource(R.string.chat_ri_intent_continue),
+        "CHARACTER_PHOTO" to stringResource(R.string.chat_ri_intent_character_photo),
+        "CHARACTER_IMAGE_EDIT" to stringResource(R.string.chat_ri_intent_character_edit),
+    )
+    val referentSources = mapOf(
+        "NONE" to none,
+        "ACTIVE_IMAGE" to stringResource(R.string.chat_ri_referent_active_image),
+        "MULTI_IMAGE_ORDINAL" to stringResource(R.string.chat_ri_referent_ordinal),
+    )
+    val afterBlock = stringResource(R.string.chat_ri_after_block)
+    val noChanges = stringResource(R.string.chat_ri_no_changes)
     listOf(
-            "Намір" to s("intent")?.let { i -> mapOf("GENERATE_IMAGE" to "нове зображення", "EDIT_IMAGE" to "зміна зображення", "CONTINUE_IMAGE" to "продовження", "CHARACTER_PHOTO" to "фото персонажа", "CHARACTER_IMAGE_EDIT" to "зміна фото персонажа")[i] ?: i },
-            "Чому" to s("reason"),
-            "Впевненість" to v.optDouble("confidence").takeIf { !it.isNaN() }?.let { "%.2f".format(it) },
-            "Тип чату" to s("conversationType"),
-            "Суб’єкт" to (s("resolvedSubject") ?: s("subject")),
+            stringResource(R.string.chat_ri_intent) to s("intent")?.let { i -> intentLabels[i] ?: i },
+            stringResource(R.string.chat_ri_reason) to s("reason"),
+            stringResource(R.string.chat_ri_confidence) to v.optDouble("confidence").takeIf { !it.isNaN() }?.let { "%.2f".format(it) },
+            stringResource(R.string.chat_ri_chat_type) to s("conversationType"),
+            stringResource(R.string.chat_ri_subject) to (s("resolvedSubject") ?: s("subject")),
             "Character ID" to s("characterId"),
             "Visual identity" to s("visualIdentity"),
-            "Референси" to v.optJSONArray("references")?.let { a -> (0 until a.length()).joinToString { a.getString(it) } }?.ifBlank { "немає" },
-            "Одяг" to s("outfit"),
-            "Місце" to s("location"),
-            "Дія" to s("activity"),
-            "Тип фото" to s("photoType"),
-            "Стиль" to (s("photoStyle") ?: s("style")),
-            "Безперервність сцени" to s("continuity"),
-            "Джерело брифу" to s("briefSource"),
-            "На що посилається" to s("referent"),
-            "Джерело референта" to s("referentResolutionSource")?.let { r -> mapOf("NONE" to "немає", "ACTIVE_IMAGE" to "поточне зображення чату", "MULTI_IMAGE_ORDINAL" to "вибрано з кількох (перше/друге…)")[r] ?: r },
-            "Статус попереднього фото" to s("previousActionStatus"),
-            "Модель зображень" to s("imageModel"),
-            "Провайдер" to s("provider"),
-            "Версія промпта" to s("promptVersion"),
-            "Референсні фото" to v.optInt("referenceImages").takeIf { it > 0 }?.let { n -> "$n · надіслано моделі: ${v.optInt("referenceImagesSent", n)}" },
-            "Режим референсу" to v.optJSONArray("referenceMode")?.let { a -> (0 until a.length()).joinToString(" + ") { a.getString(it) } }?.ifBlank { null },
-            "Точність" to s("fidelity"),
-            "Зафіксовано" to v.optJSONObject("lock")?.let { l -> listOf("outfit", "scene", "lighting", "framing", "props", "pose").mapNotNull { k -> l.optString(k).takeIf { it.isNotBlank() }?.let { "$k: $it (${l.optJSONObject("sources")?.optString(k).orEmpty()})" } }.joinToString("\n") }?.ifBlank { null },
-            "Уникати" to v.optJSONObject("lock")?.optJSONArray("avoid")?.let { a -> (0 until a.length()).joinToString(", ") { a.getString(it) } }?.ifBlank { null },
-            "Адаптація запиту" to v.optJSONObject("adaptation")?.let { a -> a.optString("mode") + (if (a.optBoolean("afterBlock")) " · після відмови провайдера" else "") + (a.optJSONArray("reasons")?.let { r -> (0 until r.length()).joinToString("; ") { r.getString(it) } }?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: " · без змін") },
+            stringResource(R.string.chat_ri_references) to v.optJSONArray("references")?.let { a -> (0 until a.length()).joinToString { a.getString(it) } }?.ifBlank { none },
+            stringResource(R.string.chat_ri_outfit) to s("outfit"),
+            stringResource(R.string.chat_ri_location) to s("location"),
+            stringResource(R.string.chat_ri_activity) to s("activity"),
+            stringResource(R.string.chat_ri_photo_type) to s("photoType"),
+            stringResource(R.string.chat_ri_style) to (s("photoStyle") ?: s("style")),
+            stringResource(R.string.chat_ri_continuity) to s("continuity"),
+            stringResource(R.string.chat_ri_brief_source) to s("briefSource"),
+            stringResource(R.string.chat_ri_referent) to s("referent"),
+            stringResource(R.string.chat_ri_referent_source) to s("referentResolutionSource")?.let { r -> referentSources[r] ?: r },
+            stringResource(R.string.chat_ri_previous_status) to s("previousActionStatus"),
+            stringResource(R.string.chat_image_model) to s("imageModel"),
+            stringResource(R.string.chat_provider) to s("provider"),
+            stringResource(R.string.chat_ri_prompt_version) to s("promptVersion"),
+            stringResource(R.string.chat_ri_reference_photos) to v.optInt("referenceImages").takeIf { it > 0 }?.let { n -> stringResource(R.string.chat_ri_reference_photos_sent, n, v.optInt("referenceImagesSent", n)) },
+            stringResource(R.string.chat_ri_reference_mode) to v.optJSONArray("referenceMode")?.let { a -> (0 until a.length()).joinToString(" + ") { a.getString(it) } }?.ifBlank { null },
+            stringResource(R.string.chat_ri_fidelity) to s("fidelity"),
+            stringResource(R.string.chat_ri_locked) to v.optJSONObject("lock")?.let { l -> listOf("outfit", "scene", "lighting", "framing", "props", "pose").mapNotNull { k -> l.optString(k).takeIf { it.isNotBlank() }?.let { "$k: $it (${l.optJSONObject("sources")?.optString(k).orEmpty()})" } }.joinToString("\n") }?.ifBlank { null },
+            stringResource(R.string.chat_ri_avoid) to v.optJSONObject("lock")?.optJSONArray("avoid")?.let { a -> (0 until a.length()).joinToString(", ") { a.getString(it) } }?.ifBlank { null },
+            stringResource(R.string.chat_ri_adaptation) to v.optJSONObject("adaptation")?.let { a -> a.optString("mode") + (if (a.optBoolean("afterBlock")) afterBlock else "") + (a.optJSONArray("reasons")?.let { r -> (0 until r.length()).joinToString("; ") { r.getString(it) } }?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: noChanges) },
         )
         .filter { !it.second.isNullOrBlank() }
         .forEach { (k, value) ->
@@ -1172,12 +1269,12 @@ private fun ImageRuntimeInspector(v: JSONObject) {
         }
     v.optJSONObject("adaptation")?.takeIf { it.optBoolean("changed") }?.let { a ->
         var shown by remember { mutableStateOf(false) }
-        TextButton({ shown = !shown }) { Text(if (shown) "Сховати початковий запит" else "Показати початковий запит (до адаптації)") }
+        TextButton({ shown = !shown }) { Text(stringResource(if (shown) R.string.chat_ri_hide_original else R.string.chat_ri_show_original)) }
         if (shown) androidx.compose.foundation.text.selection.SelectionContainer { Text(a.optString("original"), style = MaterialTheme.typography.bodySmall) }
     }
     s("prompt")?.let { prompt ->
         var open by remember { mutableStateOf(false) }
-        TextButton({ open = !open }) { Text(if (open) "Сховати запит до моделі" else "Показати запит до моделі") }
+        TextButton({ open = !open }) { Text(stringResource(if (open) R.string.chat_ri_hide_prompt else R.string.chat_ri_show_prompt)) }
         if (open) androidx.compose.foundation.text.selection.SelectionContainer { Text(prompt, style = MaterialTheme.typography.bodySmall) }
     }
 }
@@ -1199,41 +1296,52 @@ private fun InfoRow(label: String, value: String) {
 @Composable
 private fun ContextInspector(r: dev.flak.ai.domain.context.ContextReport, meta: MessageMeta) {
     Spacer(Modifier.height(12.dp))
-    Text("Контекст запиту", style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.chat_ci_title), style = MaterialTheme.typography.titleMedium)
     val type =
-        when (r.type) {
-            "Character" -> "Персонаж"
-            "Agent" -> "Агент"
-            "Project" -> "Проєкт"
-            "Orphaned" -> "Власника видалено · без контексту"
-            else -> "Звичайний чат · без системних інструкцій"
-        }
-    fun yes(b: Boolean) = if (b) "так" else "ні"
+        stringResource(
+            when (r.type) {
+                "Character" -> R.string.chat_character
+                "Agent" -> R.string.chat_agent
+                "Project" -> R.string.chat_project
+                "Orphaned" -> R.string.chat_ci_owner_deleted
+                else -> R.string.chat_ci_plain_chat
+            }
+        )
+    val yesText = stringResource(R.string.chat_yes)
+    val noText = stringResource(R.string.chat_no)
+    fun yes(b: Boolean) = if (b) yesText else noText
+    val modelSources = mapOf(
+        "conversation" to stringResource(R.string.chat_ci_src_conversation),
+        "agent" to stringResource(R.string.chat_ci_src_agent),
+        "character" to stringResource(R.string.chat_ci_src_character),
+        "project" to stringResource(R.string.chat_ci_src_project),
+        "global" to stringResource(R.string.chat_ci_src_global),
+        "explicit" to stringResource(R.string.chat_ci_src_explicit),
+    )
     listOf(
-            "Тип" to type,
-            "Власник" to r.ownerName,
-            "Проєкт" to r.projectName,
-            "Версія інструкцій" to r.ownerVersion.takeIf { it > 0 }?.toString(),
-            "Модель (джерело)" to "${r.model} · " +
-                (mapOf("conversation" to "цей чат", "agent" to "агент", "character" to "персонаж", "project" to "проєкт", "global" to "глобально", "explicit" to "вибрано вручну")[r.modelSource] ?: r.modelSource.ifBlank { "—" }),
-            "Контекст проєкту" to yes(r.projectContext),
-            "Інструкції агента" to yes(r.agentInstructions).takeIf { r.type == "Agent" },
-            "Канон персонажа" to yes(r.characterCanon).takeIf { r.type == "Character" },
-            "Інструкції персонажа" to yes(r.characterInstructions).takeIf { r.type == "Character" },
-            "Записів пам’яті" to r.memories.toString(),
-            "Простір пам’яті" to r.memoryNamespace.takeIf { it.isNotBlank() },
-            "Фрагментів знань" to r.knowledgeChunks.toString(),
-            "Відкритих тем" to r.openLoops.toString().takeIf { r.type == "Character" },
-            "Повідомлень історії" to "${r.messages}" + if (r.droppedMessages > 0) " (${r.droppedMessages} старіших не вмістилось)" else "",
-            "≈ Токенів / бюджет" to "${r.approxTokens} / ${r.budget}",
-            "ID репліки (turnId)" to r.turnId.takeIf { it.isNotBlank() },
+            stringResource(R.string.chat_type) to type,
+            stringResource(R.string.chat_ci_owner) to r.ownerName,
+            stringResource(R.string.chat_project) to r.projectName,
+            stringResource(R.string.chat_ci_instructions_version) to r.ownerVersion.takeIf { it > 0 }?.toString(),
+            stringResource(R.string.chat_ci_model_source) to "${r.model} · " + (modelSources[r.modelSource] ?: r.modelSource.ifBlank { "—" }),
+            stringResource(R.string.chat_ci_project_context) to yes(r.projectContext),
+            stringResource(R.string.chat_ci_agent_instructions) to yes(r.agentInstructions).takeIf { r.type == "Agent" },
+            stringResource(R.string.chat_ci_character_canon) to yes(r.characterCanon).takeIf { r.type == "Character" },
+            stringResource(R.string.chat_ci_character_instructions) to yes(r.characterInstructions).takeIf { r.type == "Character" },
+            stringResource(R.string.chat_ci_memories) to r.memories.toString(),
+            stringResource(R.string.chat_ci_memory_namespace) to r.memoryNamespace.takeIf { it.isNotBlank() },
+            stringResource(R.string.chat_ci_knowledge_chunks) to r.knowledgeChunks.toString(),
+            stringResource(R.string.chat_ci_open_loops) to r.openLoops.toString().takeIf { r.type == "Character" },
+            stringResource(R.string.chat_ci_history_messages) to "${r.messages}" + if (r.droppedMessages > 0) stringResource(R.string.chat_ci_dropped_messages, r.droppedMessages) else "",
+            stringResource(R.string.chat_ci_tokens_budget) to "${r.approxTokens} / ${r.budget}",
+            stringResource(R.string.chat_ci_turn_id) to r.turnId.takeIf { it.isNotBlank() },
         )
         .filter { !it.second.isNullOrBlank() }
         .forEach { (k, v) -> InfoRow(k, v!!) }
     if (r.parts.isNotEmpty()) {
-        Text("Блоки: " + r.parts.joinToString(" · ") { "${it.first} ≈${it.second}" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.chat_ci_blocks, r.parts.joinToString(" · ") { "${it.first} ≈${it.second}" }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (r.droppedParts.isNotEmpty()) Text("Не вмістилось: " + r.droppedParts.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    if (r.memoryIds.isNotEmpty()) Text("ID записів пам’яті: " + r.memoryIds.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (meta.quality.isNotEmpty()) Text("Перевірка якості (лише позначка): " + meta.quality.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+    if (r.droppedParts.isNotEmpty()) Text(stringResource(R.string.chat_ci_not_fit, r.droppedParts.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    if (r.memoryIds.isNotEmpty()) Text(stringResource(R.string.chat_ci_memory_ids, r.memoryIds.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (meta.quality.isNotEmpty()) Text(stringResource(R.string.chat_ci_quality, meta.quality.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
 }

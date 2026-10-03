@@ -1,0 +1,9 @@
+<resources>
+    <string name="chat_default_title">Chat</string>
+    <string name="engine_clarify_photo_or_text">Please clarify: create a new photo or reply with text?</string>
+    <string name="engine_existing_image">Here is the image from this chat.</string>
+    <string name="engine_no_result">The request ended without a result</string>
+    <string name="engine_fallback_tell_more">I\'m here. Tell me a bit more.</string>
+    <string name="engine_fallback_how_are_you">I\'m here. Tell me, how are you?</string>
+    <string name="engine_unconfirmed_photo_action">This photo action was not confirmed.</string>
+</resources>

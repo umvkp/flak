@@ -110,38 +110,46 @@ data class VisualContext(
 
 /** Provider-independent prompt from a [VisualContext]. */
 object ImagePromptCompiler {
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun compile(ctx: VisualContext, intent: ImageIntent, change: String): String =
         buildString {
-            if (ctx.subject.isNotBlank()) append(ctx.subject.trim().trimEnd('.')).append(". ")
             fun line(label: String, v: String) {
-                if (v.isNotBlank()) append(label).append(": ").append(v.trim().trimEnd('.')).append(". ")
+                // Cap each line at 200 chars to keep the overall prompt compact and within
+                // typical provider limits. Empty/blank lines are skipped.
+                val trimmed = v.trim().trimEnd('.')
+                if (trimmed.isNotBlank()) {
+                    val capped = if (trimmed.length > 200) trimmed.take(197) + "..." else trimmed
+                    val next = "$label: $capped. "
+                    if (length + next.length <= 2000) append(next)
+                }
             }
+            // Preserve edit constraints before optional scene detail consumes the budget.
+            if (intent == ImageIntent.EDIT_IMAGE) {
+                append("Local edit of the primary reference image. ")
+                line("Target object only", ctx.editTarget)
+                line("Operation", ctx.editOperation)
+                line("Destination", ctx.editDestination)
+                append("Preserve every unrelated object and its identity, placement and shape, plus the original composition, geometry, camera, lighting and background. Do not rebuild the whole scene. ")
+            }
+            if (intent.isFollowUp) {
+                append("Keep everything from the previous image that is not mentioned as a change")
+                if (change.isNotBlank()) append("; change only: ").append(change.trim().trimEnd('.').take(200))
+                append(". ")
+            }
+            line("Avoid", ctx.avoid)
+            line("Subject", ctx.subject)
+            if (!ctx.appearance.trim().equals(ctx.subject.trim(), ignoreCase = true)) line("Appearance", ctx.appearance)
             line("Setting", ctx.environment)
             line("Action", ctx.action)
             line("Clothing", ctx.clothing)
-            line("Appearance", ctx.appearance)
             line("Objects", ctx.objects)
             line("Composition", ctx.composition)
             line("Camera", ctx.camera)
             line("Lighting", ctx.lighting)
             line("Time", ctx.time)
             line("Style", ctx.style)
-            if (ctx.text.isNotBlank()) append("Text in the image: \"").append(ctx.text).append("\". ")
-            line("Avoid", ctx.avoid)
-            if (intent.isFollowUp) {
-                append("Keep everything from the previous image that is not mentioned as a change")
-                if (change.isNotBlank()) append("; change only: ").append(change.trim().trimEnd('.'))
-                append(".")
-            }
-            if (intent == ImageIntent.EDIT_IMAGE) {
-                append(" Local edit of the primary reference image.")
-                line("Target object only", ctx.editTarget)
-                line("Operation", ctx.editOperation)
-                line("Destination", ctx.editDestination)
-                append(" Preserve every unrelated object and its identity, placement and shape, plus the original composition, geometry, camera, lighting and background. Do not rebuild the whole scene.")
-            }
+            line("Text in the image", ctx.text)
         }.trim()
 }
 

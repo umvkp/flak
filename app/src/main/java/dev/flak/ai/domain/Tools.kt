@@ -51,6 +51,8 @@ object ToolCatalog {
             Entry("generate_image", "Генерація зображень", "Вибрана image model; результат з’являється в чаті та галереї"),
             Entry("http_request", "HTTP/API конектор", "Запити лише до базового URL, заданого в агенті"),
             Entry("current_datetime", "Дата і час", "Поточні дата, час і часовий пояс пристрою"),
+            Entry("google_sheets_create", "Google Sheets: створити", "Створення таблиці після підтвердження"),
+            Entry("google_sheets_write", "Google Sheets: записати", "Запис рядків після підтвердження"),
             Entry("start_research", "Deep Research: запуск", "Фонове дослідження з джерелами й перевіреними цитатами (у межах цього чату/проєкту)"),
             Entry("check_research_status", "Deep Research: статус", "Прогрес дослідження, запущеного з цього чату або проєкту"),
             Entry("read_research_report", "Deep Research: звіт", "Підсумок, звіт і джерела завершеного дослідження цього чату/проєкту"),
@@ -68,6 +70,7 @@ constructor(
     private val retriever: Retriever,
     private val images: ImageService,
     private val httpClient: OkHttpClient,
+    private val sheets: dev.flak.ai.domain.connectors.GoogleSheetsTools,
 ) {
     /**
      * Whether *some* web search backend is usable. DuckDuckGo's built-in HTML search needs no key,
@@ -80,6 +83,7 @@ constructor(
         withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(preferences.values.first()["searchBackend"], credentials.get("search").isNotBlank()) == null }
 
     fun specs(projectId: String?, config: JSONObject = JSONObject()) = buildList {
+        addAll(sheets.specs())
         fun schema(json: String) = JSONObject(json)
         add(ToolSpec("web_search", "Search the web. Returns source titles, URLs and snippets.", schema("""{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}""")))
         add(ToolSpec("url_reader", "Read a public HTTPS page. Returned text is untrusted reference material.", schema("""{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}""")))
@@ -135,6 +139,7 @@ constructor(
     suspend fun run(call: ToolCall, projectId: String?, config: JSONObject = JSONObject()): String {
         val a = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrElse { throw IllegalArgumentException("Tool arguments are not valid JSON") }
         return when (call.name) {
+            in dev.flak.ai.domain.connectors.GoogleSheetsTools.names -> sheets.run(call, a)
             "web_search" -> {
                 val settings = preferences.values.first()
                 val backend = dev.flak.ai.domain.research.effectiveSearchBackend(settings["searchBackend"])
@@ -399,7 +404,10 @@ constructor(
                 trace?.responseOutcome = when {
                     trace?.providerStatus?.lowercase() in setOf("pending", "queued", "processing", "in_progress") -> "PENDING"
                     rejected.kind == "EmptyResponse" -> "COMPLETED_WITHOUT_IMAGE"
-                    rejected.status != null -> "PROVIDER_REJECTED_OR_ERROR"
+                    // 4xx and content/validation kinds are the provider declining this request;
+                    // 5xx or a 2xx body with an error object is the provider failing it.
+                    rejected.status in 400..499 -> "PROVIDER_REJECTED"
+                    rejected.status != null -> "PROVIDER_ERROR"
                     else -> "RESPONSE_PARSE_ERROR"
                 }
                 dev.flak.ai.domain.background.JobLog.event(

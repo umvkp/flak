@@ -56,6 +56,7 @@ object ToolRegistry {
                 // Images that are not of the character ("a logo for my shop") use the generic tool.
                 if (imageAvailable) tools += local.specs(null).filter { it.name == "generate_image" }
                 if (webLocal) tools += local.specs(null).filter { it.name in setOf("web_search", "url_reader") }
+                tools += local.specs(null).filter { it.name in dev.flak.ai.domain.connectors.GoogleSheetsTools.names }
                 Selection(tools, JSONObject())
             }
             else -> {
@@ -63,6 +64,7 @@ object ToolRegistry {
                     if (webLocal) addAll(listOf("web_search", "url_reader"))
                     // Image generation is automatic in every chat once an image model exists.
                     if (imageAvailable) add("generate_image")
+                    addAll(dev.flak.ai.domain.connectors.GoogleSheetsTools.names)
                 }
                 Selection(local.specs(scope.project?.id).filter { it.name in names }, JSONObject())
             }

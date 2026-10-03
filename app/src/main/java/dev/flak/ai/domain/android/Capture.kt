@@ -102,6 +102,7 @@ class ScreenCaptureService : Service() {
         Notifications.channel(this)
         val notification =
             NotificationCompat.Builder(this, Notifications.CHANNEL)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle("FlaK робить знімок екрана")
                 .setContentText("Запит від чату · знімок буде прикріплено до розмови")
@@ -179,7 +180,7 @@ object Reminders {
     fun show(context: Context, title: String, text: String) {
         Notifications.channel(context)
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, Notifications.CHANNEL).setSmallIcon(R.drawable.ic_launcher_monochrome).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build()
+        val n = NotificationCompat.Builder(context, Notifications.CHANNEL).setVisibility(NotificationCompat.VISIBILITY_SECRET).setSmallIcon(R.drawable.ic_launcher_monochrome).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build()
         context.getSystemService(NotificationManager::class.java).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), n)
     }
 

@@ -5,6 +5,7 @@ package dev.flak.ai.ui.library
 import dev.flak.ai.ui.components.FlakBottomSheet
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -50,6 +53,7 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.R
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.OfficeDocumentParser
@@ -75,11 +79,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class LibraryFilter(val label: String) {
-    ALL("Усі"),
-    PHOTO("Фото"),
-    VIDEO("Відео"),
-    FILES("Файли"),
+enum class LibraryFilter(@StringRes val labelRes: Int) {
+    ALL(R.string.lib_filter_all),
+    PHOTO(R.string.lib_filter_photo),
+    VIDEO(R.string.lib_filter_video),
+    FILES(R.string.lib_filter_files),
 }
 
 /**
@@ -109,9 +113,9 @@ data class LibraryEntry(
     }
 }
 
-enum class LibrarySort(val label: String) {
-    NEWEST("Спочатку нові"),
-    OLDEST("Спочатку старі"),
+enum class LibrarySort(@StringRes val labelRes: Int) {
+    NEWEST(R.string.lib_sort_newest),
+    OLDEST(R.string.lib_sort_oldest),
 }
 
 private fun LibraryEntry.matches(filter: LibraryFilter) =
@@ -170,7 +174,7 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
             if (generatedPaths.isNotEmpty()) dao.deleteImagesAt(generatedPaths)
             if (importedIds.isNotEmpty()) dao.deleteLibraryItems(importedIds)
             withContext(Dispatchers.IO) { toDelete.forEach { runCatching { File(it.path).delete() } } }
-            notices.post(if (toDelete.size == 1) "Видалено 1 елемент" else "Видалено ${toDelete.size} елементів")
+            notices.post(AppLanguageSettings.plural(context, R.plurals.lib_deleted_items, toDelete.size, toDelete.size))
             selection.value = emptySet()
         }
 
@@ -184,7 +188,7 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
             val value = try {
                 withContext(Dispatchers.IO) {
                     val source = File(entry.path)
-                    require(source.isFile) { "Файл більше не доступний" }
+                    require(source.isFile) { AppLanguageSettings.text(context, R.string.lib_file_unavailable) }
                     val media = File(context.filesDir, "media").apply { mkdirs() }
                     if (entry.kind == LibraryKind.FILE) {
                         val name = entry.displayName.ifBlank { source.name }
@@ -199,13 +203,13 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
                     }
                 }
             } catch (e: Exception) {
-                notices.post(e.message ?: "Не вдалося додати файл")
+                notices.post(e.message ?: AppLanguageSettings.text(context, R.string.lib_attach_failed))
                 return@launch
             }
             val arr = JSONArray(c.draftAttachments)
             arr.put(JSONObject().put("name", entry.displayName.ifBlank { File(entry.path).name }).put("value", value))
             dao.draftAttachments(id, arr.toString())
-            notices.post("Додано до чернетки чату")
+            notices.post(AppLanguageSettings.text(context, R.string.lib_added_to_draft))
         }
 }
 
@@ -239,21 +243,21 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
         topBar = {
             if (selecting)
                 TopAppBar(
-                    title = { Text("Вибрано: ${selection.size}") },
-                    navigationIcon = { IconButton({ vm.clearSelection() }) { Icon(Icons.Filled.Close, "Скасувати вибір") } },
-                    actions = { IconButton({ confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Видалити вибране") } },
+                    title = { Text(stringResource(R.string.lib_selected_count, selection.size)) },
+                    navigationIcon = { IconButton({ vm.clearSelection() }) { Icon(Icons.Filled.Close, stringResource(R.string.lib_clear_selection)) } },
+                    actions = { IconButton({ confirmDelete = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.lib_delete_selected)) } },
                 )
             else
                 ScreenTopBar(
-                    "Бібліотека",
+                    stringResource(R.string.lib_title),
                     onBack,
-                    actions = { IconButton(vm::toggleSort) { Icon(Icons.Outlined.SwapVert, sort.label) } },
+                    actions = { IconButton(vm::toggleSort) { Icon(Icons.Outlined.SwapVert, stringResource(sort.labelRes)) } },
                 )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LibraryFilter.entries.forEach { f -> FilterChip(filter == f, { vm.setFilter(f) }, label = { Text(f.label) }) }
+                LibraryFilter.entries.forEach { f -> FilterChip(filter == f, { vm.setFilter(f) }, label = { Text(stringResource(f.labelRes)) }) }
             }
             // Pager follows the finger and settles with its velocity. Filters and the full-screen
             // media viewer stay outside it and keep their own horizontal gestures.
@@ -261,7 +265,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
                 val pageFilter = LibraryFilter.entries[page]
                 val shown = remember(entries, pageFilter) { entries.filter { it.matches(pageFilter) } }
                 Box(Modifier.fillMaxSize()) {
-                if (shown.isEmpty()) EmptyState("Бібліотека порожня", emptyHint(pageFilter), Modifier.align(Alignment.Center))
+                if (shown.isEmpty()) EmptyState(stringResource(R.string.lib_empty_title), emptyHint(pageFilter), Modifier.align(Alignment.Center))
                 else if (pageFilter == LibraryFilter.FILES)
                     LazyColumn {
                         items(shown, key = { it.id }) { entry ->
@@ -297,7 +301,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
         }
     }
     if (confirmDelete)
-        ConfirmDialog("Видалити ${selection.size} елемент(и)?", "Файли буде видалено з пристрою.", dismiss = { confirmDelete = false }) {
+        ConfirmDialog(pluralStringResource(R.plurals.lib_delete_items_title, selection.size, selection.size), stringResource(R.string.lib_delete_items_body), dismiss = { confirmDelete = false }) {
             vm.deleteSelected()
             confirmDelete = false
         }
@@ -323,7 +327,7 @@ private fun LibraryDetailsSheet(entry: LibraryEntry, dismiss: () -> Unit, onOpen
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(entry.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                if (entry.source == LibrarySource.GENERATED) "Згенеровано FlaK" + entry.model.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() else "Додано в чаті",
+                if (entry.source == LibrarySource.GENERATED) stringResource(R.string.lib_generated_by_flak) + entry.model.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() else stringResource(R.string.lib_added_in_chat),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -334,22 +338,25 @@ private fun LibraryDetailsSheet(entry: LibraryEntry, dismiss: () -> Unit, onOpen
             )
             Spacer(Modifier.height(12.dp))
             if (entry.kind != LibraryKind.FILE)
-                TextButton(onReuse, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Використати знову в чаті") }
-            else TextButton(onReuse, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Прикріпити знову в чаті") }
-            TextButton(onShare, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Поділитися") }
-            entry.conversationId?.let { id -> TextButton({ onOpenChat(id) }, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text("Відкрити чат-джерело") } }
-            TextButton(onDelete, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Видалити") }
+                TextButton(onReuse, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text(stringResource(R.string.lib_reuse_in_chat)) }
+            else TextButton(onReuse, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text(stringResource(R.string.lib_attach_again)) }
+            TextButton(onShare, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text(stringResource(R.string.common_share)) }
+            entry.conversationId?.let { id -> TextButton({ onOpenChat(id) }, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start)) { Text(stringResource(R.string.lib_open_source_chat)) } }
+            TextButton(onDelete, Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.common_delete)) }
         }
     }
 }
 
+@Composable
 private fun emptyHint(filter: LibraryFilter) =
-    when (filter) {
-        LibraryFilter.ALL -> "Згенеровані та додані в чатах фото зʼявляться тут."
-        LibraryFilter.PHOTO -> "Згенеровані та додані в чатах фото зʼявляться тут."
-        LibraryFilter.VIDEO -> "Відео зʼявляться тут, коли FlaK підтримуватиме генерацію або імпорт відео."
-        LibraryFilter.FILES -> "Файли, додані в чатах, зʼявляться тут."
-    }
+    stringResource(
+        when (filter) {
+            LibraryFilter.ALL -> R.string.lib_empty_hint_photo
+            LibraryFilter.PHOTO -> R.string.lib_empty_hint_photo
+            LibraryFilter.VIDEO -> R.string.lib_empty_hint_video
+            LibraryFilter.FILES -> R.string.lib_empty_hint_files
+        }
+    )
 
 @Composable
 private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onDetails: () -> Unit) {
@@ -365,20 +372,20 @@ private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boole
         if (selecting)
             Icon(
                 if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                "Вибрано",
+                stringResource(R.string.common_selected),
                 tint = if (selected) MaterialTheme.colorScheme.primary else media.mediaText,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(media.mediaChrome).padding(2.dp),
             )
         else
             Icon(
                 Icons.Outlined.Info,
-                "Деталі",
+                stringResource(R.string.common_details),
                 tint = media.mediaText,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(media.mediaChrome).padding(4.dp).clickable(onClick = onDetails),
             )
         if (entry.source == LibrarySource.GENERATED)
             Surface(shape = CircleShape, color = media.mediaChrome, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)) {
-                Icon(Icons.Outlined.PermMedia, "Згенеровано FlaK", tint = media.mediaText, modifier = Modifier.padding(4.dp))
+                Icon(Icons.Outlined.PermMedia, stringResource(R.string.lib_generated_by_flak), tint = media.mediaText, modifier = Modifier.padding(4.dp))
             }
     }
 }
@@ -391,15 +398,16 @@ private fun FileRow(entry: LibraryEntry, selecting: Boolean, selected: Boolean, 
         leadingContent = { Icon(Icons.Outlined.InsertDriveFile, null) },
         trailingContent = {
             if (selecting) Checkbox(selected, { onToggle() })
-            else IconButton(onDetails) { Icon(Icons.Outlined.Info, "Деталі") }
+            else IconButton(onDetails) { Icon(Icons.Outlined.Info, stringResource(R.string.common_details)) }
         },
         modifier = Modifier.combinedClickable(onClick = { if (selecting) onToggle() else onOpen() }, onLongClick = onToggle),
     )
 }
 
+@Composable
 private fun sizeLabel(bytes: Long): String =
     when {
         bytes <= 0 -> ""
-        bytes < 1024 * 1024 -> "${bytes / 1024} КБ"
-        else -> "%.1f МБ".format(bytes / (1024.0 * 1024.0))
+        bytes < 1024 * 1024 -> stringResource(R.string.lib_size_kb, bytes / 1024)
+        else -> stringResource(R.string.lib_size_mb, bytes / (1024.0 * 1024.0))
     }

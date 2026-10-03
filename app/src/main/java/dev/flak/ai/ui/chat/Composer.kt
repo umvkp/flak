@@ -24,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -80,6 +83,22 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
     var toolsSheet by remember { mutableStateOf(false) }
+    val inputFocus = remember { FocusRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
+    var restoreFocusAfterSend by remember { mutableStateOf(false) }
+    fun sendKeepingFocus() {
+        restoreFocusAfterSend = inputFocused
+        actions.onSend()
+    }
+    LaunchedEffect(draftGeneration) {
+        // Clearing a sent draft replaces the IME connection to reject stale autocorrect callbacks.
+        // Restore focus to the replacement only when Send came from the focused composer.
+        if (restoreFocusAfterSend) {
+            withFrameNanos { }
+            inputFocus.requestFocus()
+            restoreFocusAfterSend = false
+        }
+    }
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
@@ -89,7 +108,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
         contentColor = if (LocalReferenceChatPalette.current) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
     ) {
-        Column(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
             AnimatedVisibility(state.attachments.isNotEmpty() || state.attaching, enter = expandVertically(motion.spring()) + fadeIn(motion.quick()), exit = shrinkVertically(motion.spring()) + fadeOut(motion.quick())) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.attachments, key = { it.value }) { a -> AttachmentPreview(a, { actions.onRemoveAttachment(a) }, Modifier.animateItem()) }
@@ -104,9 +123,10 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 if (draft.isEmpty())
                     Text(
                         when (state.mode) {
-                            ComposerMode.IMAGE -> "Опишіть зображення"
-                            ComposerMode.RESEARCH -> "Що дослідити?"
-                            ComposerMode.CHAT -> if (state.agentName != null) "Запитайте ${state.agentName}" else "Запитайте FlaK"
+                            ComposerMode.IMAGE -> stringResource(R.string.chat_placeholder_image)
+                            ComposerMode.VIDEO -> stringResource(R.string.chat_placeholder_video)
+                            ComposerMode.RESEARCH -> stringResource(R.string.chat_placeholder_research)
+                            ComposerMode.CHAT -> stringResource(R.string.chat_placeholder_ask, state.agentName ?: "FlaK")
                         },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -118,21 +138,24 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 // only on a send/clear, never on a normal keystroke) forces Compose to fully discard and
                 // recreate this text field — and its IME connection — so a stale callback from the OLD
                 // instance can never reach the new one.
+                val fieldDescription = stringResource(R.string.chat_message_field)
                 key(draftGeneration) {
                 BasicTextField(
                     draft,
                     actions.onDraft,
                     Modifier.fillMaxWidth()
+                        .focusRequester(inputFocus)
+                        .onFocusChanged { inputFocused = it.isFocused }
                         // Short windows (landscape + keyboard) keep most of the height for the chat.
                         .heightIn(min = 24.dp, max = if (LocalWindowInfo.current.containerSize.height < 1400) 96.dp else 200.dp)
                         .onPreviewKeyEvent { e ->
                             // Hardware keyboard: Enter sends, Shift+Enter inserts a newline.
                             if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && !e.isShiftPressed && e.nativeKeyEvent.device?.isVirtual == false) {
-                                if (canSend) actions.onSend()
+                                if (canSend) sendKeepingFocus()
                                 true
                             } else false
                         }
-                        .semantics { contentDescription = "Повідомлення" },
+                        .semantics { contentDescription = fieldDescription },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = ChatTextKeyboardOptions,
@@ -140,34 +163,34 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 )
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(ChatSurfaceTokens.composerActionRowHeight).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     attachSheet = true
                 }) {
-                    Icon(themedIcon("attach", Icons.Default.Add), "Додати файл, фото або вміст буфера")
+                    Icon(themedIcon("attach", Icons.Default.Add), stringResource(R.string.chat_attach_description))
                 }
-                IconButton({ toolsSheet = true }) { Icon(Icons.Outlined.Tune, "Інструменти і режими") }
+                IconButton({ toolsSheet = true }) { Icon(Icons.Outlined.Tune, stringResource(R.string.chat_tools_and_modes)) }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     AnimatedVisibility(state.mode != ComposerMode.CHAT, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(
                             if (state.mode == ComposerMode.IMAGE) Icons.Outlined.Image else Icons.Outlined.TravelExplore,
-                            state.mode.label,
+                            stringResource(state.mode.labelRes),
                         ) { actions.onMode(ComposerMode.CHAT) }
                     }
                     AnimatedVisibility(state.mode == ComposerMode.CHAT && state.web, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
-                        ActiveChip(Icons.Outlined.Language, "Веб") { actions.onToggleWeb() }
+                        ActiveChip(Icons.Outlined.Language, stringResource(R.string.chat_web)) { actions.onToggleWeb() }
                     }
                     AnimatedVisibility(state.mode == ComposerMode.CHAT && state.reasoning != null && state.reasoning != "none", enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
-                        ActiveChip(Icons.Outlined.Psychology, "Міркування · ${effortLabel(state.reasoning)}") { actions.onReasoning(null) }
+                        ActiveChip(Icons.Outlined.Psychology, stringResource(R.string.chat_reasoning_chip, effortLabel(state.reasoning))) { actions.onReasoning(null) }
                     }
                 }
                 AnimatedVisibility(draft.isEmpty() && !state.running && actions.onVoice != null && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
-                    IconButton({ actions.onVoice?.invoke() }) { Icon(Icons.Outlined.Mic, "Голосовий ввід") }
+                    IconButton({ actions.onVoice?.invoke() }) { Icon(Icons.Outlined.Mic, stringResource(R.string.chat_voice_input)) }
                 }
                 SendButton(state.running && !sendsCancellation, canSend, state.mode) {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    if (state.running && !sendsCancellation) actions.onStop() else actions.onSend()
+                    if (state.running && !sendsCancellation) actions.onStop() else sendKeepingFocus()
                 }
             }
         }
@@ -176,16 +199,18 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     if (toolsSheet) ToolsSheet(state, actions) { toolsSheet = false }
 }
 
-fun effortLabel(effort: String?) =
+/** Reasoning effort as shown in chips and settings; unknown provider values pass through as-is. */
+@Composable
+fun effortLabel(effort: String?): String =
     when (effort) {
-        "minimal" -> "мінімум"
-        "low" -> "низьке"
-        "medium" -> "середнє"
-        "high" -> "високе"
-        "xhigh" -> "дуже високе"
-        "max" -> "максимум"
-        "none" -> "вимкнено"
-        null, "" -> "за замовчуванням"
+        "minimal" -> stringResource(R.string.chat_effort_minimal)
+        "low" -> stringResource(R.string.chat_effort_low)
+        "medium" -> stringResource(R.string.chat_effort_medium)
+        "high" -> stringResource(R.string.chat_effort_high)
+        "xhigh" -> stringResource(R.string.chat_effort_xhigh)
+        "max" -> stringResource(R.string.chat_effort_max)
+        "none" -> stringResource(R.string.chat_effort_none)
+        null, "" -> stringResource(R.string.chat_effort_default)
         else -> effort
     }
 
@@ -196,7 +221,7 @@ private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
         onClick = onClose,
         label = { Text(label, maxLines = 1) },
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
-        trailingIcon = { Icon(Icons.Default.Close, "Вимкнути $label", Modifier.size(16.dp)) },
+        trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.chat_chip_disable, label), Modifier.size(16.dp)) },
         shape = CircleShape,
     )
 }
@@ -207,10 +232,12 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
     val motion = LocalMotion.current
     val active = running || enabled
     val scale by animateFloatAsState(if (active) 1f else 0.92f, motion.spring(stiffness = 700f), label = "scale")
+    // Reference: a 32dp disc flush with the action row; the platform minimum touch target still
+    // wraps it, so the visual size shrinks without shrinking the tap area.
     FilledIconButton(
         onClick,
         enabled = active,
-        modifier = Modifier.padding(end = 4.dp).size(44.dp).focusProperties { canFocus = false },
+        modifier = Modifier.size(ChatSurfaceTokens.composerSendSize).focusProperties { canFocus = false },
         shape = CircleShape,
     ) {
         AnimatedContent(
@@ -219,19 +246,24 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
             transitionSpec = { (scaleIn(motion.spring(stiffness = 800f)) + fadeIn(motion.quick(120))).togetherWith(scaleOut(motion.quick(120)) + fadeOut(motion.quick(120))) },
             label = "send",
         ) { isRunning ->
-            if (isRunning) Icon(themedIcon("stop", Icons.Default.Stop), "Зупинити генерацію")
+            if (isRunning) Icon(themedIcon("stop", Icons.Default.Stop), stringResource(R.string.chat_stop_generation), Modifier.size(20.dp))
             else
                 Icon(
                     when (mode) {
                         ComposerMode.IMAGE -> themedIcon("image", Icons.Outlined.AutoAwesome)
+                        ComposerMode.VIDEO -> Icons.Outlined.Videocam
                         ComposerMode.RESEARCH -> Icons.AutoMirrored.Filled.ArrowForward
                         ComposerMode.CHAT -> themedIcon("send", Icons.Default.ArrowUpward)
                     },
-                    when (mode) {
-                        ComposerMode.IMAGE -> "Створити зображення"
-                        ComposerMode.RESEARCH -> "Створити план дослідження"
-                        ComposerMode.CHAT -> "Надіслати"
-                    },
+                    stringResource(
+                        when (mode) {
+                            ComposerMode.IMAGE -> R.string.chat_create_image
+                            ComposerMode.VIDEO -> R.string.chat_create_video
+                            ComposerMode.RESEARCH -> R.string.chat_create_research_plan
+                            ComposerMode.CHAT -> R.string.chat_send
+                        }
+                    ),
+                    Modifier.size(20.dp),
                 )
         }
     }
@@ -256,7 +288,7 @@ private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Mod
             color = MaterialTheme.colorScheme.inverseSurface,
             modifier = Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(22.dp),
         ) {
-            Icon(Icons.Default.Close, "Прибрати ${a.name}", Modifier.padding(4.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+            Icon(Icons.Default.Close, stringResource(R.string.chat_remove_attachment, a.name), Modifier.padding(4.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
         }
     }
 }
@@ -266,10 +298,10 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
     ModalBottomSheet(dismiss) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
-                    Triple(ToolGlyph.CAMERA, "Камера", actions.onAttachCamera),
-                    Triple(ToolGlyph.GALLERY, "Галерея", actions.onAttachGallery),
-                    Triple(ToolGlyph.FILES, "Файли", actions.onAttachFile),
-                    Triple(ToolGlyph.CLIPBOARD, "Буфер", actions.onPaste),
+                    Triple(ToolGlyph.CAMERA, stringResource(R.string.chat_attach_camera), actions.onAttachCamera),
+                    Triple(ToolGlyph.GALLERY, stringResource(R.string.chat_attach_gallery), actions.onAttachGallery),
+                    Triple(ToolGlyph.FILES, stringResource(R.string.chat_attach_files), actions.onAttachFile),
+                    Triple(ToolGlyph.CLIPBOARD, stringResource(R.string.chat_attach_clipboard), actions.onPaste),
                 )
                 .forEach { (icon, label, action) ->
                     Surface(
@@ -292,9 +324,9 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
         val vision = state.model?.info?.capabilities?.vision
         Text(
             when {
-                state.model == null -> "Оберіть модель, щоб бачити, які вкладення вона приймає."
-                vision == true -> "${state.model.info.name} приймає зображення. PDF, TXT, Markdown, код, JSON, CSV, DOCX, XLSX, PPTX додаються як текст."
-                else -> "${state.model.info.name} не приймає зображення. Документи додаються як текст."
+                state.model == null -> stringResource(R.string.chat_attach_hint_no_model)
+                vision == true -> stringResource(R.string.chat_attach_hint_vision, state.model.info.name)
+                else -> stringResource(R.string.chat_attach_hint_no_vision, state.model.info.name)
             },
             Modifier.padding(20.dp),
             style = MaterialTheme.typography.bodySmall,

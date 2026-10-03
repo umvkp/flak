@@ -1,4 +1,5 @@
 <resources>
+    <string name="tools_video_generator_unavailable">Генератор відео недоступний</string>
     <string name="setting_language">Мова</string>
     <string name="setting_language_system">Системна</string>
     <string name="setting_language_uk">Українська</string>
@@ -8,9 +9,13 @@
     <string name="tools_deep_research">Deep Research</string>
     <string name="tools_deep_research_subtitle">План → пошук → джерела → звіт з цитатами</string>
     <string name="tools_create_image">Створити зображення</string>
+    <string name="tools_create_video">Створити відео</string>
     <string name="tools_change_image_model">Змінити модель зображень</string>
     <string name="tools_image_unavailable">Генерацію зображень вимкнено</string>
     <string name="tools_choose_image_model">Оберіть генератор зображень</string>
+    <string name="tools_choose_video_model">Оберіть генератор відео</string>
+    <string name="tools_choose_research_model">Оберіть модель дослідження</string>
+    <string name="tools_video_unavailable">Генерацію відео вимкнено</string>
     <string name="tools_image_generator_unavailable">Генератор зображень недоступний</string>
     <string name="tools_primary_model">Основна модель · %1$s</string>
     <string name="tools_generator_model">Генератор · %1$s</string>
@@ -25,11 +30,6 @@
     <string name="tools_image_preset_none">Без пресету</string>
     <string name="tools_image_preset_inherit">Як у цьому чаті</string>
     <string name="tools_image_configuration">Налаштування зображення</string>
-    <string name="tools_web_search">Пошук в інтернеті</string>
-    <string name="tools_web_available">Відповіді з джерелами та цитатами</string>
-    <string name="tools_web_unavailable">Недоступно для цієї моделі: потрібен OpenRouter, Anthropic, вбудований пошук моделі або tool calling + ключ пошуку</string>
-    <string name="tools_reasoning">Міркування</string>
-    <string name="tools_reasoning_hint">Модель думає перед відповіддю. Зміст міркувань не показується.</string>
     <string name="tools_model">Модель</string>
     <string name="tools_model_missing">Не вибрано</string>
     <string name="image_preset_real_photo">Реальне фото</string>

@@ -91,12 +91,16 @@ constructor(
     private val availability: ModelAvailabilityService,
     private val jobDao: GenerationJobDao,
     private val runtime: dev.flak.ai.domain.background.GenerationRuntime,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) {
+    /** Assistant-authored fallback lines follow the resolved app language like any other visible text. */
+    private fun ui(id: Int, vararg args: Any): String = dev.flak.ai.data.AppLanguageSettings.text(appContext, id, *args)
+
     private fun requesterName(scope: ConversationScope) =
         when (scope) {
             is ConversationScope.AgentChat -> scope.agent.name
             is ConversationScope.CharacterChat -> scope.character.name
-            else -> "Чат"
+            else -> ui(dev.flak.ai.R.string.chat_default_title)
         }
 
     private fun logMediaRoute(jobId: String, routed: dev.flak.ai.domain.visual.RoutedIntent?, direct: Boolean) {
@@ -107,14 +111,14 @@ constructor(
     private suspend fun clarifiedAnswer(conversationId: String, userId: String?, routed: dev.flak.ai.domain.visual.RoutedIntent, answer: Message, meta: JSONObject): Message {
         meta.put("route", routed.toJson())
         if (userId != null) visual.rememberImageClarification(conversationId, userId)
-        return answer.copy(text = "Уточни, будь ласка: створити нове фото чи відповісти текстом?",
+        return answer.copy(text = ui(dev.flak.ai.R.string.engine_clarify_photo_or_text),
             status = GenerationState.Completed.name, meta = meta.toString())
     }
 
     private suspend fun existingMediaAnswer(scope: ConversationScope, user: Message, answer: Message): Message =
         try {
             val image = visual.lookup(scope, user.text)
-            answer.copy(text = "Ось зображення з цього чату.", images = JSONArray().put(image).toString(), status = GenerationState.Completed.name)
+            answer.copy(text = ui(dev.flak.ai.R.string.engine_existing_image), images = JSONArray().put(image).toString(), status = GenerationState.Completed.name)
         } catch (missing: dev.flak.ai.domain.visual.ImageReferentMissing) {
             answer.copy(text = missing.message.orEmpty(), status = GenerationState.Completed.name)
         }
@@ -173,7 +177,7 @@ constructor(
             if (job.jobState.terminal) return@withTransaction emptyList<GenerationJob>()
             val cancelled = job.jobState == JobState.CANCEL_REQUESTED || cause is CancellationException
             val err = NormalizedError(if (cancelled) ErrorKind.Cancelled else ErrorKind.InternalError,
-                if (cancelled) ErrorKind.Cancelled.title else "Запит завершився без результату", job.provider)
+                if (cancelled) ErrorKind.Cancelled.title else ui(dev.flak.ai.R.string.engine_no_result), job.provider)
             val message = job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it) }
             if (message != null && (message.status in activeStates || cancelled)) {
                 val meta = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
@@ -562,7 +566,7 @@ constructor(
                 emptyList()
             }
         unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: ${span.take(160)}") }
-        return if (unsupported.isEmpty()) prose to false else dev.flak.ai.domain.visual.RuntimeClaimGuard.suppress(visible, unsupported) to true
+        return if (unsupported.isEmpty()) prose to false else dev.flak.ai.domain.visual.RuntimeClaimGuard.suppress(visible, unsupported, ui(dev.flak.ai.R.string.engine_unconfirmed_photo_action)) to true
     }
 
     private suspend fun promoteExplicitCharacterIdentity(scope: ConversationScope, lastUser: Message?) {
@@ -1148,7 +1152,8 @@ constructor(
                         extra.keys().forEach { key -> put(key, extra.get(key)) }
                     }
                     .toString()
-            val webLocal = settings.options.webSearch && dialect == Dialect.OPENAI_COMPATIBLE && !info.capabilities.webSearch && localTools.searchConfigured()
+            val webAllowed = (scopeNow as? ConversationScope.CharacterChat)?.character?.webSearch != false
+            val webLocal = webAllowed && settings.options.webSearch && dialect == Dialect.OPENAI_COMPATIBLE && !info.capabilities.webSearch && localTools.searchConfigured()
             // A user-requested image action is resolved before prose. Character photo autonomy is
             // a separate, opt-in capability: the non-OFF modes may offer an unsolicited
             // photo during an ordinary text turn, subject to PhotoDecisionEngine at execution.
@@ -1158,7 +1163,7 @@ constructor(
             val agentConfig = selection.agentConfig
             var options =
                 settings.options.copy(
-                    webSearch = settings.options.webSearch && !webLocal,
+                    webSearch = webAllowed && settings.options.webSearch && !webLocal,
                     reasoningEffort = agentConfig.optString("reasoning").ifBlank { null } ?: settings.options.reasoningEffort,
                     structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
                 )
@@ -1324,7 +1329,7 @@ constructor(
                         continue
                     }
                     text.clear()
-                    text.append("Я тут. Розкажи мені трохи більше.")
+                    text.append(ui(dev.flak.ai.R.string.engine_fallback_tell_more))
                 }
                 if (calls.isEmpty() && (tools.isNotEmpty() || guardCharacterProse)) {
                     raw.append(text)
@@ -1462,7 +1467,7 @@ constructor(
             }
             applyRaw(complete = true)
             if (meta.has("autonomousImageFailure") && answer.text.isBlank() && JSONArray(answer.images).length() == 0)
-                answer = answer.copy(text = "Я тут. Розкажи мені, як ти?", diagnostics = "")
+                answer = answer.copy(text = ui(dev.flak.ai.R.string.engine_fallback_how_are_you), diagnostics = "")
             val latency = System.currentTimeMillis() - start
             meta.put("latencyMs", latency).put("ttftMs", firstToken)
             if (finishReason.isNotBlank()) meta.put("finishReason", finishReason)

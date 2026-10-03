@@ -382,7 +382,7 @@ class ChatLifecycleTest {
                 calls++
                 MockResponse().setBody(
                     JSONArray()
-                        .put(JSONObject().put("tag_name", "v0.9.1-dev.1").put("draft", false).put("body", "- Нове").put("html_url", "https://github.com/flak-dev/flak/releases/tag/v0.9.1-dev.1").put("assets", JSONArray().put(JSONObject().put("name", "FlaK-0.9.1-dev.1-release.apk").put("browser_download_url", "https://github.com/flak-dev/flak/releases/download/v0.9.1-dev.1/FlaK-0.9.1-dev.1-release.apk"))))
+                        .put(JSONObject().put("tag_name", "v9.0.0-dev.1").put("draft", false).put("body", "- Нове").put("html_url", "https://github.com/flak-dev/flak/releases/tag/v9.0.0-dev.1").put("assets", JSONArray().put(JSONObject().put("name", "FlaK-9.0.0-dev.1-release.apk").put("browser_download_url", "https://github.com/flak-dev/flak/releases/download/v9.0.0-dev.1/FlaK-9.0.0-dev.1-release.apk"))))
                         .put(JSONObject().put("tag_name", "v1.0.0").put("draft", true))
                         .put(JSONObject().put("tag_name", "v0.9.0-dev.3").put("draft", false))
                         .toString()
@@ -397,8 +397,8 @@ class ChatLifecycleTest {
         val first = updates.checkIfDue()
         assertEquals(1, calls)
         assertTrue(first.available)
-        assertEquals("0.9.1-dev.1", first.latest!!.versionName)
-        assertTrue("the release APK is offered as a link", first.latest!!.downloadUrl.endsWith("FlaK-0.9.1-dev.1-release.apk"))
+        assertEquals("9.0.0-dev.1", first.latest!!.versionName)
+        assertTrue("the release APK is offered as a link", first.latest!!.downloadUrl.endsWith("FlaK-9.0.0-dev.1-release.apk"))
         assertEquals("- Нове", first.latest!!.notes)
         // Cached: no second request within a day; announced once.
         clock += 60 * 60 * 1000L

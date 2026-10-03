@@ -42,6 +42,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import dev.flak.ai.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -381,14 +383,14 @@ private fun ImageComposer(
                     }
                 }
             Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                if (prompt.isEmpty()) Text("Опишіть зображення", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                if (prompt.isEmpty()) Text(stringResource(R.string.image_describe), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 BasicTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().heightIn(max = 160.dp).semantics { contentDescription = "Запит зображення" }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = dev.flak.ai.ui.components.ChatTextKeyboardOptions)
             }
             Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (refLimit > 0) IconButton(onAddReference, enabled = draft.references.size < refLimit) { Icon(Icons.Outlined.AddPhotoAlternate, "Додати референс") }
                 IconButton(onParams, enabled = info != null) { Icon(Icons.Outlined.Tune, "Параметри моделі") }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (info == null) AssistChip(onPickModel, { Text("Обрати модель") })
+                    if (info == null) AssistChip(onPickModel, { Text(stringResource(R.string.image_pick_model)) })
                     (info?.param("aspect_ratio") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Формат", spec, params.optString("aspect_ratio"), onParam) }
                     (info?.param("quality") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Якість", spec, params.optString("quality"), onParam) }
                     (info?.param("resolution") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Роздільність", spec, params.optString("resolution"), onParam) }
@@ -396,7 +398,7 @@ private fun ImageComposer(
                 if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(themedIcon("stop", Icons.Default.Stop), "Зупинити") }
                 else FilledIconButton(onGenerate, enabled = photoEnabled && prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(44.dp)) { Icon(themedIcon("image", Icons.Outlined.AutoAwesome), "Створити") }
             }
-            if (!photoEnabled) Text("Модуль Фото вимкнено в Налаштуваннях → Модулі.",
+            if (!photoEnabled) Text(stringResource(R.string.image_module_disabled),
                 Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
         }
@@ -409,7 +411,7 @@ private fun QuickChoice(label: String, spec: ParamSpec.Choice, value: String, on
     Box {
         FilterChip(value.isNotBlank(), { open = true }, label = { Text(value.ifBlank { label }) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) })
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text("За замовчуванням") }, { onParam(spec.name, null); open = false })
+            DropdownMenuItem({ Text(stringResource(R.string.image_default)) }, { onParam(spec.name, null); open = false })
             spec.values.forEach { v -> DropdownMenuItem({ Text(v) }, { onParam(spec.name, v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Default.Check, null) }) }
         }
     }
@@ -421,7 +423,7 @@ fun ImageParamsSheet(info: ModelInfo?, parameters: String, raw: String, onParam:
     val values = remember(parameters) { runCatching { JSONObject(parameters) }.getOrDefault(JSONObject()) }
     FlakBottomSheet(dismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Параметри · ${info?.name ?: ""}", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.image_parameters_format, info?.name ?: ""), style = MaterialTheme.typography.titleLarge)
             val specs = info?.params.orEmpty().filter { it.name != "input_references" && it !is ParamSpec.Free }
             if (specs.isEmpty())
                 Text(
@@ -437,7 +439,7 @@ fun ImageParamsSheet(info: ModelInfo?, parameters: String, raw: String, onParam:
                         Column {
                             Text(title, style = MaterialTheme.typography.labelLarge)
                             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(!values.has(spec.name), { onParam(spec.name, null) }, label = { Text("Типово") })
+                                FilterChip(!values.has(spec.name), { onParam(spec.name, null) }, label = { Text(stringResource(R.string.image_default)) })
                                 spec.values.forEach { v -> FilterChip(values.optString(spec.name) == v, { onParam(spec.name, v) }, label = { Text(v) }) }
                             }
                         }
@@ -467,7 +469,7 @@ fun ImageParamsSheet(info: ModelInfo?, parameters: String, raw: String, onParam:
                                     text = v.filter { it.isDigit() }.take(12)
                                     onParam("seed", text.toLongOrNull())
                                 },
-                                label = { Text("Seed (порожньо = випадковий)") },
+                                label = { Text(stringResource(R.string.image_seed_hint)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -484,13 +486,13 @@ fun ImageParamsSheet(info: ModelInfo?, parameters: String, raw: String, onParam:
             OutlinedTextField(
                 rawText,
                 { rawText = it },
-                label = { Text("Raw JSON (provider-specific)") },
+                label = { Text(stringResource(R.string.image_raw_json)) },
                 isError = !valid,
                 supportingText = { Text(if (valid) "Об’єднується з параметрами після перевірки" else "Невалідний JSON") },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
             )
-            Button({ onRaw(rawText.ifBlank { "{}" }); dismiss() }, enabled = valid, modifier = Modifier.align(Alignment.End)) { Text("Готово") }
+            Button({ onRaw(rawText.ifBlank { "{}" }); dismiss() }, enabled = valid, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.image_done)) }
         }
     }
 }
@@ -553,7 +555,7 @@ fun ImageViewerRoute(
                     Row(Modifier.fillMaxWidth().background(viewer.mediaChrome).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = viewer.mediaText) }
                         Spacer(Modifier.weight(1f))
-                        if (validPaths.isNotEmpty()) Text("${pager.currentPage + 1} / ${validPaths.size}", color = viewer.mediaText)
+                        if (validPaths.isNotEmpty()) Text(stringResource(R.string.image_count_format, pager.currentPage + 1, validPaths.size), color = viewer.mediaText)
                         if (record != null) IconButton({ details = true }) { Icon(Icons.Outlined.Info, "Деталі", tint = viewer.mediaText) }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(viewer.mediaChrome).navigationBarsPadding().padding(12.dp)) {

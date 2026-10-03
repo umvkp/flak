@@ -4,6 +4,8 @@ package dev.flak.ai.ui.agents
 
 import dev.flak.ai.ui.adaptive.ContentWidth
 import dev.flak.ai.ui.adaptive.adaptivePadding
+import androidx.compose.ui.res.stringResource
+import dev.flak.ai.R
 
 import android.content.Context
 import android.net.Uri
@@ -220,7 +222,7 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
                 IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, "Імпортувати агента") }
             })
         },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { edit("new") }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий агент") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { edit("new") }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.agent_new_agent)) }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (agents.isEmpty())
@@ -249,8 +251,8 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
                             a.tools.split(',').filter { it.isNotBlank() }.forEach { Badge(ToolCatalog.label(it)) }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton({ vm.duplicate(a) }) { Text("Дублювати") }
-                            FilledTonalButton({ start(a) }) { Text("Почати чат") }
+                            TextButton({ vm.duplicate(a) }) { Text(stringResource(R.string.agent_duplicate)) }
+                            FilledTonalButton({ start(a) }) { Text(stringResource(R.string.agent_start_chat)) }
                         }
                     }
                 }
@@ -330,14 +332,14 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
                 TextButton({
                     dismissKeyboard()
                     vm.save(build(), headers, onBack)
-                }, enabled = name.isNotBlank() && schemaValid && rawValid && (steps.toIntOrNull() ?: 0) > 0) { Text("Зберегти") }
+                }, enabled = name.isNotBlank() && schemaValid && rawValid && (steps.toIntOrNull() ?: 0) > 0) { Text(stringResource(R.string.agent_save)) }
             })
         }
     ) { padding ->
         LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Editor), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (vm.isNew)
                 item {
-                    Text("Почати з шаблону", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.agent_start_template), style = MaterialTheme.typography.labelLarge)
                     // DEVICE FAIL: no horizontal padding at all on this scrollable Row meant the very
                     // first chip started flush against the screen's own edge (only `contentPadding` on
                     // the outer LazyColumn applied, and this Row's horizontalScroll measures/starts
@@ -350,15 +352,15 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
                 }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(avatar, { avatar = it.take(2) }, Modifier.width(96.dp), label = { Text("Емодзі", maxLines = 1) }, singleLine = true)
+                    OutlinedTextField(avatar, { avatar = it.take(2) }, Modifier.width(96.dp), label = { Text(stringResource(R.string.agent_emoji), maxLines = 1) }, singleLine = true)
                     Spacer(Modifier.width(12.dp))
-                    OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text("Назва") }, singleLine = true)
+                    OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.agent_name)) }, singleLine = true)
                 }
             }
-            item { OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Опис") }) }
+            item { OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_description)) }) }
             item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(!advanced, { advanced = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Одна інструкція") }
+                    SegmentedButton(!advanced, { advanced = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.agent_single_instruction)) }
                     SegmentedButton(advanced, { advanced = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Секції") }
                 }
             }

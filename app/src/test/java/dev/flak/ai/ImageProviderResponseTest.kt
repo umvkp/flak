@@ -84,4 +84,24 @@ class ImageProviderResponseTest {
         assertEquals(429, rejection.status)
         assertEquals(429L, stages["httpStatus"])
     }
+
+    @Test fun successfulHttpWithErrorObjectKeepsTheProviderMessageForDiagnosticsWithoutPayloads() = runBlocking {
+        val payload = "data:image/png;base64," + "A".repeat(120)
+        TestServer.handler = {
+            MockResponse().setBody("""{"error":{"code":"moderation_blocked","message":"Prompt flagged by safety filter $payload sk-${"x".repeat(60)}"},"data":[]}""")
+        }
+        val details = mutableMapOf<String, String>()
+        val error = runCatching {
+            client.generateImages(provider, ImageRequest(model, "private prompt", responseMetadata = { key, value -> details[key] = value }))
+        }.exceptionOrNull() as ApiFailure
+        assertEquals("ProviderError", error.kind)
+        assertEquals(200, error.status)
+        assertEquals("moderation_blocked", details["errorCode"])
+        val message = details.getValue("errorMessage")
+        assertTrue(message, message.startsWith("Prompt flagged by safety filter"))
+        assertFalse(message, message.contains("base64,A"))
+        assertFalse(message, message.contains("x".repeat(60)))
+        assertTrue(error.raw.contains("moderation_blocked"))
+        assertEquals(1, TestServer.requests.size)
+    }
 }

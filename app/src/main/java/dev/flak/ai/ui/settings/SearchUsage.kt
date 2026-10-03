@@ -26,8 +26,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import dev.flak.ai.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -98,55 +100,81 @@ fun SearchRoute(onBack: () -> Unit, openChat: (String) -> Unit, navigate: (Strin
                         query,
                         { vm.query.value = it },
                         Modifier.fillMaxWidth().focusRequester(focus),
-                        placeholder = { Text("Чати, файли, проєкти, агенти, звіти") },
+                        placeholder = { val placeholderText = stringResource(R.string.search_placeholder); Text(placeholderText) },
                         singleLine = true,
                         colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface, focusedIndicatorColor = MaterialTheme.colorScheme.surface, unfocusedIndicatorColor = MaterialTheme.colorScheme.surface),
                     )
                 },
-                navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                actions = { if (query.isNotEmpty()) IconButton({ vm.query.value = "" }) { Icon(Icons.Default.Close, "Очистити") } },
+                navigationIcon = { val backLabel = stringResource(R.string.search_back); IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel) } },
+                actions = { if (query.isNotEmpty()) { val clearLabel = stringResource(R.string.search_clear); IconButton({ vm.query.value = "" }) { Icon(Icons.Default.Close, clearLabel) } } },
             )
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Form, top = 0.dp, bottom = 32.dp, minSide = 0.dp)) {
-            if (query.isNotBlank() && results.empty) item { EmptyState("Нічого не знайдено", "Спробуйте інше слово.") }
-            group("Повідомлення", results.messages) { (m, title) ->
-                ListItem(
-                    headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(snippet(m.text, query), maxLines = 3, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = { Icon(if (m.role == "user") Icons.Outlined.Person else Icons.Outlined.AutoAwesome, null) },
-                    modifier = Modifier.clickable { openChat(m.conversationId) },
-                )
-            }
-            group("Файли проєктів", results.files) { d ->
-                ListItem(
-                    headlineContent = { Text(d.source.ifBlank { d.name }) },
-                    supportingContent = { Text(snippet(d.text, query), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = { Icon(Icons.Outlined.Description, null) },
-                    modifier = Modifier.clickable { navigate("project/${d.projectId}") },
-                )
-            }
-            group("Проєкти", results.projects) { p ->
-                ListItem(headlineContent = { Text(p.name) }, supportingContent = { Text(p.description, maxLines = 1) }, leadingContent = { Icon(Icons.Outlined.Folder, null) }, modifier = Modifier.clickable { navigate("project/${p.id}") })
-            }
-            group("Агенти", results.agents) { a ->
-                ListItem(headlineContent = { Text(a.name) }, supportingContent = { Text(a.description.ifBlank { a.instruction }, maxLines = 1) }, leadingContent = { Icon(Icons.Outlined.SmartToy, null) }, modifier = Modifier.clickable { navigate("agent/${a.id}") })
-            }
-            group("Дослідження", results.research) { r ->
-                ListItem(headlineContent = { Text(r.question, maxLines = 2) }, supportingContent = { Text(snippet(r.report, query), maxLines = 2) }, leadingContent = { Icon(Icons.Outlined.TravelExplore, null) }, modifier = Modifier.clickable { navigate("research/${r.id}") })
-            }
-            group("Зображення", results.images) { i ->
-                ListItem(headlineContent = { Text(i.prompt, maxLines = 2) }, supportingContent = { Text(i.model) }, leadingContent = { Icon(Icons.Outlined.Image, null) }, modifier = Modifier.clickable { navigate("image/${i.id}") })
-            }
+         val messagesGroup = stringResource(R.string.search_group_messages)
+         val filesGroup = stringResource(R.string.search_group_files)
+         val projectsGroup = stringResource(R.string.search_group_projects)
+         val agentsGroup = stringResource(R.string.search_group_agents)
+         val researchGroup = stringResource(R.string.search_group_research)
+         val imagesGroup = stringResource(R.string.search_group_images)
+         LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Form, top = 0.dp, bottom = 32.dp, minSide = 0.dp)) {
+if (query.isNotBlank() && results.empty) item { EmptyState("Нічого не знайдено", "Спробуйте інше слово.") }
+              if (results.messages.isNotEmpty()) {
+                  item(key = "h:$messagesGroup") { SectionLabel("$messagesGroup · ${results.messages.size}") }
+                  items(results.messages.size, key = { "$messagesGroup:$it" }) { idx ->
+                      val (m, title) = results.messages[idx]
+                      ListItem(
+                          headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                          supportingContent = { Text(snippet(m.text, query), maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                          leadingContent = { Icon(if (m.role == "user") Icons.Outlined.Person else Icons.Outlined.AutoAwesome, null) },
+                          modifier = Modifier.clickable { openChat(m.conversationId) },
+                      )
+                  }
+              }
+              if (results.files.isNotEmpty()) {
+                  item(key = "h:$filesGroup") { SectionLabel("$filesGroup · ${results.files.size}") }
+                  items(results.files.size, key = { "$filesGroup:$it" }) { idx ->
+                      val d = results.files[idx]
+                      ListItem(
+                          headlineContent = { Text(d.source.ifBlank { d.name }) },
+                          supportingContent = { Text(snippet(d.text, query), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                          leadingContent = { Icon(Icons.Outlined.Description, null) },
+                          modifier = Modifier.clickable { navigate("project/${d.projectId}") },
+                      )
+                  }
+              }
+if (results.projects.isNotEmpty()) {
+                  item(key = "h:$projectsGroup") { SectionLabel("$projectsGroup · ${results.projects.size}") }
+                  items(results.projects.size, key = { "$projectsGroup:$it" }) { idx ->
+                      val p = results.projects[idx]
+                      ListItem(headlineContent = { Text(p.name) }, supportingContent = { Text(p.description, maxLines = 1) }, leadingContent = { Icon(Icons.Outlined.Folder, null) }, modifier = Modifier.clickable { navigate("project/${p.id}") })
+                  }
+              }
+              if (results.agents.isNotEmpty()) {
+                  item(key = "h:$agentsGroup") { SectionLabel("$agentsGroup · ${results.agents.size}") }
+                  items(results.agents.size, key = { "$agentsGroup:$it" }) { idx ->
+                      val a = results.agents[idx]
+                      ListItem(headlineContent = { Text(a.name) }, supportingContent = { Text(a.description.ifBlank { a.instruction }, maxLines = 1) }, leadingContent = { Icon(Icons.Outlined.SmartToy, null) }, modifier = Modifier.clickable { navigate("agent/${a.id}") })
+                  }
+              }
+              if (results.research.isNotEmpty()) {
+                  item(key = "h:$researchGroup") { SectionLabel("$researchGroup · ${results.research.size}") }
+                  items(results.research.size, key = { "$researchGroup:$it" }) { idx ->
+                      val r = results.research[idx]
+                      ListItem(headlineContent = { Text(r.question, maxLines = 2) }, supportingContent = { Text(snippet(r.report, query), maxLines = 2) }, leadingContent = { Icon(Icons.Outlined.TravelExplore, null) }, modifier = Modifier.clickable { navigate("research/${r.id}") })
+                  }
+              }
+              if (results.images.isNotEmpty()) {
+                  item(key = "h:$imagesGroup") { SectionLabel("$imagesGroup · ${results.images.size}") }
+                  items(results.images.size, key = { "$imagesGroup:$it" }) { idx ->
+                      val i = results.images[idx]
+                      ListItem(headlineContent = { Text(i.prompt, maxLines = 2) }, supportingContent = { Text(i.model) }, leadingContent = { Icon(Icons.Outlined.Image, null) }, modifier = Modifier.clickable { navigate("image/${i.id}") })
+                  }
+              }
         }
     }
 }
 
-private fun <T> LazyListScope.group(title: String, items: List<T>, row: @Composable (T) -> Unit) {
-    if (items.isEmpty()) return
-    item(key = "h:$title") { SectionLabel("$title · ${items.size}") }
-    items(items.size, key = { "$title:$it" }) { row(items[it]) }
-}
+
 
 fun snippet(text: String, query: String): String {
     val i = text.indexOf(query.trim(), ignoreCase = true)
@@ -205,7 +233,13 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
     val projects by vm.projects.collectAsStateWithLifecycle()
     var period by remember { mutableStateOf(1) }
     var breakdown by remember { mutableStateOf(0) }
-    val periods = listOf("Сьогодні" to 1, "7 днів" to 7, "30 днів" to 30, "Увесь час" to 0)
+    val todayLabel = stringResource(R.string.usage_period_today)
+    val weekLabel = stringResource(R.string.usage_period_7_days)
+    val monthLabel = stringResource(R.string.usage_period_30_days)
+    val allTimeLabel = stringResource(R.string.usage_period_all_time)
+    val periods = remember {
+        listOf(todayLabel to 1, weekLabel to 7, monthLabel to 30, allTimeLabel to 0)
+    }
     val rows =
         remember(usage, period) {
             val days = periods[period].second
@@ -231,7 +265,7 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
                 .toList()
                 .sortedByDescending { it.second.input + it.second.output }
         }
-    Scaffold(topBar = { ScreenTopBar("Використання", onBack) }) { padding ->
+    Scaffold(topBar = { ScreenTopBar(stringResource(R.string.usage_title), onBack) }) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { periods.forEachIndexed { i, (l, _) -> FilterChip(period == i, { period = i }, { Text(l) }) } }
@@ -253,9 +287,15 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
             if (total.reasoning > 0) item { Text("Reasoning токени: ${formatTokens(total.reasoning.toInt())}", style = MaterialTheme.typography.bodyMedium) }
             item { Text("Вартість показується лише коли її повернув провайдер; застосунок ціни не вигадує.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("За провайдером", "За моделлю", "За проєктом").forEachIndexed { i, l -> FilterChip(breakdown == i, { breakdown = i }, { Text(l) }) }
-                }
+val breakdownByProvider = stringResource(R.string.usage_by_provider)
+                 val breakdownByModel = stringResource(R.string.usage_by_model)
+                 val breakdownByProject = stringResource(R.string.usage_by_project)
+                 val breakdownLabels = remember {
+                     listOf(breakdownByProvider, breakdownByModel, breakdownByProject)
+                 }
+                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                     breakdownLabels.forEachIndexed { i, l -> FilterChip(breakdown == i, { breakdown = i }, { Text(l) }) }
+                 }
             }
             val max = groups.maxOfOrNull { it.second.input + it.second.output }?.coerceAtLeast(1) ?: 1
             items(groups, key = { it.first }) { (name, s) ->

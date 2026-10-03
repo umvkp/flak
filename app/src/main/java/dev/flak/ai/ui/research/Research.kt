@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.flak.ai.R
 
 @HiltViewModel
 class ResearchViewModel
@@ -211,7 +213,7 @@ fun ResearchCard(researchId: String, openReport: (String) -> Unit, vm: ResearchV
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.TravelExplore, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(10.dp))
-                Text("Deep Research", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.research_deep_research), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                 Text(statusLabel(r.state), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ResearchBody(r, vm, openReport, compact = true)
@@ -226,7 +228,7 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
     var editing by remember { mutableStateOf(false) }
     var instruction by remember { mutableStateOf(false) }
     when {
-        status == ResearchStatus.PLANNING || status == ResearchStatus.DRAFT -> ShimmerText("Складаю план дослідження…")
+        status == ResearchStatus.PLANNING || status == ResearchStatus.DRAFT -> ShimmerText(stringResource(R.string.research_planning))
         status == ResearchStatus.PLAN_READY -> {
             val plan = remember(r.plan) { ResearchPlan.parse(r.plan, r.question) }
             val config = remember(r.config) { ResearchConfig.parse(r.config) }
@@ -239,7 +241,7 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
                         Text(q.text, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                if (p.ambiguities.isNotEmpty()) Text("Уточніть, якщо потрібно: " + p.ambiguities.joinToString("; "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                if (p.ambiguities.isNotEmpty()) Text(stringResource(R.string.research_clarify, p.ambiguities.joinToString("; ")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Badge(depthLabels[config.depth] ?: config.depth.name)
@@ -247,8 +249,8 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
                 if (config.useProjectFiles) Badge("Файли проєкту")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ editing = true }) { Text("Редагувати план") }
-                Button({ vm.start(r.id) }) { Text("Почати дослідження") }
+                OutlinedButton({ editing = true }) { Text(stringResource(R.string.research_edit_plan)) }
+                Button({ vm.start(r.id) }) { Text(stringResource(R.string.research_start)) }
             }
         }
         status.active -> {
@@ -257,9 +259,9 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
             // would silently push "Додати вказівку" (or "Скасувати") past the edge instead of just
             // wrapping — it must stay reachable while research is running, not merely present in the tree.
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ vm.pause(r.id) }) { Text("Пауза") }
-                TextButton({ instruction = true }) { Text("Додати вказівку") }
-                TextButton({ vm.cancel(r.id) }) { Text("Скасувати") }
+                OutlinedButton({ vm.pause(r.id) }) { Text(stringResource(R.string.research_pause)) }
+                TextButton({ instruction = true }) { Text(stringResource(R.string.research_add_instruction)) }
+                TextButton({ vm.cancel(r.id) }) { Text(stringResource(R.string.research_cancel)) }
             }
         }
         status == ResearchStatus.COMPLETED -> {
@@ -271,7 +273,7 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
                     Icon(Icons.AutoMirrored.Outlined.Article, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Відкрити повний звіт", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text(stringResource(R.string.research_open_full_report), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         Text("Прочитано джерел: ${counts.find { it.status == "READ" }?.count ?: 0}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                     Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)

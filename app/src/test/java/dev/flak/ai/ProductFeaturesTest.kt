@@ -1,5 +1,6 @@
 package dev.flak.ai
 
+import dev.flak.ai.R
 import dev.flak.ai.data.CharacterReference
 import dev.flak.ai.data.ChatConfig
 import dev.flak.ai.data.ReferenceTag
@@ -16,7 +17,7 @@ import dev.flak.ai.domain.capabilityMatrix
 import dev.flak.ai.domain.character.CharacterImagePromptCompiler
 import dev.flak.ai.domain.character.ReferenceSelection
 import dev.flak.ai.ui.chat.PromptInspection
-import dev.flak.ai.ui.models.capabilityIcons
+import dev.flak.ai.ui.models.capabilityIconKeys
 import dev.flak.ai.ui.models.declaresAdultContent
 import org.json.JSONArray
 import org.json.JSONObject
@@ -200,12 +201,12 @@ class ProductFeaturesTest {
             .put("architecture", JSONObject().put("input_modalities", JSONArray(listOf("text")))
                 .put("output_modalities", JSONArray(listOf("video"))))
             .put("tags", JSONArray(listOf("18+"))))
-        assertTrue(capabilityIcons(declared).any { it.second == "Генерація відео" })
+        assertTrue(capabilityIconKeys(declared).any { it.second == R.string.model_capability_video_generation })
         assertTrue(declared.declaresAdultContent())
 
         val unknown = ModelInfo.parse(JSONObject().put("id", "vendor/uncensored-video")
             .put("description", "adult video creator"))
-        assertFalse(capabilityIcons(unknown).any { it.second == "Генерація відео" })
+        assertFalse(capabilityIconKeys(unknown).any { it.second == R.string.model_capability_video_generation })
         assertFalse(unknown.declaresAdultContent())
     }
 
@@ -217,14 +218,14 @@ class ProductFeaturesTest {
                     .put("input_modalities", JSONArray(input))
                     .put("output_modalities", JSONArray(output)))
         )
-        val inputOnly = capabilityIcons(model(listOf("text", "audio", "video"), listOf("text"))).map { it.second }
-        assertFalse("Генерація аудіо" in inputOnly)
-        assertFalse("Генерація відео" in inputOnly)
+        val inputOnly = capabilityIconKeys(model(listOf("text", "audio", "video"), listOf("text"))).map { it.second }
+        assertFalse(R.string.model_capability_audio_generation in inputOnly)
+        assertFalse(R.string.model_capability_video_generation in inputOnly)
 
-        val both = capabilityIcons(model(listOf("text"), listOf("text", "audio", "video"))).map { it.second }
-        assertEquals(1, both.count { it == "Генерація аудіо" })
-        assertEquals(1, both.count { it == "Генерація відео" })
-        assertTrue(both.indexOf("Генерація відео") < both.indexOf("Генерація аудіо"))
+        val both = capabilityIconKeys(model(listOf("text"), listOf("text", "audio", "video"))).map { it.second }
+        assertEquals(1, both.count { it == R.string.model_capability_audio_generation })
+        assertEquals(1, both.count { it == R.string.model_capability_video_generation })
+        assertTrue(both.indexOf(R.string.model_capability_video_generation) < both.indexOf(R.string.model_capability_audio_generation))
     }
 
     @Test

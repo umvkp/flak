@@ -3,21 +3,48 @@ package dev.flak.ai.ui.chat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 
-/** Shared geometry for the chat's message document and floating composer. */
+/**
+ * Shared geometry for the chat's message document, floating controls and composer.
+ *
+ * Values are measured from the reference mobile screenshots at a 411dp-wide viewport
+ * (status bar excluded): content margin 16dp, 44dp controls flush with that margin, user bubble
+ * at ~78% of the content width with 16/12dp padding, composer with 16dp side margins and a
+ * 32dp send/stop disc. Keep every chat-surface magic number here, not in the composables.
+ */
 internal object ChatSurfaceTokens {
     val compactSideInset = 16.dp
     val regularSideInset = 16.dp
-    val messageGap = 20.dp
-    val documentBlockGap = 8.dp
+    /** Compact gap between consecutive messages — tight enough that the chat reads as one thread, not a stack of cards. */
+    val messageGap = 12.dp
+    val documentBlockGap = 6.dp
+    /** Gap between a bubble and its compact actions/model row directly underneath. */
+    val bubbleActionGap = 4.dp
     // Applied after the actual safeDrawing top inset; the controls stay below the status bar
     // without pinning them to one phone's status-bar height.
-    val topControlOffset = 44.dp
+    val topControlOffset = 12.dp
     val topControlSize = 44.dp
+    /** Floating top controls align with the document margin, not with a separate toolbar inset. */
+    val topControlSideInset = 16.dp
     val topScrollClearance = 118.dp
+    /** Side margin of the floating composer surface. */
+    val composerSideInset = 16.dp
     val composerRadius = 24.dp
+    /** Visual size of the send/stop disc; the touch target stays at the platform minimum. */
+    val composerSendSize = 32.dp
+    val composerActionRowHeight = 44.dp
+    /** User bubble: compact, right-aligned, content-sized up to ~78% of the chat column. */
+    val userBubbleMaxWidthFraction = 0.78f
+    val userBubbleHorizontalPadding = 14.dp
+    val userBubbleVerticalPadding = 10.dp
+    /** Assistant bubble: left-aligned, content-sized up to ~88% of the chat column — wider than user so long replies stay readable. */
+    val assistantBubbleMaxWidthFraction = 0.88f
+    val assistantBubbleHorizontalPadding = 14.dp
+    val assistantBubbleVerticalPadding = 10.dp
     val darkBackground = Color.Black
     val darkControl = Color(0xFF303030)
+    val darkControlInk = Color(0xFFF7F7F7)
     val darkUserBubble = Color(0xFF032B23)
+    val darkAssistantBubble = Color(0xFF1B2120)
     val codeRadius = 22.dp
     val codeHeaderHeight = 42.dp
     val codeBodyHorizontalPadding = 16.dp

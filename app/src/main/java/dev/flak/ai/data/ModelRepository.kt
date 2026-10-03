@@ -14,6 +14,7 @@ import org.json.JSONObject
 enum class ModelSlot(val key: String, val label: String) {
     TEXT("textModel", "Текст"),
     IMAGE("imageModel", "Зображення"),
+    VIDEO("videoModel", "Відео"),
     RESEARCH("researchModel", "Дослідження"),
     EMBEDDING("embeddingModel", "Embeddings");
 
@@ -22,6 +23,7 @@ enum class ModelSlot(val key: String, val label: String) {
             TEXT,
             RESEARCH -> info.api == ModelApi.CHAT && info.capabilities.text
             IMAGE -> info.capabilities.images
+            VIDEO -> info.capabilities.video
             EMBEDDING -> info.api == ModelApi.EMBEDDINGS || info.capabilities.embeddings
         }
 
@@ -29,6 +31,7 @@ enum class ModelSlot(val key: String, val label: String) {
         fun of(kind: String) =
             when (kind) {
                 "image" -> IMAGE
+                "video" -> VIDEO
                 "research" -> RESEARCH
                 "embedding" -> EMBEDDING
                 else -> TEXT

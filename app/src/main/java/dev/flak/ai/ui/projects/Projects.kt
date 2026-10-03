@@ -4,6 +4,8 @@ package dev.flak.ai.ui.projects
 
 import dev.flak.ai.ui.adaptive.ContentWidth
 import dev.flak.ai.ui.adaptive.adaptivePadding
+import androidx.compose.ui.res.stringResource
+import dev.flak.ai.R
 
 import android.content.Context
 import android.net.Uri
@@ -167,15 +169,15 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
     var archived by remember { mutableStateOf(false) }
     Scaffold(
         topBar = { ScreenTopBar("Проєкти", onBack) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий проєкт") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.project_new_project)) }) },
     ) { padding ->
         val visible = projects.filter { it.archived == archived && (query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true)) }
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Пошук проєктів") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.project_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(!archived, { archived = false }, { Text("Активні") })
-                    FilterChip(archived, { archived = true }, { Text("Архів") })
+                    FilterChip(!archived, { archived = false }, { Text(stringResource(R.string.project_active)) })
+                    FilterChip(archived, { archived = true }, { Text(stringResource(R.string.project_archive)) })
                 }
             }
             if (visible.isEmpty())
@@ -188,7 +190,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
                         Column(Modifier.weight(1f)) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (p.description.isNotBlank()) Text(p.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${conversations.count { it.projectId == p.id }} чатів", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.project_chats_count, conversations.count { it.projectId == p.id }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.Default.ChevronRight, null)
                     }
@@ -210,15 +212,15 @@ fun ProjectEditorSheet(project: Project?, dismiss: () -> Unit, save: (String, St
         // Scrollable above the keyboard so Save is always reachable.
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(if (project == null) "Новий проєкт" else "Проєкт", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Назва") }, singleLine = true)
-            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Опис") }, minLines = 2)
-            Text("Іконка", style = MaterialTheme.typography.labelLarge)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_name)) }, singleLine = true)
+            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_description)) }, minLines = 2)
+            Text(stringResource(R.string.project_icon), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 projectIcons.forEach { e ->
                     FilterChip(icon == e, { icon = e }, label = { Text(e.ifBlank { "Aa" }) })
                 }
             }
-            Text("Колір", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.project_color), style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 projectColors.forEach { c ->
                     Box(
@@ -230,7 +232,7 @@ fun ProjectEditorSheet(project: Project?, dismiss: () -> Unit, save: (String, St
                 dismissKeyboard()
                 save(name.trim(), icon, color, description.trim())
                 dismiss()
-            }, enabled = name.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text("Зберегти") }
+            }, enabled = name.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.project_save)) }
         }
     }
 }

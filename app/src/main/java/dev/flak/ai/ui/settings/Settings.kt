@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -76,24 +77,25 @@ val providerPresets =
         ProviderEntity(name = "Custom Provider", baseUrl = "https://"),
     )
 
-private data class Section(val id: String, val title: String, val subtitle: String, val icon: ImageVector, val accent: String, val group: String)
+private data class Section(val id: String, @androidx.annotation.StringRes val titleRes: Int, @androidx.annotation.StringRes val subtitleRes: Int, val icon: ImageVector, val accent: String, @androidx.annotation.StringRes val groupRes: Int)
 
 private val sections =
     listOf(
-        Section("general", "Загальні", "Ім’я для привітання", Icons.Outlined.Tune, "secondary", "Основне"),
-        Section("appearance", "Вигляд", "Теми, динамічні кольори", Icons.Outlined.Palette, "primary", "Основне"),
-        Section("providers", "Провайдери", "API-ключі, endpoints, перевірка з’єднання", Icons.Outlined.Key, "tertiary", "Штучний інтелект"),
-        Section("models", "Моделі", "Текст, зображення, дослідження, embeddings", Icons.Outlined.SmartToy, "secondary", "Штучний інтелект"),
-        Section("modules", "Модулі", "Аудіо, фото, відео", Icons.Outlined.Extension, "primary", "Штучний інтелект"),
-        Section("chat", "Чат", "Контекст, streaming, параметри генерації", Icons.Outlined.ChatBubbleOutline, "primary", "Штучний інтелект"),
-        Section("images", "Зображення", "Модель і параметри за замовчуванням", Icons.Outlined.Image, "tertiary", "Штучний інтелект"),
-        Section("research", "Дослідження", "Пошуковий backend, джерела, бюджет", Icons.Outlined.TravelExplore, "primary", "Штучний інтелект"),
-        Section("storage", "Сховище", "Резервні копії, місце, кеш", Icons.Outlined.Storage, "secondary", "Дані"),
-        Section("privacy", "Приватність", "Куди йдуть дані", Icons.Outlined.Shield, "primary", "Дані"),
-        Section("cleanup", "Очистка", "Чати, проєкти, агенти, персонажі, пам’ять", Icons.Outlined.CleaningServices, "error", "Дані"),
-        Section("actions", "Дії на пристрої", "Будильники, карти, камера, дозволи", Icons.Outlined.PhoneAndroid, "primary", "Система"),
-        Section("developer", "Для розробників", "Діагностика, Network Inspector, кеш", Icons.Outlined.Code, "secondary", "Система"),
-        Section("about", "Про FlaK", "Версія, оновлення, що нового", Icons.Outlined.Info, "primary", "Система"),
+        Section("general", R.string.settings_section_general, R.string.settings_section_general_subtitle, Icons.Outlined.Tune, "secondary", R.string.settings_group_basic),
+        Section("appearance", R.string.settings_section_appearance, R.string.settings_section_appearance_subtitle, Icons.Outlined.Palette, "primary", R.string.settings_group_basic),
+        Section("providers", R.string.settings_section_providers, R.string.settings_section_providers_subtitle, Icons.Outlined.Key, "tertiary", R.string.settings_group_ai),
+        Section("models", R.string.settings_section_models, R.string.settings_section_models_subtitle, Icons.Outlined.SmartToy, "secondary", R.string.settings_group_ai),
+        Section("modules", R.string.settings_section_modules, R.string.settings_section_modules_subtitle, Icons.Outlined.Extension, "primary", R.string.settings_group_ai),
+        Section("chat", R.string.settings_section_chat, R.string.settings_section_chat_subtitle, Icons.Outlined.ChatBubbleOutline, "primary", R.string.settings_group_ai),
+        Section("images", R.string.settings_section_images, R.string.settings_section_images_subtitle, Icons.Outlined.Image, "tertiary", R.string.settings_group_ai),
+        Section("research", R.string.settings_section_research, R.string.settings_section_research_subtitle, Icons.Outlined.TravelExplore, "primary", R.string.settings_group_ai),
+        Section("connectors", R.string.settings_section_connectors, R.string.settings_section_connectors_subtitle, Icons.Outlined.AccountTree, "secondary", R.string.settings_group_ai),
+        Section("storage", R.string.settings_section_storage, R.string.settings_section_storage_subtitle, Icons.Outlined.Storage, "secondary", R.string.settings_group_data),
+        Section("privacy", R.string.settings_section_privacy, R.string.settings_section_privacy_subtitle, Icons.Outlined.Shield, "primary", R.string.settings_group_data),
+        Section("cleanup", R.string.settings_section_cleanup, R.string.settings_section_cleanup_subtitle, Icons.Outlined.CleaningServices, "error", R.string.settings_group_data),
+        Section("actions", R.string.settings_section_actions, R.string.settings_section_actions_subtitle, Icons.Outlined.PhoneAndroid, "primary", R.string.settings_group_system),
+        Section("developer", R.string.settings_section_developer, R.string.settings_section_developer_subtitle, Icons.Outlined.Code, "secondary", R.string.settings_group_system),
+        Section("about", R.string.settings_section_about, R.string.settings_section_about_subtitle, Icons.Outlined.Info, "primary", R.string.settings_group_system),
     )
 
 @Composable
@@ -124,25 +126,92 @@ fun SettingsIconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.
 
 @Composable
 fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
-    val groups = remember { sections.groupBy { it.group } }
-    Scaffold(topBar = { ScreenTopBar("Налаштування", onBack) }) { padding ->
-        LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, top = 4.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            groups.forEach { (group, list) ->
-                item(key = "g-$group") {
-                    Text(group, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 2.dp))
+    // Group sections by their localized group title. The grouping key here is the StringRes id
+    // (boxed in a small holder so equals/hashCode stay stable across recompositions). Lazy
+    // comparison uses the actual title text so the search box can filter across groups.
+    val groups = remember { sections.groupBy { it.groupRes } }
+    val searchIndex = sections.associateWith { stringResource(it.titleRes) + " " + stringResource(it.subtitleRes) }
+    var query by remember { mutableStateOf("") }
+    val filteredGroups = remember(query, groups, searchIndex) {
+        if (query.isBlank()) groups
+        else {
+            val q = query.lowercase()
+            groups.mapValues { (_, list) ->
+                list.filter { s ->
+                    searchIndex.getValue(s).lowercase().contains(q)
                 }
-                item(key = "c-$group") {
-                    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            list.forEach { s ->
-                                ListItem(
-                                    headlineContent = { Text(s.title, style = MaterialTheme.typography.titleMedium) },
-                                    supportingContent = { Text(s.subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                    leadingContent = { SettingsIconTile(s.icon, sectionAccent(s.accent)) },
-                                    trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row)).clickable { open(s.id) },
-                                )
+            }.filter { it.value.isNotEmpty() }
+        }
+    }
+    Scaffold(topBar = { ScreenTopBar(stringResource(R.string.settings_title), onBack) }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            // Compact search bar: 8dp vertical padding, 44dp touch height via min-touch, single
+            // line, CircleShape. Text input uses bodySmall so the bar is a clearly secondary
+            // element above the section list.
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = CircleShape, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                Row(Modifier.height(44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(themedIcon("search", Icons.Default.Search), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = query, onValueChange = { query = it },
+                        modifier = Modifier.weight(1f).testTag("settings-search"), singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                        decorationBox = { field -> Box {
+                            if (query.isEmpty()) Text(stringResource(R.string.settings_search_placeholder), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            field()
+                        } },
+                    )
+                    if (query.isNotEmpty()) IconButton({ query = "" }, Modifier.size(40.dp)) {
+                        Icon(Icons.Default.Close, stringResource(R.string.settings_search_clear), Modifier.size(18.dp))
+                    }
+                }
+            }
+            LazyColumn(
+                contentPadding = adaptivePadding(ContentWidth.Form, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                filteredGroups.forEach { (groupRes, list) ->
+                    item(key = "g-$groupRes") {
+                        Text(
+                            stringResource(groupRes),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    item(key = "c-$groupRes") {
+                        Surface(
+                            shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(vertical = 4.dp)) {
+                                list.forEach { s ->
+                                    ListItem(
+                                        headlineContent = { Text(stringResource(s.titleRes), style = MaterialTheme.typography.titleMedium) },
+                                        supportingContent = { Text(stringResource(s.subtitleRes), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                        leadingContent = { SettingsIconTile(s.icon, sectionAccent(s.accent)) },
+                                        trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        modifier = Modifier
+                                            .padding(horizontal = 4.dp)
+                                            .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
+                                            .clickable { open(s.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (filteredGroups.isEmpty()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.SearchOff, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(12.dp))
+                                Text(stringResource(R.string.settings_search_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -155,7 +224,7 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
 @Composable
 fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelSlot) -> Unit, navigate: (String) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val title = sections.find { it.id == section }?.title ?: "Налаштування"
+    val title = sections.find { it.id == section }?.let { stringResource(it.titleRes) } ?: stringResource(R.string.settings_title)
     var providerEditor by remember { mutableStateOf<ProviderEntity?>(null) }
     var addingProvider by remember { mutableStateOf(false) }
     var manualModel by remember { mutableStateOf(false) }
@@ -163,7 +232,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
     Scaffold(
         topBar = { ScreenTopBar(title, onBack) },
         floatingActionButton = {
-            if (section == "providers") ExtendedFloatingActionButton(onClick = { addingProvider = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Провайдер") })
+            if (section == "providers") ExtendedFloatingActionButton(onClick = { addingProvider = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.settings_provider_add)) })
         },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,8 +257,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                             imageRouting.name,
                         ) { vm.set(dev.flak.ai.data.ImageRoutingMode.KEY, it) }
                     }
-                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { ModelSlotRow(vm, ModelSlot.IMAGE, settings, pickModel) }
-                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }) { Text("Параметри за замовчуванням") } }
+                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }) { Text(stringResource(R.string.settings_image_default_params)) } }
                     item { Hint("Параметри будуються зі схеми, яку публікує провайдер для вибраної моделі; непідтримувані не показуються. Ці ж значення використовує режим «Зображення» в чаті.") }
                     item {
                         ChoiceGroup(
@@ -224,6 +292,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                 }
                 "agents" -> item { LaunchedEffect(Unit) { navigate("agents") } }
                 "research" -> research(settings, vm, pickModel)
+                "connectors" -> item { LaunchedEffect(Unit) { navigate("settings/connectors") } }
                 "actions" -> deviceActions(settings, vm)
                 "storage" -> item { StorageSection(vm) }
                 "cleanup" -> item { CleanupSection(vm) }
@@ -236,7 +305,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
     }
     if (addingProvider)
         ModalBottomSheet({ addingProvider = false }) {
-            Text("Новий провайдер", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            Text(stringResource(R.string.settings_new_provider), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
                 items(providerPresets) { p ->
                     ListItem(
@@ -290,12 +359,12 @@ fun SettingText(label: String, key: String, settings: Map<String, String>, vm: S
         singleLine = !json,
         minLines = if (json) 2 else 1,
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text, imeAction = if (json) androidx.compose.ui.text.input.ImeAction.Default else androidx.compose.ui.text.input.ImeAction.Done),
-        supportingText = if (!valid) ({ Text("Невалідний JSON") }) else hint?.let { { Text(it) } },
+        supportingText = if (!valid) ({ Text(stringResource(R.string.settings_invalid_json)) }) else hint?.let { { Text(it) } },
         trailingIcon = {
             if (value != (settings[key] ?: default) && valid) IconButton({
                 dismissKeyboard()
                 vm.set(key, value)
-            }) { Icon(Icons.Default.Check, "Зберегти") }
+            }) { Icon(Icons.Default.Check, stringResource(R.string.settings_save)) }
         },
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
             if (valid) vm.set(key, value)
@@ -305,7 +374,7 @@ fun SettingText(label: String, key: String, settings: Map<String, String>, vm: S
 }
 
 private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsViewModel) {
-    item { SettingText("Ваше ім’я для привітання", "displayName", settings, vm) }
+    item { SettingText(stringResource(R.string.settings_display_name), "displayName", settings, vm) }
     item {
         val context = LocalContext.current
         var selected by remember { mutableStateOf(AppLanguageSettings.selected(context)) }
@@ -339,7 +408,7 @@ private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsVie
 
 private fun LazyListScope.appearance(settings: Map<String, String>, vm: SettingsViewModel) {
     item {
-        Text("Тема", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.settings_theme_label), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("System" to "Системна", "Light" to "Світла", "Dark" to "Темна").forEach { (v, l) ->
                 FilterChip((settings["theme"] ?: "System") == v, { vm.set("theme", v) }, { Text(l) })
@@ -361,7 +430,7 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importTheme(uri) { result -> if (result is ThemeImportResult.Duplicate) duplicate = uri to result }
     }
-    Text("Теми", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+    Text(stringResource(R.string.settings_themes_label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
     Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("theme-list")) {
         Column(Modifier.padding(vertical = 4.dp)) {
             ThemeListRow("Default", "Типова FlaK", "Вбудована", Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
@@ -376,33 +445,33 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
         }
     }
     Spacer(Modifier.height(metrics.sectionSpacing))
-    OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.testTag("theme-import")) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Імпортувати тему") }
+    OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.testTag("theme-import")) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.settings_theme_import)) }
     if (selected == "Mint") Hint("FlaK Mint має лише темну палітру; у світлій темі або з динамічними кольорами діє типова палітра.")
     duplicate?.let { (uri, result) ->
         AlertDialog(
             onDismissRequest = { duplicate = null },
-            title = { Text("Оновити тему?") },
-            text = { Text("${result.existing.name}: ${result.existing.version} → ${result.candidate.version}. Поточна версія залишиться, якщо заміна не пройде перевірку.") },
-            confirmButton = { TextButton({ duplicate = null; vm.importTheme(uri, replace = true) {} }) { Text("Замінити") } },
-            dismissButton = { TextButton({ duplicate = null }) { Text("Скасувати") } },
+            title = { Text(stringResource(R.string.settings_theme_update_title)) },
+            text = { Text(stringResource(R.string.settings_theme_update_body, result.existing.name, result.existing.version, result.candidate.version)) },
+            confirmButton = { TextButton({ duplicate = null; vm.importTheme(uri, replace = true) {} }) { Text(stringResource(R.string.settings_theme_replace)) } },
+            dismissButton = { TextButton({ duplicate = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
     details?.let { theme ->
         AlertDialog(
             onDismissRequest = { details = null },
             title = { Text(theme.name) },
-            text = { Text("${theme.author.ifBlank { "Автор не вказаний" }} · ${theme.version}\n${theme.description.ifBlank { "Без опису" }}\nID: ${theme.id}\nСхема 1 · ${theme.capabilities.sorted().joinToString()}") },
-            confirmButton = { TextButton({ details = null; vm.selectTheme(theme.id) }) { Text("Застосувати") } },
-            dismissButton = { TextButton({ details = null }) { Text("Закрити") } },
+            text = { Text("${theme.author.ifBlank { stringResource(R.string.settings_theme_author_unknown) }} · ${theme.version}\n${theme.description.ifBlank { stringResource(R.string.settings_theme_no_description) }}\nID: ${theme.id}\nСхема 1 · ${theme.capabilities.sorted().joinToString()}") },
+            confirmButton = { TextButton({ details = null; vm.selectTheme(theme.id) }) { Text(stringResource(R.string.settings_theme_apply)) } },
+            dismissButton = { TextButton({ details = null }) { Text(stringResource(R.string.settings_theme_close)) } },
         )
     }
     deleting?.let { theme ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Видалити тему?") },
+            title = { Text(stringResource(R.string.settings_theme_delete_title)) },
             text = { Text(theme.name) },
-            confirmButton = { TextButton({ deleting = null; vm.deleteTheme(theme.id) }) { Text("Видалити", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Скасувати") } },
+            confirmButton = { TextButton({ deleting = null; vm.deleteTheme(theme.id) }) { Text(stringResource(R.string.settings_theme_delete), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ deleting = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
 }
@@ -420,13 +489,13 @@ private fun ThemeListRow(id: String, name: String, subtitle: String, swatch: Col
             Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (selected) Icon(Icons.Default.Check, "Вибрано", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         if (imported) Box {
-            IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Default.MoreVert), "Дії з темою") }
+            IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Default.MoreVert), stringResource(R.string.model_actions)) }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Застосувати") }, { menu = false; apply() })
-                DropdownMenuItem({ Text("Деталі") }, { menu = false; details() })
-                DropdownMenuItem({ Text("Видалити") }, { menu = false; delete() })
+                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_apply)) }, { menu = false; apply() })
+                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_details)) }, { menu = false; details() })
+                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_delete)) }, { menu = false; delete() })
             }
         } else Spacer(Modifier.width(48.dp))
     }
@@ -453,7 +522,11 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
 }
 
 private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit, onManual: () -> Unit) {
-    ModelSlot.entries.filter { it != ModelSlot.IMAGE }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
+    // Order: Текст → Зображення → Відео → Дослідження → Embeddings. IMAGE is the global default
+    // image generator: it is saved as a global preference and applied to new chats and characters
+    // unless they set their own image model. A per-chat pick (chatVm.chooseImageModel) updates
+    // only that chat's config and never overwrites the global value.
+    ModelSlot.entries.filter { it != ModelSlot.EMBEDDING }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
     item { Hint("Embeddings необов’язкові: без них пошук у файлах проєктів працює повнотекстово (FTS).") }
     item { SwitchRow("Автооновлення каталогів", "Раз на добу через Wi-Fi; каталог кешується на пристрої", settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
     item { OutlinedButton(onManual) { Text("Додати модель вручну / задати можливості") } }
@@ -923,7 +996,14 @@ private fun CleanupSection(vm: SettingsViewModel) {
 private fun PrivacySection(vm: SettingsViewModel) {
     val providers by vm.providers.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val hasDeviceLock = context.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SwitchRow(
+            stringResource(R.string.app_lock_setting),
+            stringResource(if (hasDeviceLock) R.string.app_lock_setting_hint else R.string.app_lock_requires_device_lock),
+            settings["appLockEnabled"] == "true",
+        ) { enabled -> if (!enabled || hasDeviceLock) vm.set("appLockEnabled", enabled.toString()) }
         Text("Без аналітики, реклами й прихованої телеметрії.", style = MaterialTheme.typography.titleMedium)
         Hint("Дані покидають пристрій лише на endpoint-и, які ви налаштували:")
         providers.forEach { Text("• ${it.name}: ${it.baseUrl}", style = MaterialTheme.typography.bodyMedium) }
@@ -941,7 +1021,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Діагностика", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.about_diagnostics), style = MaterialTheme.typography.titleMedium)
         DiagnosticsSection(vm)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         if (diagnosticsAllowed) {
@@ -950,7 +1030,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
             // without needing a different build.
             var diagnosticsOn by remember { mutableStateOf(dev.flak.ai.domain.background.JobLog.enabled) }
             var inspectorOn by remember { mutableStateOf(vm.client.inspecting) }
-            SwitchRow("Діагностика", "Лог подій завдань (FlaK/Job): id, стани, провайдер і модель — без вмісту.", diagnosticsOn) {
+            SwitchRow(stringResource(R.string.about_diagnostics), "Лог подій завдань (FlaK/Job): id, стани, провайдер і модель — без вмісту.", diagnosticsOn) {
                 diagnosticsOn = it
                 dev.flak.ai.domain.background.JobLog.enabled = it
             }

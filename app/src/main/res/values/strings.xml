@@ -8,6 +8,11 @@
     <string name="tools_deep_research">Deep Research</string>
     <string name="tools_deep_research_subtitle">Plan → search → sources → cited report</string>
     <string name="tools_create_image">Create image</string>
+    <string name="tools_create_video">Create video</string>
+    <string name="tools_video_unavailable">Video generation is off</string>
+    <string name="tools_video_generator_unavailable">Video generator unavailable</string>
+    <string name="tools_choose_video_model">Choose a video generator</string>
+    <string name="tools_choose_research_model">Choose a research model</string>
     <string name="tools_change_image_model">Change image model</string>
     <string name="tools_image_unavailable">Image generation is off</string>
     <string name="tools_choose_image_model">Choose an image generator</string>
@@ -25,11 +30,6 @@
     <string name="tools_image_preset_none">No preset</string>
     <string name="tools_image_preset_inherit">As in this chat</string>
     <string name="tools_image_configuration">Image settings</string>
-    <string name="tools_web_search">Search the web</string>
-    <string name="tools_web_available">Answers with sources and citations</string>
-    <string name="tools_web_unavailable">Unavailable for this model: requires OpenRouter, Anthropic, built-in model search, or tool calling with a search key</string>
-    <string name="tools_reasoning">Reasoning</string>
-    <string name="tools_reasoning_hint">The model thinks before answering. Reasoning content is hidden.</string>
     <string name="tools_model">Model</string>
     <string name="tools_model_missing">Not selected</string>
     <string name="image_preset_real_photo">Real photo</string>

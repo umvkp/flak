@@ -1,0 +1,26 @@
+# FlaK RC6 — verified work and remaining gates
+
+Version: `1.0.0-rc.6`, code `54`; installed on Pixel 10 over RC5/code 53 without clearing data. The blocking header-height fix `bebcd54` is retained, not reverted.
+
+## Source changes and focused tests
+
+- Header: no fillMaxHeight child; one safeDrawing top inset and one 12dp offset. Character pill hides stale owners and opens the active profile, not Google settings.
+- Assistant: full-width selectable document, one writing indicator, reserved action row. Show one short model label above text/image, tap for full provider and ID. Image: restored free-form teal canvas, theme-aware error card, visible/copyable final prompt even unchanged.
+- Tools: shared image/video/research slot pickers; presets remain chat-scoped. Settings: global image model, localized General, actual 44dp search.
+- Security: fingerprint/system-code lock, cold-start fail closed, 3-minute grace, FLAG_SECURE; secret notifications for every family and authenticated reply.
+- Google: supported Android AuthorizationClient; Sheets create/update/append tools with granted-scope checks, preview/confirm, RAW, bounded input and only idempotent update retry. No synthetic Idempotency-Key or silent POST replay.
+- Migrations: historical v19 schema restored; 19→21 preserves history. Image compiler no longer discards appearance/edit guardrails to shorten prompts.
+
+## Open verification gates
+
+- Source tests are not physical-device passes. Track final Pixel 10 screenshots/checks in `docs/RC6_VERIFICATION.md`.
+- Final general JVM suite: 773 tests, 0 failures. The intermediate 771/42 run exposed source regressions and obsolete test assumptions, all addressed before the clean rerun.
+- Live Google consent and a real Sheet create/fill require the correct Cloud Android client/API/consent setup and account authorization. Until that succeeds, this gate remains open.
+- A biometric success, cancellation, cold start, <3-minute return, ≥3-minute return and Recents need physical verification with the device owner.
+- No paid generation is needed for UI fixture tests; live image/video/provider fidelity is not claimed by those tests.
+- Video is not implemented beyond model selection: `ChatViewModel.sendVideo()` emits a not-implemented notice. Add a provider request, persisted job/result and chat video renderer before claiming this feature complete.
+- The user-recorded Tools sheet glitch while the keyboard changes height still needs a physical-device reproduction/fix.
+
+## Release procedure
+
+External-key release build, signature/version verification, `adb install -r` preserving data and basic launch/navigation checks are complete; exact evidence is in `docs/RC6_VERIFICATION.md`. Source tar/zip and Git commit are prepared as handoff artifacts. Do not mark external or untested gates complete.

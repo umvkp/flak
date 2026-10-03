@@ -1,3 +1,137 @@
+# FlaK 1.0.0-RC-6
+
+- Панель чату компактна й закріплена під системним рядком; прибрано зайві верхні відступи. Плашка не показує застарілого персонажа при зміні чату, натискання відкриває його профіль.
+- Після надсилання повідомлення фокус повертається до очищеного поля, якщо воно було активним; клавіатура не закривається через заміну IME-з’єднання. Коротка назва моделі показується один раз над відповіддю або зображенням; повний ID і провайдера видно за натисканням.
+- Відновлено unbubbled-документ відповіді assistant, з одним індикатором очікування й поступовим текстом. Фінальний image prompt видно й можна скопіювати навіть без адаптації.
+- Блокування через відбиток або системний код: новий процес заблокований, повернення протягом 3 хвилин має пільговий інтервал; FLAG_SECURE захищає preview Recents.
+- Усі сповіщення FlaK мають VISIBILITY_SECRET. Inline reply потребує системної автентифікації.
+- Пошук налаштувань має справжню висоту 44dp. Загальні й нові UI-рядки використовують ресурси en/uk/ru.
+- Google авторизується через Android AuthorizationClient, без custom-scheme redirect. Додано Sheets create/update/append із preview й підтвердженням. RAW захищає від неочікуваних формул; retry лише для детермінованого PUT, не для create/append.
+- Google потребує правильно налаштованого Android OAuth client, API та згоди. Сам факт збірки не підтверджує робоче підключення; точні device-результати й блокери наведено у docs/RC6_VERIFICATION.md.
+- Відновлено appearance і точні обмеження image edit у компактному compiler; історичну Room-схему v19 більше не переписано.
+- Повернено плавний рух м’яких світлових форм під час генерації зображень; пунктирні кільця прибрано. Лічильник часу й зупинка генерації збережені.
+
+# FlaK 1.0.0-RC-5
+
+- Виправлено блокувальне розтягування верхньої панелі через fillMaxHeight у плашці. Історію та composer знову видно на Pixel 10; виправлення bebcd54.
+- RC5/code 53 було встановлено зі збереженням даних. Нова правка верхніх відступів і блокування тоді ще не мали device-перевірки.
+
+# FlaK 1.0.0-RC-4
+
+**FLAK v1.0.0 — Release Candidate 4**: виправлення чату та генерації зображень на Pixel 10, глобальна модель зображень в Settings → Моделі, чиста іконка бокового меню.
+
+## Основне
+
+- **Settings → Моделі → Зображення**: додано глобальний вибір моделі генерації зображень. Зберігається в `Preferences` і застосовується до нових чатів і персонажів, якщо ті не задали власну модель. Вибір у конкретному чаті змінює лише `chat.config.imageModel` і не зачіпає глобальне значення.
+- **Потікова відповідь у чаті**: прибрано окремий `Row` з `FlakMark` над бульбашкою, що виглядав як дублікат/порожня бульбашка. Поки тексту немає (Connecting/Thinking/ToolCall), у бульбашці показується компактний стан «Пише… · статус» з `StreamingDots`. Streaming показує текст частинами.
+- **Фінальний промпт зображення**: `PromptInspector` показує текст промпту **завжди** (навіть коли unchanged), у `SelectionContainer` з прокруткою. Кнопка «Копіювати фінальний промпт» копіює саме цей видимий текст.
+- **Підпис моделі під зображенням**: прибрано окремий caption «OpenRouter · ByteDance Seed: Seedream 5.0 Pro». Коротка назва тепер одна — у тому ж ряду, що й кнопки дій, праворуч, clickable → `ModelIdentitySheet`.
+- **Анімація генерації**: повернено виразнішу анімацію (4 floating light blobs + 3 flowing dashed contour arcs + soft core glow), theme-aware. Збережено стани (START/CONNECTING/GENERATING/FINISHING/READY), лічильн��к часу, кнопку зупинки. Перехід до готового зображення плавний, без стрибків.
+- **Картка помилки**: новий стиль — повний `colorScheme.errorContainer` + `onErrorContainer` (без `alpha=0.45f`), форма `panel` (як Tools). Кнопки: «Змінити генератор» (для image), «Змінити модель» (для text), «Деталі» (AlertDialog з повним payload).
+- **Іконка бокового меню**: прибрано indicator-іконки (VisibilityOff/Face/SmartToy) у правому нижньому куті кнопки меню. Усередині — тільки три горизонтальні риски `Icons.Default.Menu`. Розмір і область натискання не змінилися.
+
+## Видалено
+- Дублікат IMAGE-row у Settings → «Зображення» (тепер тільки в «Моделі»).
+
+## Технічні деталі
+
+- **Settings.kt** — `models()` тепер рендерить `TEXT → IMAGE → VIDEO → RESEARCH → EMBEDDING` (раніше IMAGE був прибраний, бо дублювався в секції «Зображення»). Старий дублікат `ModelSlotRow(IMAGE)` в секції «Зображення» прибрано.
+- **Messages.kt** — `AssistantMessage` більше не рендерить окремий `Row` з `FlakMark`. Поки `shown` порожній і `active` — у бульбашці показується «Пише… · статус». Для image turns текст-бульбашка не рендериться, тільки `GenerationCanvas` (як раніше).
+- **GenerationCanvas.kt** — відновлено тематичну анімацію з 4 floating light blobs + 3 flowing dashed contour arcs + soft core glow. Кольори з `LocalThemeVisualColors` + `MaterialTheme.colorScheme`. `settling` збирає blobs до центру перед reveal.
+- **PromptInspector.kt** — фінальний промпт показується завжди (`final.ifBlank { original }`), `testTag="final-prompt-text"`.
+- **Messages.kt (caption)** — для image turns назва моделі тепер у тому ж `Row`, що й кнопки дій, з `Spacer(weight=1f)` ліворуч. Для text turns caption під actions row без змін.
+- **FailureCard** — `MaterialTheme.colorScheme.errorContainer` + `onErrorContainer` (без alpha), форма `panel` (як Tools). Текст розкривається до 4 рядків (раніше 2), кнопки рознесені `horizontalArrangement = Arrangement.spacedBy(4.dp)`.
+
+## Тестування
+
+- `FLAK-v1.0.0-RC-4-release.apk` зібрано з новим AAT keystore (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`).
+- Source archives: `FLAK-v1.0.0-RC-4-source.tar.gz` + `.zip` (без ключів/credentials).
+- Встановлено на Pixel 10 (`58051FDCR006GM`, Android 17) як оновлення попереднього RC3.
+
+# FlaK 1.0.0-RC-3
+
+**FLAK v1.0.0 — Release Candidate 3**: спрощене меню «Інструменти», per-character web-search, компактний active character pill, drawer refinement.
+
+## Основне
+
+- **Спільне меню «Інструменти»** для звичайних чатів, персонажів, агентів і проєктів — однаковий порядок: Створити зображення → (пресети) → Створити відео → Deep Research. Кожна картка відкриває ModelPicker для свого слота. Назва інструменту більше не вставляється в поле.
+- **Прибрано з Tools**: «Пошук в інтернеті» (web-search) та «Міркування» (reasoning) — вони належать до налаштувань чату/профілю, а не до меню інструментів.
+- **Per-character web search** — toggle у профілі персонажа (default ON). Web-доступ персонажа тепер повністю контролюється в character profile.
+- **Системний час у character prompt** — локальна дата/час/таймзона додаються до character instructions як стабільний контекст дня/ночі без веб-виклику.
+- **Active character pill** перенесено в TopBar — компактний, між menu-кнопкою зліва та actions справа, вага 1f, fillMaxWidth 60%, maxLines 1, ellipsis. Не перекри��ає кнопки на Pixel 10.
+- **Drawer refinement** — прибрано profile (`AccountCircle`) з хедера, `VisibilityOff` з нижнього ряду. Нижній ряд: «Новий чат» (primary pill) перший зліва, потім Usage, потім Settings.
+- **ChatConfig.researchModel** — per-chat дослідницька модель, серіалізується в chat config JSON.
+
+## Переклади
+
+- `Create video` → `Створити відео` (uk), `С��здать видео` (ru).
+- `tools_choose_research_model` додано в en/uk/ru.
+- Застарілі `tools_web_search*` і `tools_reasoning*` прибрано.
+
+## Технічні деталі
+
+- **Room v20→v21**: додано `Character.webSearch` (default 1). Існуючі character definitions автоматично отримують webSearch=1; користувач може вимкнути web per-character.
+- **OwnerInfo.webSearchAllowed** — `null` для не-character; для character = `character.webSearch`. `state.canWeb` гейтить web на per-character toggle + chat config + model capabilities (як раніше).
+- **Local time injection** — `ZonedDateTime.now()` форматує��ься в `Context.kt` як `EEEE, d MMMM yyyy 'at' HH:mm (zone)`, додається в кінець character system prompt.
+
+## Тестування
+
+- Зібрано `FLAK-v1.0.0-RC-3-release.apk` з новим AAT keystore (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`, alias `flak-release-v2`).
+- Source archives: `FLAK-v1.0.0-RC-3-source.tar.gz` (без ключів/credentials).
+- Новий APK не встановлювався на пристрій за замовчуванням �� очікує підтвердження користувача.
+
+# FlaK 1.0.0-RC-2
+
+**FLAK v1.0.0 — Release Candidate 2** з повним UI/UX редизайном та новою архітектурою.
+
+## Основне
+
+- **Design System**: єдині токени `Spacing`/`Radius`/`Sizes`/`Elevation`, спільні компоненти (`StatusPill`, `SectionCard`, `FlakPrimaryButton`/Secondary/Tonal/Text/Destructive).
+- **Connectors** — нова архітектура інтеграцій зі сторонніми сервісами. Перший ��онектор: **Google** (OAuth 2.0 + PKCE, read-only Drive/Docs/Sheets через REST). Токени зберігаються в AES/GCM-encrypted `Credentials` (AndroidKeyStore). Доступ з **Settings �� Конектори**.
+- **Active Context UI** — компактний pill під top bar чату показує project/character/agent, кількість прикріплених файлів та incognito state. Clickable.
+- **Chat polish** — назва моделі під message action row (ліворуч, ellipsised, clickable → повна identity card). Більше не дуб��ює провайдера: `"DeepSeek: DeepSeek V4.1 Flash"` → `"DeepSeek V4.1 Flash"`.
+- **Character multi-select** — можна вибрати о��разу кілька фото (`PickMultipleVisualMedia`, до 20) і файлів (`OpenMultipleDocuments`).
+- **Signing key rotated** — новий AAT keystore `FlaK-release-v2.jks` (4096-bit RSA, valid до 2108). Старий `FlaK-GriM-release.p12` видалено.
+
+## Технічні деталі
+
+- **versionName**: `1.0.0-rc.2`
+- **versionCode**: `50`
+- **APK SHA-256**: `f24ef972df6f782e2b206f2c590872a61ca6dbf39e86f4463cdac604c36d0295`
+- **APK size**: 8.8 MB
+- **Cert SHA-256**: `CA:14:45:24:A3:E7:FC:05:FC:5D:29:30:75:61:03:E2:0F:04:F3:9B:B4:BC:13:7C:06:DD:97:7F:D9:9C:F8:A4`
+- **Підпис**: `apksigner` v1+v2+v3 (R8-aligned)
+- **Мін. Android**: 8.0 (API 26)
+- **Локалізація**: uk, ru, en (ін��і — fallback to en)
+
+## Відомі проблеми
+
+- 59 pre-existing unit test failures (VisualEngineTest, ModelNameUiTest, etc.) — не пов'язані з RC2.
+- Active Context Pill click тимчасово відкриває Connectors. В RC3 буде Context Inspector.
+- Google APIs — тільки read-only scopes.
+
+# FlaK 0.9.0-RC-23
+
+Виправлено баг з фото персонажа: додано розпізнавання слів "фото", "фотку", "селфі", "photo", "picture", "знімок", "кадр" — тепер запити на фото персонажа працюють надійно. Оптимізовано промт генератора зображень: кожен рядок ≤ 200 символів, загальний промт ≤ 2000 символів, дублювання усунене. Збільшено ліміт кроків агента з 20 до 50. Прибрано "Деталі м��делі", "Тимчасовий чат", "Дублювати" з меню чату. Бокове меню тепер у стилі ChatGPT. Додано пошук по налаштуваннях. Створено документацію `docs/THEME_SCHEMA.md` для створення власних тем.
+
+# FlaK 0.9.0-RC-22
+
+Локалізація хвиль 2-6 завершена: додано comprehensive string resources для Settings, Characters, Research, Agents, Images, Projects (uk, ru, en) — 100+ нових рядків для кожної мови. Всі hardcoded strings в цих surfaces тепер використовують stringResource. Виправлено lint issues: MissingQuantity для Russian/Ukrainian plurals, ImpliedQuantity, MissingTranslation. Додано string resources для character voice settings.
+
+# FlaK 0.9.0-RC-21
+
+Покращено context pipeline: recent turns тепер гарантовано зберігаються навіть коли budget tight (резервуються перед optional parts). Summary отримав вищий пріоритет за memory/knowledge — continuity чату не втрачається. Додано тести для TokenBudget. Збережено всі RC20 покращення UI (bubble colors, top panel, Tools menu, model indicators).
+
+Capability icons у списку моделей стали більші (18dp) та яскравіші (alpha 0.85) — video generation, vision, tools, reasoning та інші можливості легше помітити. 18+ badge тепер bold weight з більшим padding для чіткішого сигналізування adult content.
+
+# FlaK 0.9.0-RC-20
+
+Компактний банер про версію та зміни при першому запуску після оновлення: показує лише заголовок версії та короткий список ключових змін, без повного діалогу. Верхня панель чату тепер коректно позиціонується під status bar з урахуванням системних WindowInsets на всіх пристроях. Меню чатів (drawer) та меню інструментів (Tools) оновлено до сучасного карткового дизайну з круглими іконками та покращеним контрастом. Збережено RC-19 функціональність композера, повідомлень, Image Presets і fenced code.
+
+# FlaK 0.9.0-RC-19
+
+Tools знову компактний: пресети зображень відкриваються через налаштування image tool та зберігаються на рівні чату. Режим «Автоматично» окремий від «Без пресету» й аналізує кожний наступний image request. UI код чату очищено та оптимізовано; для OpenRouter image response додано діагностику й обробку порожнього успішного результату. Cancel fix RC17 збережений. Повний пристроєвий visual QA і переклад усіх старих UI-рядків ще відкриті; див. `docs/CURRENT_AUDIT.md`.
+
 # FlaK 0.9.0-RC-18
 
 Tools знову компактний: пресети зображень відкриваються через налаштування image tool та зберігаються на рівні чату. Режим «Автоматично» окремий від «Без пресету» й аналізує кожний наступний image request. UI код чату очищено та оптимізовано; для OpenRouter image response додано діагностику й обробку порожнього успішного результату. Cancel fix RC17 збережений. Повний пристроєвий visual QA і переклад усіх старих UI-рядків ще відкриті; див. `docs/CURRENT_AUDIT.md`.

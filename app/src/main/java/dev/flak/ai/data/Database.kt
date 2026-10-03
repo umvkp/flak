@@ -22,7 +22,13 @@ data class ProviderEntity(
 @Entity(indices = [Index("projectId"), Index("updated"), Index(value = ["type", "ownerId"])])
 data class Conversation(
     @PrimaryKey val id: String = uid(),
-    val title: String = "Новий чат",
+    /**
+     * Sentinel for an untitled conversation. The display layer resolves this to a localized
+     * "New chat" string; SQL comparisons use [UNTITLED] (not the localized display) so the
+     * sentinel stays stable across locales and survives legacy rows written before this constant
+     * existed (the legacy literal "Новий чат" is still recognized as the same sentinel).
+     */
+    val title: String = ConversationTitle.UNTITLED,
     /** [ConversationType] name; with [ownerId] this is the only source of conversation identity. */
     @ColumnInfo(defaultValue = "'MAIN'") val type: String = ConversationType.MAIN.name,
     /** MAIN → null, PROJECT → projectId, AGENT → agentId, CHARACTER → characterId. */
@@ -128,6 +134,7 @@ data class Project(
     val archived: Boolean = false,
     val textModel: String = "",
     val imageModel: String = "",
+    val videoModel: String = "",
     @ColumnInfo(defaultValue = "''") val icon: String = "",
     @ColumnInfo(defaultValue = "0") val color: Long = 0,
     @ColumnInfo(defaultValue = "''") val researchModel: String = "",
@@ -144,7 +151,7 @@ data class Agent(
     val instruction: String,
     val model: String = "",
     val projectId: String? = null,
-    val maxSteps: Int = 20,
+    val maxSteps: Int = 50,
     val tools: String = "project_search,calculator",
     @ColumnInfo(defaultValue = "''") val fallbackModel: String = "",
     @ColumnInfo(defaultValue = "'{}'") val parameters: String = "{}",
@@ -287,6 +294,18 @@ object LibraryKind {
     const val FILE = "file"
 }
 
+/**
+ * Sentinel for an untitled conversation. The display layer resolves this to a localized
+ * "New chat" string; SQL comparisons use this constant (not the localized display) so the
+ * sentinel stays stable across locales. The legacy literal "Новий чат" is still recognized
+ * as the same sentinel for rows written before this constant existed.
+ */
+object ConversationTitle {
+    const val UNTITLED = "Новий чат"
+    /** Legacy alias kept for backward compatibility with rows written before the constant. */
+    const val UNTITLED_LEGACY = "Новий чат"
+}
+
 object LibrarySource {
     const val GENERATED = "generated"
     const val IMPORTED = "imported"
@@ -314,7 +333,7 @@ interface LumaDao {
     @Query("UPDATE Conversation SET modelOverride=:modelRef WHERE id=:id")
     suspend fun modelOverride(id: String, modelRef: String)
 
-    @Query("UPDATE Conversation SET title=CASE WHEN title='Новий чат' THEN :title ELSE title END, draft='', draftAttachments='[]', updated=:updated WHERE id=:id")
+    @Query("UPDATE Conversation SET title=CASE WHEN title='" + ConversationTitle.UNTITLED + "' OR title='" + ConversationTitle.UNTITLED_LEGACY + "' THEN :title ELSE title END, draft='', draftAttachments='[]', updated=:updated WHERE id=:id")
     suspend fun consumeDraft(id: String, title: String, updated: Long)
 
     @Query("UPDATE Conversation SET draft=:draft WHERE id=:id")
@@ -568,7 +587,7 @@ interface LumaDao {
     @Query("DELETE FROM LibraryItem WHERE id IN (:ids)") suspend fun deleteLibraryItems(ids: List<String>)
 }
 
-const val LATEST_VERSION = 19
+const val LATEST_VERSION = 21
 
 @Database(
     entities =
@@ -964,4 +983,19 @@ val MIGRATION_18_19 = object : androidx.room.migration.Migration(18, 19) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
+/** v20: per-character, per-project, and per-chat video-model selection (mirrors imageModel). */
+val MIGRATION_19_20 = object : androidx.room.migration.Migration(19, 20) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `Character` ADD COLUMN `videoModel` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `Project` ADD COLUMN `videoModel` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/** v21: per-character web-search toggle (default ON; user can disable per character). */
+val MIGRATION_20_21 = object : androidx.room.migration.Migration(20, 21) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `Character` ADD COLUMN `webSearch` INTEGER NOT NULL DEFAULT 1")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)

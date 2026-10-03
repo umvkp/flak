@@ -16,6 +16,20 @@ import org.robolectric.annotation.Config
 class MigrationTest {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), LumaDatabase::class.java)
 
+    @Test fun migrateFrom19PreservesHistoryAndAddsVideoAndWebSearch() {
+        helper.createDatabase("m19rc6", 19).apply {
+            execSQL("INSERT INTO Conversation(id,title,type,ownerId,projectId,pinned,draft,draftAttachments,updated) VALUES('c','Preserve','MAIN',NULL,NULL,0,'draft','[]',1)")
+            execSQL("INSERT INTO Message(id,conversationId,role,text,images,status,diagnostics,created,model,provider,meta,feedback) VALUES('m','c','user','keep me','[]','Completed','',2,'','','{}','')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m19rc6", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT text FROM Message WHERE id='m'").use { assertTrue(it.moveToFirst()); assertEquals("keep me", it.getString(0)) }
+        db.query("PRAGMA table_info(Character)").use { cursor ->
+            val columns = buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) }
+            assertTrue(columns.containsAll(listOf("videoModel", "webSearch")))
+        }
+    }
+
     @Test
     fun migrateFrom18PreservesMessagesAndDefaultsVoiceOff() {
         helper.createDatabase("m18voice", 18).apply {

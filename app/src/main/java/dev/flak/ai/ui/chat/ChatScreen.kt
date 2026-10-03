@@ -11,6 +11,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.gestures.scrollBy
@@ -277,16 +279,13 @@ fun ChatScreen(
                 .consumeWindowInsets(padding)
                 .imePadding(),
         ) {
-            // Top bar pinned to the top under the status bar. statusBarsPadding gives it the
-            // correct inset on all devices; topControlOffset adds the small breathing room
-            // matching the rest of the chrome.
+            // Scaffold's safeDrawing inset already clears the status bar. Adding
+            // statusBarsPadding here applied that inset twice on Pixel 10.
             ChatTopBar(
                 state,
                 callbacks,
                 Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = ChatSurfaceTokens.topControlOffset),
+                    .fillMaxWidth(),
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
@@ -396,9 +395,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
         // The pill lives in the flexible middle of the row, between the menu and the actions.
         // It never claims more than 60% of the bar's width; on a tight device the name ellipsises
         // instead of pushing the icons off-screen. fillMaxWidth(0.6f) bounds it to the middle slot.
-        // No fillMaxHeight here: a Row with a fillMaxHeight child stretches to the parent's
-        // max intrinsic height, which inside a Column.weight(1f) container becomes the whole
-        // chat area and pushes every other row off-screen.
+        // Keep height content-sized: fillMaxHeight here consumes the chat viewport.
         Box(
             Modifier.weight(1f).padding(start = 8.dp, end = 8.dp),
             contentAlignment = Alignment.CenterStart,
@@ -422,11 +419,14 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                         text = {
                             Column {
                                 Text(stringResource(R.string.chat_change_model))
-                                state.model?.let { ModelTitleText(ModelIdentity.of(it), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                 state.model?.let { ModelTitleText(ModelIdentity.of(it), Modifier.testTag("chat-header-model"), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             }
                         },
                         onClick = { menu = false; callbacks.pickModel("text") },
-                        leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
+                         leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
+                         trailingIcon = { if (state.model != null) IconButton({ menu = false; modelDetails = true }, Modifier.testTag("chat-header-model-details")) {
+                             Icon(Icons.Default.Info, stringResource(R.string.chat_model_details), Modifier.size(18.dp))
+                         } },
                         modifier = Modifier.testTag("chat-header-selector"),
                     )
                     HorizontalDivider()

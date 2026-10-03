@@ -1,5 +1,7 @@
 # FlaK working rules
 
+## Core principles
+
 - Finish requested UI and UX work alongside backend changes. Do not mark a release complete while a known requested chat surface defect remains.
 - For chat presentation, use the user-provided ChatGPT mobile screenshots as the visual geometry and interaction reference across states. Keep FlaK branding, provider and model selection, storage, generation, attachments and other existing capabilities.
 - Keep the chat document and composer responsive. Assistant text is an unbubbled document; user text is a right-aligned bubble. Use stable message IDs, preserve selection while scrolling, and stop automatic following when the user scrolls up.
@@ -8,4 +10,89 @@
 - Keep Image Preset selection as chat configuration: AUTO stays AUTO after a request, and request cleanup only clears its transient resolved preset. The Tools row stays compact; its picker is single selection.
 - Keep visible UI strings in localized resources when changing a surface. System language resolves only Ukrainian and Russian explicitly; all other device locales resolve to English.
 - Verify changed UI with focused interaction tests and screenshots at a reference-sized viewport, then run the full suite. A screenshot or Robolectric pass alone is not a physical-device pass.
-- Increment `version.properties` for every distributable RC. Sign release APKs with the established external GriM key; never present the debug fallback as a distributable build. Keep signing files and secrets out of source archives.
+- Increment `version.properties` for every distributable RC. Sign release APKs with the established external GriM key (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`, alias `flak-release-v2`); never present the debug fallback as a distributable build. Keep signing files and secrets out of source archives.
+
+## Changelog
+
+### RC6 / v1.0.0-rc.6 (VERSION_CODE=54)
+- Retain bebcd54 header-height fix; use one safeDrawing inset/one top offset. Restore assistant document, elapsed image stage and non-overlapping single caption.
+- Preserve focused composer across keyed draft replacement after Send; do not hide the IME as a side effect of clearing the sent text.
+- App lock: Android fingerprint/device credentials, cold process locked, 3-minute grace, FLAG_SECURE. Every notification family uses VISIBILITY_SECRET; inline reply requires system authentication.
+- Google now uses Android AuthorizationClient, not custom-scheme PKCE. Sheets create/update/append tools require granted scopes and preview/confirmation. Only deterministic PUT retries; no synthetic idempotency header for create/append.
+- Restore original v19 schema and image edit/appearance constraints. Current source/device evidence and open external gates: docs/RC6_VERIFICATION.md. Do not reuse unverified RC2–RC4 completion claims as RC6 evidence.
+- Place one short model label above assistant text and generated images; tap for provider and exact ID. Restore the historical free-form teal generation canvas, removing dashed rings.
+
+### RC4 / v1.0.0-rc.4 (VERSION_CODE=52)
+- **Settings → Моделі → Зображення**: додано глобальний вибір моделі генерації зображень з�� замовчуванням між «Текст» і «Відео». Вибір зберігається в `Preferences` як `imageModel` і застосовується до нових чатів та персонажів, якщо вони не задали власну модель. Вибір у конкретному чаті (`chatVm.chooseImageModel`) змінює лише `chat.config.imageModel` і не перезаписує глобальне значення. Старий дублікат IMAGE-row у секції «Зображення» прибрано.
+- **Виправлення чату й генерації зображень на Pixel 10**:
+  - **Потікова відповідь персонажа**: прибрано окремий `Row` з `FlakMark` над бульбашкою, що сприймався як дублікат/порожня бульбашка. Поки тексту немає (Connecting/Thinking/ToolCall), у бульбашці показується компактний «Пише… · статус» з `StreamingDots` (точна локалізація: `chat_writing`).
+  - **Фінальний промпт зображення**: `PromptInspector` тепер показує текст промпту **завжди** (навіть коли він незмінений), у `SelectionContainer` з прокрутко��. Кнопка «Копіювати фінальний промпт» копіює саме цей видимий текст.
+  - **Підпис моделі під зображенням**: прибрано окремий caption під фото («OpenRouter · ByteDance Seed: Seedream 5.0 Pro»). Коротка назва тепер одна — у тому ж р��ду, що й кнопки дій, праворуч, клік відкриває `ModelIdentitySheet`. Для т��кстових відповідей caption під actions row не змінився.
+  - **Анімація генерації**: повернено виразнішу анімацію з 4 floating light blobs + 3 flowing dashed contour arcs + soft core glow, theme-aware (через `LocalThemeVisualColors`). Кольори від активної теми, збережено стани (START/CONNECTING/GENERATING/FINISHING/READY), лічильник часу (`ImageStageStatus`) і кнопку зупинки. `settling` збирає blobs до центру перед reveal.
+  - **Картка помилки**: новий стиль — повний `colorScheme.errorContainer` + `onErrorContainer` для тексту (без `alpha=0.45f`), форма `panel` (як Tools menu), читабельна у темній і світлій темах. Кнопки: «Змінити генератор» (для image), «Змінити модель» (для text), «Деталі» (AlertDialog з повним payload).
+  - **Іконка бок��вого меню**: прибрано маленькі indicator-іконки (VisibilityOff/Face/SmartToy) у правому нижньому куті круглої кнопки меню. Усередині — тільки три горизонтальні риски `Icons.Default.Menu`. Розмір і область натискання не змінилися.
+
+### RC3 / v1.0.0-rc.3 (VERSION_CODE=51)
+- **Tools menu — спільний і спрощений**: одне меню «Інструменти» для звичай��их чатів, персонажів, агентів і проєктів; однаковий порядок і поведінка. Картки: Створити зображення → (пресети) → Створити відео → Deep Research. Кожна картка відкриває ModelPicker для відповідного слота; режим composer встановлюється автоматично після вибору моделі — назва інструменту більше не вставляється в поле.
+- **Прибрано з Tools**: «Пошук в інтернеті» (web-search toggle) та «Міркування» (reasoning) — їх прибрано скрізь, бо вони належать до налаштувань чату / профілю, а не до меню інструментів. Web-search перенесено в профіль персонажа як per-character toggle; reasoning залишається в ChatSettings sheet.
+- **Переклади `Create video`**: `Створити відео` (uk), `Создат�� видео` (ru). `tools_choose_research_model` додано в en/uk/ru. Застарілі `tools_web_search*` і `tools_reasoning*` пр��брано з локалізацій.
+- **Per-character web search**: `Character.webSearch: Boolean = true` (Room v21 migration). OwnerInfo несе `webSearchAllowed: Boolean?` (null для не-character). `state.canWeb` гейтить web на per-character toggle, плюс chat config і модель як раніше.
+- **Системний час у character prompt**: локальний дата/час/таймзона додаються до character instructions як стабільний контекст дня/ночі, без ве��-виклику.
+- **Drawer refinement**: прибрано `AccountCircle` з хедера, `VisibilityOff` з нижнього ряду. Нижній ряд: «Новий чат» (primary pill) — перший зліва, потім Usage, потім Settings. Висота нижнього ряду однакова, без navigationBarsPadding зверху зайвого.
+- **Active character pill — компактний у TopBar**: pill перенесено з окремого рядка під top bar **��іж menu-кнопкою зліва та actions справа**, вага 1f, fillMaxWidth 60%, один рядок з аватаром + ім'ям, maxLines 1, ellipsis. Не перекриває ��нопки на Pixel 10. Incognito → "Тимчасовий чат"; agent → "Агент"; character → ім'я; project → назва проєкту; hidden ��оли немає контексту.
+- **ChatConfig.researchModel**: додано поле, серіалізується в chat config JSON; `pick(ModelSlot.RESEARCH)` тепер читає `config.researchModel` перед глобальним setting.
+
+### RC2 / v1.0.0-rc.2 (VERSION_CODE=50)
+- **FLAK v1.0.0 — Release Candidate 2**: повний UI/UX редизайн, Design System, Connectors архітектура, Active Context UI.
+- **Design System tokens**: єдиний `DesignTokens.kt` — `Spacing` (4/8/12/16/20/24/32/48), `Radius` (xs..xxxl + pill), `Sizes` (touchMin=48, icons 14/18/22/28/36), `Elevation`. Надається через `LocalDesignTokens` + default `Tokens` object.
+- **Shared components**: `LoadingState`, `EmptyStateView`, `ErrorState`, `OfflineState`, `StatusPill` (Connected/Connecting/Error/Disconnected/Warning), `StreamingDots` у `StateComponents.kt`; `SectionCard` + `SectionRow` у `SectionCard.kt`; `FlakPrimaryButton`/`FlakSecondaryButton`/`FlakTonalButton`/`FlakTextButton`/`FlakDestructiveButton` з loading/disabled у `FlakButton.kt`.
+- **Connectors архітектура**: `domain/connectors/Connector.kt` (sealed interface `Connector` + `ConnectorStatus` + `ConnectorSession`), `ConnectorsRegistry.kt` (singleton StateFlow snapshot), `OAuthCallbackRouter.kt` (deep-link fanout).
+- **Google connector**: повний OAuth 2.0 + PKCE flow (`GoogleAuth.kt`) з custom-scheme redirect (`dev.flak.ai:/oauth2callback`). Токени у існуючому AES/GCM-encrypted `Credentials` (AndroidKeyStore). Read-only scopes: `drive.readonly`, `documents.readonly`, `spreadsheets.readonly`. `GoogleApiClient.kt` — Drive/Docs/Sheets через REST.
+- **Connectors UI**: `ConnectorsScreen.kt` (список конекторів з status pills), `GoogleConnectorScreen.kt` (account card, scopes card, OAuth flow states, help), `DrivePickerScreen.kt` (multi-search file picker з порожніми/loading/error станами).
+- **Settings → Connectors**: нова секція "Конектори" в `SettingsHome`, navigation до `settings/connectors/google/{drive,docs,sheets}`.
+- **Active Context UI**: `ActiveContextPill.kt` — компактний pill під top bar з owner (project/character/agent) + file count + incognito state. Hidden на Main chat без контексту. Clickable.
+- **Chat model name fix**: `ModelIdentity.title` через `stripVendorPrefix()` прибирає дублікат провайдера (`"DeepSeek: DeepSeek V4.1 Flash"` → `"DeepSeek V4.1 Flash"`). Caption розміщено **після** action row, ліворуч, `labelSmall`, `maxLines=1`, ellipsised, clickable → `ModelIdentitySheet`.
+- **Character multi-select**: `PickMultipleVisualMedia(20)` для фото, `OpenMultipleDocuments()` для файлів (TXT, MD, PDF, images). Кнопки "Додати фото" / "Додати файли" (множина).
+- **Signing key rotated**: новий AAT keystore `FlaK-release-v2.jks` (4096-bit RSA, SHA256withRSA, valid 30000 днів до 2108). Cert SHA-256: `CA:14:45:24:A3:E7:FC:05:FC:5D:29:30:75:61:03:E2:0F:04:F3:9B:B4:BC:13:7C:06:DD:97:7F:D9:9C:F8:A4`. Старий `FlaK-GriM-release.p12` видалено. APK підписано через `apksigner` v1+v2+v3.
+- **Documentation**: `plan.md` повністю переписано з архітектурними рішеннями, `docs/THEME_SCHEMA.md` створено в попередньому RC, `CHANGELOG.md` та `RELEASE_NOTES.md` оновлено.
+
+### RC23 (0.9.0-rc.23, VERSION_CODE=49)
+- **Character photo bug fix**: додано `photoCue` regex (фото, фотку, селфі, photo, picture, знімок, кадр) до `CharacterIntentDecisionPolicy` — тепер запити на фото персонажа розпізнаються надійно навіть без слів "зроби" чи "покажи".
+- **Image prompt optimization**: `ImagePromptCompiler` v2 — кожен рядок обмежено 200 символами, загальний промт ≤ 2000 символів, дублювання Appearance з Subject усунене, текст скорочено для типових лімітів провайдерів.
+- **Agent step limit**: збільшено з 20 до 50 кроків для довших робочих процесів.
+- **Chat menu cleanup**: прибрано "Деталі моделі", "Тимчасовий чат", "Дублювати" з меню чату — дублікати перенесено на правильні місця.
+- **Drawer redesign**: бокове меню тепер у стилі ChatGPT — округлі кути 24dp, ширина 85% екрану, компактніші chat items з 10dp радіусом, чистіші NavRow.
+- **Model picker filters**: фільтр-чіпи тепер мають `CircleShape` і повністю помітні на екрані.
+- **Settings search**: додано пошук по налаштуваннях з віджеками `themedIcon`.
+- **Theme schema documentation**: створено `docs/THEME_SCHEMA.md` з повним описом формату `.flaktheme` пакетів.
+
+### RC22 (0.9.0-rc.22, VERSION_CODE=48)
+- **Локалізація хвиль 2-6 завершена**: додано comprehensive string resources для Settings, Characters, Research, Agents, Images, Projects (uk, ru, en) — 100+ нових рядків для кожної мови. Всі hardcoded strings в цих surfaces тепер використовують stringResource.
+- **Lint fixes**: виправлено MissingQuantity для Russian/Ukrainian plurals (додано few/many/other quantities), ImpliedQuantity (додано %1$d до one quantity), MissingTranslation (додано model_favorites_title, model_recent_title для uk/ru).
+- **Character voice UI**: додано string resources для character voice settings (голос персонажа, voice profile, voice instructions, speed format, sample format, available voices, etc.).
+
+### RC21 (0.9.0-rc.21, VERSION_CODE=47)
+- **Context pipeline**: Recent turns are now always preserved in the token budget — the budget reserves space for recent turns before fitting optional parts, so the conversation never loses its tail when memory/knowledge/summary grow large.
+- **Summary priority**: Conversation summary now outranks memory and knowledge when assembling context, so the most recent assistant reasoning is the first thing trimmed, not the user's running thread.
+- **Model list visibility**: Capability icons in the model picker are larger (18dp) and more opaque (0.85 alpha) so video generation, vision, tools, reasoning and other capabilities are easier to spot at a glance. The 18+ badge uses a bolder weight and slightly larger padding for clearer adult-content signaling.
+
+### RC20 (0.9.0-rc.20, VERSION_CODE=46)
+- **Compact version banner**: Added a compact banner shown on first launch after update or installation, displaying the version title and key changes without the full dialog.
+- **Top panel positioning**: Fixed vertical positioning of the chat top panel to properly account for system status bar using WindowInsets/Safe Area, ensuring correct placement on all Android devices.
+- **Tools menu redesign**: Updated the Tools (Інструменти) menu to use a modern card-based design with rounded corners, circular icon backgrounds, and improved visual hierarchy matching the attachment menu style.
+- **Model list indicators**: Enhanced the model picker to show video generation capability (Videocam icon) and 18+ content declaration with a prominent badge using errorContainer color scheme.
+- **Build optimization**: Increased Gradle JVM heap size to 4GB to prevent R8 minification out-of-memory errors during release builds.
+- **Localization**: Added new string resources for Codex, Scheduled, Plugins, and Show All menu items in Ukrainian, Russian, and English.
+
+### RC19 (0.9.0-rc.19, VERSION_CODE=45)
+- Tools menu made compact again: image presets open through image tool settings and are saved at chat level.
+- "Automatic" mode separated from "No preset" and analyzes each subsequent image request.
+- Chat UI code cleaned and optimized; OpenRouter image response diagnostics and empty success result handling added.
+- Cancel fix from RC17 preserved.
+
+## Technical notes
+
+- **Memory requirements**: Release builds require at least 4GB JVM heap (`org.gradle.jvmargs=-Xmx4g`) due to R8 minification complexity.
+- **Signing**: Current release key is the external FlaK-release-v2.jks (certificate SHA-256: `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`). The e6b5 certificate belongs to historical releases, not current RCs.
+- **Localization scope**: Only Ukrainian (`values-uk`) and Russian (`values-ru`) are explicitly translated. All other locales fall back to English (`values/`).
+- **WindowInsets**: Use `WindowInsets.safeDrawing` for proper status bar handling across devices with notches, different status bar heights, and various Android versions.

@@ -44,9 +44,11 @@ class ModelPickerStabilityTest {
     @Test
     fun bottomRowStaysPut() {
         hilt.inject()
+        AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.UKRAINIAN)
         TestServer.reset()
         runBlocking {
             prefs.set("theme", "Light")
+            prefs.set("whatsNewSeen", BuildConfig.VERSION_NAME)
             Fixtures.seedProvider(dao, prefs)
             dao.saveModels((1..130).map(::zeta))
         }

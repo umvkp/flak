@@ -2,6 +2,150 @@
 
 Формат: `## [версія] - YYYY-MM-DD`, розділи Додано / Змінено / Виправлено / Видалено / Відомі проблеми.
 
+## [1.0.0-rc.6] - 2026-10-03
+
+### Виправлено
+- Прибрано подвійні верхні відступи чату; збережено виправлення fillMaxHeight з bebcd54.
+- Відновлено assistant-документ замість бульбашки, повну ширину action row та stale-owner gate плашки.
+- Клік контексту відкриває поточного персонажа/агента/проєкт, а не Connectors. Temporary chat доступний через довге натискання «Новий чат» без зайвої іконки.
+- Compiler image prompt знову зберігає appearance та пріоритетні правила локального редагування. Відновлено оригінальну схему Room v19 для перевірки міграцій.
+- Per-character webSearch перевіряється також у backend, не лише в UI.
+- Назву моделі скорочено й розміщено один раз над текстом або фото; повна назва, провайдер та ID доступні за натисканням. Відновлено старий рух м’яких світлових форм під час генерації замість пунктирних кілець.
+
+### Додано
+- Блокування через Android BiometricPrompt або системний код, 3-хвилинний grace, secure preview. Усі сімейства сповіщень позначені SECRET; inline reply потребує автентифікації.
+- Google Play services AuthorizationClient замість несумісного custom-scheme OAuth. Sheets create/update/append як інструменти чату, scope gate, preview/confirm, RAW і обмежений retry лише для PUT.
+- Регресійні тести панелі, міграцій, промпту/copy, Tools, lock grace, notification privacy і Sheets HTTP-контракту.
+- Реальне компактне поле пошуку налаштувань 44dp та локалізовані нові рядки.
+
+### Межі перевірки
+- На фінальному source загальний JVM-прогін: 773 тести, 0 помилок. Попередній проміжний прогін (771/42) використано для виправлення регресій і застарілих UI-очікувань.
+- Live OAuth/Sheets і автентифікація на телефоні не підтверджуються самим source-тестом. Точні результати: docs/RC6_VERIFICATION.md.
+
+## [1.0.0-rc.5] - 2026-10-03
+
+- bebcd54: прибрано fillMaxHeight з плашки верхньої панелі, відновлено видимість історії й composer. RC5/code 53 успішно встановлено на Pixel 10 зі збереженням даних.
+
+## [1.0.0-rc.4] - 2026-10-03
+
+### Додано
+- **Settings → Моделі → Зображення**: глобальний вибір моделі генерації зображень за замовчуванням. Зберігається в `Preferences` як `imageModel`, застосовується до нових чатів і персонажів, якщо ті не задали власну модель. Вибір у конкретному чаті змінює лише `chat.config.imageModel` і не перезаписує глобальне значення.
+
+### Виправлено
+- **Чат на Pixel 10**:
+  - **Потікова відповідь**: прибрано окремий `Row` з `FlakMark`, що сприймався як дублікат/порожня бульбашка. Поки тексту немає, у бульбашці показується «Пише… · статус» з `StreamingDots`. Streaming показує текст частинами в одній бульбашці.
+  - **Фінальний промпт**: `PromptInspector` показує текст **завжди** (навіть коли unchanged), у `SelectionContainer` з прокруткою. Кнопка «Копіювати фінальний промпт» копіює саме цей видимий текст.
+  - **Підпис моделі під зображенням**: прибрано окремий caption під фото. Коротка назва моделі тепер одна — у тому ж ряду, що й кнопки дій, праворуч, clickable → `ModelIdentitySheet`.
+  - **Анімація генерації**: повернено виразнішу анімацію (4 floating light blobs + 3 flowing dashed contour arcs + soft core glow), theme-aware через `LocalThemeVisualColors`. Збережено стани, лічильник часу, кнопку зупинки.
+  - **Картка помилки**: новий стиль — повний `colorScheme.errorContainer` + `onErrorContainer` (без `alpha=0.45f`), форма `panel` (як Tools). Кнопки «Змінити генератор»/«Змінити модель» + «Деталі».
+  - **Іконка бокового меню**: прибрано маленькі indicator-іконки (VisibilityOff/Face/SmartToy) у правому нижньому куті кнопки меню. Усередині — тільки три горизонтальні риски.
+
+### Видалено
+- Дублікат IMAGE-row у Settings → «Зображення» (тепер тільки в «Моделі»).
+
+## [1.0.0-rc.3] - 2026-10-03
+
+### Додано
+- **Спільне меню «Інструменти»** для звичайних чатів, персонажів, агентів і проєктів — однаковий порядок і поведінка: Створити зображення → (пресети) → Створити відео → Deep Research. Кожна картка відкриває ModelPicker для свого слота; режим composer встановлюється автоматично.
+- **Per-character web-search toggle** у профілі персонажа (`Character.webSearch`, default ON). OwnerInfo несе `webSearchAllowed`; `state.canWeb` гейтить web на per-character toggle + chat config + model capabilities.
+- **Системний час у character prompt** — локальна дата/час/таймзона додаються до character instructions як стабільний контекст дня/ночі.
+- **ChatConfig.researchModel** — поле, серіалізується в chat config JSON; дослідження тепер може мати per-chat модель.
+
+### Змінено
+- **Drawer refinement**: прибрано profile (`AccountCircle`) з хедера, `VisibilityOff` з нижнього ряду. Нижній ряд: «Новий чат» (primary pill) перший зліва, потім Usage, потім Settings.
+- **Active character pill** — компактний, перенесено у TopBar між menu-кнопкою (зліва) та actions (справа). Аватар + коротке ім'я, maxLines 1, ellipsis. Не перекриває кнопки на Pixel 10.
+- **Tools menu tap behavior** — натискання на картку більше не вставляє назву інструменту в поле; відкриває ModelPicker для відповідного слота, режим встановлюється автоматично при виборі моделі.
+
+### Видалено
+- З меню «Інструменти» прибрано «Пошук в інтернеті» та «Міркування» — вони перенесені у відповідні surfaces (per-character profile для web, ChatSettings для reasoning).
+- Застарілі локалізаційні рядки `tools_web_search*` і `tools_reasoning*` прибрано з en/uk/ru.
+
+### Переклади
+- `Create video` → `Створити відео` (uk), `Создать видео` (ru). `tools_choose_research_model` додано в en/uk/ru.
+
+## [1.0.0-rc.2] - 2026-10-03
+
+`versionCode 50`. Фінальний RC перед v1.0.0 stable. Деталі — `plan.md`.
+
+### Додано
+
+- **Design System tokens**: єдиний `DesignTokens.kt` — `Spacing`, `Radius`, `Sizes`, `Elevation` через `LocalDesignTokens` + `Tokens` object.
+- **Shared components**: `LoadingState`, `EmptyStateView`, `ErrorState`, `OfflineState`, `StatusPill`, `StreamingDots` у `StateComponents.kt`; `SectionCard` + `SectionRow`; `FlakPrimaryButton`/`FlakSecondaryButton`/`FlakTonalButton`/`FlakTextButton`/`FlakDestructiveButton` з loading/disabled станами.
+- **Connectors архітектура**: `Connector.kt` (sealed interface), `ConnectorsRegistry.kt` (StateFlow snapshot), `OAuthCallbackRouter.kt` (deep-link fanout).
+- **Google connector**: повний OAuth 2.0 + PKCE flow з custom-scheme redirect (`dev.flak.ai:/oauth2callback`). Read-only scopes: `drive.readonly`, `documents.readonly`, `spreadsheets.readonly`. Drive/Docs/Sheets через OkHttp REST.
+- **Connectors UI**: список конекторів, Google account card, scopes card, OAuth flow states, multi-search file picker (Drive/Docs/Sheets).
+- **Settings → Connectors**: секція "Конектори" в `SettingsHome`, navigation до `settings/connectors/google/{drive,docs,sheets}`.
+- **Active Context UI**: `ActiveContextPill.kt` — компактний pill під top bar з owner (project/character/agent) + file count + incognito state. Hidden на Main chat без контексту. Clickable.
+- **Character multi-select**: `PickMultipleVisualMedia(20)` для фото, `OpenMultipleDocuments()` для файлів. Кнопки "Додати фото" / "Додати файли".
+
+### Змінено
+
+- **Chat model name fix**: `ModelIdentity.title` через `stripVendorPrefix()` прибирає дублікат провайдера. Caption розміщено **після** action row, ліворуч, ellipsised, clickable → `ModelIdentitySheet`.
+- **Signing key rotated**: новий AAT keystore `FlaK-release-v2.jks` (4096-bit RSA, SHA256withRSA, valid 30000 днів до 2108). Cert SHA-256: `CA:14:45:24:A3:E7:FC:05:FC:5D:29:30:75:61:03:E2:0F:04:F3:9B:B4:BC:13:7C:06:DD:97:7F:D9:9C:F8:A4`. Старий `FlaK-GriM-release.p12` видалено. APK підписано через `apksigner` v1+v2+v3.
+
+### Виправлено
+
+- Chat: назва моделі більше не дублює провайдера ("DeepSeek: DeepSeek V4.1 Flash" → "DeepSeek V4.1 Flash").
+- Chat: action row не розтягується в правий край через `weight(1f) + textAlign = End`.
+- Character card: можна вибрати одразу кілька файлів/фото замість по одному.
+
+### Відомі проблеми
+
+- 59 pre-existing unit test failures (VisualEngineTest, VisualRouterTest, ModelNameUiTest, ModelPickerStabilityTest, ThemeRestorationTest, AppUiTest, ChatTextKeyboardOptionsTest, ProductFeaturesTest) — не пов'язані з RC2 changes.
+- Active Context Pill click тимчасово відкриває Connectors (найближче релевантне місце). В RC3 буде виділений Context Inspector screen.
+- Google APIs використовують тільки read-only scopes. Write/Delete — поза межами RC2.
+
+## [0.9.0-rc.23] - 2026-10-03
+
+`versionCode 49`. Перевірки та невирішені межі — `docs/CURRENT_AUDIT.md`.
+
+### Додано
+
+- Character photo bug fix: додано `photoCue` regex до `CharacterIntentDecisionPolicy`.
+- Image prompt optimization v2: кожен рядок ≤ 200 символів, загальний промт ≤ 2000 символів.
+- Settings search bar з віджеками `themedIcon`.
+- Theme schema documentation: `docs/THEME_SCHEMA.md`.
+
+### Змінено
+
+- Agent step limit: 20 → 50 кроків.
+- Chat menu: прибрано "Деталі моделі", "Тимчасовий чат", "Дублювати".
+- Drawer: ChatGPT-стиль з округлими кутами 24dp, ширина 85% екрану.
+- Model picker filters: `CircleShape` для всіх чіпів.
+
+### Виправлено
+
+- Model name дублювання в чаті (тепер показується один раз).
+- DrawerSheet spacing та NavRow rounded corners.
+
+## [0.9.0-rc.22] - 2026-10-03
+
+`versionCode 48`. Перевірки та невирішені межі — `docs/CURRENT_AUDIT.md`.
+
+### Додано
+
+- Локалізація хвиль 2-6 завершена: додано comprehensive string resources для Settings, Characters, Research, Agents, Images, Projects (uk, ru, en) — 100+ нових рядків для кожної мови. Всі hardcoded strings в цих surfaces тепер використовують stringResource.
+- Character voice UI: додано string resources для character voice settings (голос персонажа, voice profile, voice instructions, speed format, sample format, available voices, etc.).
+
+### Виправлено
+
+- Lint fixes: виправлено MissingQuantity для Russian/Ukrainian plurals (додано few/many/other quantities), ImpliedQuantity (додано %1$d до one quantity), MissingTranslation (додано model_favorites_title, model_recent_title для uk/ru).
+
+## [0.9.0-rc.21] - 2026-10-03
+
+`versionCode 47`. Перевірки та невирішені межі — `docs/CURRENT_AUDIT.md`.
+
+### Додано
+
+- Context pipeline: recent turns тепер гарантовано зберігаються в token budget — бюджет резервує простір для recent turns перед fitting optional parts, тож розмова не втрачає хвоста коли memory/knowledge/summary ростуть.
+- Summary priority: conversation summary тепер outranks memory/knowledge при складанні контексту — найсвіжіше міркування асистента є першим що trim, а не user thread.
+- Model list visibility: capability icons у model picker стали більші (18dp) та яскравіші (alpha 0.85) — video generation, vision, tools, reasoning та інші можливості легше помітити. 18+ badge тепер bold weight з більшим padding для чіткішого сигналізування adult content.
+- TokenBudgetTest: 4 нові тести для context budget improvements — recentTurnsAreAlwaysPreservedEvenWhenOptionalPartsFillBudget, summaryOutranksMemoryAndKnowledge, requiredPartsNeverDropped, recentTurnsReservedBeforeOptionalParts.
+
+### Змінено
+
+- Локалізація: додано comprehensive string resources для Settings, Characters, Research, Agents, Images, Projects (uk, ru, en) — 100+ нових рядків для кожної мови.
+
 ## [0.9.0-rc.18] - 2026-10-02
 
 `versionCode 44`. Перевірки та невирішені межі — `docs/CURRENT_AUDIT.md`.

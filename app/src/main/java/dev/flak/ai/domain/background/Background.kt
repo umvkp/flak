@@ -289,6 +289,7 @@ object Notifications {
                 else -> first.status.ifBlank { listOf(first.provider, first.model.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ") }
             }
         return NotificationCompat.Builder(context, TASKS)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText(text)
@@ -338,8 +339,7 @@ object Notifications {
                 .setSubText(conversationTitle)
                 .setAutoCancel(true)
                 .setCategory(if (ok) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(NotificationCompat.Builder(context, RESULTS).setSmallIcon(R.drawable.ic_launcher_monochrome).setContentTitle(title).build())
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setContentIntent(openChat(context, job.conversationId, job.messageId, id))
                 .setGroup(GROUP_AI_MESSAGES)
                 .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, summaryLine) })
@@ -354,6 +354,7 @@ object Notifications {
                 .addAction(NotificationCompat.Action.Builder(0, "Відповісти",
                     actionIntent(context, GenerationActionReceiver.ACTION_REPLY, job.conversationId, job.id, true))
                     .addRemoteInput(RemoteInput.Builder(EXTRA_REPLY).setLabel("Відповідь").build())
+                    .setAuthenticationRequired(true)
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build())
         }
         val notification = builder.build()
@@ -401,6 +402,7 @@ object Notifications {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val preview = research.summary.ifBlank { research.question }
         val notification = NotificationCompat.Builder(context, RESULTS)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Дослідження готове")
             .setContentText(preview.take(160))
@@ -440,6 +442,7 @@ object Notifications {
         if (lines.size > 5) style.setSummaryText("ще ${lines.size - 5}")
         val summary =
             NotificationCompat.Builder(context, RESULTS)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(title)
                 .setContentText(lines.joinToString(" · "))

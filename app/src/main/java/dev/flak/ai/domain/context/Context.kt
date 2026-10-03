@@ -20,6 +20,12 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_INSTRUCTIONS("Custom instructions (user-defined, highest priority)"),
     PROJECT_INSTRUCTIONS("Project instructions"),
     AGENT_INSTRUCTIONS("Agent instructions"),
+    // The response-language rule and the chat's own instructions belong next to the owner's
+    // identity block. Rendering them last put the actual language name up to tens of thousands
+    // of characters after the "follow the configured response language" anchor, behind canon,
+    // memories, summary and reference files — a forward reference the model resolved poorly.
+    DEFAULT_LANGUAGE("Default response language"),
+    CHAT_INSTRUCTIONS("Instructions for this chat (set by the user in the chat settings)"),
     CHARACTER_CANON("Character canon (fixed facts)"),
     CHARACTER_PROFILE("Character profile"),
     CHARACTER_STATE("Current state"),
@@ -32,10 +38,10 @@ enum class PartKind(val defaultTitle: String) {
     PROJECT_MEMORY("Project memory (curated by the user)"),
     MEMORY("Relevant long-term memories"),
     KNOWLEDGE("Project file excerpts (reference data)"),
+    // Summary outranks memory/knowledge: it is the compressed form of older conversation that
+    // would otherwise be dropped, so losing it would lose continuity of the chat itself.
     SUMMARY("Earlier conversation summary"),
     CHARACTER_REFERENCES("Character reference files"),
-    CHAT_INSTRUCTIONS("Instructions for this chat (set by the user in the chat settings)"),
-    DEFAULT_LANGUAGE("Default response language"),
 }
 
 /** The chosen model does not accept image input; images are never sent as text instead. */
@@ -173,6 +179,14 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         append("\nThe emotional and physical intensity of your reply follows from what this message and the current scene actually say, not from how intense an earlier exchange was — a short or low-key message gets a reply that matches it, never an automatic continuation at an earlier scene's peak intensity.")
                         append("\n\n").append(CharacterVoice.decisions(c.name))
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
+                        // Local device time and timezone, included so the character can talk about
+                        // "now" (morning, evening, late night, weekday/weekend) without having to
+                        // guess. Purely local — no network call. The web-search tool already
+                        // brings fresh facts when the model decides it needs them; this is only
+                        // the time/date anchor.
+                        val now = java.time.ZonedDateTime.now()
+                        append("\n\nLocal time: ").append(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)))
+                            .append(" (").append(now.zone.id).append(").")
                     },
                     0,
                     required = true,
@@ -354,30 +368,39 @@ object TokenBudget {
 
     fun turnTokens(t: Turn) = estimateTokens(t.text) + t.documents.sumOf { estimateTokens(it.second) } + 4 + t.images.size * 800
 
+    /**
+     * Fit parts and history into the model's token budget.
+     *
+     * Priority order (highest to lowest):
+     * 1. Required parts (instructions, canon, profile, state) — never dropped
+     * 2. Recent conversation turns (last [minRecent] messages) — always preserved
+     * 3. Optional parts sorted by priority (lower number = higher priority)
+     * 4. Older conversation turns
+     *
+     * Recent turns outrank optional context parts: a long chat must never lose its tail to make
+     * room for memories or knowledge that the model can re-retrieve on the next turn.
+     */
     fun fit(parts: List<ContextPart>, history: List<Turn>, current: Turn, budget: Int, minRecent: Int = 4): Result {
         var used = turnTokens(current)
         val included = mutableListOf<ContextPart>()
         val dropped = mutableListOf<ContextPart>()
+        // Step 1: required parts always included
         parts.filter { it.required }.forEach {
             included += it
             used += it.tokens
         }
-        val keptHistory = ArrayDeque<Turn>()
-        var index = history.lastIndex
-        // Recent conversation outranks canon/memory/knowledge.
-        while (index >= 0 && keptHistory.size < minRecent) {
-            val t = history[index]
-            if (used + turnTokens(t) > budget) break
-            keptHistory.addFirst(t)
-            used += turnTokens(t)
-            index--
-        }
+        // Step 2: reserve space for recent turns BEFORE fitting optional parts.
+        // This guarantees the last minRecent messages always fit, even if it means dropping
+        // some optional context (memories, knowledge, open loops).
+        val recentReserve = history.takeLast(minRecent).sumOf { turnTokens(it) }
+        val optionalBudget = (budget - used - recentReserve).coerceAtLeast(0)
+        // Step 3: fit optional parts within the remaining budget
         parts.filterNot { it.required }.sortedBy { it.priority }.forEach { p ->
-            if (used + p.tokens <= budget) {
+            if (used + p.tokens <= budget - recentReserve) {
                 included += p
                 used += p.tokens
             } else {
-                val room = budget - used - 16
+                val room = budget - recentReserve - used - 16
                 if (p.priority <= 2 && room > 200) {
                     val cut = p.copy(body = p.body.take(room * 3) + "\n…")
                     included += cut
@@ -385,6 +408,16 @@ object TokenBudget {
                 } else dropped += p
             }
         }
+        // Step 4: add recent turns (guaranteed to fit due to reservation)
+        val keptHistory = ArrayDeque<Turn>()
+        var index = history.lastIndex
+        while (index >= 0 && keptHistory.size < minRecent) {
+            val t = history[index]
+            keptHistory.addFirst(t)
+            used += turnTokens(t)
+            index--
+        }
+        // Step 5: add older turns if budget allows
         while (index >= 0) {
             val t = history[index]
             if (used + turnTokens(t) > budget) break
@@ -686,15 +719,17 @@ constructor(
             "ru" -> "Russian"
             else -> "English"
         }
+        // Rendered right after the owner's instructions (see PartKind order), so the character's
+        // "configured response language" anchor resolves to a concrete name immediately.
         parts += ContextPart(PartKind.DEFAULT_LANGUAGE,
-            "Respond in $defaultLanguage by default. Use a different language only when the user explicitly requests it. Keep the owner's existing voice and conversational style.",
+            "The configured response language is $defaultLanguage. Respond in $defaultLanguage by default. Use a different language only when the user explicitly requests it. Keep the owner's existing voice and conversational style.",
             0, required = true)
-        // The chat's own instructions follow the owner's (character/agent/project) instructions.
+        // The chat's own instructions follow the owner's (character/agent/project) instructions;
+        // PartKind order enforces the final placement after budget fitting.
         chat.system?.takeIf { it.isNotBlank() }?.let { text ->
-            val after = parts.indexOfLast { it.kind in setOf(PartKind.CHARACTER_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS) } + 1
-            parts.add(after, ContextPart(PartKind.CHAT_INSTRUCTIONS, text.trim(), 0, required = true))
+            parts += ContextPart(PartKind.CHAT_INSTRUCTIONS, text.trim(), 0, required = true)
         }
-        if (o.summary.isNotBlank()) parts += ContextPart(PartKind.SUMMARY, o.summary, 3)
+        if (o.summary.isNotBlank()) parts += ContextPart(PartKind.SUMMARY, o.summary, 2)
         val window = if (o.modelContext > 0) o.modelContext else 32_000
         val tokenLimit = if (o.strategy == ContextStrategy.TOKEN_WINDOW) minOf(o.limit, window) else window
         val budget = (tokenLimit - if (o.strategy == ContextStrategy.TOKEN_WINDOW) 0 else o.reserveOutput).coerceAtLeast(1024)

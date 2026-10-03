@@ -1,4 +1,12 @@
-# Поточний аудит FlaK RC-18 — 2026-10-02
+# Поточний аудит FlaK RC6 — 2026-10-03
+
+Актуальний source/device gate: [RC6_VERIFICATION.md](RC6_VERIFICATION.md). Версія з `version.properties`: 1.0.0-rc.6/code 54. RC5/code 53 і виправлення bebcd54 підтверджені; нові зміни мають окрему перевірку.
+
+Фінальний загальний JVM-прогін RC6 source: **773 тести, 0 невдалих**. Проміжний прогін 771/42 допоміг виявити source-регресії й застарілі тестові очікування; їх виправлено перед чистим повтором. Live OAuth і фізична автентифікація не підміняються цими результатами.
+
+Нижче — історичний аудит RC18; його числа та сертифікат не описують поточний RC6.
+
+# Історичний аудит FlaK RC-18 — 2026-10-02
 
 ## RC-18: актуальний source
 
@@ -27,9 +35,11 @@
 
 Поточний повний JVM/Robolectric suite: **739/739 PASS**, 0 failures/errors/skips. `lintDebug`: **0 errors, 78 warnings, 2 hints**; `git diff --check` чистий. Signed `assembleRelease` проходить із 6 GiB heap для R8 (стандартні 2,5 GiB дали `OutOfMemoryError` у minifier). `aapt` підтвердив `dev.flak.ai`, `versionCode 43`, `0.9.0-rc.17`, target API 37; `apksigner` — release-сертифікат GriM SHA-256 `e6b51b05623d36ea0f26ad578c33cf7b9274b426b33624ce85c52c7cf4314f7b`. Це source/build-перевірка, не повний device gate. Старі числа нижче стосуються відповідного попереднього зрізу source й APK.
 
-## Повторний аудит за 1 жовтня: поточна робоча гілка
+## Історичний аудит за 1 жовтня (застарілий зріз, збережено як історію)
 
-П'ять сьогоднішніх commit-ів завершуються `c401e49` (12:53 за Києвом). Пізніші виправлення P0 Cancel, chat surface, incremental summary та IMAGE PRESETS наразі **незакомічені** у `codex/flak-chat-surface`. Отже, `HEAD` сам по собі не містить цих нових виправлень. Таблиця нижче стосується робочого дерева; старі цифри тестів і SHA стосуються конкретного раніше зібраного APK.
+> **Увага.** Цей розділ описує робоче дерево станом на 1 жовтня, коли `HEAD` був `c401e49`, а виправлення P0 Cancel, chat surface, incremental summary та IMAGE PRESETS ще були незакомічені у гілці `codex/flak-chat-surface`. Відтоді ці зміни закомічено (`4682c7a`, `b0d0522`) у гілці `codex/ui-refactor-rc18`; «поточним source» нижче слід читати як «source на 1 жовтня». Для фактичного стану дивіться верхній розділ. Результати старих APK тут не змінювалися.
+
+На той момент п'ять commit-ів завершувалися `c401e49` (12:53 за Києвом); пізніші виправлення були лише в робочому дереві. Таблиця нижче стосується того робочого дерева; старі цифри тестів і SHA стосуються конкретного раніше зібраного APK.
 
 | Напрям | Фактичний стан | Що ще не доведено / не зроблено |
 | --- | --- | --- |
@@ -74,6 +84,6 @@
 - `COMPLETED`: відповідь генератора вже отримана. Якщо після цього зірвався download локального артефакту, новий POST також не робиться автоматично.
 - OpenRouter image route у цьому коді є синхронним; remote job ID/status polling для нього відсутні. Додаток не може обіцяти відновлення вже прийнятого запиту після process death.
 
-## Верифікація
+## Верифікація (історична, зріз 1 жовтня)
 
-Поточний JVM/Robolectric suite робочого дерева: **729/729 PASS**, 0 failures/errors/skips. Попередній `lintDebug`: 0 errors, 65 warnings, 2 hints; після найновіших змін його не запускали. Signed `assembleRelease` PASS стосувався попереднього P0-виправлення до IMAGE PRESETS та UI-правок; SHA-256 того APK `a6a213e25c89ddac77d99926ac8f53e0cad18499791ad54db7df6c45e299fcf6`. `apksigner` підтвердив V2 GriM cert SHA-256 `e6b51b05623d36ea0f26ad578c33cf7b9274b426b33624ce85c52c7cf4314f7b`; `aapt` підтвердив `dev.flak.ai`, `0.9.0-rc.16`, code 42. Patched APK встановлено через `adb install -r` на Pixel 10 без очищення даних. У новому тестовому чаті OpenRouter / Seedream 4.5 скасовано редагування тестового зображення після `IMAGE_PHASE PREPARING`: лог показав `CANCEL_CLICKED`, `CANCEL_REQUESTED`, `CANCEL_SIGNAL_SENT`, `IMAGE_PREPARATION_CANCELLED`, один `RESOURCE_CLEANUP`, один `JOB_CANCELLED`, `ACTIVE_CHANGED ... active=0`; PID лишився `26992`, `AndroidRuntime`/`libc`/`DEBUG` не показали abort. Це один точний device smoke для P0, не повний gate інших фаз і сценаріїв. Попередній Character text smoke — один фактичний RC-15 прогін на Pixel 10; він не підтверджує інші мережеві або візуальні сценарії.
+Тодішній JVM/Robolectric suite робочого дерева: **729/729 PASS**, 0 failures/errors/skips. Попередній `lintDebug`: 0 errors, 65 warnings, 2 hints; після найновіших змін його не запускали. Signed `assembleRelease` PASS стосувався попереднього P0-виправлення до IMAGE PRESETS та UI-правок; SHA-256 того APK `a6a213e25c89ddac77d99926ac8f53e0cad18499791ad54db7df6c45e299fcf6`. `apksigner` підтвердив V2 GriM cert SHA-256 `e6b51b05623d36ea0f26ad578c33cf7b9274b426b33624ce85c52c7cf4314f7b`; `aapt` підтвердив `dev.flak.ai`, `0.9.0-rc.16`, code 42. Patched APK встановлено через `adb install -r` на Pixel 10 без очищення даних. У новому тестовому чаті OpenRouter / Seedream 4.5 скасовано редагування тестового зображення після `IMAGE_PHASE PREPARING`: лог показав `CANCEL_CLICKED`, `CANCEL_REQUESTED`, `CANCEL_SIGNAL_SENT`, `IMAGE_PREPARATION_CANCELLED`, один `RESOURCE_CLEANUP`, один `JOB_CANCELLED`, `ACTIVE_CHANGED ... active=0`; PID лишився `26992`, `AndroidRuntime`/`libc`/`DEBUG` не показали abort. Це один точний device smoke для P0, не повний gate інших фаз і сценаріїв. Попередній Character text smoke — один фактичний RC-15 прогін на Pixel 10; він не підтверджує інші мережеві або візуальні сценарії.

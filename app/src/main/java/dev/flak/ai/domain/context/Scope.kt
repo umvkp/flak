@@ -185,6 +185,22 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
         return first(chain) ?: text(scope ?: return null)
     }
 
+    /**
+     * Video model selection: chat → owner → app default. Falls back to the text model when no
+     * explicit video model is configured and the chat has no video slot — keeps the composer
+     * usable even before any video-capable model is added.
+     */
+    suspend fun video(scope: ConversationScope?): Resolved? {
+        val chain =
+            listOfNotNull(
+                scope?.conversation?.config?.videoModel?.let { it to "conversation" },
+                (scope as? ConversationScope.CharacterChat)?.character?.videoModel?.takeIf { it.isNotBlank() }?.let { it to "character" },
+                scope?.project?.videoModel?.takeIf { it.isNotBlank() }?.let { it to "project" },
+                prefs.values.first()[ModelSlot.VIDEO.key]?.takeIf { it.isNotBlank() }?.let { it to "global" },
+            )
+        return first(chain)
+    }
+
     private suspend fun first(chain: List<Pair<String, String>>): Resolved? {
         for ((ref, source) in chain) models.resolve(ref)?.let { return Resolved(it.first, it.second, source) }
         return null

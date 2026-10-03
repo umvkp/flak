@@ -43,9 +43,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.flak.ai.R
 import dev.flak.ai.domain.Citation
 import dev.flak.ai.ui.MarkdownGrammar
 import dev.flak.ai.ui.components.copyToClipboard
@@ -438,7 +440,7 @@ fun CodeBlock(language: String, code: String) {
                     copyToClipboard(context, code, language)
                     copied = true
                 }) {
-                    Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy, if (copied) "Скопійовано" else "Копіювати код", Modifier.size(18.dp))
+                    Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy, stringResource(if (copied) R.string.chat_copied else R.string.chat_copy_code), Modifier.size(18.dp))
                 }
             }
             Box(Modifier.fillMaxWidth().clipToBounds().horizontalScroll(rememberScrollState()).testTag("code-body-viewport")) {

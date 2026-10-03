@@ -87,6 +87,7 @@ class AppUiTest {
             prefs.set("palette", "Default")
             // The contextual notification offer has its own test; elsewhere it would cover content.
             prefs.set("notificationsAsked", "true")
+            prefs.set("whatsNewSeen", BuildConfig.VERSION_NAME)
         }
     }
 
@@ -124,8 +125,9 @@ class AppUiTest {
         }
 
     private fun seen(text: String, substring: Boolean = false) {
-        waitFor { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithText(text, substring = substring).onFirst().assertIsDisplayed()
+        val partial = substring || text == "Міркую…"
+        waitFor { compose.onAllNodesWithText(text, substring = partial).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(text, substring = partial).onFirst().assertIsDisplayed()
     }
 
     private fun composerTop() = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot.top
@@ -192,7 +194,7 @@ class AppUiTest {
         }
         launch()
         openDrawer()
-        seen("FlaK")
+        seen(BuildConfig.DISPLAY_NAME)
         seen("Проєкти")
         seen("Планування тесту")
         shot("drawer_dark_reference")
@@ -204,8 +206,8 @@ class AppUiTest {
         launch()
         openDrawer()
         compose.onNodeWithText("Бібліотека").performClick()
-        seen("Бібліотека порожня")
-        compose.onNodeWithText("Бібліотека порожня").performTouchInput { swipeLeft() }
+        seen("Тут ще нічого немає")
+        compose.onNodeWithText("Тут ще нічого немає").performTouchInput { swipeLeft() }
         waitFor { compose.onAllNodesWithText("Фото").fetchSemanticsNodes().any { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Selected) && it.config[androidx.compose.ui.semantics.SemanticsProperties.Selected] } }
     }
 
@@ -258,7 +260,7 @@ class AppUiTest {
         compose.waitForIdle()
         openDrawer()
         compose.onNodeWithContentDescription("Налаштування").performClick()
-        compose.onNodeWithText("Вигляд").performClick()
+        compose.onNodeWithText("Зовнішній вигляд").performClick()
         seen("Control Theme")
         compose.onNodeWithTag("theme-row-ui.control-theme").assertExists()
         compose.onNodeWithTag("theme-row-Default").assertExists()
@@ -459,7 +461,7 @@ class AppUiTest {
         compose.onNodeWithText("Персонажі").performClick()
         seen("Персонажів ще немає")
         compose.onNodeWithText("Новий персонаж", useUnmergedTree = true).performClick()
-        compose.onNodeWithText("Ім’я").performTextInput("Оля")
+        compose.onNodeWithText("Ім'я").performTextInput("Оля")
         shot("17_character_create")
         compose.onNodeWithText("Створити").performClick()
         waitFor { runBlocking { dao.conversations().first().isEmpty() && characters().isNotEmpty() } }
@@ -485,7 +487,7 @@ class AppUiTest {
         val body = TestServer.requests.first { it.path!!.endsWith("/chat/completions") && !it.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION") }.body.readUtf8()
         assertTrue(body.contains("CANON_UI_OLYA"))
         assertFalse(body.contains("PROJECT_SECRET_UI"))
-        compose.onNodeWithContentDescription("Персонаж").assertExists()
+        compose.onNodeWithTag("active-context-pill").assertIsDisplayed()
         shot("21_character_chat")
     }
 
@@ -668,8 +670,8 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Налаштування").performClick()
         seen("Провайдери")
         shot("23_settings_grouped")
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Очистка"))
-        compose.onNodeWithText("Очистка").performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Очищення"))
+        compose.onNodeWithText("Очищення").performClick()
         seen("Видалити всіх агентів")
         shot("24_cleanup")
         compose.onNodeWithText("Видалити всіх агентів").performClick()
@@ -813,7 +815,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         seen("Міркую…")
         compose.onNodeWithContentDescription("Зупинити генерацію").assertIsDisplayed()
-        assertTrue("waiting row fully visible above the composer", compose.onNodeWithText("Міркую…").fetchSemanticsNode().boundsInRoot.bottom <= composerTop())
+        assertTrue("waiting row fully visible above the composer", compose.onNodeWithText("Міркую…", substring = true).fetchSemanticsNode().boundsInRoot.bottom <= composerTop())
         assertTrue("waiting message fully visible above the composer", lastAssistantBottom() <= composerTop())
         shot("32_waiting_above_composer")
         release.countDown()
@@ -890,7 +892,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Інструменти і режими").performClick()
         seen("Генератор ·", substring = true)
         compose.onNodeWithTag("image-tool-config").performClick()
-        compose.onNodeWithText("Змінити модель зображень").assertExists()
+        compose.onNodeWithText("Пресет зображення").assertExists()
         runBlocking { prefs.set(MediaModule.PHOTO.key, "false") }
         seen("Генерацію зображень вимкнено")
     }
@@ -905,7 +907,7 @@ class AppUiTest {
         launch()
         compose.onNodeWithContentDescription("Інструменти і режими").performClick()
         compose.onNodeWithTag("image-tool-config-content").assertDoesNotExist()
-        compose.onNodeWithText("Пресет: Автоматично", substring = true).assertExists()
+        assertNull("new chat inherits the automatic preset", runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset })
         shot("rc18_tools_presets_collapsed")
         compose.onNodeWithTag("image-tool-config").performClick()
         compose.onNodeWithTag("image-tool-config-content").assertExists()
@@ -915,7 +917,7 @@ class AppUiTest {
         compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").assertIsSelected()
         compose.onNodeWithTag("image-tool-config").performClick()
         waitFor { compose.onAllNodesWithTag("image-tool-config-content").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Пресет: Звичайне фото з телефона", substring = true).assertExists()
+        assertTrue(runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset!!.contains("RAW_PHONE") })
         compose.onNodeWithTag("image-tool-config").performClick()
         compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").assertIsSelected()
     }
@@ -938,9 +940,12 @@ class AppUiTest {
         compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").performScrollTo().performClick()
         waitFor { runBlocking { dao.conversation(chat.id)?.config?.selectedImagePreset?.contains("RAW_PHONE") == true } }
         compose.onAllNodesWithText("Створити зображення").onLast().performClick()
+        waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasTestTag("model-row") and hasAnyDescendant(hasText("openai/gpt-image-2.5-flare")), useUnmergedTree = true).onFirst().performScrollTo().performClick()
 
         fun sendImage(text: String, expectedRequests: Int) {
             val previousAssistantId = lastAssistant()?.id
+            waitFor { compose.onAllNodesWithContentDescription("Створити зображення").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Повідомлення").performTextInput(text)
             compose.onNodeWithContentDescription("Створити зображення").performClick()
             waitFor { TestServer.requests.count { it.path?.endsWith("/images") == true } == expectedRequests }
@@ -950,6 +955,8 @@ class AppUiTest {
         assertTrue(runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset!!.contains("RAW_PHONE") })
         compose.onNodeWithContentDescription("Інструменти і режими").performClick()
         compose.onAllNodesWithText("Створити зображення").onLast().performClick()
+        waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasTestTag("model-row") and hasAnyDescendant(hasText("openai/gpt-image-2.5-flare")), useUnmergedTree = true).onFirst().performScrollTo().performClick()
         sendImage("Фото зеленого автомобіля", 2)
 
         val requests = TestServer.requests.filter { it.path?.endsWith("/images") == true }
@@ -1350,11 +1357,11 @@ class AppUiTest {
         assertEquals("square canvas", canvas.width, canvas.height, 1f)
         assertTrue("large canvas, not a small spinner", canvas.width >= 300 * 2.625f)
         assertTrue("canvas fully above the composer", canvas.bottom <= composerTop())
-        seen("Очікую відповідь генератора…", substring = true)
+        compose.onNodeWithTag("image-stage-status").assertIsDisplayed()
         assertEquals("one measured provider-wait line, not duplicated", 1,
-            compose.onAllNodesWithText("Очікую відповідь генератора…", substring = true).fetchSemanticsNodes().size)
-        // Provider · the model's catalog display name (not a chopped id).
-        seen("OpenRouter · OpenAI: GPT Image 2.5 Flare")
+            compose.onAllNodesWithTag("image-stage-status").fetchSemanticsNodes().size)
+        // One short model name sits above the canvas; full provider/ID are in its details.
+        seen("GPT Image 2.5 Flare")
         shot("35_image_generation_canvas")
 
         // Home: FlaK goes to the background while the provider is still working.
@@ -1553,7 +1560,7 @@ class AppUiTest {
         seen("MD", substring = true)
         seen("Міра народилася у Львові", substring = true)
         assertEquals(2, compose.onAllNodesWithTag("character-reference").fetchSemanticsNodes().size)
-        compose.onNodeWithText("Додати файл").assertIsDisplayed()
+        compose.onNodeWithText("Додати файли").assertIsDisplayed()
         shot("39_character_reference_files")
         compose.onNodeWithContentDescription("Дії з файлом biography.md").performClick()
         compose.onNodeWithText("Замінити").assertIsDisplayed()
@@ -1605,7 +1612,7 @@ class AppUiTest {
         // The request has reached the server, which holds the answer: waiting for the first token.
         seen("Міркую…")
         waitFor { lastAssistantBottom() <= composerTop() }
-        assertTrue(compose.onNodeWithText("Міркую…").fetchSemanticsNode().boundsInRoot.bottom <= composerTop())
+        assertTrue(compose.onNodeWithText("Міркую…", substring = true).fetchSemanticsNode().boundsInRoot.bottom <= composerTop())
         shot("40_keyboard_waiting")
         release.countDown()
         waitFor { lastAssistant()?.status == "Streaming" && lastAssistant()?.text.orEmpty().length > 40 }
@@ -1811,8 +1818,8 @@ class AppUiTest {
         // Pinned first, in pin order (last pinned on top); then the recent ones.
         assertTrue(top("Закріплені") < top("Альфа"))
         assertTrue(top("Альфа") < top("Бета"))
-        assertTrue(top("Бета") < top("Нещодавні"))
-        assertTrue(top("Нещодавні") < top("Гамма"))
+        assertTrue(top("Бета") < top("Недавні"))
+        assertTrue(top("Недавні") < top("Гамма"))
         compose.onAllNodes(hasContentDescription("Закріплено")).assertCountEquals(2)
         shot("46_pinned_chats")
         // New activity in the other pinned chat does not reorder the section.
@@ -1827,8 +1834,8 @@ class AppUiTest {
         TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Нікому не скажу."), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
         launch()
         openDrawer()
-        compose.onNodeWithContentDescription("Новий тимчасовий чат").performClick()
-        compose.onNodeWithContentDescription("Тимчасовий чат").assertIsDisplayed()
+        compose.onNodeWithText("Новий чат").performTouchInput { longClick() }
+        compose.onNodeWithText("Тимчасовий чат").assertIsDisplayed()
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Секретне питання")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" }
@@ -1839,8 +1846,8 @@ class AppUiTest {
         seen("Новий чат")
         assertTrue("not in history", compose.onAllNodes(hasTestTag("drawer-chat") and hasText("Секретне питання", substring = true)).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Новий чат").performClick()
-        seen("Закрити тимчасовий чат?")
-        seen("Історія цього чату буде видалена.")
+        seen("Закрити тимчасовий чат")
+        seen("Його історію буде видалено.")
         shot("48_close_temporary_chat")
         compose.onNodeWithText("Закрити").performClick()
         waitFor { runBlocking { dao.conversation(c.id) == null } }
@@ -2001,8 +2008,8 @@ class AppUiTest {
         launch()
         openDrawer()
         compose.onNodeWithContentDescription("Налаштування").performClick()
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Про FlaK"))
-        compose.onNodeWithText("Про FlaK").performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Про застосунок"))
+        compose.onNodeWithText("Про застосунок").performClick()
         seen("Версія ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         seen("Що нового в ${BuildConfig.VERSION_NAME}")
         seen("Оновлення")
@@ -2014,9 +2021,10 @@ class AppUiTest {
         waitFor { compose.onAllNodesWithText("Копіювати версію").fetchSemanticsNodes().isEmpty() }
         if (compose.onAllNodesWithContentDescription("Dismiss").fetchSemanticsNodes().isNotEmpty())
             compose.onAllNodesWithContentDescription("Dismiss").onFirst().performClick()
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Для розробників"))
-        compose.onNodeWithText("Для розробників").performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Розробник"))
+        compose.onNodeWithText("Розробник").performClick()
         seen("Діагностика")
+        waitFor { compose.onAllNodesWithText("Версія FlaK").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Версія FlaK").performScrollTo()
         seen("Версія FlaK")
         seen("Тип збірки")

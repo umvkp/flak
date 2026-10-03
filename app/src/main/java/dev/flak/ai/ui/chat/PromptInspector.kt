@@ -21,10 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.annotation.StringRes
+import dev.flak.ai.R
 import dev.flak.ai.data.ReferenceTag
 import dev.flak.ai.domain.visual.AdaptationMode
 import dev.flak.ai.ui.components.copyToClipboard
@@ -39,6 +42,7 @@ import org.json.JSONObject
 data class PromptInspection(
     val original: String,
     val mode: String?,
+    /** Free-form adaptation reasons (provider-neutral text from the trace); empty when [noteRes] applies. */
     val note: String,
     val final: String,
     val references: Map<String, Int>,
@@ -52,6 +56,8 @@ data class PromptInspection(
      * pinned down from this panel alone. Never keys/auth/secrets.
      */
     val ownership: List<Pair<String, String>> = emptyList(),
+    /** A fixed, localized adaptation note ("after a provider refusal…", "unchanged") when one applies. */
+    @StringRes val noteRes: Int? = null,
 ) {
     /** The provider received exactly what the user wrote. */
     val unchanged get() = final.isBlank() || final.trim() == original.trim()
@@ -69,13 +75,14 @@ data class PromptInspection(
             val final = a?.optString("adapted")?.takeIf { it.isNotBlank() } ?: visual?.optString("prompt")?.takeIf { it.isNotBlank() } ?: sectionsJson?.optString("FINAL COMPILED PROMPT").orEmpty()
             if (original.isBlank() && final.isBlank() && sections.isEmpty()) return null
             val reasons = a?.optJSONArray("reasons")?.let { r -> (0 until r.length()).map { r.getString(it) } }.orEmpty()
-            val note =
+            val noteRes =
                 when {
-                    a == null -> ""
-                    a.optBoolean("afterBlock") -> "після відмови провайдера — одне чіткіше формулювання"
-                    !a.optBoolean("changed") -> "без змін"
-                    else -> reasons.joinToString("; ")
+                    a == null -> null
+                    a.optBoolean("afterBlock") -> R.string.chat_pi_note_after_block
+                    !a.optBoolean("changed") -> R.string.chat_pi_note_unchanged
+                    else -> null
                 }
+            val note = if (a != null && noteRes == null) reasons.joinToString("; ") else ""
             val refs = visual?.optJSONObject("referenceTags")?.let { o -> o.keys().asSequence().associateWith { o.optInt(it) }.filterValues { it > 0 } }.orEmpty()
             fun ids(key: String): String {
                 val arr = visual?.optJSONArray(key) ?: return "—"
@@ -101,22 +108,31 @@ data class PromptInspection(
                         "provider" to it.optString("provider").ifBlank { "—" },
                     )
                 }.orEmpty()
-            return PromptInspection(original, a?.optString("mode")?.takeIf { it.isNotBlank() }, note, final, refs, sections, diagnostics, ownership)
+            return PromptInspection(original, a?.optString("mode")?.takeIf { it.isNotBlank() }, note, final, refs, sections, diagnostics, ownership, noteRes)
         }
 
-        fun label(tag: String) =
+        /** Catalog tag label (non-composable); the two chat-only tags resolve via [labelRes]. */
+        fun label(tag: String) = ReferenceTag.entries.find { it.name == tag }?.label ?: tag
+
+        @StringRes
+        fun labelRes(tag: String): Int? =
             when (tag) {
-                "USER_REFERENCE" -> "Ваше фото"
-                "PREVIOUS_IMAGE" -> "Попереднє зображення"
-                else -> ReferenceTag.entries.find { it.name == tag }?.label ?: tag
+                "USER_REFERENCE" -> R.string.chat_pi_tag_user_reference
+                "PREVIOUS_IMAGE" -> R.string.chat_pi_tag_previous_image
+                else -> null
             }
     }
 }
+
+@Composable
+private fun referenceTagLabel(tag: String): String = PromptInspection.labelRes(tag)?.let { stringResource(it) } ?: PromptInspection.label(tag)
 
 /** A thin, low-contrast "Промпт ⌄" in the message's action row; it never adds height when closed. */
 @Composable
 fun PromptDisclosure(expanded: Boolean, onToggle: () -> Unit) {
     val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "prompt-chevron")
+    val promptLabel = stringResource(R.string.chat_prompt)
+    val state = stringResource(if (expanded) R.string.chat_state_expanded else R.string.chat_state_collapsed)
     Row(
         Modifier.height(40.dp)
             .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip))
@@ -125,12 +141,12 @@ fun PromptDisclosure(expanded: Boolean, onToggle: () -> Unit) {
             .alpha(0.6f)
             .testTag("prompt-disclosure")
             .semantics {
-                contentDescription = "Промпт"
-                stateDescription = if (expanded) "розгорнуто" else "згорнуто"
+                contentDescription = promptLabel
+                stateDescription = state
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Промпт", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(promptLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(16.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -143,25 +159,33 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean) {
         Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp).testTag("prompt-inspector"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             @Composable
             fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Label("Оригінал")
+            Label(stringResource(R.string.chat_pi_original))
             SelectionContainer { Text(inspection.original.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall) }
             inspection.mode?.let { mode ->
-                Label("Адаптація")
-                Text(AdaptationMode.of(mode).title + inspection.note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                Label(stringResource(R.string.chat_pi_adaptation))
+                val note = inspection.noteRes?.let { stringResource(it) } ?: inspection.note
+                Text(AdaptationMode.of(mode).title + note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall)
             }
-            if (inspection.unchanged) Text("Запит надіслано без змін", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else {
-                Label("Фінальний промпт")
-                SelectionContainer { Text(inspection.final, style = MaterialTheme.typography.bodySmall) }
+            if (inspection.unchanged) Text(stringResource(R.string.chat_pi_sent_unchanged), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Label(stringResource(R.string.chat_pi_final_prompt))
+            // Always show the actual prompt text — even when unchanged (so a user opening the
+            // inspector can still see the final prompt the provider received). Long prompts wrap;
+            // the surrounding Column is already scrollable.
+            SelectionContainer {
+                Text(
+                    inspection.final.ifBlank { inspection.original }.ifBlank { "—" },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("final-prompt-text"),
+                )
             }
             if (inspection.referenceCount > 0)
                 Text(
-                    "Референси: ${inspection.referenceCount} · " + inspection.references.entries.joinToString(" · ") { (k, v) -> "${PromptInspection.label(k)}: $v" },
+                    stringResource(R.string.chat_pi_references, inspection.referenceCount, inspection.references.entries.map { (k, v) -> "${referenceTagLabel(k)}: $v" }.joinToString(" · ")),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             TextButton({ copyToClipboard(context, inspection.final.ifBlank { inspection.original }, "FlaK prompt") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text("Копіювати фінальний промпт", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.chat_pi_copy_final), style = MaterialTheme.typography.labelMedium)
             }
             // Debug builds only: which character/conversation/turn this request actually resolved
             // to, and what it used (scene, references, previous shot) — ownership tracing for the
@@ -183,7 +207,7 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean) {
                     Label("DIAGNOSTICS")
                     SelectionContainer { Text(inspection.diagnostics.joinToString("\n") { (k, v) -> "$k: $v" }, style = MaterialTheme.typography.bodySmall) }
                     TextButton({ copyToClipboard(context, (inspection.sections + inspection.diagnostics).joinToString("\n\n") { (k, v) -> "$k\n$v" }, "FlaK image request") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                        Text("Копіювати запит і діагностику", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.chat_pi_copy_request_diagnostics), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

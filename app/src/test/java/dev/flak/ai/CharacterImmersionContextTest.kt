@@ -97,6 +97,14 @@ class CharacterImmersionContextTest {
         assertTrue("Ukrainian must be idiomatic without making the character formal", system.contains("phrase each line as a native speaker naturally would"))
         assertTrue("casual YULIA-style phrasing remains allowed", system.contains("Keep your own casual voice, jokes, irony and short fragments"))
         assertFalse("the malformed example must never become an example to imitate", system.contains("ти там кавою замість їжі живий"))
+        // Root cause of the forward reference: the anchor says "configured response language" but the
+        // name used to appear only in the very last section. It must now be named right after the
+        // identity block, before canon/profile/memories, and the name must be concrete.
+        val language = system.indexOf("## Default response language")
+        assertTrue("the language section is named", language > 0)
+        assertTrue("the language section names the resolved language", system.contains("The configured response language is "))
+        val canon = system.indexOf("## Character profile").takeIf { it >= 0 } ?: system.length
+        assertTrue("language follows the identity block, not the memories/summary tail", language < canon)
     }
 
     @Test

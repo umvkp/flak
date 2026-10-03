@@ -52,6 +52,7 @@ enum class ContextStrategy {
 data class Capabilities(
     val vision: Boolean = false,
     val images: Boolean = false,
+    val video: Boolean = false,
     val tools: Boolean = false,
     val reasoning: Boolean = false,
     val parameters: Set<String> = emptySet(),
@@ -63,12 +64,14 @@ data class Capabilities(
     val webSearch: Boolean = false,
     val files: Boolean = false,
     val audio: Boolean = false,
+    val voice: Boolean = false,
 ) {
     val supportsText get() = text
     val supportsStreaming get() = streaming
     val supportsVision get() = vision
     val supportsImageGeneration get() = images
     val supportsImageEditing get() = imageEditing
+    val supportsVideoGeneration get() = video
     val supportsTools get() = tools
     val supportsReasoning get() = reasoning
     val supportsStructuredOutput get() = structuredOutput
@@ -78,6 +81,7 @@ data class Capabilities(
     val supportsAudio get() = audio
     val supportsAudioInput get() = audio
     val supportsWebSearch get() = webSearch
+    val supportsVoice get() = voice
 }
 
 data class CatalogModel(

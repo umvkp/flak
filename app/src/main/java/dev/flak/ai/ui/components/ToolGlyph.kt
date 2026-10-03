@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 /** One original 24-unit, 1.8-unit outline family for Tools and attachments. */
-enum class ToolGlyph { CAMERA, GALLERY, FILES, CLIPBOARD, RESEARCH, IMAGE, WEB, REASONING, MODEL }
+enum class ToolGlyph { CAMERA, GALLERY, FILES, CLIPBOARD, RESEARCH, IMAGE, VIDEO, WEB, REASONING, MODEL }
 
 @Composable
 fun ToolGlyphIcon(glyph: ToolGlyph, modifier: Modifier = Modifier) {
@@ -70,6 +70,11 @@ fun ToolGlyphIcon(glyph: ToolGlyph, modifier: Modifier = Modifier) {
                 box(3f, 3f, 18f, 18f, 2.5f)
                 circle(8.5f, 8.5f, 1.5f)
                 path(4f, 18f, 9f, 13f, 12f, 16f, 16f, 11f, 20f, 15f)
+            }
+            ToolGlyph.VIDEO -> {
+                // A simple videocam glyph: a rectangle with a triangular lens flap.
+                box(3f, 6f, 14f, 12f, 2.5f)
+                path(17f, 9f, 21f, 7f, 21f, 17f, 17f, 15f)
             }
             ToolGlyph.WEB -> {
                 circle(12f, 12f, 9f)

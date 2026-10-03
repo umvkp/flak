@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,6 +39,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.flak.ai.R
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.ui.agents.AgentEditorRoute
@@ -49,6 +51,7 @@ import dev.flak.ai.ui.characters.CharacterDetailRoute
 import dev.flak.ai.ui.characters.CharactersRoute
 import dev.flak.ai.ui.chat.*
 import dev.flak.ai.ui.components.*
+import dev.flak.ai.ui.connectors.*
 import dev.flak.ai.ui.images.ImageViewerRoute
 import dev.flak.ai.ui.images.ImagesRoute
 import dev.flak.ai.ui.library.LibraryRoute
@@ -90,6 +93,7 @@ constructor(
     private val incognitoChats: dev.flak.ai.domain.IncognitoChats,
     private val updates: dev.flak.ai.domain.UpdateChecker,
     private val visibility: dev.flak.ai.domain.background.AppVisibility,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
     val confirmation = gate.pending
 
@@ -107,7 +111,7 @@ constructor(
         // Update check: only when a source is set, at most once a day (cached), never installs anything.
         viewModelScope.launch {
             val state = runCatching { updates.checkIfDue() }.getOrNull() ?: return@launch
-            if (state.available && updates.shouldAnnounce(state)) notices.post("Доступна FlaK ${state.latest?.versionName}", "Детальніше") { navigation.tryEmit("settings/about") }
+            if (state.available && updates.shouldAnnounce(state)) notices.post(AppLanguageSettings.text(appContext, R.string.shell_about_update_available, state.latest?.versionName.orEmpty()), AppLanguageSettings.text(appContext, R.string.shell_update_details)) { navigation.tryEmit("settings/about") }
         }
     }
 
@@ -139,7 +143,7 @@ constructor(
                                 is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
                                 Target.Main -> null
                             } ?: return@launch
-                        val c = base.copy(incognito = true, title = "Тимчасовий чат")
+                        val c = base.copy(incognito = true, title = AppLanguageSettings.text(appContext, R.string.shell_temporary_chat_title))
                         dao.save(c)
                         session.opened(c)
                     }
@@ -229,7 +233,7 @@ constructor(
         viewModelScope.launch {
             val fresh = dao.conversation(c.id) ?: return@launch
             if (fresh.incognito) {
-                notices.post("Тимчасовий чат не можна закріпити")
+                notices.post(AppLanguageSettings.text(appContext, R.string.shell_cannot_pin_temporary))
                 return@launch
             }
             dao.save(if (fresh.pinned) fresh.copy(pinned = false, pinnedAt = 0) else fresh.copy(pinned = true, pinnedAt = System.currentTimeMillis()))
@@ -238,11 +242,11 @@ constructor(
     fun duplicate(c: Conversation) =
         viewModelScope.launch {
             if (c.incognito) return@launch
-            val copy = c.copy(id = uid(), title = c.title + " · копія", pinned = false, pinnedAt = 0, updated = System.currentTimeMillis())
+            val copy = c.copy(id = uid(), title = c.title + AppLanguageSettings.text(appContext, R.string.shell_copy_suffix), pinned = false, pinnedAt = 0, updated = System.currentTimeMillis())
             dao.save(copy)
             dao.history(c.id).forEach { dao.save(it.copy(id = uid(), conversationId = copy.id)) }
             session.open(copy.id)
-            notices.post("Чат продубльовано")
+            notices.post(AppLanguageSettings.text(appContext, R.string.shell_chat_duplicated))
         }
 
     fun delete(c: Conversation) =
@@ -252,7 +256,7 @@ constructor(
                 incognitoChats.purge(c.id) { engine.cancelAndJoin(it) }
                 session.leave.value?.let { session.cancelLeave() }
                 session.forgetIncognito(c.id)
-                notices.post("Тимчасовий чат видалено")
+                notices.post(AppLanguageSettings.text(appContext, R.string.shell_temporary_chat_deleted))
                 return@launch
             }
             engine.cancelAndJoin(c.id)
@@ -263,11 +267,11 @@ constructor(
             // Deleting a conversation never deletes its owner (agent/character/project).
             dao.delete(c)
             if (session.current.value == c.id) session.open(null)
-            notices.post("Чат видалено")
+            notices.post(AppLanguageSettings.text(appContext, R.string.shell_chat_deleted))
         }
 
     fun export(c: Conversation, json: Boolean, onResult: (String) -> Unit) =
-        viewModelScope.launch { onResult(ConversationExport.render(c, dao.history(c.id), json)) }
+        viewModelScope.launch { onResult(ConversationExport.render(appContext, c, dao.history(c.id), json)) }
 }
 
 object Routes {
@@ -281,6 +285,67 @@ fun FlakApp(shell: ShellViewModel = hiltViewModel()) {
     FlakTheme(selected.mode, selected.dynamic, selected.palette, selected.imported) {
         val renderer = rememberMarkdownRenderer()
         CompositionLocalProvider(LocalMarkdown provides renderer) { ProvideWindowLayout { Shell(shell) } }
+    }
+}
+
+@Composable
+private fun DrawerLabel(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/**
+ * One nav row, ChatGPT-style: 40dp height, transparent background (selected state is just a
+ * subtle tint at 6% alpha, never a filled box), 18dp outline icon, single-line body text. The
+ * selected colour is the row's container at 6% alpha — enough to read the position, never enough
+ * to compete with the chat list below.
+ */
+@Composable
+private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val selectedBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(40.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) selectedBg else Color.Transparent,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(14.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirmation, onDecision: (Boolean) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    ModalBottomSheet(onDismissRequest = { onDecision(false) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+            Text(stringResource(R.string.shell_action_requested, p.requester), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Text(p.title, style = MaterialTheme.typography.headlineSmall)
+            if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
+            if (p.risk == dev.flak.ai.domain.android.ActionRisk.SENSITIVE)
+                Text(stringResource(R.string.shell_action_sensitive), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton({ onDecision(false) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.common_cancel)) }
+                Button({ haptics.performHapticFeedback(HapticFeedbackType.Confirm); onDecision(true) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(p.confirmLabel) }
+            }
+        }
     }
 }
 
@@ -301,6 +366,8 @@ private fun Shell(shell: ShellViewModel) {
     // Text model chosen from inside a chat: owner-typed chats get a per-conversation override.
     var chatPicker by remember { mutableStateOf(false) }
     var chatImagePicker by remember { mutableStateOf(false) }
+    var chatVideoPicker by remember { mutableStateOf(false) }
+    var chatResearchPicker by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Conversation?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
     LaunchedEffect(Unit) {
@@ -415,7 +482,9 @@ private fun Shell(shell: ShellViewModel) {
                                 newChat = { shell.newChat() },
                                 pickModel = { slot ->
                                     when {
-                                        slot == "photo" -> chatImagePicker = true
+                                        slot == "photo" || slot == "image" -> chatImagePicker = true
+                                        slot == "video" -> chatVideoPicker = true
+                                        slot == "research" -> chatResearchPicker = true
                                         ModelSlot.of(slot) == ModelSlot.TEXT -> chatPicker = true
                                         else -> picker = ModelSlot.of(slot)
                                     }
@@ -437,6 +506,14 @@ private fun Shell(shell: ShellViewModel) {
                                         } ?: ShellViewModel.Target.Main
                                     )
                                 },
+                                 openContext = {
+                                     when (c?.kind) {
+                                         ConversationType.CHARACTER -> c.ownerId?.let { go("character/$it") }
+                                         ConversationType.AGENT -> c.ownerId?.let { go("agent/$it") }
+                                         ConversationType.PROJECT -> c.ownerId?.let { go("project/$it") }
+                                         else -> Unit
+                                     }
+                                 },
                             ),
                             onComposerHeight = { chatComposerHeight = it },
                         ) }
@@ -547,11 +624,46 @@ private fun Shell(shell: ShellViewModel) {
                             navigate = { nav.navigate(it) },
                         )
                     }
-                    composable("settings") { SettingsHome(onBack = { nav.popBackStack() }, open = { if (it == "agents") nav.navigate("agents") else nav.navigate("settings/$it") }) }
+                    composable("settings") { SettingsHome(onBack = { nav.popBackStack() }, open = { id -> if (id == "agents") nav.navigate("agents") else nav.navigate("settings/$id") }) }
                     composable("settings/{section}") { e ->
                         SettingsSectionRoute(e.arguments?.getString("section").orEmpty(), onBack = { nav.popBackStack() }, pickModel = { picker = it }, navigate = { nav.navigate(it) })
                     }
                     composable("usage") { UsageRoute(onBack = { nav.popBackStack() }) }
+                    composable("settings/connectors") {
+                        ConnectorsRoute(
+                            onBack = { nav.popBackStack() },
+                            openGoogle = { nav.navigate("settings/connectors/google") },
+                        )
+                    }
+                    composable("settings/connectors/google") {
+                        GoogleConnectorRoute(
+                            onBack = { nav.popBackStack() },
+                            openDrive = { nav.navigate("settings/connectors/google/drive") },
+                            openDocs = { nav.navigate("settings/connectors/google/docs") },
+                            openSheets = { nav.navigate("settings/connectors/google/sheets") },
+                        )
+                    }
+                    composable("settings/connectors/google/drive") {
+                        DrivePickerRoute(
+                            kind = DrivePickerKind.Drive,
+                            onBack = { nav.popBackStack() },
+                            onPick = { /* TODO: attach to context */ nav.popBackStack() },
+                        )
+                    }
+                    composable("settings/connectors/google/docs") {
+                        DrivePickerRoute(
+                            kind = DrivePickerKind.Docs,
+                            onBack = { nav.popBackStack() },
+                            onPick = { nav.popBackStack() },
+                        )
+                    }
+                    composable("settings/connectors/google/sheets") {
+                        DrivePickerRoute(
+                            kind = DrivePickerKind.Sheets,
+                            onBack = { nav.popBackStack() },
+                            onPick = { nav.popBackStack() },
+                        )
+                    }
                 }
             }
             val noticeBottom = if (route == Routes.CHAT) chatComposerHeight + 8.dp else 24.dp
@@ -602,20 +714,30 @@ private fun Shell(shell: ShellViewModel) {
             chatImagePicker = false
             go("settings/providers")
         }) { chatImagePicker = false }
+    if (chatVideoPicker)
+        ModelPickerSheet(modelsVm, ModelSlot.VIDEO, onPicked = { chatVm.chooseVideoModel(it) }, onManageProviders = {
+            chatVideoPicker = false
+            go("settings/providers")
+        }) { chatVideoPicker = false }
+    if (chatResearchPicker)
+        ModelPickerSheet(modelsVm, ModelSlot.RESEARCH, onPicked = { chatVm.chooseResearchModel(it) }, onManageProviders = {
+            chatResearchPicker = false
+            go("settings/providers")
+        }) { chatResearchPicker = false }
     renaming?.let { c ->
-        EditTextDialog("Назва чату", c.title, dismiss = { renaming = null }) {
+        EditTextDialog(stringResource(R.string.shell_chat_title), c.title, dismiss = { renaming = null }) {
             shell.rename(c, it)
             renaming = null
         }
     }
     deleting?.let { c ->
-        if (c.incognito) ConfirmDialog("Закрити тимчасовий чат?", "Історія цього чату буде видалена.", confirm = "Закрити", dismiss = { deleting = null }) { shell.delete(c) }
-        else ConfirmDialog("Видалити «${c.title}»?", "Повідомлення цього чату буде видалено з пристрою.", dismiss = { deleting = null }) { shell.delete(c) }
+        if (c.incognito) ConfirmDialog(stringResource(R.string.shell_close_temporary_title), stringResource(R.string.shell_close_temporary_body), confirm = stringResource(R.string.shell_close), dismiss = { deleting = null }) { shell.delete(c) }
+        else ConfirmDialog(stringResource(R.string.shell_delete_chat_title, c.title), stringResource(R.string.shell_delete_chat_body), dismiss = { deleting = null }) { shell.delete(c) }
     }
     // Leaving an open temporary chat (another chat, a new chat, a notification): confirm first.
     val leave by shell.leave.collectAsStateWithLifecycle()
     if (leave != null)
-        ConfirmDialog("Закрити тимчасовий чат?", "Історія цього чату буде видалена.", confirm = "Закрити", dismiss = shell::cancelLeave) { shell.confirmLeave() }
+        ConfirmDialog(stringResource(R.string.shell_close_temporary_title), stringResource(R.string.shell_close_temporary_body), confirm = stringResource(R.string.shell_close), dismiss = shell::cancelLeave) { shell.confirmLeave() }
 }
 
 /** Modal sheet on compact/medium windows; a persistent pane (kept left of a vertical fold) on expanded. */
@@ -624,14 +746,13 @@ private fun DrawerSheet(content: @Composable ColumnScope.() -> Unit) {
     val layout = LocalWindowLayout.current
     if (layout.persistentNavigation) {
         val width = layout.fold?.takeIf { it.vertical && it.left > 240.dp }?.left?.coerceAtMost(ContentWidth.NavigationPane) ?: ContentWidth.NavigationPane
-        PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
+        PermanentDrawerSheet(Modifier.width(width), drawerContainerColor = MaterialTheme.colorScheme.surface, content = content)
     } else {
         // Reference drawer leaves roughly one fifth of the chat visible on a phone.
         val phoneWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
-        ModalDrawerSheet(Modifier.width((phoneWidth * 0.8f).coerceAtMost(320.dp)),
-            drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            drawerShape = RoundedCornerShape(topEnd = LocalThemeShapes.current.sheet,
-                bottomEnd = LocalThemeShapes.current.sheet), content = content)
+        ModalDrawerSheet(Modifier.width((phoneWidth * 0.85f).coerceAtMost(340.dp)),
+            drawerContainerColor = MaterialTheme.colorScheme.surface,
+            drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp), content = content)
     }
 }
 
@@ -649,124 +770,179 @@ private fun DrawerContent(
     val chats by shell.conversations.collectAsStateWithLifecycle()
     val current by shell.current.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
+    val newChatTitle = stringResource(R.string.shell_new_chat)
     DrawerSheet {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-            item {
-                Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FlakMark(size = 32.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("FlaK", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Box(Modifier.size(LocalThemeMetrics.current.rowHeight), contentAlignment = Alignment.Center) { Icon(themedIcon("search", Icons.Outlined.Search), "Пошук", Modifier.size(LocalThemeMetrics.current.iconSize)) }
-                    }
+        // ChatGPT-style header: app name on the left, one circular search button on the right.
+        // The profile/account affordance is no longer pinned to the header; it lives in the
+        // bottom row alongside Settings so the header stays minimal and the primary CTA is
+        // unmistakably the search.
+        Row(
+            Modifier.fillMaxWidth()
+                .statusBarsPadding()
+                .height(56.dp)
+                .padding(start = 20.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                modifier = Modifier.weight(1f),
+            )
+            Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(themedIcon("search", Icons.Outlined.Search), stringResource(R.string.shell_search), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
-            item { NavRow(Icons.Outlined.Folder, "Проєкти", route.startsWith("project")) { onNavigate("projects") } }
-            item { NavRow(Icons.Outlined.SmartToy, "Агенти", route.startsWith("agent")) { onNavigate("agents") } }
-            item { NavRow(themedIcon("character", Icons.Outlined.Face), "Персонажі", route.startsWith("character")) { onNavigate("characters") } }
-            item(key = "secondary-navigation") {
-                Column {
-                    NavRow(Icons.Outlined.TravelExplore, "Deep Research", route.startsWith("research")) { onNavigate("research") }
-                    NavRow(themedIcon("image", dev.flak.ai.ui.components.ReferenceGlyphs.images), "Зображення", route.startsWith("image")) { onNavigate("images") }
-                    NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, "Бібліотека", route == "library") { onNavigate("library") }
-                }
-            }
-            item(key = "chat-divider") { HorizontalDivider(Modifier.padding(top = 10.dp, bottom = 2.dp)) }
-            // Temporary chats never appear in history.
-            val visible = chats.filter { !it.incognito && (it.title != "Новий чат" || it.draft.isNotBlank() || it.id == current) }
-            val pinned = visible.filter { it.pinned }.sortedByDescending { it.pinnedAt }
-            val recent = visible.filterNot { it.pinned }
-            val groups =
-                listOf(
-                    "Закріплені" to pinned,
-                    "Нещодавні" to recent.filter { it.kind == ConversationType.MAIN || it.kind == ConversationType.PROJECT },
-                    "Чати з агентами" to recent.filter { it.kind == ConversationType.AGENT },
-                    "Чати з персонажами" to recent.filter { it.kind == ConversationType.CHARACTER },
-                )
+        }
+        // Primary navigation block: Зображення, Бібліотека, Проекти, Персонажі, Агенти, …
+        // 8dp vertical gap between rows (ChatGPT's drawer is tight), no card backgrounds.
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            NavRow(Icons.Outlined.Image, stringResource(R.string.shell_images), route.startsWith("image")) { onNavigate("images") }
+            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, stringResource(R.string.shell_library), route == "library") { onNavigate("library") }
+            NavRow(Icons.Outlined.Folder, stringResource(R.string.shell_projects), route.startsWith("project")) { onNavigate("projects") }
+            NavRow(themedIcon("character", Icons.Outlined.Face), stringResource(R.string.shell_characters), route.startsWith("character")) { onNavigate("characters") }
+            NavRow(Icons.Outlined.SmartToy, stringResource(R.string.shell_agents), route.startsWith("agent")) { onNavigate("agents") }
+            NavRow(Icons.Outlined.TravelExplore, stringResource(R.string.shell_deep_research), route.startsWith("research")) { onNavigate("research") }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        // Chat list: pinned group + a single flat "Recent" group, like ChatGPT's single Recent
+        // section. Incognito / "Новий чат" sentinels stay hidden.
+        val visible = chats.filter { !it.incognito && (it.title != newChatTitle || it.draft.isNotBlank() || it.id == current) }
+        val pinned = visible.filter { it.pinned }.sortedByDescending { it.pinnedAt }
+        val recent = visible.filterNot { it.pinned }
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) {
             if (visible.isEmpty()) {
-                item { DrawerLabel("Нещодавні") }
-                item { Text("Тут з’являться ваші розмови", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            groups.filter { it.second.isNotEmpty() }.forEach { (label, group) ->
-            item(key = "label:$label") { DrawerLabel(label) }
-            items(group, key = { it.id }) { c ->
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    Surface(
-                        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip),
-                        color = if (current == c.id && route == Routes.CHAT) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
-                        modifier =
-                            Modifier.fillMaxWidth().height((LocalThemeMetrics.current.rowHeight - 8.dp).coerceAtLeast(40.dp)).testTag("drawer-chat").combinedClickable(
-                                onClick = { onOpenChat(c) },
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    menu = true
-                                },
-                                onLongClickLabel = "Дії з чатом",
-                            ),
-                    ) {
-                        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val chatIcon = when (c.kind) {
-                                ConversationType.AGENT -> Icons.Outlined.SmartToy
-                                ConversationType.CHARACTER -> Icons.Outlined.Face
-                                ConversationType.PROJECT -> Icons.Outlined.Folder
-                                else -> Icons.Outlined.ChatBubbleOutline
-                            }
-                            Icon(chatIcon, null, Modifier.size(LocalThemeMetrics.current.iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(10.dp))
-                            if (c.pinned) {
-                                Icon(Icons.Outlined.PushPin, "Закріплено", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
-                        DropdownMenuItem({ Text("Перейменувати") }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
-                        DropdownMenuItem({ Text(if (c.pinned) "Відкріпити" else "Закріпити") }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
-                        DropdownMenuItem({ Text("Дублювати") }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                        DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
-                    }
+                item {
+                    Text(
+                        stringResource(R.string.shell_no_conversations),
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            }
+            } else {
+                if (pinned.isNotEmpty()) {
+                    item(key = "pinned") { DrawerLabel(stringResource(R.string.shell_pinned_group)) }
+                    items(pinned, key = { "pinned-${it.id}" }) { c -> ChatRow(c, current, route, haptics, onOpenChat, onRename, shell, onDelete) }
+                }
+                if (recent.isNotEmpty()) {
+                    item(key = "recent") { DrawerLabel(stringResource(R.string.shell_recent)) }
+                    items(recent, key = { "recent-${it.id}" }) { c -> ChatRow(c, current, route, haptics, onOpenChat, onRename, shell, onDelete) }
+                }
             }
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = onNewChat, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).height(44.dp)) {
-                Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Outlined.EditNote, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                    Spacer(Modifier.width(7.dp))
-                    Text("Новий чат", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+        // Bottom: big "Новий чат" pill FIRST on the left, then small circular buttons for the
+        // remaining destinations (settings, usage). Long-press New chat starts a temporary chat
+        // without reintroducing the removed VisibilityOff icon.
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .navigationBarsPadding(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f).height(44.dp).combinedClickable(onClick = onNewChat,
+                    onLongClick = onNewIncognito, onLongClickLabel = stringResource(R.string.shell_new_temporary_chat)),
+            ) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Icon(Icons.Outlined.EditNote, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.shell_new_chat), style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
-            IconButton(onNewIncognito) { Icon(Icons.Outlined.VisibilityOff, "Новий тимчасовий чат") }
-            IconButton({ onNavigate("settings") }) { Icon(themedIcon("settings", Icons.Outlined.Settings), "Налаштування") }
-            IconButton({ onNavigate("usage") }) { Icon(Icons.Outlined.QueryStats, "Використання") }
+            Surface(
+                onClick = { onNavigate("usage") },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.QueryStats, stringResource(R.string.shell_usage), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Surface(
+                onClick = { onNavigate("settings") },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(themedIcon("settings", Icons.Outlined.Settings), stringResource(R.string.shell_settings), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatRow(
+    c: Conversation,
+    current: String?,
+    route: String,
+    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
+    onOpenChat: (Conversation) -> Unit,
+    onRename: (Conversation) -> Unit,
+    shell: ShellViewModel,
+    onDelete: (Conversation) -> Unit,
+) {
+    val selected = current == c.id && route == Routes.CHAT
+    val selectedBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (selected) selectedBg else Color.Transparent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .testTag("drawer-chat")
+                .combinedClickable(
+                    onClick = { onOpenChat(c) },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menu = true
+                    },
+                    onLongClickLabel = stringResource(R.string.shell_chat_actions),
+                ),
+        ) {
+            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                val chatIcon = when (c.kind) {
+                    ConversationType.AGENT -> Icons.Outlined.SmartToy
+                    ConversationType.CHARACTER -> Icons.Outlined.Face
+                    ConversationType.PROJECT -> Icons.Outlined.Folder
+                    else -> Icons.Outlined.ChatBubbleOutline
+                }
+                Icon(chatIcon, null, Modifier.size(18.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                if (c.pinned) {
+                    Icon(Icons.Outlined.PushPin, stringResource(R.string.shell_pinned), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    c.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (selected) 1f else 0.85f),
+                )
+            }
+        }
+        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
+            DropdownMenuItem({ Text(stringResource(R.string.shell_rename)) }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
+            DropdownMenuItem({ Text(stringResource(if (c.pinned) R.string.shell_unpin else R.string.shell_pin)) }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.shell_duplicate)) }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
         }
     }
 }
 
 /** Compact confirmation before a real device action (user control, not content moderation). */
-@Composable
-private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirmation, onDecision: (Boolean) -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    ModalBottomSheet(onDismissRequest = { onDecision(false) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            Text("${p.requester} хоче виконати дію", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            Text(p.title, style = MaterialTheme.typography.headlineSmall)
-            if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
-            if (p.risk == dev.flak.ai.domain.android.ActionRisk.SENSITIVE)
-                Text("Ця дія впливає на зовнішній світ або ваші дані.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(20.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton({ onDecision(false) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Скасувати") }
-                Button({ haptics.performHapticFeedback(HapticFeedbackType.Confirm); onDecision(true) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(p.confirmLabel) }
-            }
-        }
-    }
-}
+
 
 @Composable
 fun ProjectGlyph(p: Project, size: androidx.compose.ui.unit.Dp = 22.dp) {
@@ -775,22 +951,6 @@ fun ProjectGlyph(p: Project, size: androidx.compose.ui.unit.Dp = 22.dp) {
         Box(contentAlignment = Alignment.Center) {
             if (p.icon.isNotBlank()) Text(p.icon, style = MaterialTheme.typography.labelMedium)
             else Text(p.name.take(1).uppercase(), style = MaterialTheme.typography.labelMedium, color = color)
-        }
-    }
-}
-
-@Composable
-private fun DrawerLabel(text: String) {
-    Text(text, Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.height((LocalThemeMetrics.current.rowHeight - 8.dp).coerceAtLeast(40.dp)), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(LocalThemeMetrics.current.iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

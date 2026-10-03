@@ -40,39 +40,45 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
     fun update(transform: (ChatConfig) -> ChatConfig) = vm.updateConfig(transform)
     ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("chat-settings")) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Налаштування чату", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.chat_settings), style = MaterialTheme.typography.titleLarge)
             Text(
-                if (config.inheritsEverything && state.conversation?.modelOverride.isNullOrBlank()) "Цей чат використовує глобальні налаштування. Зміни тут діють лише в цьому чаті."
-                else "У чату є власні налаштування; інші чати й глобальні налаштування не змінюються.",
+                stringResource(
+                    if (config.inheritsEverything && state.conversation?.modelOverride.isNullOrBlank()) R.string.chat_settings_inherits
+                    else R.string.chat_settings_custom
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(vm::useGlobalDefaults, enabled = !config.copy(references = null).inheritsEverything || !state.conversation?.modelOverride.isNullOrBlank()) { Text("Як у глобальних налаштуваннях") }
+            OutlinedButton(vm::useGlobalDefaults, enabled = !config.copy(references = null).inheritsEverything || !state.conversation?.modelOverride.isNullOrBlank()) { Text(stringResource(R.string.chat_settings_use_global)) }
 
-            ModelLink("Модель", state.model, "Оберіть модель") { pickModel("text") }
-            if (state.ownerType == ConversationType.CHARACTER) SettingInfo("Персонаж", state.agentName.orEmpty(), "Чат належить цьому персонажу; інший персонаж — новий чат.")
-            if (state.ownerType == ConversationType.AGENT) SettingInfo("Агент", state.agentName.orEmpty(), "Інструкції та інструменти агента діють і тут.")
+            ModelLink(stringResource(R.string.chat_model), state.model, stringResource(R.string.chat_pick_model)) { pickModel("text") }
+            if (state.ownerType == ConversationType.CHARACTER) SettingInfo(stringResource(R.string.chat_character), state.agentName.orEmpty(), stringResource(R.string.chat_settings_character_hint))
+            if (state.ownerType == ConversationType.AGENT) SettingInfo(stringResource(R.string.chat_agent), state.agentName.orEmpty(), stringResource(R.string.chat_settings_agent_hint))
 
+            val on = stringResource(R.string.chat_settings_on)
+            val off = stringResource(R.string.chat_settings_off)
+            val enabled = stringResource(R.string.chat_enabled)
+            val disabled = stringResource(R.string.chat_disabled)
             Choice(
-                "Адаптація запиту на зображення",
-                "Глобально (${AdaptationMode.of(global.adaptation).title})",
+                stringResource(R.string.chat_settings_image_adaptation),
+                stringResource(R.string.chat_settings_global_value, AdaptationMode.of(global.adaptation).title),
                 AdaptationMode.entries.filter { it != AdaptationMode.INHERIT_GLOBAL }.map { it.name to it.title },
                 config.adaptation,
             ) { v -> update { it.copy(adaptation = v) } }
-            Choice("Веб-пошук", "Глобально (${onOff(global.web)})", listOf("true" to "Увімкнено", "false" to "Вимкнено"), config.web?.toString()) { v -> update { it.copy(web = v?.toBooleanStrict()) } }
-            Choice("Інструменти", "Глобально (увімкнено)", listOf("true" to "Увімкнено", "false" to "Вимкнено"), config.tools?.toString()) { v -> update { it.copy(tools = v?.toBooleanStrict()) } }
+            Choice(stringResource(R.string.chat_settings_web_search), stringResource(R.string.chat_settings_global_value, if (global.web) on else off), listOf("true" to enabled, "false" to disabled), config.web?.toString()) { v -> update { it.copy(web = v?.toBooleanStrict()) } }
+            Choice(stringResource(R.string.chat_settings_tools), stringResource(R.string.chat_settings_global_value, on), listOf("true" to enabled, "false" to disabled), config.tools?.toString()) { v -> update { it.copy(tools = v?.toBooleanStrict()) } }
             val info = state.model?.info
             if (info?.reasoning?.supported == true)
                 Choice(
-                    "Міркування",
-                    "Глобально (${chatEffortLabel(global.reasoning)})",
-                    listOf("" to "Як у моделі", "none" to "Вимкнено") + info.reasoning.efforts.map { it to chatEffortLabel(it) },
+                    stringResource(R.string.chat_settings_reasoning),
+                    stringResource(R.string.chat_settings_global_value, chatEffortLabel(global.reasoning)),
+                    listOf("" to stringResource(R.string.chat_settings_as_model), "none" to disabled) + info.reasoning.efforts.map { it to chatEffortLabel(it) },
                     config.reasoning,
                 ) { v -> update { it.copy(reasoning = v) } }
             Temperature(config.temperature, global.temperature) { v -> update { it.copy(temperature = v) } }
             Instructions(config.system.orEmpty()) { v -> update { it.copy(system = v.takeIf { t -> t.isNotBlank() }) } }
 
-            Text("Зображення", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.chat_mode_image), style = MaterialTheme.typography.titleMedium)
             dev.flak.ai.ui.components.ImagePresetPicker(
                 stringResource(R.string.image_preset_chat_title),
                 dev.flak.ai.domain.visual.ImagePresetState.parse(config.imagePreset),
@@ -86,31 +92,30 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
                     }),
             ) { next -> update { it.copy(imagePreset = if (next.mode == dev.flak.ai.domain.visual.PresetMode.INHERIT) null else next.encode()) } }
             Choice(
-                "Генерація зображень",
-                "Глобально (${ImageRoutingMode.effective(null, null, mapOf(ImageRoutingMode.KEY to (global.imageRoutingMode ?: ""), dev.flak.ai.data.ModelSlot.IMAGE.key to global.legacyImageModel.orEmpty())).label})",
+                stringResource(R.string.chat_settings_image_generation),
+                stringResource(R.string.chat_settings_global_value, ImageRoutingMode.effective(null, null, mapOf(ImageRoutingMode.KEY to (global.imageRoutingMode ?: ""), dev.flak.ai.data.ModelSlot.IMAGE.key to global.legacyImageModel.orEmpty())).label),
                 ImageRoutingMode.entries.map { it.name to it.label },
                 config.imageRoutingMode ?: if (config.imageModel != null) ImageRoutingMode.SEPARATE_GENERATOR.name else null,
             ) { v -> vm.chooseImageRoutingMode(v?.let(ImageRoutingMode::valueOf)) }
             if (state.imageRoutingMode != ImageRoutingMode.NONE)
-                ModelLink("Генератор зображень", state.imageModel, "Оберіть модель зображень") { pickModel("photo") }
-            Choice("Точність генерації", "Глобально (${FidelityMode.of(global.fidelity).title})", FidelityMode.entries.map { it.name to it.title }, config.fidelity) { v -> update { it.copy(fidelity = v) } }
+                ModelLink(stringResource(R.string.chat_settings_image_generator), state.imageModel, stringResource(R.string.chat_pick_image_model)) { pickModel("photo") }
+            Choice(stringResource(R.string.chat_settings_fidelity), stringResource(R.string.chat_settings_global_value, FidelityMode.of(global.fidelity).title), FidelityMode.entries.map { it.name to it.title }, config.fidelity) { v -> update { it.copy(fidelity = v) } }
             if (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.AGENT)
-                Choice("Пам’ять", "Глобально (увімкнено)", listOf("true" to "Використовувати", "false" to "Не використовувати"), config.memory?.toString()) { v -> update { it.copy(memory = v?.toBooleanStrict()) } }
+                Choice(stringResource(R.string.chat_settings_memory), stringResource(R.string.chat_settings_global_value, on), listOf("true" to stringResource(R.string.chat_settings_memory_use), "false" to stringResource(R.string.chat_settings_memory_skip)), config.memory?.toString()) { v -> update { it.copy(memory = v?.toBooleanStrict()) } }
             if (state.ownerType == ConversationType.CHARACTER) ReferencePicker(references, config.references, vm::selectReferences)
         }
     }
 }
 
-private fun onOff(v: Boolean) = if (v) "увімкнено" else "вимкнено"
-
-private fun chatEffortLabel(v: String?) =
+@Composable
+private fun chatEffortLabel(v: String?): String =
     when (v) {
-        null, "" -> "як у моделі"
-        "none" -> "вимкнено"
-        "low" -> "низькі"
-        "medium" -> "середні"
-        "high" -> "високі"
-        "minimal" -> "мінімальні"
+        null, "" -> stringResource(R.string.chat_settings_effort_model_default)
+        "none" -> stringResource(R.string.chat_settings_off)
+        "low" -> stringResource(R.string.chat_settings_effort_low)
+        "medium" -> stringResource(R.string.chat_settings_effort_medium)
+        "high" -> stringResource(R.string.chat_settings_effort_high)
+        "minimal" -> stringResource(R.string.chat_settings_effort_minimal)
         else -> v
     }
 
@@ -153,10 +158,10 @@ private fun Choice(title: String, globalLabel: String, options: List<Pair<String
 private fun Temperature(value: Double?, global: Double?, onChange: (Double?) -> Unit) {
     var local by remember(value) { mutableFloatStateOf((value ?: global ?: 1.0).toFloat()) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Температура", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.chat_settings_temperature), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(value == null, { onChange(null) }, { Text("Глобально (${global?.let { "%.1f".format(it) } ?: "як у моделі"})") })
-            FilterChip(value != null, { onChange(value ?: global ?: 1.0) }, { Text(if (value != null) "%.1f".format(value) else "Своя") })
+            FilterChip(value == null, { onChange(null) }, { Text(stringResource(R.string.chat_settings_global_value, global?.let { "%.1f".format(it) } ?: stringResource(R.string.chat_settings_effort_model_default))) })
+            FilterChip(value != null, { onChange(value ?: global ?: 1.0) }, { Text(if (value != null) "%.1f".format(value) else stringResource(R.string.chat_settings_custom_value)) })
         }
         if (value != null) Slider(local, { local = (it * 10).toInt() / 10f }, valueRange = 0f..2f, steps = 19, onValueChangeFinished = { onChange(local.toDouble()) })
     }
@@ -171,12 +176,12 @@ private fun Instructions(value: String, onSave: (String) -> Unit) {
             text,
             { text = it },
             Modifier.fillMaxWidth().testTag("chat-instructions"),
-            label = { Text("Інструкції для цього чату") },
-            supportingText = { Text("Додаються до контексту лише цього чату; інструкції персонажа чи агента не замінюють.") },
+            label = { Text(stringResource(R.string.chat_settings_instructions)) },
+            supportingText = { Text(stringResource(R.string.chat_settings_instructions_hint)) },
             minLines = 2,
-            trailingIcon = { if (text != value) TextButton({ onSave(text) }) { Text("Зберегти") } },
+            trailingIcon = { if (text != value) TextButton({ onSave(text) }) { Text(stringResource(R.string.chat_save)) } },
         )
-        TextButton(importFile, Modifier.align(Alignment.End)) { Text("Імпортувати з файлу (TXT, MD, PDF…)") }
+        TextButton(importFile, Modifier.align(Alignment.End)) { Text(stringResource(R.string.chat_settings_import_file)) }
     }
 }
 
@@ -188,17 +193,17 @@ private fun Instructions(value: String, onSave: (String) -> Unit) {
 private fun ReferencePicker(all: List<CharacterReference>, selected: List<String>?, onChange: (List<String>?) -> Unit) {
     val effective = selected ?: all.filter { it.inDefaultSet }.map { it.id }
     Column(Modifier.testTag("reference-picker"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Референси персонажа", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.chat_settings_references), style = MaterialTheme.typography.titleMedium)
         Text(
-            if (selected == null) "Набір персонажа за замовчуванням" else "Вибрано для цього чату: ${effective.size}",
+            if (selected == null) stringResource(R.string.chat_settings_references_default) else stringResource(R.string.chat_settings_references_selected, effective.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (all.isEmpty()) Text("У персонажа ще немає увімкнених фото-референсів.", style = MaterialTheme.typography.bodySmall)
+        if (all.isEmpty()) Text(stringResource(R.string.chat_settings_references_empty), style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton({ onChange(all.map { it.id }) }, enabled = all.isNotEmpty()) { Text("Вибрати всі") }
-            TextButton({ onChange(emptyList()) }, enabled = all.isNotEmpty()) { Text("Очистити") }
-            TextButton({ onChange(null) }, enabled = selected != null) { Text("Як у персонажа") }
+            TextButton({ onChange(all.map { it.id }) }, enabled = all.isNotEmpty()) { Text(stringResource(R.string.chat_select_all)) }
+            TextButton({ onChange(emptyList()) }, enabled = all.isNotEmpty()) { Text(stringResource(R.string.chat_clear)) }
+            TextButton({ onChange(null) }, enabled = selected != null) { Text(stringResource(R.string.chat_settings_as_character)) }
         }
         val counters = mutableMapOf<dev.flak.ai.data.ReferenceTag, Int>()
         all.forEach { r ->
@@ -216,7 +221,7 @@ private fun ReferencePicker(all: List<CharacterReference>, selected: List<String
                 Column(Modifier.weight(1f)) {
                     Text("${primary.label} #$n", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        (r.tagList.joinToString(" · ") { it.label }.ifBlank { "Без тегів" }) + " · " + r.name.ifBlank { "фото" },
+                        (r.tagList.joinToString(" · ") { it.label }.ifBlank { stringResource(R.string.chat_no_tags) }) + " · " + r.name.ifBlank { stringResource(R.string.chat_photo_fallback) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

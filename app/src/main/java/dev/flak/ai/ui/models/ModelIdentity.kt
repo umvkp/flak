@@ -22,7 +22,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.flak.ai.R
 import dev.flak.ai.data.CatalogEntry
 import dev.flak.ai.ui.components.copyToClipboard
 
@@ -34,9 +36,26 @@ import dev.flak.ai.ui.components.copyToClipboard
  */
 @Immutable
 data class ModelIdentity(val provider: String, val id: String, val displayName: String = "") {
-    /** The provider's display name when it published one, otherwise the exact id. */
+    /**
+     * The provider's display name when it published one, otherwise the exact id. The display
+     * name is normalised so it never begins with the provider's name twice — chat-action rows
+     * used to render "DeepSeek: DeepSeek V4.1 Flash" because OpenRouter publishes model names
+     * like "DeepSeek: DeepSeek V4.1 Flash" (the actual vendor is in the id's first segment),
+     * and stripping the matching prefix cleans both forms ("Vendor: Model" → "Model").
+     */
     val title: String
-        get() = displayName.ifBlank { id }
+        get() {
+            val raw = displayName.ifBlank { id }
+            val stripped = stripVendorPrefix(raw, id, provider)
+            if (stripped != raw) return stripped
+            // Also try stripping the provider name when the catalog already stripped the id
+            // (so "OpenRouter" + "DeepSeek: DeepSeek V4.1 Flash" still collapses correctly).
+            val p = provider.trim()
+            if (p.isBlank() || raw == id) return raw
+            val barePrefix = "$p "
+            if (raw.startsWith(barePrefix) && raw.length > barePrefix.length) return raw.removePrefix(barePrefix).trim()
+            return raw
+        }
 
     /** True when [title] is not already the id (so the id needs a line of its own). */
     val hasDisplayName: Boolean
@@ -45,6 +64,29 @@ data class ModelIdentity(val provider: String, val id: String, val displayName: 
     companion object {
         fun of(e: CatalogEntry) = ModelIdentity(e.providerName, e.entity.id, e.info.name.takeIf { it != e.entity.id }.orEmpty())
     }
+}
+
+/**
+ * If a display name looks like "Vendor: Model Name" (the format OpenRouter and several
+ * multi-vendor catalogs use), and the part after the colon is non-empty, return just the
+ * model-name half. Otherwise return the input unchanged. The "Vendor" half is identified by
+ * being a single word without spaces, so legitimate model names like "GPT-5: Turbo" or
+ * "Llama 3.1: 8B" pass through untouched (the part after ":" contains a space).
+ */
+private fun stripVendorPrefix(raw: String, id: String, provider: String): String {
+    val colon = raw.indexOf(':')
+    if (colon <= 0) return raw
+    val prefix = raw.substring(0, colon).trim()
+    if (prefix.isEmpty()) return raw
+    val rest = raw.substring(colon + 1).trim()
+    if (rest.isEmpty()) return raw
+    // Multiword catalog vendors exist (e.g. "ByteDance Seed: Seedream 5.0 Pro").
+    // Remove the prefix only when its first word matches the model ID vendor or the
+    // serving provider; keep genuine model variants such as "GPT-5: Turbo" intact.
+    val leading = prefix.substringBefore(' ').filter(Char::isLetterOrDigit).lowercase()
+    val idVendor = id.substringBefore('/').filter(Char::isLetterOrDigit).lowercase()
+    val providerName = provider.filter(Char::isLetterOrDigit).lowercase()
+    return if (leading == idVendor || (leading.length >= 4 && idVendor.startsWith(leading)) || leading == providerName) rest else raw
 }
 
 /**
@@ -147,7 +189,7 @@ fun CopyModelIdButton(id: String, modifier: Modifier = Modifier) {
     ) {
         Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (copied) "ID скопійовано" else "Копіювати ID моделі")
+        Text(if (copied) stringResource(R.string.model_identity_id_copied) else stringResource(R.string.model_identity_copy_id))
     }
 }
 
@@ -162,11 +204,11 @@ fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("model-identity-sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Деталі моделі", style = MaterialTheme.typography.titleLarge)
-            IdentityField("Провайдер", identity.provider.ifBlank { "Невідомо" })
-            IdentityField("Модель", identity.displayName.ifBlank { "Провайдер не публікує назву" })
+            Text(stringResource(R.string.model_identity_title), style = MaterialTheme.typography.titleLarge)
+            IdentityField(stringResource(R.string.model_identity_provider), identity.provider.ifBlank { "Невідомо" })
+            IdentityField(stringResource(R.string.model_identity_model), identity.displayName.ifBlank { stringResource(R.string.model_identity_no_name) })
             // The id is copied with the button (exactly, without the display-only break marks).
-            IdentityField("ID моделі") { ModelIdText(identity.id, Modifier.testTag("model-identity-id"), MaterialTheme.typography.bodyLarge) }
+            IdentityField(stringResource(R.string.model_identity_id)) { ModelIdText(identity.id, Modifier.testTag("model-identity-id"), MaterialTheme.typography.bodyLarge) }
             CopyModelIdButton(identity.id, Modifier.fillMaxWidth())
         }
     }

@@ -5,6 +5,8 @@ package dev.flak.ai.ui.characters
 import dev.flak.ai.domain.readBounded
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import dev.flak.ai.R
 import dev.flak.ai.ui.adaptive.ContentWidth
 import dev.flak.ai.ui.adaptive.adaptivePadding
 
@@ -151,7 +153,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                 IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = !importing) { Icon(Icons.Outlined.FileOpen, "Імпортувати персонажа") }
             })
         },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Новий персонаж") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.char_new_character)) }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (importing) item { LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Імпорт персонажа" }) }
@@ -184,10 +186,10 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з персонажем") }
                             DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text("Почати чат") }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
-                                DropdownMenuItem({ Text("Копія налаштувань") }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                                DropdownMenuItem({ Text("Повна копія (з пам’яттю)") }, { menu = false; vm.duplicate(c.id, true) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) })
-                                DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = c }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                                DropdownMenuItem({ Text(stringResource(R.string.char_start_chat)) }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
+                                DropdownMenuItem({ Text(stringResource(R.string.char_copy_settings)) }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                                DropdownMenuItem({ Text(stringResource(R.string.char_full_copy)) }, { menu = false; vm.duplicate(c.id, true) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) })
+                                DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = c }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                             }
                         }
                     }
@@ -213,9 +215,9 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
             Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Новий персонаж", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Ім’я") }, singleLine = true)
-            Text("Шаблон — лише стартові налаштування, усе можна змінити", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.char_new_character), style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_name)) }, singleLine = true)
+            Text(stringResource(R.string.char_template_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Templates.characters.forEach { t ->
                 ListItem(
                     headlineContent = { Text(t.title) },
@@ -226,10 +228,10 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
             }
             if (projects.isNotEmpty())
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(project == null, { project = null }, { Text("Без проєкту") })
+                    FilterChip(project == null, { project = null }, { Text(stringResource(R.string.char_no_project)) })
                     projects.forEach { p -> FilterChip(project == p.id, { project = p.id }, { Text(p.name) }) }
                 }
-            Button({ create(template, name, project) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text("Створити") }
+            Button({ create(template, name, project) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(stringResource(R.string.char_create)) }
         }
     }
 }
@@ -254,8 +256,8 @@ fun DeleteOwnerDialog(title: String, text: String, dismiss: () -> Unit, confirm:
                 }
             }
         },
-        confirmButton = { TextButton({ dismiss(); confirm(deleteChats) }) { Text("Видалити", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(dismiss) { Text("Скасувати") } },
+        confirmButton = { TextButton({ dismiss(); confirm(deleteChats) }) { Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.char_cancel)) } },
     )
 }
 
@@ -591,16 +593,16 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
     fun setConfig(key: String, value: String) = update(c.copy(voiceConfig = JSONObject(c.voiceConfig).put(key, value).toString()))
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Голос персонажа", style = MaterialTheme.typography.titleMedium) }
-        item { Text("Синтез голосу використовує збережену модель і голос цього персонажа. Прослуховування робить один платний запит.",
+        item { Text(stringResource(R.string.char_voice_label), style = MaterialTheme.typography.titleMedium) }
+        item { Text(stringResource(R.string.char_voice_description),
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!moduleEnabled) item { Text("Модуль Аудіо вимкнено в Налаштуваннях → Модулі.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { ListItem(headlineContent = { Text("Увімкнути голосові повідомлення у FlaK") },
+        if (!moduleEnabled) item { Text(stringResource(R.string.char_audio_module_disabled), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.char_enable_voice_messages)) },
             trailingContent = { Switch(global, vm::setVoiceGlobal) }) }
-        item { ListItem(headlineContent = { Text("Голосові для цього персонажа") },
+        item { ListItem(headlineContent = { Text(stringResource(R.string.char_voice_for_character)) },
             trailingContent = { Switch(c.voiceEnabled, { update(c.copy(voiceEnabled = it)) }) }) }
-        item { ListItem(headlineContent = { Text("Самостійно вирішувати, коли відповісти голосом") },
-            supportingContent = { Text("Пряме прохання про голосове не потребує цього перемикача") },
+        item { ListItem(headlineContent = { Text(stringResource(R.string.char_decide_voice_autonomously)) },
+            supportingContent = { Text(stringResource(R.string.char_direct_voice_request_hint)) },
             trailingContent = { Switch(c.autonomousVoice, { update(c.copy(autonomousVoice = it)) }) }) }
         item {
             Box {
@@ -636,12 +638,12 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
         item { OutlinedButton(vm::refreshVoiceCatalog, enabled = !refreshing) {
             Text(if (refreshing) "Оновлюю каталог…" else "Оновити голосові моделі")
         } }
-        if (available.isEmpty()) item { Text("Немає моделей із підтвердженим speech output і списком голосів. Оновіть каталог провайдера.",
+        if (available.isEmpty()) item { Text(stringResource(R.string.char_no_voice_models),
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (selected != null && !valid) item { Text("Виберіть доступний голос. Раніше збережений голос більше не використовується автоматично.",
+        if (selected != null && !valid) item { Text(stringResource(R.string.char_select_available_voice),
             color = MaterialTheme.colorScheme.error) }
         if (selected != null) {
-            item { Text("Доступні голоси", style = MaterialTheme.typography.titleSmall) }
+            item { Text(stringResource(R.string.char_available_voices), style = MaterialTheme.typography.titleSmall) }
             items(voices, key = { it.id }) { option ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(valid && voiceId == option.id, { setConfig("voice", option.id) })
@@ -652,22 +654,22 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             }
             if (busy) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Зразок: ${CharacterVoiceSupport.label(previewVoice)}", Modifier.weight(1f))
+                    Text(stringResource(R.string.char_sample_format, CharacterVoiceSupport.label(previewVoice)), Modifier.weight(1f))
                     TextButton(vm::pauseOrResumePreview, enabled = ready) { Text(if (playing) "Пауза" else "Грати") }
-                    TextButton(vm::stopPreview) { Text("Стоп") }
+                    TextButton(vm::stopPreview) { Text(stringResource(R.string.char_stop)) }
                 }
             }
             val supportsInstructions = "instructions" in vm.voiceInfo(selected.second).capabilities.parameters
             item { OutlinedTextField(config.optString("profile"), { setConfig("profile", it) },
-                Modifier.fillMaxWidth(), label = { Text("Голосовий профіль") },
+                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_profile)) },
                 supportingText = { Text(if (supportsInstructions) "Манера, темп, вимова й емоційна подача; базовий голос лишається тим самим."
                     else "Збережено для персонажа; ця модель не приймає голосові інструкції.") }) }
             item { OutlinedTextField(config.optString("instructions"), { setConfig("instructions", it) },
-                Modifier.fillMaxWidth(), label = { Text("Інструкції для голосу") }, enabled = supportsInstructions,
-                supportingText = { Text("Передаються лише якщо модель підтримує instructions") }) }
+                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_instructions)) }, enabled = supportsInstructions,
+                supportingText = { Text(stringResource(R.string.char_voice_instructions_hint)) }) }
             if ("speed" in vm.voiceInfo(selected.second).capabilities.parameters) item {
                 val speed = config.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f)
-                Text("Швидкість · %.2f×".format(speed))
+                Text(stringResource(R.string.char_speed_format, speed))
                 Slider(speed, { setConfig("speed", "%.2f".format(java.util.Locale.US, it)) }, valueRange = 0.5f..2f)
             }
         }
@@ -677,8 +679,10 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
 @Composable
 fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, newChat: (String) -> Unit, openProviders: () -> Unit, focusActions: Boolean = false, vm: CharacterDetailViewModel = hiltViewModel()) {
     val loaded by vm.character.collectAsStateWithLifecycle()
-    val c0 = loaded ?: return
+    val c0 = loaded
     val context = LocalContext.current
+    val newChatLabel = stringResource(R.string.chat_new_chat)
+    if (c0 == null) return
     // KNOWN LIMITATION (not fixed by this pass — same plain `remember` pattern as
     // ProjectDetailRoute's own draft, so this is an existing, consistent choice, not a one-off gap):
     // this draft survives tab switches and ordinary recomposition (it is hoisted above the pager,
@@ -720,14 +724,14 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                             // draft. Otherwise adopt the exact normalized row just persisted.
                             if (edit == submitted) edit = saved
                         }
-                    }, enabled = dirty) { Text("Зберегти") }
+                    }, enabled = dirty) { Text(stringResource(R.string.char_save)) }
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Новий чат") }, { menu = false; newChat(c0.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
-                            DropdownMenuItem({ Text("Експорт (без пам’яті)") }, { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
-                            DropdownMenuItem({ Text("Експорт з пам’яттю") }, { menu = false; vm.export(true) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
-                            DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                            DropdownMenuItem({ Text(newChatLabel) }, { menu = false; newChat(c0.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.char_export_no_memory)) }, { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.char_export_with_memory)) }, { menu = false; vm.export(true) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                         }
                     }
                 })
@@ -779,7 +783,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
     }
     if (choosingReference) AlertDialog(
         onDismissRequest = { choosingReference = false },
-        title = { Text("Аватар з референсу") },
+        title = { Text(stringResource(R.string.char_avatar_from_reference)) },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 references.filterNot { it.isDocument }.forEach { ref ->
@@ -794,7 +798,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
                 }
             }
         },
-        confirmButton = { TextButton({ choosingReference = false }) { Text("Закрити") } },
+        confirmButton = { TextButton({ choosingReference = false }) { Text(stringResource(R.string.char_close)) } },
     )
     val p = CharacterProfile.parse(c.profile)
     fun profile(next: CharacterProfile) = update(c.copy(profile = next.toJson().toString()))
@@ -806,19 +810,19 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CharacterAvatar(c, 48.dp)
                 Spacer(Modifier.width(12.dp))
-                OutlinedTextField(c.name, { update(c.copy(name = it)) }, Modifier.weight(1f), label = { Text("Ім’я") }, singleLine = true)
+                OutlinedTextField(c.name, { update(c.copy(name = it)) }, Modifier.weight(1f), label = { Text(stringResource(R.string.char_name)) }, singleLine = true)
             }
         }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Фото") }
-                OutlinedButton({ filePicker.launch(arrayOf("image/*")) }) { Text("Файл") }
-                OutlinedButton({ choosingReference = true }, enabled = references.any { !it.isDocument }) { Text("З референсу") }
-                if (c.avatar.isNotBlank()) TextButton({ update(c.copy(avatar = "")) }) { Text("Прибрати") }
+                OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.char_photo)) }
+                OutlinedButton({ filePicker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.char_file)) }
+                OutlinedButton({ choosingReference = true }, enabled = references.any { !it.isDocument }) { Text(stringResource(R.string.char_from_reference)) }
+                if (c.avatar.isNotBlank()) TextButton({ update(c.copy(avatar = "")) }) { Text(stringResource(R.string.char_remove)) }
             }
         }
         if (CharacterAvatarStore.path(c.avatar) == null) item {
-            OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(120.dp), label = { Text("Емодзі", maxLines = 1) }, singleLine = true)
+            OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(120.dp), label = { Text(stringResource(R.string.char_emoji), maxLines = 1) }, singleLine = true)
         }
         item { Field("Короткий опис (для списку)", c.description) { update(c.copy(description = it)) } }
         item { SectionLabel("Особистість") }
@@ -862,6 +866,16 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         item { PickRow("Текстова модель", dev.flak.ai.ui.models.modelRefLabel(c.textModel, "Як у проєкті / глобально")) { picking = ModelSlot.TEXT } }
         item { PickRow("Модель зображень", dev.flak.ai.ui.models.modelRefLabel(c.imageModel, "Як у проєкті / глобально")) { picking = ModelSlot.IMAGE } }
         if (c.textModel.isNotBlank() || c.imageModel.isNotBlank()) item { TextButton({ update(c.copy(textModel = "", imageModel = "")) }) { Text("Скинути моделі персонажа") } }
+        item { SectionLabel("Доступ до інтернету") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.char_web_search_label))
+                    Text(stringResource(R.string.char_web_search_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(c.webSearch, { update(c.copy(webSearch = it)) })
+            }
+        }
         item { SectionLabel("Проєкт") }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -942,11 +956,13 @@ private fun InstructionsTab(c: Character, vm: CharacterDetailViewModel, update: 
             // reaches the model through the normal file/context pipeline (role-budgeted, never pasted
             // whole into CHARACTER_INSTRUCTIONS) and is managed on the "Зовнішність" tab.
             val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { update(c.copy(instructions = it)) }
-            val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.addReference(it, emptyList()) } }
+            val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                uris.forEach { vm.addReference(it, emptyList()) }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Field(if (c.instructionMode == "advanced") "Додаткові інструкції" else "Власні інструкції", c.instructions, 8) { update(c.copy(instructions = it)) }
                 Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton({ attachLauncher.launch(arrayOf("*/*")) }) { Text("Додати файл") }
+                    TextButton({ attachLauncher.launch(arrayOf("*/*")) }) { Text("Додати файли") }
                     TextButton(importFile) { Text("Імпортувати текст (TXT, MD, PDF…)") }
                 }
                 if (documentCount > 0)
@@ -1078,10 +1094,12 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
     var newTags by remember { mutableStateOf(listOf(ReferenceTag.FACE)) }
     var replacing by remember { mutableStateOf<CharacterReference?>(null) }
     var editing by remember { mutableStateOf<CharacterReference?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.addReference(it, newTags) } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        uris.forEach { vm.addReference(it, newTags) }
+    }
     // Photos and text files (TXT, Markdown, PDF); the real type is checked from the bytes.
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { vm.addReference(it, newTags, replacing) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { vm.addReference(it, newTags, replacing) }
         replacing = null
     }
     val types = arrayOf("image/png", "image/jpeg", "image/webp", "text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")
@@ -1158,7 +1176,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                 OutlinedButton({ replacing = null; runCatching { filePicker.launch(types) } }) {
                     Icon(Icons.Outlined.NoteAdd, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Додати файл")
+                    Text("Додати файли")
                 }
             }
         }
@@ -1395,8 +1413,9 @@ private fun InfoCard(title: String, body: String) {
 @Composable
 private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> Unit, newChat: () -> Unit) {
     val chats by vm.chats.collectAsStateWithLifecycle()
+    val newChatWithCharacterLabel = stringResource(R.string.chat_new_chat_with_character)
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { FilledTonalButton(newChat) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Новий чат з персонажем") } }
+        item { FilledTonalButton(newChat) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(newChatWithCharacterLabel) } }
         if (chats.isEmpty()) item { Text("Чатів ще немає", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(chats, key = { it.id }) { c ->
             ListItem(

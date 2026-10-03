@@ -118,7 +118,7 @@ private val BuiltinMint = ThemeSpec(
         "surfaceVariant" to "#262924", "textSecondary" to "#9B9C97", "surfaceLowest" to "#060706",
         "surfaceLow" to "#121413", "surfaceContainer" to "#171918", "surfaceElevated" to "#1D201F", "surfaceHighest" to "#262928",
         "border" to "#55564F", "borderSubtle" to "#2B2D2B", "destructive" to "#FFB4AB", "errorContainer" to "#93000A",
-        "onErrorContainer" to "#FFDAD6", "userMessage" to "#032B23",
+        "onErrorContainer" to "#FFDAD6", "userMessage" to "#032B23", "assistantMessage" to "#171918",
     ), typography = emptyMap(), shapes = emptyMap(),
     metrics = emptyMap(), icons = emptyMap(), preview = emptyMap(),
 )
@@ -280,6 +280,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         LocalThemeVisualColors provides visuals,
         LocalThemeCodeText provides active?.typography?.get("code"),
         LocalReferenceChatPalette provides (dark && !useDynamic && (active == null || active.id == "flak.mint")),
+        LocalDesignTokens provides DesignTokens(),
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
     }

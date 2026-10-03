@@ -76,12 +76,14 @@ class ModelNameUiTest {
         // Robolectric keeps a changed font scale for the following tests of the class.
         RuntimeEnvironment.setFontScale(1f)
         hilt.inject()
+        AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.UKRAINIAN)
         WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext(), Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         TestServer.reset()
         runBlocking {
             listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft").forEach { prefs.set(it, "") }
             prefs.set("theme", "Light")
             prefs.set("notificationsAsked", "true")
+            prefs.set("whatsNewSeen", BuildConfig.VERSION_NAME)
         }
     }
 
@@ -190,8 +192,8 @@ class ModelNameUiTest {
         // Near-identical ids differ only at the end: both are shown whole, under their own names.
         assertFullyShown(EXP, "model-list")
         assertFullyShown(PREVIEW, "model-list")
-        assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Exp", "model-list")
-        assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Preview", "model-list")
+        assertFullyShown("DeepSeek V4 Flash Vision Exp", "model-list")
+        assertFullyShown("DeepSeek V4 Flash Vision Preview", "model-list")
         assertNoHorizontalOverflow("model-list")
         shot("${prefix}_picker_similar")
         // Models without a display name: the exact id is the title, whole; long provider name wraps.
@@ -209,7 +211,8 @@ class ModelNameUiTest {
         assertTrue("floating header height ${dp(header.height)} dp", dp(header.height) <= maxHeightDp + 12f)
         assertNoHorizontalOverflow("chat-header")
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
-        waitFor { compose.onAllNodes(hasTestTag("chat-header-model") and hasText(expected), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val displayTitle = ModelIdentity("OpenRouter", EXP, expected).title
+        waitFor { compose.onAllNodes(hasTestTag("chat-header-model") and hasText(displayTitle), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val subtitleNode = compose.onNodeWithTag("chat-header-model", useUnmergedTree = true)
         val subtitle = layoutOf(subtitleNode)
         assertTrue("subtitle ≤ 2 lines", subtitle.lineCount <= 2)
@@ -292,7 +295,7 @@ class ModelNameUiTest {
         checkHeader("DeepSeek: DeepSeek V4 Flash Vision Exp", maxHeightDp = 64.5f)
         shot("m320_header_display_name")
         // The current model is in overflow; its exact id remains available from details.
-        compose.onNode(hasText("Деталі моделі") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("chat-header-model-details").performClick()
         // Provider, display name, exact id and a copy action.
         seenText("OpenRouter")
         assertFullyShown("DeepSeek: DeepSeek V4 Flash Vision Exp", "model-identity-sheet")
@@ -306,7 +309,7 @@ class ModelNameUiTest {
         launch()
         checkHeader(LONG, maxHeightDp = 64.5f)
         shot("m320_header_long_id")
-        compose.onNode(hasText("Деталі моделі") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("chat-header-model-details").performClick()
         seenText(LONG_PROVIDER)
         seenText("Провайдер не публікує назву")
         checkIdentitySheet(LONG)
@@ -360,13 +363,13 @@ class ModelNameUiTest {
             session.open(c.id)
         }
         launch()
-        waitFor { compose.onAllNodesWithTag("message-model", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+        waitFor { compose.onAllNodesWithTag("assistant-model", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
         // Compact action row keeps the full name in semantics and opens its full identity.
-        compose.onNodeWithTag("chat-list").performScrollToNode(hasText("DeepSeek: DeepSeek V4 Flash Vision Exp"))
-        compose.onNode(hasText("DeepSeek: DeepSeek V4 Flash Vision Exp") and hasTestTag("message-model"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasText("DeepSeek V4 Flash Vision Exp"))
+        compose.onNode(hasText("DeepSeek V4 Flash Vision Exp") and hasTestTag("assistant-model"), useUnmergedTree = true).assertExists()
         // An unnamed model: the exact id (not its last segment), on at most two lines, inside the window.
         compose.onNodeWithTag("chat-list").performScrollToNode(hasText(LONG))
-        val longLabel = compose.onNode(hasText(LONG) and hasTestTag("message-model"), useUnmergedTree = true)
+        val longLabel = compose.onNode(hasText(LONG) and hasTestTag("assistant-model"), useUnmergedTree = true)
         val layout = layoutOf(longLabel)
         println("MESSAGE long id lines=${layout.lineCount} overflow=${layout.hasVisualOverflow}")
         assertTrue("message header stays short", layout.lineCount <= 2)
@@ -385,6 +388,9 @@ class ModelNameUiTest {
         val catalog = runBlocking { dao.catalog("or") + dao.catalog("gw") }.map { CatalogEntry(it, ModelInfo.parse(it.raw, it.image), if (it.providerId == "gw") LONG_PROVIDER else "OpenRouter") }
         val names = ModelNames.of(catalog)
         assertEquals(ModelIdentity("OpenRouter", EXP, "DeepSeek: DeepSeek V4 Flash Vision Exp"), names.identity("OpenRouter", EXP))
+        assertEquals("Seedream 5.0 Pro", ModelIdentity("OpenRouter", "bytedance/seedream-5", "ByteDance Seed: Seedream 5.0 Pro").title)
+        assertEquals("Seedream 5.0 Pro", ModelIdentity("OpenRouter", "bytedance-seed/seedream-5", "ByteDance Seed: Seedream 5.0 Pro").title)
+        assertEquals("GPT-5: Turbo", ModelIdentity("OpenRouter", "openai/gpt-5", "GPT-5: Turbo").title)
         // Unknown to the catalog, or published without a name: the exact id, never a shortened one.
         assertEquals(LONG, names.identity(LONG_PROVIDER, LONG).title)
         assertEquals("vendor/unknown-model-x", names.identity("X", "vendor/unknown-model-x").title)

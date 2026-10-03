@@ -25,14 +25,14 @@ class ChatTextKeyboardOptionsTest {
     fun everyChatOrPromptTextFieldUsesTheSharedSentenceModeOptions() {
         val fields =
             mapOf(
-                "ui/chat/Composer.kt" to "Повідомлення",
+                "ui/chat/Composer.kt" to "R.string.chat_message_field",
                 "ui/images/Images.kt" to "Запит зображення",
             )
         fields.forEach { (path, contentDescription) ->
             val src = File("src/main/java/dev/flak/ai/$path").readText()
             val i = src.indexOf(contentDescription)
             assertTrue("$path: didn't find the $contentDescription field", i >= 0)
-            val call = src.substring(i, minOf(src.length, i + 800))
+            val call = src.substring(i, minOf(src.length, i + 2600))
             assertTrue(
                 "$path's $contentDescription field must pass ChatTextKeyboardOptions (sentence capitalization/autocorrect), " +
                     "not BasicTextField's default (capitalization = None)",

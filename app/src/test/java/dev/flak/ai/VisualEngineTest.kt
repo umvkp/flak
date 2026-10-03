@@ -84,6 +84,7 @@ class VisualEngineTest {
     @Before
     fun setUp() {
         hilt.inject()
+        AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.UKRAINIAN)
         TestServer.reset()
         continuationDecision = null
         worldDecision = null

@@ -73,6 +73,12 @@ data class Character(
     val profile: String = "{}",
     val textModel: String = "",
     val imageModel: String = "",
+    val videoModel: String = "",
+    /** When true, the character may use the provider's web search tool when answering. The chat
+     * also has to opt in (chat.config.web == true) and the model has to support it. The default
+     * is true so a new character behaves like the global default; the user can disable web access
+     * per character from the character profile. */
+    @androidx.room.ColumnInfo(defaultValue = "1") val webSearch: Boolean = true,
     val memoryMode: String = MemoryMode.AUTOMATIC.name,
     val relationshipEnabled: Boolean = true,
     val autonomy: String = Autonomy.NORMAL.name,

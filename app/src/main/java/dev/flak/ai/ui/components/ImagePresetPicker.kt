@@ -34,7 +34,14 @@ fun imagePresetSummary(presets: Set<ImagePreset>): String {
     return labels.joinToString(" + ")
 }
 
-/** Shared selector for global defaults, chat scope and the next image request. */
+/**
+ * Shared selector for the global default and the chat scope.
+ *
+ * Single selection in every scope: the product decision (Tools row, chat settings, global
+ * settings) is one visual intent at a time, so the sticky Tools radio list and these chips can
+ * never disagree about what is selected. The compiler still accepts persisted preset sets from
+ * earlier builds; this UI simply never produces a new combination.
+ */
 @Composable
 fun ImagePresetPicker(
     title: String,
@@ -53,10 +60,8 @@ fun ImagePresetPicker(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ImagePreset.entries.forEach { preset ->
                 val selected = state.mode == PresetMode.CUSTOM && preset in state.presets
-                FilterChip(selected, {
-                    val next = if (selected) state.presets - preset else (if (state.mode == PresetMode.CUSTOM) state.presets else emptySet()) + preset
-                    onChange(if (next.isEmpty()) ImagePresetState.SYSTEM else ImagePresetState(PresetMode.CUSTOM, next))
-                }, { Text(imagePresetDisplayName(preset)) })
+                FilterChip(selected, { if (!selected) onChange(ImagePresetState(PresetMode.CUSTOM, setOf(preset))) },
+                    { Text(imagePresetDisplayName(preset)) }, modifier = Modifier.testTag("image-preset-chip-${preset.name}"))
             }
         }
     }

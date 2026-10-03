@@ -49,4 +49,15 @@ object AppLanguageSettings {
         configuration.setLocales(LocaleList(resolved))
         return base.createConfigurationContext(configuration)
     }
+
+    /**
+     * A user-visible string resolved against the in-app language, for code that only has an
+     * application/service context (domain errors, notifications, engine fallbacks). Activity
+     * composables keep using stringResource on their already-localized context.
+     */
+    fun text(context: Context, id: Int, vararg args: Any): String =
+        localizedContext(context.applicationContext ?: context).getString(id, *args)
+
+    fun plural(context: Context, id: Int, quantity: Int, vararg args: Any): String =
+        localizedContext(context.applicationContext ?: context).resources.getQuantityString(id, quantity, *args)
 }

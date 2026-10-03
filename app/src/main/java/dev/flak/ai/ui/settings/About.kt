@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,14 +17,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
+import dev.flak.ai.R
 import dev.flak.ai.domain.ReleaseNote
 import dev.flak.ai.ui.components.FlakMark
 import dev.flak.ai.ui.components.copyToClipboard
 
-private val statusLabels = mapOf("DEV" to "Розробка", "BETA" to "Бета", "RC" to "Кандидат у реліз", "STABLE" to "Стабільна")
+private val statusLabels = mapOf("DEV" to R.string.about_status_dev, "BETA" to R.string.about_status_beta, "RC" to R.string.about_status_rc, "STABLE" to R.string.about_status_stable)
 
 /** Settings → Про FlaK: name, version and build from the build configuration, what's new. */
 @Composable
@@ -39,8 +42,8 @@ fun AboutSection(vm: SettingsViewModel) {
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(build.appName, style = MaterialTheme.typography.headlineSmall)
-                    Text("Версія ${build.version}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("about-version"))
-                    if (build.status != "STABLE") Text(statusLabels[build.status] ?: build.status, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.about_version_format, build.version), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("about-version"))
+                    if (build.status != "STABLE") Text(stringResource(statusLabels[build.status] ?: R.string.about_status_dev), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -52,14 +55,14 @@ fun AboutSection(vm: SettingsViewModel) {
         ) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Копіювати версію")
+            Text(stringResource(R.string.about_copy_version))
         }
         UpdatesCard(vm)
         Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Що нового в ${build.versionName}", style = MaterialTheme.typography.titleMedium)
-                if (current != null) ReleaseNoteBody(current) else Text("Для цієї збірки немає опису змін.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (vm.appInfo.notes.isNotEmpty()) TextButton({ allNotes = true }, contentPadding = PaddingValues(0.dp)) { Text("Усі зміни") }
+                Text(stringResource(R.string.about_whats_new_format, build.versionName), style = MaterialTheme.typography.titleMedium)
+                if (current != null) ReleaseNoteBody(current) else Text(stringResource(R.string.about_no_release_notes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (vm.appInfo.notes.isNotEmpty()) TextButton({ allNotes = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.about_all_changes)) }
             }
         }
         Text(
@@ -102,9 +105,9 @@ fun DiagnosticsSection(vm: SettingsViewModel) {
         }) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Копіювати діагностику")
+            Text(stringResource(R.string.about_copy_diagnostics))
         }
-        Text("До копії не потрапляють API-ключі, токени авторизації, тексти запитів і вміст файлів — лише версія, пристрій, назви провайдера й моделі та короткі описи помилок.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.about_diagnostics_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -126,7 +129,7 @@ private fun UpdatesCard(vm: SettingsViewModel) {
     val s = state ?: return
     Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Оновлення", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.about_updates), style = MaterialTheme.typography.titleMedium)
             listOf(
                     "Поточна версія" to "${s.current} (${s.currentCode})",
                     "Остання доступна" to (s.latest?.versionName ?: if (s.configured) "—" else "джерело не налаштовано"),
@@ -140,26 +143,26 @@ private fun UpdatesCard(vm: SettingsViewModel) {
                 }
             if (s.available) {
                 val latest = s.latest!!
-                Text("Доступна FlaK ${latest.versionName}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp).testTag("update-available"))
+                Text(stringResource(R.string.about_update_available_format, latest.versionName), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp).testTag("update-available"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (latest.notes.isNotBlank()) OutlinedButton({ notes = !notes }) { Text("Що нового") }
+                    if (latest.notes.isNotBlank()) OutlinedButton({ notes = !notes }) { Text(stringResource(R.string.about_whats_new)) }
                     val link = latest.downloadUrl.ifBlank { latest.pageUrl }
                     if (link.isNotBlank())
                         Button({
                             // The browser downloads the APK; Android itself asks to confirm the installation.
                             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 .onFailure { vm.notify("Не вдалося відкрити посилання: $link") }
-                        }) { Text("Завантажити оновлення") }
+                        }) { Text(stringResource(R.string.about_download_update)) }
                 }
                 if (notes) SelectionContainer { Text(latest.notes, style = MaterialTheme.typography.bodySmall) }
-            } else if (s.latest != null && s.error.isBlank()) Text("У вас остання версія.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (s.error.isNotBlank()) Text("Не вдалося перевірити: ${s.error}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            } else if (s.latest != null && s.error.isBlank()) Text(stringResource(R.string.about_up_to_date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s.error.isNotBlank()) Text(stringResource(R.string.about_update_check_failed_format, s.error), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             OutlinedTextField(
                 source,
                 { source = it },
                 Modifier.fillMaxWidth().testTag("update-source"),
-                label = { Text("Джерело оновлень") },
-                placeholder = { Text("owner/repo або https://…/flak.json") },
+                label = { Text(stringResource(R.string.about_update_source)) },
+                placeholder = { Text(stringResource(R.string.about_update_source_hint)) },
                 singleLine = true,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,16 +224,23 @@ fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, on
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(Modifier.fillMaxSize()) {
-                Text("Що нового у $version", Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
-                SelectionContainer {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 12.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.about_whats_new_title_format, version), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    // A close (×) button in the top-right: the dismiss bar at the bottom is easy to
+                    // miss on tall releases, and the user can also tap the scrim to close.
+                    IconButton(onDismiss, modifier = Modifier.testTag("whats-new-close")) {
+                        Icon(Icons.Outlined.Close, stringResource(R.string.about_close))
+                    }
+                }
+                SelectionContainer(Modifier.weight(1f)) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
                         ReleaseNoteBody(note)
                     }
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onAll) { Text("Про FlaK") }
-                    TextButton(onDismiss) { Text("Зрозуміло") }
+                    TextButton(onAll) { Text(stringResource(R.string.about_about_flak)) }
+                    TextButton(onDismiss) { Text(stringResource(R.string.about_got_it)) }
                 }
             }
         }
@@ -241,7 +251,7 @@ fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, on
 private fun AllNotesSheet(notes: List<ReleaseNote>, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Усі зміни", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.about_all_changes), style = MaterialTheme.typography.titleLarge)
             notes.forEach { note ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(note.title, style = MaterialTheme.typography.titleMedium)

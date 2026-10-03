@@ -28,12 +28,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import dev.flak.ai.R
+import dev.flak.ai.data.AppLanguageSettings
 import dev.flak.ai.data.uid
 import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.OfficeDocumentParser
@@ -50,7 +54,8 @@ import kotlinx.coroutines.withContext
 /** App-owned brand mark from the production adaptive launcher assets. */
 @Composable
 fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
-    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).semantics { contentDescription = "FlaK" }) {
+    val flakDescription = stringResource(R.string.components_flak)
+    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).semantics { contentDescription = flakDescription }) {
         androidx.compose.foundation.Image(
             painter = androidx.compose.ui.res.painterResource(dev.flak.ai.R.drawable.ic_launcher_background),
             contentDescription = null, modifier = Modifier.matchParentSize(),
@@ -110,7 +115,7 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowS
                     )
             }
         },
-        navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(themedIcon("back", Icons.AutoMirrored.Filled.ArrowBack), "Назад") } },
+        navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(themedIcon("back", Icons.AutoMirrored.Filled.ArrowBack), stringResource(R.string.common_back)) } },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
     )
@@ -143,8 +148,8 @@ fun EditTextDialog(title: String, initial: String = "", label: String = "", sing
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { TextButton({ save(value.trim()) }, enabled = value.isNotBlank()) { Text("Зберегти") } },
-        dismissButton = { TextButton(dismiss) { Text("Скасувати") } },
+        confirmButton = { TextButton({ save(value.trim()) }, enabled = value.isNotBlank()) { Text(stringResource(R.string.common_save)) } },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -174,19 +179,20 @@ fun rememberInstructionFileImporter(onImported: (text: String) -> Unit): () -> U
                                 context.contentResolver.query(uri, null, null, null, null)?.use { c ->
                                     val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                                     if (i >= 0 && c.moveToFirst()) c.getString(i) else null
-                                } ?: uri.lastPathSegment.orEmpty().ifBlank { "файл" }
-                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) } ?: error("Не вдалося прочитати файл")
+                                } ?: uri.lastPathSegment.orEmpty().ifBlank { AppLanguageSettings.text(context, R.string.common_file_fallback_name) }
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) } ?: error(AppLanguageSettings.text(context, R.string.common_file_read_failed))
                             displayName to OfficeDocumentParser(context).parse(displayName, bytes)
                         }
-                    if (text.isBlank()) errorMessage = "Файл «$name» порожній"
+                    if (text.isBlank()) errorMessage = AppLanguageSettings.text(context, R.string.common_file_empty, name)
                     else preview = name to text
                 } catch (e: Exception) {
-                    errorMessage = "Не вдалося прочитати файл: ${e.message}"
+                    errorMessage = AppLanguageSettings.text(context, R.string.common_file_read_failed_reason, e.message.orEmpty())
                 }
             }
         }
     preview?.let { (name, text) ->
-        EditTextDialog(title = "Імпортовано з «$name»", initial = text, label = "Перевірте й відредагуйте перед збереженням", singleLine = false, dismiss = { preview = null }) {
+        // Preview title: "Імпортовано з «<file>»" (R.string.common_imported_from) — the source file name is always shown.
+        EditTextDialog(title = stringResource(R.string.common_imported_from, name), initial = text, label = stringResource(R.string.common_review_before_save), singleLine = false, dismiss = { preview = null }) {
             onImported(it)
             preview = null
         }
@@ -194,9 +200,9 @@ fun rememberInstructionFileImporter(onImported: (text: String) -> Unit): () -> U
     errorMessage?.let { message ->
         AlertDialog(
             onDismissRequest = { errorMessage = null },
-            title = { Text("Не вдалося імпортувати") },
+            title = { Text(stringResource(R.string.common_import_failed)) },
             text = { Text(message) },
-            confirmButton = { TextButton({ errorMessage = null }) { Text("OK") } },
+            confirmButton = { TextButton({ errorMessage = null }) { Text(stringResource(R.string.common_ok)) } },
         )
     }
     return {
@@ -205,7 +211,7 @@ fun rememberInstructionFileImporter(onImported: (text: String) -> Unit): () -> U
 }
 
 @Composable
-fun ConfirmDialog(title: String, text: String, confirm: String = "Видалити", dismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmDialog(title: String, text: String, confirm: String = stringResource(R.string.common_delete), dismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
@@ -218,7 +224,7 @@ fun ConfirmDialog(title: String, text: String, confirm: String = "Видалит
                 Text(confirm, color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(dismiss) { Text("Скасувати") } },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -237,7 +243,7 @@ fun EmptyState(title: String, text: String, modifier: Modifier = Modifier, actio
     }
 }
 
-fun copyToClipboard(context: Context, text: String, label: String = "FlaK") {
+fun copyToClipboard(context: Context, text: String, label: String) {
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
@@ -262,7 +268,7 @@ fun shareText(context: Context, text: String, fileName: String? = null, onError:
             }
             shareFile(context, file, if (isJson) "application/json" else "text/markdown")
         } catch (e: Exception) {
-            withContext(Dispatchers.Main) { onError(e.message ?: "Export failed") }
+            withContext(Dispatchers.Main) { onError(e.message ?: AppLanguageSettings.text(context, R.string.common_export_failed)) }
         }
     }
 }
@@ -296,7 +302,7 @@ fun extensionFor(mime: String) =
  */
 suspend fun saveImageToGallery(context: Context, file: File, declaredMime: String? = null): android.net.Uri =
     withContext(Dispatchers.IO) {
-        require(file.isFile && file.length() > 0) { "Файл зображення відсутній або порожній" }
+        require(file.isFile && file.length() > 0) { AppLanguageSettings.text(context, R.string.common_image_file_missing) }
         val mime = sniffImageMime(file, declaredMime)
         val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"))
         val values =
@@ -307,13 +313,13 @@ suspend fun saveImageToGallery(context: Context, file: File, declaredMime: Strin
                 put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
             }
         val resolver = context.contentResolver
-        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore недоступний")
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error(AppLanguageSettings.text(context, R.string.common_mediastore_unavailable))
         try {
-            val written = (resolver.openOutputStream(uri) ?: error("Не вдалося відкрити файл у галереї")).use { out -> file.inputStream().use { it.copyTo(out) } }
-            require(written == file.length()) { "Записано не повністю" }
+            val written = (resolver.openOutputStream(uri) ?: error(AppLanguageSettings.text(context, R.string.common_gallery_open_failed))).use { out -> file.inputStream().use { it.copyTo(out) } }
+            require(written == file.length()) { AppLanguageSettings.text(context, R.string.common_write_incomplete) }
             values.clear()
             values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
-            require(resolver.update(uri, values, null, null) == 1) { "MediaStore не завершив запис" }
+            require(resolver.update(uri, values, null, null) == 1) { AppLanguageSettings.text(context, R.string.common_mediastore_incomplete) }
         } catch (e: Exception) {
             runCatching { resolver.delete(uri, null, null) }
             throw e
@@ -327,7 +333,7 @@ fun shareImageFile(context: Context, value: String) {
     if (!file.isFile) return
     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     context.startActivity(
-        Intent.createChooser(Intent(Intent.ACTION_SEND).setType(sniffImageMime(file, value.substringBefore('|'))).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Поділитися")
+        Intent.createChooser(Intent(Intent.ACTION_SEND).setType(sniffImageMime(file, value.substringBefore('|'))).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), AppLanguageSettings.text(context, R.string.common_share))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 }
@@ -338,7 +344,7 @@ suspend fun shareFile(context: Context, file: File, mime: String) {
         context.startActivity(
             Intent.createChooser(
                     Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    "Поділитися",
+                    AppLanguageSettings.text(context, R.string.common_share),
                 )
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
@@ -347,7 +353,7 @@ suspend fun shareFile(context: Context, file: File, mime: String) {
 
 fun shareMessage(context: Context, text: String) {
     context.startActivity(
-        Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Поділитися").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), AppLanguageSettings.text(context, R.string.common_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 }
 
