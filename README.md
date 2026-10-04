@@ -2,7 +2,9 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current candidate: 1.0.0-rc.7 (code 55)
+## Current test candidate: 1.0.0-rc.8 (code 56)
+
+RC8 is being prepared for an in-place Pixel 10 test. Its build, signature, install and device results are tracked in [RC8 verification](docs/RC8_VERIFICATION.md). The previously installed candidate was RC7/code 55.
 
 **Handoff update (2026-10-04):** Pixel 10 is connected again (`58051FDCR006GM`) and still has the older signed RC7 installed. Current source has not been installed. Source fixes cover Google Docs text extraction, a chat draft/new-chat race and a Lint constant. The full JVM/Robolectric suite passed **812/812**, standalone `lintDebug` reported **0 errors**, and `assembleDebug` passed. Device smoke and the next signed RC remain open. The Google file picker still closes on selection without using the file. See [handoff](HANDOFF.md) and [plan](plan.md) before resuming. Do not interrupt an active image generation or clear app data to update.
 
