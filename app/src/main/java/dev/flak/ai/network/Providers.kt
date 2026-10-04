@@ -91,6 +91,7 @@ data class Inspection(
     val duration: Long,
     val requestHeaders: String,
     val request: String,
+    val requestTruncated: Boolean,
     val responseHeaders: String,
     val response: String,
     val time: Long = System.currentTimeMillis(),
@@ -235,11 +236,15 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 status = status,
                 duration = System.currentTimeMillis() - start,
                 requestHeaders = show(req.headers),
-                request = safe(p, body.take(40000)),
+                // A 40k-character cut hid late history/summary and made character-pipeline
+                // debugging misleading. Keep the complete text request in developer memory;
+                // large multimodal bodies remain bounded and are explicitly marked incomplete.
+                request = safe(p, body.take(1_000_000)),
+                requestTruncated = body.length > 1_000_000,
                 responseHeaders = responseHeaders?.let(::show).orEmpty(),
                 response = safe(p, response.take(40000)),
             )
-        _inspections.update { (listOf(entry) + it).take(50) }
+        _inspections.update { (listOf(entry) + it).take(10) }
     }
 
     private fun failure(p: ProviderEntity, req: Request, res: Response, raw: String) =

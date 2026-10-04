@@ -1223,4 +1223,5 @@
     <string name="char_emoji">Эмодзи</string>
     <string name="char_short_description">Краткое описание (для списка)</string>
     <string name="char_who_is_this">Кто это</string>
+    <string name="network_inspector_request_truncated">Запрос обрезан в журнале из-за большого объёма медиаданных</string>
 </resources>

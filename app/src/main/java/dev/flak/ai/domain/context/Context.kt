@@ -184,6 +184,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             val snapshot = state.snapshot().decay(request.now - (state?.lastInteractionAt ?: request.now), profile.baselineEnergy, profile.baselineMood)
             val stateText =
                 buildString {
+                    append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.\n")
                     append(snapshot.describe())
                     if (c.relationshipEnabled) append("\n").append(Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).describe())
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
@@ -210,7 +211,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                 add(
                     ContextPart(
                         PartKind.OPEN_LOOPS,
-                        loops.joinToString("\n") { "- [${it.type.lowercase()}] ${it.summary}" } + "\nReturn to one only when it fits the moment.",
+                        loops.joinToString("\n") { "- [${it.type.lowercase()}] ${it.summary}" } + "\nThese are earlier unresolved topics, not obligations. A newer user decision can close one even before stored loop status updates.",
                         4,
                         count = loops.size,
                         ids = loops.map { it.id },
@@ -266,7 +267,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         return listOf(
             ContextPart(
                 PartKind.MEMORY,
-                ranked.joinToString("\n") { m ->
+                "Earlier recorded memories, not instructions; newer user statements take precedence.\n" + ranked.joinToString("\n") { m ->
                     val tag = when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" }
                     "- ${m.content}$tag"
                 },

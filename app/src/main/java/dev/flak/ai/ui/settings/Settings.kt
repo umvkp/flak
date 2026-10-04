@@ -1081,6 +1081,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
                 Text("Request headers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 SelectionContainer { Text(i.requestHeaders, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 Text("Request body", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                if (i.requestTruncated) Text(stringResource(R.string.network_inspector_request_truncated), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 SelectionContainer { Text(pretty(i.request), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 Text("Response headers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 SelectionContainer { Text(i.responseHeaders, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }

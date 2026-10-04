@@ -1219,4 +1219,5 @@
     <string name="char_emoji">Emoji</string>
     <string name="char_short_description">Short description (for list)</string>
     <string name="char_who_is_this">Who is this</string>
+    <string name="network_inspector_request_truncated">Request truncated in diagnostics because the media payload is too large</string>
 </resources>

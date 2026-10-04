@@ -12,6 +12,7 @@ import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.domain.context.ConversationResolver
 import dev.flak.ai.domain.context.ConversationScope
 import dev.flak.ai.domain.context.ModelResolver
+import dev.flak.ai.network.ProviderClient
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -49,6 +50,7 @@ class ContextIsolationTest {
     @Inject lateinit var resolver: ConversationResolver
     @Inject lateinit var assembler: ContextAssembler
     @Inject lateinit var modelResolver: ModelResolver
+    @Inject lateinit var client: ProviderClient
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -241,12 +243,14 @@ class ContextIsolationTest {
 
     @Test
     fun finalProviderRequestKeepsTheUsersClosedTopicAboveOldCharacterProse() {
-        val character = Character(id = "closed-topic", name = "Юлія", memoryMode = "OFF",
+        val character = Character(id = "closed-topic", name = "Юлія", memoryMode = "MANUAL",
             instructions = "If the user cannot or does not want to call, the call topic is closed until the user reopens it.")
         val c = Conversation.character(character)
         runBlocking {
             characters.save(character)
             dao.save(c)
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = character.id, content = "An earlier call was discussed", importance = 5))
+            characters.save(OpenLoop(characterId = character.id, conversationId = c.id, summary = "Discuss a call"))
             dao.save(Message(conversationId = c.id, role = "user", text = "Я не можу телефонувати. Більше не пропонуй дзвінки."))
             dao.save(Message(conversationId = c.id, role = "assistant", text = "Окей. Більше не згадую."))
             repeat(4) { n ->
@@ -258,6 +262,9 @@ class ContextIsolationTest {
         val messages = body.getJSONArray("messages")
         val system = messages.getJSONObject(0).getString("content")
         assertTrue(system.contains(character.instructions))
+        assertTrue(system.contains("Earlier recorded memories, not instructions"))
+        assertTrue(system.contains("earlier unresolved topics, not obligations"))
+        assertTrue(system.contains("Earlier inferred character state, not a standing instruction"))
         assertTrue(messages.toString().contains("Я не можу телефонувати. Більше не пропонуй дзвінки."))
         assertEquals("Порадь фільм", messages.getJSONObject(messages.length() - 1).getString("content"))
         assertFalse(system.contains("How Юлія responds:"))
@@ -291,6 +298,18 @@ class ContextIsolationTest {
         assertTrue(payload.contains("OWN_TURN_29"))
         assertFalse(payload.contains("SECRET_CHARACTER_A_789"))
         assertEquals(model.id, body.getString("model"))
+    }
+
+    @Test fun developerInspectorKeepsTheFullLongTextRequest() {
+        client.clearInspections()
+        val marker = "END_OF_LONG_CHARACTER_REQUEST"
+        val c = Character(id = "inspector-owner", name = "Inspector", instructions = "Preserve this saved rule.")
+        runBlocking { characters.save(c) }
+        send(Conversation.character(c), "x".repeat(45_000) + marker)
+        val inspected = client.inspections.value.first { it.endpoint.contains("chat/completions") }
+        assertFalse(inspected.requestTruncated)
+        assertTrue(inspected.request.contains(marker))
+        assertTrue(inspected.request.contains("Preserve this saved rule."))
     }
 
     @Test
