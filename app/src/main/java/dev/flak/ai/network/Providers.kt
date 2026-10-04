@@ -320,7 +320,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     }
 
     /** Dedicated OpenRouter async API, not an assumed OpenAI-compatible contract. */
-    suspend fun submitVideo(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
+    fun prepareVideoBody(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
         references: List<String> = emptyList(), transport: String = "TEXT"): JSONObject {
         require(dialect(p) == Dialect.OPENROUTER)
         val body = JSONObject().put("model", model).put("prompt", prompt)
@@ -344,8 +344,15 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         info.raw.optJSONArray("supported_aspect_ratios")?.strings()?.let { ratios ->
             (ratios.find { it == "16:9" } ?: ratios.firstOrNull())?.let { body.put("aspect_ratio", it) }
         }
-        return post(p, "videos", body, model, networkStage = { _, _ -> })
+        return body
     }
+
+    suspend fun submitPreparedVideo(p: ProviderEntity, model: String, body: JSONObject): JSONObject =
+        post(p, "videos", body, model, networkStage = { _, _ -> })
+
+    suspend fun submitVideo(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
+        references: List<String> = emptyList(), transport: String = "TEXT"): JSONObject =
+        submitPreparedVideo(p, model, prepareVideoBody(p, model, prompt, info, references, transport))
 
     private fun videoPath(id: String): String {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,200}"))) { "Invalid video job ID" }

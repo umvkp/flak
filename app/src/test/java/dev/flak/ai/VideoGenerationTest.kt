@@ -85,6 +85,29 @@ class VideoGenerationTest {
         assertEquals(GenerationState.Failed.name, dao.history(c.id).last().status)
         assertTrue(engine.active.value.isEmpty())
     }
+    @Test fun invalidLocalReferenceFailsBeforeSendingAndNeedsNoRecovery() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = java.io.File(ctx.filesDir, "invalid-video-reference.png")
+        file.writeText("not an image")
+        try {
+            val character = Character(id = "invalid-video-character", name = "Юлія")
+            characters.save(character)
+            characters.save(CharacterReference(id = "invalid-video-face", characterId = character.id,
+                path = file.absolutePath, role = "PRIMARY"))
+            val c = Conversation.character(character)
+            dao.save(c); dao.save(provider)
+            val imageVideo = model.copy(raw = JSONObject(raw).put("architecture",
+                JSONObject().put("input_modalities", org.json.JSONArray().put("text").put("image"))
+                    .put("output_modalities", org.json.JSONArray().put("video"))).toString())
+            dao.saveModels(listOf(imageVideo))
+            val user = Message(conversationId = c.id, role = "user", text = "Зніми відео", meta = "{\"mode\":\"video\"}")
+            dao.save(user)
+            withTimeout(15_000) { engine.generateVideo(c, provider, imageVideo, user)!!.join() }
+            assertEquals(JobState.FAILED, jobs.forConversation(c.id).single().jobState)
+            assertEquals(GenerationState.Failed.name, dao.history(c.id).last().status)
+            assertTrue(TestServer.requests.none { it.method == "POST" })
+        } finally { file.delete() }
+    }
     @Test fun stopPersistsRemoteIdAndResumeOnlyPollsWithoutAnotherCharge(): Unit = runBlocking {
         val (c, user) = seed()
         TestServer.handler = { r -> MockResponse().setBody(if (r.method == "POST") """{"id":"job_123","status":"pending"}""" else """{"status":"in_progress"}""") }

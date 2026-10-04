@@ -2,6 +2,7 @@
 
 ## Newer source work (not in signed RC7)
 
+- Video submission now prepares and validates local reference bytes before marking the job as sent. An invalid local image fails without a network POST or recovery-required state; an ambiguous HTTP submission still requires recovery and is not replayed. Focused `VideoGenerationTest` passed, including both cases. Pixel 10 remains absent from ADB.
 - Character photo/video prompt assembly now incorporates stable profile appearance; active image references are included in supported provider payloads. A model reference limit reports a failure before sending instead of silently dropping character images. Video diagnostics record model, modality, reference count, appearance injection and transport method without image bytes or credentials.
 - The prompt inspector displays the actual stored image/video prompt; the copy action uses that visible text. The assistant response bubble, semantic notice presentation, stable Tools sheet and local video player were also changed.
 - These are source/debug changes only. `version.properties`, the signed release APK and source archives were not updated. Pixel 10 was absent from `adb devices`; real provider appearance matching, playback, animation stress tests and dark/light device checks remain unverified. Local fixture tests cannot prove generated identity fidelity.

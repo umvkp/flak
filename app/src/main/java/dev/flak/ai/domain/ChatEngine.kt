@@ -781,8 +781,6 @@ constructor(
             }
             withTimeout(30 * 60_000L) {
                 if (record.remoteJobId.isBlank()) {
-                    record = record.copy(state = JobState.SENDING.name)
-                    jobDao.save(record)
                     val rawPrompt = requireNotNull(user).text
                     val info = modelRepository.info(model)
                     val owner = resolver.resolve(conversation.id)
@@ -795,13 +793,17 @@ constructor(
                         require(java.io.File(ref.path).isFile) { "Character reference is missing: ${ref.id}" }
                         "${ref.mime}|${ref.path}"
                     }
+                    val prepared = client.prepareVideoBody(provider, model.id, prompt, info, references,
+                        characterInput?.transport ?: "TEXT")
                     meta.put("videoPrompt", prompt).put("videoRequest", rawPrompt).put("videoReferenceCount", references.size)
                         .put("videoTransport", characterInput?.transport ?: "TEXT")
                     answer = answer.copy(meta = meta.toString())
                     dao.save(answer)
                     dev.flak.ai.domain.background.JobLog.event("VIDEO_INPUT_READY", record.id,
                         "model=${model.id} modality=video references=${references.size} appearanceInjected=${characterInput?.appearanceInjected == true} transport=${characterInput?.transport ?: "TEXT"}")
-                    val accepted = client.submitVideo(provider, model.id, prompt, info, references, characterInput?.transport ?: "TEXT")
+                    record = record.copy(state = JobState.SENDING.name)
+                    jobDao.save(record)
+                    val accepted = client.submitPreparedVideo(provider, model.id, prepared)
                     val remote = accepted.getString("id")
                     require(remote.matches(Regex("[A-Za-z0-9_-]{1,200}")))
                     withContext(NonCancellable) {
