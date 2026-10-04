@@ -4,6 +4,8 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 
 ## Current candidate: 1.0.0-rc.7 (code 55)
 
+Source-only follow-up (2026-10-04): chat text now uses more compact heading sizes, no automatic H1 underline, theme typography for plain text, and clearer spacing between Markdown sections. Loose multiline lists retain their numbering while streaming. The [text specimen](docs/screenshots/chat-text-specimen-dark.png) was rendered at mobile width and checked against the supplied ChatGPT screenshots. A [prompt instruction map](docs/PROMPT_PIPELINE_AUDIT.md) records every model-visible instruction layer found in source without changing character data. The full JVM/Robolectric suite passed **810/810**, and a debug APK built; Pixel 10 was absent from ADB, so physical typography, selection and keyboard checks remain open. No release version or signed candidate changed.
+
 `version.properties` is the version source of truth. The RC5 blocking header-height bug was fixed in `bebcd54`; RC6 removes duplicate top spacing, restores the unbubbled assistant document, and adds app-lock/notification privacy and Google Sheets write tooling.
 
 RC7 extends the short model label to video, adjusts spacing above images, and adds an OpenRouter text-to-video route with persisted jobs and local MP4 playback. The Tools sheet keeps a stable height while presets expand.

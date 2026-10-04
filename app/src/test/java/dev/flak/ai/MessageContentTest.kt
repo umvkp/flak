@@ -3,6 +3,7 @@ package dev.flak.ai
 import dev.flak.ai.ui.chat.MessageBlock
 import dev.flak.ai.ui.chat.MessageContent
 import dev.flak.ai.ui.chat.ProseKind
+import dev.flak.ai.ui.chat.proseBlocks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,5 +58,31 @@ val value = 1
         val completed = MessageContent.parse("Intro\n\n```kotlin\nval x = 1\n```", streaming = false)
         assertEquals(growing.blocks.first().id, completed.blocks.first().id)
         assertTrue(growing.blocks.last().id != completed.blocks.last().id)
+    }
+
+    @Test fun looseNestedListsRetainNumberingAndContinuationParagraphs() {
+        val source = "1. First item\n   wrapped explanation\n\n   More detail in the same item.\n\n2. Second item\n   - Nested bullet\n\n3. Third item\n\nFinal paragraph."
+        val blocks = proseBlocks(source)
+        assertEquals(2, blocks.size)
+        assertEquals(source.substringBefore("\n\nFinal paragraph."), blocks.first())
+        assertEquals("Final paragraph.", blocks.last())
+        val parsed = MessageContent.parse(source)
+        assertEquals(ProseKind.ORDERED_LIST, (parsed.blocks.first() as MessageBlock.Prose).kind)
+    }
+
+    @Test fun allSixHeadingLevelsStaySeparateFromFollowingParagraphs() {
+        val source = (1..6).joinToString("\n\n") { "${"#".repeat(it)} Heading $it" }
+        val parsed = MessageContent.parse("$source\n\nPlain text.")
+        assertEquals(7, parsed.blocks.size)
+        assertTrue(parsed.blocks.take(6).all { (it as MessageBlock.Prose).kind == ProseKind.HEADING })
+        assertEquals(ProseKind.PARAGRAPH, (parsed.blocks.last() as MessageBlock.Prose).kind)
+    }
+
+    @Test fun streamingMixedFormattingKeepsCompletedParagraphId() {
+        val first = MessageContent.parse("Український **жирний** абзац 🙂\n\n> Quote with *italic*", streaming = true)
+        val next = MessageContent.parse("Український **жирний** абзац 🙂\n\n> Quote with *italic* and `code`", streaming = true)
+        assertEquals(first.blocks.first().id, next.blocks.first().id)
+        assertEquals(first.blocks.last().id, next.blocks.last().id)
+        assertEquals(ProseKind.BLOCK_QUOTE, (next.blocks.last() as MessageBlock.Prose).kind)
     }
 }

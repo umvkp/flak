@@ -1,5 +1,11 @@
 # FlaK — Master Task Ledger
 
+## Source follow-up 2026-10-04
+
+- [x] Аудит усіх знайдених model-visible інструкцій FlaK: [PROMPT_PIPELINE_AUDIT.md](PROMPT_PIPELINE_AUDIT.md); збережені персонажі та їхні інструкції не змінювалися.
+- [x] Точкове наближення типографіки й Markdown тексту за 19 скріншотами; [мобільний тестовий знімок](screenshots/chat-text-specimen-dark.png), 810/810 JVM/Robolectric, debug APK PASS.
+- [ ] Pixel 10: візуальна перевірка тексту, streaming, selection/scroll, довгих таблиць/коду та IME; `adb devices -l` порожній. Live provider attribution закритої теми не підтверджений source-аудитом.
+
 **Актуальний source-аудит і матриця незакритого backlog:** [CURRENT_AUDIT.md](CURRENT_AUDIT.md). Нижчі RC-розділи зберігають історію відповідних ревізій; їхні старі `FAIL`/`TODO` і кількість тестів не слід читати як автоматичний стан нового HEAD.
 
 ## Поточний RC7 source і відкриті перевірки (2026-10-03)

@@ -57,6 +57,7 @@ import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.LinkResolverDef
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonConfiguration
+import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
@@ -79,6 +80,13 @@ class MarkdownRenderer(context: Context, dark: Boolean, textSizePx: Float) {
             .usePlugin(SyntaxHighlightPlugin.create(MarkdownGrammar.create(), if (dark) Prism4jThemeDarkula.create() else Prism4jThemeDefault.create()))
             .usePlugin(
                 object : AbstractMarkwonPlugin() {
+                    override fun configureTheme(builder: MarkwonTheme.Builder) {
+                        // Keep headings distinct without Markwon's oversized H1/H2 or the
+                        // underline it draws below H1. The surrounding chat surface stays FlaK.
+                        builder.headingTextSizeMultipliers(floatArrayOf(1.4f, 1.25f, 1.1f, 1f, 1f, 1f))
+                        builder.headingBreakHeight(0)
+                    }
+
                     override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
                         builder.linkResolver { view, link ->
                             @Suppress("UNCHECKED_CAST")
@@ -113,7 +121,8 @@ val LocalMarkdown = staticCompositionLocalOf<MarkdownRenderer?> { null }
 fun rememberMarkdownRenderer(): MarkdownRenderer {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
-    val size = with(LocalDensity.current) { 16.sp.toPx() }
+    val bodySize = MaterialTheme.typography.bodyLarge.fontSize
+    val size = with(LocalDensity.current) { bodySize.toPx() }
     return remember(dark, size) { MarkdownRenderer(context, dark, size) }
 }
 
@@ -187,11 +196,18 @@ fun proseBlocks(text: String): List<String> {
         } else current.append(line).append('\n')
     }
     if (current.isNotBlank()) blocks += current.toString().trimEnd('\n')
-    // A list continuing after a blank line must stay with its list so numbering and nesting hold.
+    // Keep loose list items and their indented continuation paragraphs in one Markdown document.
+    // Looking only at the previous *last* line splits a multiline item from the next item,
+    // which resets ordered numbering and loses nested-list indentation while streaming.
     val merged = mutableListOf<String>()
     for (b in blocks) {
         val prev = merged.lastOrNull()
-        if (prev != null && LIST_LINE.containsMatchIn(prev.lineSequence().last()) && (LIST_LINE.containsMatchIn(b) || b.startsWith("  ") || b.startsWith("\t"))) merged[merged.lastIndex] = prev + "\n\n" + b
+        val first = b.lineSequence().firstOrNull().orEmpty()
+        val continuesList = prev?.lineSequence()?.any { LIST_LINE.containsMatchIn(it) } == true &&
+            (LIST_LINE.containsMatchIn(first) || first.startsWith("  ") || first.startsWith("\t"))
+        val continuesQuote = prev?.lineSequence()?.lastOrNull()?.trimStart()?.startsWith('>') == true &&
+            first.trimStart().startsWith('>')
+        if (continuesList || continuesQuote) merged[merged.lastIndex] = prev + "\n\n" + b
         else merged += b
     }
     return merged
@@ -283,9 +299,16 @@ fun Markdown(
     // The same provider-neutral block model drives completed and streaming messages. Completed
     // blocks keep their IDs and cached spans while only the unfinished tail changes.
     val parts = remember(text, streaming) { MessageContent.parse(text, streaming).blocks }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(ChatSurfaceTokens.documentBlockGap)) {
+    Column(modifier) {
         parts.forEachIndexed { index, part ->
             val last = index == parts.lastIndex
+            if (index > 0) {
+                val previous = parts[index - 1]
+                val startsSection = part is MessageBlock.Code || part is MessageBlock.Table ||
+                    (part is MessageBlock.Prose && (part.kind == ProseKind.HEADING || part.kind == ProseKind.BLOCK_QUOTE))
+                val afterMediaBlock = previous is MessageBlock.Code || previous is MessageBlock.Table
+                Spacer(Modifier.height(if (startsSection || afterMediaBlock) ChatSurfaceTokens.documentSectionGap else ChatSurfaceTokens.documentBlockGap))
+            }
             key(part.id) {
                 when (part) {
                     is MessageBlock.Prose ->
@@ -304,10 +327,17 @@ fun Markdown(
 }
 
 @Composable
-private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionKey: String? = null, modifier: Modifier = Modifier, textSizeSp: Float = 16f, bold: Boolean = false) {
+private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionKey: String? = null, modifier: Modifier = Modifier, textSizeSp: Float? = null, bold: Boolean = false) {
     val renderer = LocalMarkdown.current ?: rememberMarkdownRenderer()
     val color = LocalContentColor.current
     val link = MaterialTheme.colorScheme.primary
+    val bodyStyle = MaterialTheme.typography.bodyLarge
+    val sizeSp = textSizeSp ?: bodyStyle.fontSize.value
+    val lineHeightSp = if (textSizeSp == null) bodyStyle.lineHeight.value else textSizeSp * 1.5f
+    val letterSpacingEm = if (textSizeSp == null && bodyStyle.fontSize.value > 0f)
+        bodyStyle.letterSpacing.value / bodyStyle.fontSize.value else 0f
+    val density = LocalDensity.current
+    val lineHeightPx = with(density) { lineHeightSp.sp.toPx().toInt() }
     val handler by rememberUpdatedState(onCitation)
     val selection = LocalChatSelectionState.current
     // Parse off the main thread; keep the last rendered text while the next one is prepared.
@@ -325,8 +355,11 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
     AndroidView(
         factory = { context ->
             TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
-                setLineSpacing(0f, 1.3f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+                lineHeight = lineHeightPx
+                letterSpacing = letterSpacingEm
+                includeFontPadding = false
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
                 setTextIsSelectable(true)
                 movementMethod = LinkMovementMethod.getInstance()
                 if (selection != null && selectionKey != null) {
@@ -360,7 +393,9 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
             }
         },
         update = { view ->
-            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+            view.lineHeight = lineHeightPx
+            view.letterSpacing = letterSpacingEm
             view.setTypeface(android.graphics.Typeface.DEFAULT, if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             view.setTextColor(color.toArgb())
             view.setLinkTextColor(link.toArgb())

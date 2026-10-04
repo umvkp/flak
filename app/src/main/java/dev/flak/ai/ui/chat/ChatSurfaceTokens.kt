@@ -16,7 +16,8 @@ internal object ChatSurfaceTokens {
     val regularSideInset = 16.dp
     /** Compact gap between consecutive messages — tight enough that the chat reads as one thread, not a stack of cards. */
     val messageGap = 12.dp
-    val documentBlockGap = 6.dp
+    val documentBlockGap = 8.dp
+    val documentSectionGap = 20.dp
     /** Gap between a bubble and its compact actions/model row directly underneath. */
     val bubbleActionGap = 4.dp
     // Applied after the actual safeDrawing top inset; the controls stay below the status bar

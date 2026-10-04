@@ -61,7 +61,7 @@ private fun proseKind(markdown: String): ProseKind {
     }
 }
 
-private val HEADING_LINE = Regex("#{1,3}\\s+.*")
+private val HEADING_LINE = Regex("#{1,6}\\s+.*")
 private val HORIZONTAL_RULE_LINE = Regex("(?:\\*{3,}|-{3,}|_{3,})\\s*")
 private val CHECKLIST_LINE = Regex("[-*+]\\s+\\[[ xX]]\\s+.*")
 private val ORDERED_LINE = Regex("\\d{1,9}[.)]\\s+.*")
