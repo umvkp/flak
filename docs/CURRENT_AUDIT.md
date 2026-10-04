@@ -1,5 +1,9 @@
 # Поточний аудит FlaK RC7 — 2026-10-03
 
+## Передача 2026-10-04
+
+Pixel 10 `58051FDCR006GM` знову видно через ADB; встановлений пакет має **старий** RC7/code 55, а поточний source на пристрій не встановлювали. На момент огляду в чаті персонажа була активна генерація, тому перезапуску й оновлення не робили. `GoogleApiClient.readDoc` виправлено для реальної вкладеної структури Google Docs і таблиць. Гонку чернетки при швидкій зміні чату закрито після невдалого першого загального прогону. Фінальні перевірки HEAD: **812/812 JVM/Robolectric PASS**, `lintDebug` 0 errors, `assembleDebug` PASS. Живий Google OAuth/Docs не перевірено. Silent no-op у picker Google Drive/Docs/Sheets, повна локалізація, device QA і наступний підписаний RC залишаються відкритими. Актуальна черга — [plan.md](../plan.md), умови передачі — [HANDOFF.md](../HANDOFF.md).
+
 ## Новіший source-only зріз — 2026-10-04
 
 Текстовий Markdown-рендерер уточнено за наданими скріншотами без зміни бульбашок, composer або навігації: [знімок](screenshots/chat-text-specimen-dark.png). Усе, що додає модельні behavioral instructions до запитів, нанесено на [карту](PROMPT_PIPELINE_AUDIT.md); це аналіз коду, не перехоплення живого запиту. Повний JVM/Robolectric прогін **810/810 PASS**, `assembleDebug` PASS. Pixel 10 не видно в ADB, тому інсталяцію, живий рендер і закриту тему на пристрої не підтверджено. Release APK та `version.properties` не змінено.

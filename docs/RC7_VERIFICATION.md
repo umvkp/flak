@@ -1,5 +1,12 @@
 # RC7 verification — 2026-10-03
 
+## Handoff update — 2026-10-04 (source newer than signed RC7)
+
+- Pixel 10 `58051FDCR006GM` is connected through ADB; `dumpsys package dev.flak.ai` reports the installed signed `1.0.0-rc.7`, code 55. No current-source APK was installed, so the physical device does not verify the source changes below. The visible character chat had active image generation during inspection; no restart or data operation was performed.
+- Confirmed Google Docs parsing defect: `readDoc` looked for `textRun` on `body.content[]`, while Docs places it in `paragraph.elements[]`. Source now extracts paragraph runs and table cells and validates the document ID. Focused MockWebServer `GoogleSheetsApiTest`: **5 tests, 0 failures, 0 errors**. No live Google OAuth/API check was performed.
+- A full-suite run caught a draft/new-character-chat race. Delayed draft restoration could erase newer typing, and delayed persistence could target a different chat. Session selection and draft generations now prevent those paths; a rapid A → B regression was added. Markdown uses the Lint-accepted `LineBreaker` constant with the same break strategy value. Final full `:app:testDebugUnitTest`: **812 tests, 0 failures, 0 errors, 0 skipped**; separate `:app:lintDebug`: **0 errors, 992 warnings, 2 hints**; `:app:assembleDebug`: PASS. The debug APK is not a distributable release. Running lint and test tasks in one Gradle invocation hit a transient generated-Hilt-file race; separate commands succeeded.
+- The Google file picker selection routes in `Shell.kt` still pop without consuming the selected file. This and the outstanding localization/device/release gates are tracked in `plan.md` and `HANDOFF.md`. No new signed APK or source archive was produced for this handoff.
+
 ## Newer source work (not in signed RC7)
 
 - Character pipeline audit: mock provider requests and owner-chat race tests cover saved instructions, 30-turn history, owner isolation, disabled device actions, and absent/unsupported model handling. Existing character records were not edited. The debug Network Inspector can show request bodies in developer diagnostics; ordinary chat does not show them. This does not verify how a live model behaves on a closed topic.

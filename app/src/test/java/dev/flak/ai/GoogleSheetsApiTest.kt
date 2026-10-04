@@ -46,4 +46,26 @@ class GoogleSheetsApiTest {
         assertTrue(api.writeRows("../bad", "A1", listOf(listOf("x"))).isFailure)
         assertEquals(1, server.requestCount)
     }
+
+    @Test fun readDocExtractsParagraphRunsAndTableCells() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val api = GoogleApiClient(
+                OkHttpClient(), { "test-token" }, server.url("/v4/spreadsheets").toString(),
+                server.url("/v1/documents").toString(),
+            )
+            server.enqueue(MockResponse().setBody("""{"body":{"content":[
+              {"paragraph":{"elements":[{"textRun":{"content":"Hello "}},{"textRun":{"content":"world\n"}}]}},
+              {"table":{"tableRows":[{"tableCells":[
+                {"content":[{"paragraph":{"elements":[{"textRun":{"content":"A\n"}}]}}]},
+                {"content":[{"paragraph":{"elements":[{"textRun":{"content":"B\n"}}]}}]}
+              ]}]}},
+              {"paragraph":{"elements":[{"textRun":{"content":"Done\n"}}]}}
+            ]}}"""))
+            assertEquals("Hello world\nA\tB\nDone\n", api.readDoc("doc_123").getOrThrow())
+            val request = server.takeRequest()
+            assertEquals("/v1/documents/doc_123", request.path)
+            assertEquals("Bearer test-token", request.getHeader("Authorization"))
+        }
+    }
 }

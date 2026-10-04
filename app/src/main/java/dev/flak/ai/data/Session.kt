@@ -54,11 +54,19 @@ class Session @Inject constructor(private val preferences: Preferences) {
     private val restored = CompletableDeferredFlag()
     private var creatingOwnerChat: kotlinx.coroutines.CompletableDeferred<Conversation?>? = null
     private var ownerChatUnavailable = false
+    private val selectionLock = Any()
+    private var selectionChangedSinceStart = false
+    private var selectionEpoch = 0L
+
+    /** Changes for every explicit chat selection, including null → null new-chat transitions. */
+    fun selectionEpoch(): Long = synchronized(selectionLock) { selectionEpoch }
 
     init {
         scope.launch {
             val saved = preferences.values.first()["currentConversation"]
-            if (_current.value == null && !saved.isNullOrBlank()) _current.value = saved
+            synchronized(selectionLock) {
+                if (!selectionChangedSinceStart && _current.value == null && !saved.isNullOrBlank()) _current.value = saved
+            }
             restored.complete()
         }
     }
@@ -121,6 +129,7 @@ class Session @Inject constructor(private val preferences: Preferences) {
     }
 
     private fun openNow(id: String?) {
+        synchronized(selectionLock) { selectionChangedSinceStart = true; selectionEpoch++ }
         creatingOwnerChat?.complete(null)
         creatingOwnerChat = null
         ownerChatUnavailable = false
@@ -140,6 +149,7 @@ class Session @Inject constructor(private val preferences: Preferences) {
      * remembered as "the last open chat", so it cannot come back after a restart.
      */
     fun opened(c: Conversation) {
+        synchronized(selectionLock) { selectionChangedSinceStart = true }
         creatingOwnerChat?.complete(null)
         creatingOwnerChat = null
         ownerChatUnavailable = false

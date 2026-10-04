@@ -26,6 +26,7 @@ class GoogleApiClient internal constructor(
     private val http: OkHttpClient,
     private val accessToken: suspend () -> String?,
     private val sheetsBaseUrl: String,
+    private val docsBaseUrl: String = "https://docs.googleapis.com/v1/documents",
 ) {
     @Inject constructor(http: OkHttpClient, auth: GoogleAuth) : this(http, { auth.validAccessToken() }, "https://sheets.googleapis.com/v4/spreadsheets")
     /**
@@ -64,21 +65,37 @@ class GoogleApiClient internal constructor(
 
     /** Plain-text export of a Google Doc. Returns the rendered text. */
     suspend fun readDoc(fileId: String): Result<String> = runApi {
-        val url = "https://docs.googleapis.com/v1/documents/$fileId".toHttpUrl()
+        require(fileId.matches(Regex("[A-Za-z0-9_-]{1,200}"))) { "Invalid document ID" }
+        val url = docsBaseUrl.toHttpUrl().newBuilder().addPathSegment(fileId).build()
         val request = Request.Builder().url(url).bearer().build()
-        val text = call(request)
-        val body = JSONObject(text)
-        val paragraphs = body.optJSONObject("body")?.optJSONArray("content")
+        extractDocText(JSONObject(call(request)).optJSONObject("body")?.optJSONArray("content"))
+    }
+
+    private fun extractDocText(content: JSONArray?): String {
         val out = StringBuilder()
-        if (paragraphs != null) {
-            for (i in 0 until paragraphs.length()) {
-                val p = paragraphs.getJSONObject(i)
-                val text = p.optJSONObject("textRun")?.optString("content", "")
-                if (!text.isNullOrEmpty()) out.append(text)
-                if (p.optString("paragraphStyle") != "{}") out.append('\n')
+        if (content != null) {
+            for (i in 0 until content.length()) {
+                val element = content.optJSONObject(i) ?: continue
+                val runs = element.optJSONObject("paragraph")?.optJSONArray("elements")
+                if (runs != null) {
+                    for (j in 0 until runs.length()) {
+                        out.append(runs.optJSONObject(j)?.optJSONObject("textRun")?.optString("content", "").orEmpty())
+                    }
+                }
+                val rows = element.optJSONObject("table")?.optJSONArray("tableRows")
+                if (rows != null) {
+                    for (j in 0 until rows.length()) {
+                        val cells = rows.optJSONObject(j)?.optJSONArray("tableCells") ?: continue
+                        for (k in 0 until cells.length()) {
+                            if (k > 0) out.append('\t')
+                            out.append(extractDocText(cells.optJSONObject(k)?.optJSONArray("content")).trimEnd('\n'))
+                        }
+                        out.append('\n')
+                    }
+                }
             }
         }
-        out.toString()
+        return out.toString()
     }
 
     /** Reads a range from a Google Sheet. `range` uses A1 notation (e.g. "Sheet1!A1:C10"). */

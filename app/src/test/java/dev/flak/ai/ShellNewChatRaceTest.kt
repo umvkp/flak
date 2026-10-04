@@ -144,7 +144,7 @@ class ShellNewChatRaceTest {
         assertNotEquals("stale conversation A must stop being 'current' the instant newChat() is called, not after the lookup finishes", convA.id, session.current.value)
 
         // A message sent RIGHT NOW waits for B's pending owner lookup and must belong to B.
-        chatVm.draft.value = "hello during the race"
+        chatVm.updateDraft("hello during the race")
         withTimeout(5_000) { chatVm.send().join() }
         assertTrue("A's history must be unchanged while B is still loading", dao.history(convA.id).none { it.text == "hello during the race" })
 
@@ -154,7 +154,7 @@ class ShellNewChatRaceTest {
         assertEquals("B", convB.ownerId)
         assertNotEquals("B must be a genuinely different conversation than A, never A reused", convA.id, convB.id)
 
-        chatVm.draft.value = "hello to B"
+        chatVm.updateDraft("hello to B")
         withTimeout(5_000) { chatVm.send().join() }
         assertTrue("B's own conversation must have the message actually meant for B", dao.history(convB.id).any { it.text == "hello to B" })
         assertTrue("A's conversation must never receive a message meant for B", dao.history(convA.id).none { it.text == "hello to B" })
@@ -174,5 +174,16 @@ class ShellNewChatRaceTest {
         withTimeout(5_000) { vm.send().join() }
         assertEquals(before, dao.conversations().first().map { it.id }.toSet())
         assertNull(session.current.value)
+    }
+
+    @Test fun delayedDraftSaveCannotWriteIntoANewlySelectedChat() = runBlocking {
+        val a = Conversation.main().also { dao.save(it) }
+        val b = Conversation.main().also { dao.save(it) }
+        session.open(a.id)
+        val vm = chatViewModel()
+        vm.updateDraft("draft for A")
+        session.open(b.id)
+        delay(400)
+        assertEquals("", dao.conversation(b.id)?.draft)
     }
 }

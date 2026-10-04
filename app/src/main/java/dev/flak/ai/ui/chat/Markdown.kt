@@ -359,7 +359,7 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
                 lineHeight = lineHeightPx
                 letterSpacing = letterSpacingEm
                 includeFontPadding = false
-                breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
+                breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY
                 setTextIsSelectable(true)
                 movementMethod = LinkMovementMethod.getInstance()
                 if (selection != null && selectionKey != null) {

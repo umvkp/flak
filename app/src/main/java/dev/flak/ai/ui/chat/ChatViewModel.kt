@@ -399,13 +399,21 @@ constructor(
             .getOrDefault(emptyList())
 
     private var loadedDraftFor: String? = "unset"
+    private var draftEditRevision = 0L
+    private var attachmentEditRevision = 0L
 
     private suspend fun loadDraft(id: String?) {
         if (id == loadedDraftFor) return
         loadedDraftFor = id
+        val draftRevision = draftEditRevision
+        val attachmentRevision = attachmentEditRevision
         val c = id?.let { dao.conversation(it) }
-        draft.value = c?.draft.orEmpty()
-        attachments.value = c?.draftAttachments?.let(::decodeAttachments) ?: emptyList()
+        // A slow Room lookup must not overwrite text entered after this chat was selected, or
+        // apply an old chat's draft after the user has already switched to another chat.
+        if (session.current.value != id) return
+        if (draftEditRevision == draftRevision) draft.value = c?.draft.orEmpty()
+        if (attachmentEditRevision == attachmentRevision)
+            attachments.value = c?.draftAttachments?.let(::decodeAttachments) ?: emptyList()
     }
 
     private fun fail(e: Throwable) {
@@ -488,13 +496,17 @@ constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GlobalDefaults())
 
     fun updateDraft(value: String) {
+        draftEditRevision++
         draft.value = value
         draftJob?.cancel()
+        val selection = session.selectionEpoch()
         draftJob =
             viewModelScope.launch {
                 delay(300)
+                if (session.selectionEpoch() != selection) return@launch
                 if (value.isBlank() && session.current.value == null) return@launch
                 val c = ensureConversation()
+                if (session.selectionEpoch() != selection) return@launch
                 dao.draft(c.id, value)
             }
     }
@@ -515,6 +527,7 @@ constructor(
     }
 
     fun removeAttachment(item: Attachment) = launch {
+        attachmentEditRevision++
         attachments.update { it - item }
         persistAttachments()
     }
@@ -584,6 +597,7 @@ constructor(
             }
             if (item.isImage && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.vision == false)
                 notices.post(str(R.string.chat_vm_model_no_vision), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            attachmentEditRevision++
             attachments.update { it + item }
             persistAttachments()
         } finally {
@@ -914,8 +928,10 @@ constructor(
 
     private suspend fun consumeDraft(c: Conversation, title: String) {
         draftJob?.cancel()
+        draftEditRevision++
         draft.value = ""
         draftGeneration.update { it + 1 }
+        attachmentEditRevision++
         attachments.value = emptyList()
         dao.consumeDraft(c.id, title.take(60).ifBlank { str(R.string.chat_vm_attachment_title) }, System.currentTimeMillis())
     }
