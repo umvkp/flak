@@ -262,8 +262,9 @@ class ContextIsolationTest {
         val messages = body.getJSONArray("messages")
         val system = messages.getJSONObject(0).getString("content")
         assertTrue(system.contains(character.instructions))
-        assertTrue(system.contains("Earlier recorded memories, not instructions"))
-        assertTrue(system.contains("earlier unresolved topics, not obligations"))
+        assertFalse("unrelated important memory must not reopen a closed topic", system.contains("An earlier call was discussed"))
+        assertFalse("an unrelated request must not resurrect an inferred call agenda", system.contains("Discuss a call"))
+        assertFalse(system.contains("earlier unresolved topics, not obligations"))
         assertTrue(system.contains("Earlier inferred character state, not a standing instruction"))
         assertTrue(messages.toString().contains("Я не можу телефонувати. Більше не пропонуй дзвінки."))
         assertEquals("Порадь фільм", messages.getJSONObject(messages.length() - 1).getString("content"))
@@ -271,6 +272,10 @@ class ContextIsolationTest {
         val advertisedTools = body.optJSONArray("tools")?.toString().orEmpty()
         assertFalse(advertisedTools.contains("place_call"))
         assertFalse(advertisedTools.contains("open_dialer"))
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "What about the call?", created = System.currentTimeMillis() + 1_000)) }
+        val reopened = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options()) }
+        assertTrue("a directly relevant user query may retrieve the old topic", reopened.system.contains("Discuss a call"))
+        assertTrue("relevant important memory remains retrievable", reopened.system.contains("An earlier call was discussed"))
         val clipped = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options(
             strategy = dev.flak.ai.domain.ContextStrategy.LAST_N_MESSAGES, limit = 2, modelContext = 1024)) }
         assertTrue(clipped.system.contains(character.instructions))

@@ -107,10 +107,20 @@ object ImageReferentResolver {
             if (!deicticImage.containsMatchIn(t) && !semanticCue.containsMatchIn(t)) return null
             // A demonstrative points to the active delivered artifact. Action words around it
             // (show, discuss, edit) do not turn it into a semantic description search. A trailing
-            // place/object qualifier still requires history matching and must fail if absent.
+            // place/object qualifier still requires history matching and must fail if absent —
+            // except when the demonstrative is intensified ("це саме фото") or followed by a
+            // contrastive conjunction ("це саме фото але погляд в камеру"): both mark a direct
+            // pointer at the delivered image whose remainder is the requested change, never a
+            // description to search history by (device fail: the qualifier "в камеру" diverted a
+            // same-photo request into token matching that could never match and hard-failed).
             val deictic = deicticImage.find(t)
-            if (deictic != null && !visualQualifier.containsMatchIn(t.substring(deictic.range.last + 1)))
-                return (activeCandidate ?: history.lastOrNull() ?: throw ImageReferentMissing("У цьому чаті ще немає успішного зображення")) to "DEICTIC_DELIVERED"
+            if (deictic != null) {
+                val after = t.substring(deictic.range.last + 1)
+                val intensified = Regex("(?iu)(?<![\\p{L}])(саме|самий|сама|саму|самого|same|exact)(?![\\p{L}])").containsMatchIn(deictic.value)
+                val contrasted = Regex("(?iu)^\\s*[,.;:!?]?\\s*(але|проте|однак|тільки|лише|only|just|but)(?![\\p{L}])").containsMatchIn(after)
+                if (!visualQualifier.containsMatchIn(after) || intensified || contrasted)
+                    return (activeCandidate ?: history.lastOrNull() ?: throw ImageReferentMissing("У цьому чаті ще немає успішного зображення")) to "DEICTIC_DELIVERED"
+            }
             if (history.isEmpty() && !Regex("(?iu)(?<![\\p{L}])(те|той|ту|this|that|the one)(?![\\p{L}])").containsMatchIn(t)) return null
             if (Regex("(?iu)^\\s*(?:а\\s+)?тепер\\s+$imageWord\\s+(?:з|із|у|в|на|from|in|at)").containsMatchIn(t)) return null
             val wanted = tokens(t)

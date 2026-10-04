@@ -211,9 +211,21 @@ object Fixtures {
         }
         val pending = prompt.contains("Live blocked-image proposal: true")
         val acceptedPending = pending && userText.contains("спробуй ще раз", ignoreCase = true) && !dev.flak.ai.domain.visual.MultimodalIntentRouter.cancelsImageAction(userText, true)
+        // Test-side stand-in for the model's semantic classification of a follow-up to the
+        // Character's pending photo offer. Production classifies by meaning in the decision prompt;
+        // the fixture only needs representative accept/modify/reject wording coverage.
+        val offer = Regex("Live photo offer: (.+)\\. Awaiting IMAGE_OR_TEXT").find(prompt)?.groupValues?.get(1)?.takeIf { it != "none" }
+        val offerConsent = Regex("(?iu)(?<![\\p{L}])(давай|кидай|скидай|надсилай|надішли|го|ок|добре|хочу|так|авжеж|yes|send|go ahead|sure)(?![\\p{L}])").containsMatchIn(userText)
+        val offerResponse = when {
+            offer == null -> null
+            Regex("(?iu)(не треба|не надсилай|не надішли|не хоч|не потрібно|скасуй|не зараз|don'?t send|not now)").containsMatchIn(userText) -> "REJECT_PENDING_PHOTO"
+            offerConsent && Regex("(?iu)(але|тільки|замість|навпаки|краще)").containsMatchIn(userText) -> "MODIFY_PENDING_PHOTO"
+            offerConsent -> "ACCEPT_PENDING_PHOTO"
+            else -> null
+        }
         val lastProse = prompt.substringBefore("Return JSON only").lineSequence().lastOrNull { it.startsWith("Character prose: ") && it.removePrefix("Character prose: ").isNotBlank() }?.removePrefix("Character prose: ").orEmpty()
         return JSONObject()
-            .put("action", if (acceptedPending) "RETRY_PENDING" else action)
+            .put("action", offerResponse ?: if (acceptedPending) "RETRY_PENDING" else action)
             .put("scene_continuation", dev.flak.ai.domain.visual.SceneMode.continues(userText, route.intent))
             .put("current_state_quote", if (lastProse.isNotBlank() && prompt.contains("Що ти зараз робиш?")) lastProse else "")
     }

@@ -1,8 +1,28 @@
-# FlaK RC7 — поточний вихідний код і відкриті перевірки
+# FlaK — поточна черга та перевірений стан (2026-10-04)
 
-Canonical project roadmap and priority order: `DEVELOPMENT_PLAN.md`. This file remains the release-specific working history and handoff checklist.
+Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст; старі розділи нижче є історією, а не новими задачами. Гілка `codex/ui-refactor-rc18`; підписаний RC10/code58 встановлений на Pixel 10 поверх RC9 без очищення даних. Поточний source має одну пізнішу IME/focus зміну, якої **немає** в установленому APK. Докази — `docs/RC10_VERIFICATION.md`.
 
-## RC8 Pixel test — 2026-10-04
+## Наступний поетапний defect pass — пріоритет користувача
+
+- [x] Block 1, source/test: прибрано `Shell.kt` empty-space tap → `clearFocus`; `emptyChatTapKeepsComposerFocusAndDraft` PASS. Повний suite після цього: **826/826**, 0 failures/errors/skips.
+- [ ] Block 1, device: перевірити порожній тап, системний Back та IME hide на Pixel 10. До фізичної перевірки не ставити device PASS.
+- [ ] Blocks 2–9: mode chips, stuck-progress-vs-preparation, authoritative request state, selected model after failure, photo continuation, internal prompt leak, transient scene/outfit, compact context. Виконувати **саме в такому порядку** за `docs/CHAT_IMAGE_DEFECTS_REQUEST.md` і `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`; без live paid image call. Для 114+ секунд “Завантажую референси...” причина й локальний час ще UNMEASURED.
+- [ ] Block 10: цільові тести, повний suite, debug build, фізична перевірка device-багів. Після того — новий signed APK, що відповідає новому source commit, і `adb install -r`.
+
+## RC10 — зроблено і межі перевірки
+
+- [x] Деїктика «це саме фото, але…» — device edit PASS (`docs/RC9_VERIFICATION.md`).
+- [x] Компактний notice збереженого фото — перевірено на Pixel 10, включно з фінальним RC10 APK.
+- [x] Pending photo offer у source: accept/modify/reject/unrelated, зміна сцени/одягу в outbound; тести PASS. **Live provider offer→accept не перевірено**.
+- [x] Закрита тема: сторонні open loops/unpinned memories не потрапляють до фактичного final request; character instructions не змінені, новий user turn зберігає порядок навіть зі старими future timestamps. **Live поведінка моделі не перевірена**.
+- [x] IME→prompt sheet: прибрано автоскрол на кожному remeasure, sheet відкривається після фактичного закриття клавіатури. 20 циклів на Pixel 10 у проміжному білді та фінальний RC10 smoke без завислого sheet; природний рух чату при закритті IME видно.
+- [x] Signed RC10/code58: release build + lintVital PASS; GriM V2 cert і APK SHA-256 перевірені; `adb install -r` успішний; history/photos видно; global/character/settings/save/prompt smoke зроблено (`docs/RC10_VERIFICATION.md`).
+- [ ] Разовий порожній кадр після швидкого settings Back/menu: повторні контрольовані переходи не відтворили; root cause UNCONFIRMED, стежити під час нових device-перевірок.
+- [ ] Перед будь-яким новим релізом перебудувати APK: встановлений RC10 **передує** останньому source-only empty-tap виправленню.
+
+## Архів релізних чеклістів (не поточна черга)
+
+## RC8 Pixel test — 2026-10-04 (історичне: superseded by RC9)
 
 - [ ] `version.properties` піднято до `1.0.0-rc.8` / code 56 для тестового кандидата. Зібрати з чинним зовнішнім release-ключем, перевірити підпис/хеш і встановити поверх RC7 без очищення даних.
 - [ ] Відтворити на встановленому RC8 «порожній промпт під фото», перевірити фактичний текст, колір, відкриття панелі та копіювання. На старому RC7 UI dump містив довгий текст, який візуально був чорним/невидимим; поточний source використовує іншу панель, тому потрібен реальний повторний тест.

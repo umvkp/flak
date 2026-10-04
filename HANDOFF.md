@@ -1,29 +1,26 @@
-# Поточна передача — RC8 Pixel test (2026-10-04)
+# Поточна передача — RC10 і наступний поетапний defect pass (2026-10-04)
 
-**Свіжий стан:** `DEVELOPMENT_PLAN.md` — канонічна дорожня карта; перед роботою звірити її блок. Підписаний RC8/code 56 встановлено на Pixel 10 поверх RC7 без очищення даних. Панель final prompt тепер показує текст, але без дотику постійно стрибає по вертикалі; користувач спостерігає подібне у Model Picker. На екрані виявлено 15 305 символів промпта, з них 12 645 — повний JSON візуального профілю. Нові source-зміни будують короткий пакет для фото, виключають bio/canon/chat з video appearance та мають фокусні тести; **вони ще не в установленому RC8 APK**. Потрібні full tests, фактична перевірка outbound body, нова підписана збірка й device retest. Деталі у `docs/RC8_VERIFICATION.md`. Приватне відео пристрою лежить тільки у `/tmp/flak-ui-glitch.mp4`, не додавати його в Git.
+**Починати тут:** гілка `codex/ui-refactor-rc18`; після отримання цього коміту перевірити `git status`, HEAD, `DEVELOPMENT_PLAN.md`, `plan.md`, `docs/RC10_VERIFICATION.md` та `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`. Історію чатів, персонажів і дані Pixel 10 не очищати. Підписувач зберігається поза репозиторієм. Не запускати платний live image call для наступного defect pass.
 
-Новіша робота: Pixel 10 підключений, стара встановлена версія RC7/code 55. Генерація зображення завершилася. Користувач повідомив про невидимий/«порожній» фінальний промпт під фото; старий RC7 UI dump містить великий текст, але на скриншоті його не видно. Поточний source має оновлений `PromptInspectorPanel`; його треба перевірити після інсталяції. `version.properties` піднято до RC8/code 56, release notes і `docs/RC8_VERIFICATION.md` підготовлено. Наступний крок — підписана release-збірка чинним ключем, перевірка сертифіката, `adb install -r`, фізичне відтворення, виправлення при потребі. Не очищати дані й не видаляти пакет.
+## Перевірений стан
 
-## Прочитати спочатку
+- RC10/code58 зібрано з зовнішнім GriM V2 ключем; APK SHA-256 `50c23f82bf137c368698f5296bb85b7def13c7431a31214fb8038311c94c86b1`, cert SHA-256 `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`. `adb install -r` на Pixel 10 `58051FDCR006GM` успішний, старий чат/фото Юлії видно. APK лежить в `app/build/outputs/apk/release/FlaK-1.0.0-rc.10-release.apk` і є локальним build artifact, не файлом Git.
+- RC10 до останньої source-only IME-зміни: повний JVM/Robolectric 825/825; release build + `lintVitalRelease` PASS. Pixel smoke: запуск, Юлія й global chat без витоку плашки, налаштування, image save notice, фінальний prompt sheet з клавіатури. 20 циклів IME→sheet на проміжному підписаному білді з тією самою UI-зміною — коректний кінцевий стан. Разовий порожній кадр після дуже швидкого Back/menu не відтворився у повторних переходах; root cause невідомий.
+- Поточний source включає наступний перший етап: прибрано shell-wide empty-space tap focus clear, додано `emptyChatTapKeepsComposerFocusAndDraft`; повний JVM/Robolectric прогін **826/826**, 0 failures/errors/skips. **Ця остання зміна ще не входить у встановлений signed APK**, тому її фізичний PASS не заявляти.
 
-Поточна гілка `codex/ui-refactor-rc18` містить source-зміни після раніше підписаного RC7. Новий реліз ще **не** зібраний, не встановлений і не перевірений. `version.properties` лишається RC7/code 55. Нова інструкція користувача дозволяє завершити роботу до підписаного релізу; старе обмеження «не збирати release» нижче є історичним і не керує наступним етапом.
+## Наступна робота, чітко по черзі
 
-Pixel 10 `58051FDCR006GM` знову підключений через ADB, пакет `dev.flak.ai` на ньому — RC7/code 55. Під час останнього огляду в чаті Юлії тривала генерація зображення. Її не переривали й APK не встановлювали. Перед будь-яким перезапуском перевірити, що ця робота закінчилася; не видаляти застосунок і не очищати дані.
+1. Завершити block 1 IME/focus фізично: порожній тап не закриває клавіатуру; Back/IME hide закривають. Після цього перейти до block 2. Усі 10 блоків, обмеження й точні критерії — `docs/CHAT_IMAGE_DEFECTS_REQUEST.md` та `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`. Не змішувати IME та image-request зміни.
+2. Block 2 — chips Image/Deep Research тільки якщо відповідні зовнішні контролі вже є. Block 3 — спочатку відрізнити завислий label від реальної повільної підготовки; локальні timestamps, без платного API. Blocks 4–9 — request state, модель, pending-photo, prompt leak, transient scene, bounded context. Для непідтвердженого root cause ставити UNCONFIRMED, для відсутнього required control — BLOCKED.
+3. Після завершення цих блоків: їхні цільові тести, повний suite, debug build і окрема device-верифікація. Потім новий signed APK з чинного commit та `adb install -r`; не видавати старий RC10 APK за відповідний поточному source.
+4. Окремо з RC10 залишаються: live provider-generated photo offer/acceptance, live поведінка персонажа на закритій темі, ширші acceptance criteria `DEVELOPMENT_PLAN.md`, Google picker/OAuth, повна локалізація. Не позначати їх DONE за unit tests.
 
-Свіже точкове виправлення: `GoogleApiClient.readDoc` тепер читає реальну вкладену структуру Google Docs (`paragraph.elements[].textRun`), таблиці та валідний ID. Новий `GoogleSheetsApiTest` із MockWebServer пройшов **5/5**, 0 failures/errors; живий OAuth не виконувався. Повний JVM/Robolectric прогін для HEAD: **812/812 PASS**, 0 failures/errors/skips. `:app:lintDebug` окремо: **0 errors, 992 warnings, 2 hints**; `:app:assembleDebug` PASS. Спільний Gradle-виклик тестів із lint натрапив на гонку тимчасового Hilt-файлу; окремі запуски успішні.
+## Де докази
 
-Загальний прогін спершу виявив гонку чернетки при новому чаті персонажа. `ChatViewModel.loadDraft` більше не перезаписує новий ввід після асинхронного читання; відкладене збереження чернетки звіряє покоління вибраного чату. `Session` не відновлює старий чат поверх уже зробленого явного вибору. Додано тест швидкого перемикання A → B. `Markdown.kt` використовує правильну для Lint константу переносу рядків без зміни її значення. Детальна черга — верхній розділ `plan.md`.
-
-Під час аудиту виявлено незавершений picker Google Drive/Docs/Sheets: натискання файлу в маршрутах `Shell.kt` просто повертається назад, без вкладення чи відкриття файлу. Не плутати цей невирішений UX із виправленим парсером Docs. Також відкриті повна локалізація, фізична перевірка Markdown/IME/анімацій та релізна збірка з існуючим зовнішнім ключем. Статус — **NOT READY**, доки новий підписаний APK не пройде реальний Pixel smoke.
-
-## Нові source-only зміни після підписаного RC7
-
-Пріоритетний character-reference pipeline: фото бере сталі риси з профілю та всі активні референси або явно повідомляє про ліміт моделі; відео використовує той самий профіль, надсилає нативні `input_references`/`frame_images` лише за підтримки маршруту й зберігає фактичний prompt для перегляду/копіювання. У роботі також assistant bubble, єдині semantic notices, стабільність Tools та video player. Перевірити `docs/RC7_VERIFICATION.md` і поточний коміт перед продовженням. Pixel 10 не видно в ADB; не називати фізичний або платний provider pass виконаним. Не збирати release і не змінювати `version.properties` у цьому source-only завданні.
-
-- Актуальний стан: `plan.md`, `docs/RC7_VERIFICATION.md` та `docs/CURRENT_AUDIT.md`. Підписаний RC7 APK і попередні source-архіви передують source-виправленням `d0c7923`; не видавайте їх за збірку з поточного HEAD. `version.properties` досі має RC7/code 55. Для поточних виправлень новий APK не зібрано й не встановлено.
-- `d0c7923`: стабільне поле Send без заміни IME connection, послідовний перехід Chat Settings → Model Picker, читабельний фактичний фінальний image prompt, чисте меню `⋮`, ширша плашка персонажа, Video/18+ metadata/cache, оформлене й локалізоване image-saved notice. `ec8899f`: задокументовано межі перевірки й відкритий аудит локалізації.
-- Останній source-прогін: `compileDebugKotlin` успішно; **783/783 JVM/Robolectric тестів**. `adb devices -l` порожній; реальну IME, анімацію пікера, теми й навігацію на Pixel 10 не підтверджено. Не видаляйте пакет/дані заради такої перевірки.
-- Наступні завдання: фізичний retest на Pixel 10 після підключення; повний аудит hardcoded user-visible strings із ресурсами en/uk/ru, форматами/plurals і перемиканням System/ручної мови. Початковий пошук дав щонайменше 272 кандидати, тож один перекладений General hint не закриває завдання. Перед новим релізом збільшити `versionCode` за фактичним `version.properties`, зібрати й перевірити підписаний APK та нові архіви без ключів.
+- `docs/RC9_VERIFICATION.md`: same-photo edit, компактні media payloads і попередні sheet tests.
+- `docs/RC10_VERIFICATION.md`: exact build/signature/hash, 826 тестів і Pixel 10 smoke, межа source/APK.
+- `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`: нова поетапна черга; 114+ секунд на “Завантажую референси...” — user observation, локальна причина й таймінги ще UNMEASURED.
+- Приватні записи екрана лишаються поза Git; не копіювати їх у source archive.
 
 ## Історичні передачі
 

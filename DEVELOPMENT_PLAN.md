@@ -2,12 +2,12 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The last completed full JVM/Robolectric run before the current edits was 812/812 passing (`plan.md`). RC8/code 56 was signed and installed over RC7 on Pixel 10 without clearing data, but physical verification found an oscillating prompt sheet. Focused character photo/video tests pass after the privacy edit; the full suite, a rebuilt APK and outbound-body/device verification for this edit are still pending. No block below is marked `DONE`.
+Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. Signed RC10/code 58 (SHA-256 `50c23f82bf137c368698f5296bb85b7def13c7431a31214fb8038311c94c86b1`) was installed over RC9 on Pixel 10 `58051FDCR006GM` with `adb install -r`; stored character photos/history remained visible. The installed APK passed `assembleRelease` including `lintVitalRelease`, and its source passed 825/825 JVM/Robolectric tests. A later source-only empty-tap focus fix passes the full **826/826** suite but is not in that APK. Photo-offer semantics and closed-topic context selection have final-request regression tests, while a live provider-generated offer and the chosen model's later behavior remain unverified. The IME-to-prompt-sheet transition and compact save notice were checked on device; see `docs/RC10_VERIFICATION.md` for exact evidence and limitations. The next ordered defect pass, including the unmeasured 114+ second reference-loading report, is in `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`. Broad roadmap blocks remain in progress.
 
 ## 1. Stability & Reliability — IN PROGRESS
 
 - **Objective:** Predictable operation through errors, interruptions, backgrounding and restart without data loss.
-- **Current state:** Chat lifecycle, draft-race, cancellation and provider-error code/tests exist (`ChatLifecycleTest`, `ShellNewChatRaceTest`, `ProviderErrorOwnershipTest`). The Pixel 10 prompt sheet currently shifts vertically without input; full device stress and network fault coverage are incomplete.
+- **Current state:** Chat lifecycle, draft-race, cancellation and provider-error code/tests exist (`ChatLifecycleTest`, `ShellNewChatRaceTest`, `ProviderErrorOwnershipTest`). The sheet oscillation fix remains device-verified (`docs/RC9_VERIFICATION.md`). RC10 removes viewport-measurement-driven list scrolling and waits for actual IME closure before opening the prompt sheet; 20 open/close cycles on Pixel 10 reached the correct state without an idle restart. A later source-only edit removes empty-space tap focus clearing with a passing UI test; physical verification and a matching signed APK remain open. Natural content movement as the keyboard closes is still visible. One transient blank frame after a rapid settings Back/menu sequence was observed once during RC10 smoke; subsequent controlled returns and rapid repetitions did not reproduce it. Network/background/memory fault matrix remains open.
 - **Tasks:** Audit crashes/ANRs, lifecycle and process restoration, simultaneous chats, streaming, long replies, retry/timeout/cancel and unstable network. Fix the reproduced sheet oscillation at its state/layout source; inspect memory leaks and races.
 - **Dependencies:** Blocks 10 and 12 for persisted state and regression evidence.
 - **Tests/verification:** Fault injection, rapid open/close/interruption cycles, background/foreground and cold restart, long-response and weak-network runs; inspect logs and Pixel 10 video.
@@ -16,7 +16,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 2. Security & Privacy — IN PROGRESS
 
 - **Objective:** Protect credentials and user data at rest, in logs and at every outbound boundary.
-- **Current state:** `Credentials`, `ConnectorCredentials`, app lock and notification-privacy code/tests exist. A complete outbound-data inventory and request-body inspection across all endpoints do not yet exist.
+- **Current state:** `Credentials`, `ConnectorCredentials`, app lock and notification-privacy code/tests exist. Character photo and video outbound bodies are now captured at the serialized HTTP boundary with privacy sentinels (`CharacterMediaOutboundTest`, `VideoGenerationTest`): bio/canon/profile/instructions/memory/history/design JSON never leave the device. The remaining routes (text chat, search, tools, Google connectors, attachments) still lack a complete inventory.
 - **Tasks:** Inventory **every external provider request** (LLM, image, video, search, tools, Google, attachments, telemetry/logs). For each, record endpoint, purpose, source fields, required fields, redaction, retention and consent. Enforce operation-specific data minimization; audit secrets/PII in logs and debug output, credential storage and network transport.
 - **Dependencies:** Block 3 supplies the outbound firewall; blocks 5, 7–9 expose all routes; block 12 proves it.
 - **Tests/verification:** Mock endpoints capture final bodies and headers; secret/PII sentinels must be absent unless explicitly required and authorized. Check release logs and encrypted storage.
@@ -25,7 +25,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 3. Context Privacy Firewall — IN PROGRESS
 
 - **Objective:** Construct the smallest authorized context envelope for each external operation.
-- **Current state:** Character photo/video reference selection and prompt budgeting exist (`Photos.kt`, `ImagePromptBudget.kt`). Current work removes a full visual-design JSON from photo requests and uses short visual context; it is not yet a centralized, verified firewall. No complete final-body privacy suite exists.
+- **Current state:** Character photo/video requests now send only the current request, a bounded visual scene summary and the explicitly selected references; the compact packet keeps the device-proven semantic instructions (identity lock, reference legend, framing, change, fidelity, wardrobe/shot relations, expression, style) without private data — verified by HTTP-boundary tests. This is still per-route work, not a centralized policy boundary; text/search/tool routes remain unaudited.
 - **Tasks:** Put an explicit policy boundary before all provider adapters. Allow only the current operation's request, required parameters, an opt-in/task-relevant sanitized summary and explicitly relevant media. Keep full chat, user biography, character instructions/memory and unrelated attachments local unless that particular operation requires them. Record field provenance and reject ambiguous exports.
 - **Dependencies:** Block 2 defines policy; blocks 4/5 provide context and outbound adapters; block 12 verifies final requests.
 - **Tests/verification:** Capture actual final image, video, text, search and tool request bodies with private sentinel data in unrelated chat/memory/files; assert exclusion. Verify copy-final-prompt matches the sent prompt.
@@ -34,7 +34,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 4. Context & Memory — IN PROGRESS
 
 - **Objective:** Relevant, ordered, isolated context without stale memory overruling the latest user or character instructions.
-- **Current state:** `ContextAssembler`, `TokenBudget`, character scope and long-chat tests exist (`LongChatContextAuditTest`, `ContextIsolationTest`, `CharacterEffectiveContextPreviewTest`). The full provider-by-provider runtime request matrix is unverified.
+- **Current state:** `ContextAssembler`, `TokenBudget`, character scope and long-chat tests exist (`LongChatContextAuditTest`, `ContextIsolationTest`, `CharacterEffectiveContextPreviewTest`). RC10 limits open loops and unpinned memories to topic-relevant turns, preserves pinned facts, and orders recent history by database insertion rather than unreliable wall-clock timestamps; final-request and future-timestamp regression tests pass. Saved character instructions are unchanged. The full provider-by-provider runtime request matrix and live model behavior remain unverified.
 - **Tasks:** Audit role/order, budget/truncation, summaries, short/long-term memory, deduplication, aging, Project/Character/global isolation, New Chat and restart. Exclude image compiler metadata from conversational memory.
 - **Dependencies:** Blocks 2/3 constrain export; blocks 5 and 10 supply routing and storage.
 - **Tests/verification:** 30+ turn scenarios, summary compression, character A/B/global switching, New Chat, provider switch and restart; inspect final request roles and retained instructions.
@@ -61,7 +61,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 7. Image / Video Generation Pipeline — IN PROGRESS
 
 - **Objective:** Correct generation with stable identity, minimal context, faithful references and safe cancellation.
-- **Current state:** Character reference routing, `generateAdapted`, prompt inspector, image/video tests and OpenRouter video path exist. Pixel 10 exposed a 15,305-character image prompt containing a full visual JSON; compact outbound prompt work is in progress. Live image/video identity and output quality remain unverified.
+- **Current state:** Compact photo/video packets are verified at the HTTP boundary for first photo, repeat, edit and video, including reference bytes/roles and prompt/inspector parity. The deictic same-photo fix was device-verified on Pixel 10 (`VisualReferents.kt`, `docs/RC9_VERIFICATION.md`). The pending photo-offer path now has accept/modify/reject/unrelated regression tests, including the actual modified scene/outfit in the outbound request. A live provider-generated offer followed by acceptance is still unverified; so is output-quality verification for this specific flow.
 - **Tasks:** Finish compact photo/video request construction; preserve current user intent, visual scene summary and actual reference transport. Audit edit/continuation, parameters, errors, Stop/retry and final prompt display. Never attach whole chat/persona/memory automatically.
 - **Dependencies:** Blocks 2/3 privacy policy and block 5 capability routing.
 - **Tests/verification:** Inspect final outbound bodies and reference bytes/roles for first photo, repeat, image-to-video, text-to-video and edit. Verify generated results on device without treating compile as image-quality evidence.
@@ -88,7 +88,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 10. Data & Local Storage — IN PROGRESS
 
 - **Objective:** Durable, consistent local data and controlled backup/restore.
-- **Current state:** Room database, migrations, preferences, credentials and backup code/tests exist (`MigrationTest`, `BackupTest`, `BackupRestoreTest`). RC8 in-place install retained user data; clean-install, restore and crash consistency are not fully verified.
+- **Current state:** Room database, migrations, preferences, credentials and backup code/tests exist (`MigrationTest`, `BackupTest`, `BackupRestoreTest`). RC10 in-place install retained visible character chat/photo history; no stored row was cleared for the context-ordering fix. Clean install, full restore and crash consistency are not fully verified.
 - **Tasks:** Inventory stored chat/character/project/media metadata, encryption needs, deletion/retention, migrations and backup boundaries. Verify incognito cleanup and restart recovery.
 - **Dependencies:** Block 2 privacy requirements; block 12 test matrix.
 - **Tests/verification:** Migration fixtures, restore round-trip, interrupted write, update-from-previous and clean-install device checks.
@@ -97,7 +97,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 11. UI/UX & Performance — IN PROGRESS
 
 - **Objective:** Stable navigation, responsive layouts and smooth accessible interactions.
-- **Current state:** Chat header/composer/model-picker UI and tests exist. RC8 on Pixel 10 shows continuous vertical movement of the prompt sheet; user also reports unstable model-picker animation. Full localization and visual audit remain open.
+- **Current state:** Chat header/composer/model-picker UI and tests exist. The prompt-sheet/model-picker oscillation fix is device-verified (`docs/RC9_VERIFICATION.md`). RC10's compact image-saved notice was checked on the final APK: one readable row with inline action and no observed image movement. The IME-to-sheet path passed 20 device cycles on an interim signed build and one final RC10 smoke, with natural IME reflow still visible. Full localization, dark/light notice matrix and whole-app visual audit remain open.
 - **Tasks:** Fix shared sheet/layout/inset/state cause; verify navigation, drawer, composer, IME, scrolling, banners, accessibility, themes, localization and memory/CPU in long chats. Do not alter the photo viewer animation without a specific requirement.
 - **Dependencies:** Block 1 first; block 6 for text geometry; block 12 for device regression.
 - **Tests/verification:** Pixel 10 video plus 20 rapid open/close/reversal cycles per changed animation, keyboard and dark/light checks, UI tests and profiling.
@@ -106,7 +106,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 12. Testing & Regression — IN PROGRESS
 
 - **Objective:** Automated proof of behavior plus honest physical/external verification.
-- **Current state:** Unit, Robolectric and androidTest suites exist; the last full pre-edit JVM run was 812/812. Focused character photo/video tests pass, but final outbound-body privacy tests and device animation stress tests are missing.
+- **Current state:** Unit, Robolectric and androidTest suites exist. The installed RC10 source passed **825/825** JVM/Robolectric tests; after the separate empty-tap edit the full source suite passed **826/826**, 0 failures/errors/skips. HTTP-boundary media privacy tests, deictic edit, photo-offer accept/modify/reject/unrelated and closed-topic final-request tests pass. The final signed APK passed launch/navigation/image-save/prompt-sheet smoke; 20 IME-to-sheet cycles were recorded on an interim signed build containing the same UI change. Live offer/model behavior, instrumentation suite and adapter-level capture for text/search/tool routes remain open.
 - **Tasks:** Add adapter-level final-request capture, negative privacy sentinels, race/fault tests, UI golden/interaction checks and a repeatable device smoke protocol. Keep results tied to a specific commit/APK.
 - **Dependencies:** Every preceding block contributes its acceptance tests.
 - **Tests/verification:** Full JVM/instrumentation/lint/build runs plus recorded Pixel 10 tests; report skips and external gates explicitly.
@@ -115,7 +115,7 @@ Audit baseline: source and tests on `codex/ui-refactor-rc18`, 2026-10-04. The la
 ## 13. Release / Production Readiness — IN PROGRESS
 
 - **Objective:** Reproducible, signed, privacy-reviewed release that upgrades safely.
-- **Current state:** Signed RC8/code 56 APK passed signature verification and installed over RC7 on Pixel 10. It is a test candidate, not a verified final release; current source has newer uncommitted changes and the sheet defect is open.
+- **Current state:** Signed RC10/code 58 APK (GriM v2 cert `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`, SHA-256 `50c23f82bf137c368698f5296bb85b7def13c7431a31214fb8038311c94c86b1`) built and installed in place on Pixel 10 with visible data preserved. Installed-build source passed 825/825 JVM tests; `assembleRelease` and `lintVitalRelease` passed. Final smoke covered launch, character/global chat, settings, image save and prompt sheet. A later source-only empty-tap fix passed 826/826 but requires a new signed build/device test. The candidate is not declared production-ready because live provider offer/behavior, full localization, broader security audit and other roadmap gates remain open.
 - **Tasks:** Finish preceding gates, R8/ProGuard and manifest/permission audit, versioning, migration/upgrade checks, secret/debug exclusion, performance and final signed APK/source packaging from one commit.
 - **Dependencies:** Blocks 1–12 acceptance criteria.
 - **Tests/verification:** Clean and in-place install, certificate/hash/version checks, launch/smoke, full regression and artifact/source parity.

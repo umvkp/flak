@@ -140,6 +140,100 @@ class VisualEngineTest {
 
     private fun imageBodies() = bodies.filter { it.first.contains("/images") }.map { it.second }
 
+    private fun pendingPhotoOffer(c: Conversation, scene: String = "walking by the river") = runBlocking {
+        val trigger = Message(conversationId = c.id, role = "user", text = "Як справи?")
+        dao.save(trigger)
+        visualEngine.proposePhotoOffer(c.id, trigger.id, JSONObject()
+            .put("photoType", "PORTRAIT").put("scene", scene)
+            .put("outfit", "blue jacket").put("location", "riverside"))
+        assertEquals("PHOTO_OFFER", JSONObject(visual.state(c.id)!!.pendingProposal).getString("kind"))
+    }
+
+    @Test
+    fun characterToolHeldBySpontaneousPolicyStoresConcretePendingOfferWithoutImageCall() = runBlocking {
+        val c = chat(Conversation.character(characters.character("A")!!))
+        val user = Message(conversationId = c.id, role = "user", text = "Як справи?")
+        dao.save(user)
+        val answer = Message(conversationId = c.id, role = "assistant", status = "ToolCall")
+        dao.save(answer)
+        val before = imageBodies().size
+        val outcome = visualEngine.execute(conversationResolver.resolve(c.id),
+            RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "character tool offer"), user, answer.id,
+            provider to model, toolArgs = JSONObject().put("photo_type", "PORTRAIT")
+                .put("scene_intent", "walking by the river").put("outfit", "blue jacket")
+                .put("location", "riverside").put("purpose", "character offered a photo"), userAction = false)
+        assertTrue(outcome.images.isEmpty())
+        assertEquals(before, imageBodies().size)
+        val pending = JSONObject(visual.state(c.id)!!.pendingProposal)
+        assertEquals("PHOTO_OFFER", pending.getString("kind"))
+        assertEquals("walking by the river", pending.getString("scene"))
+    }
+
+    @Test
+    fun pendingPhotoOfferIsFactualContextNotASecondToolInstruction() {
+        val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        pendingPhotoOffer(c)
+        val system = runBlocking { assembler.assemble(c.id, ContextAssembler.Options()).system }
+        assertTrue(system.contains("No photo has been generated or sent"))
+        assertFalse(system.contains("call the photo tool now"))
+        assertFalse(system.contains("earlier blocked photo"))
+    }
+
+    @Test
+    fun pendingCharacterPhotoOfferAcceptsNaturalConfirmationsWithOriginalScene() {
+        for (confirmation in listOf("Давай", "Так", "Скидай")) {
+            val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+            pendingPhotoOffer(c)
+            val before = imageBodies().size
+            val answer = send(c, confirmation)
+            assertEquals("$confirmation should deliver one photo", 1, JSONArray(answer.images).length())
+            assertEquals("$confirmation should make exactly one image request", before + 1, imageBodies().size)
+            assertTrue(runBlocking { visual.snapshotFor(answer.id)!!.prompt }.contains("walking by the river"))
+            assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+        }
+    }
+
+    @Test
+    fun pendingCharacterPhotoOfferModificationKeepsOfferAndAppliesLatestRequest() {
+        val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        pendingPhotoOffer(c)
+        sceneBrief = JSONObject().put("clothing", "red jacket")
+        val answer = send(c, "Давай, але в червоній куртці")
+        assertEquals(1, JSONArray(answer.images).length())
+        val prompt = runBlocking { visual.snapshotFor(answer.id)!!.prompt }
+        assertTrue(prompt, prompt.contains("walking by the river"))
+        assertTrue(prompt, prompt.contains("червон") || prompt.contains("red jacket"))
+        val resultingScene = runBlocking { visual.snapshotFor(answer.id)!!.context }
+        assertTrue("The modified outfit must reach the actual generation scene: $resultingScene",
+            resultingScene.contains("червон") || resultingScene.contains("red jacket"))
+        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+    }
+
+    @Test
+    fun pendingCharacterPhotoOfferRejectAndUnrelatedTurnExpireWithoutProviderCall() {
+        for (reply in listOf("Не треба", "Як пройшов день?")) {
+            val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+            pendingPhotoOffer(c)
+            val before = imageBodies().size
+            val answer = send(c, reply)
+            assertEquals("$reply must stay text-only", 0, JSONArray(answer.images).length())
+            assertEquals(before, imageBodies().size)
+            assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+        }
+    }
+
+    @Test
+    fun freshDirectPhotoRequestDoesNotInheritPendingCharacterOffer() {
+        val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        pendingPhotoOffer(c, "walking by the river")
+        val answer = send(c, "Зроби фото в горах")
+        assertEquals(1, JSONArray(answer.images).length())
+        val prompt = runBlocking { visual.snapshotFor(answer.id)!!.prompt }
+        assertTrue(prompt, prompt.contains("горах") || prompt.contains("mountain"))
+        assertFalse(prompt, prompt.contains("walking by the river"))
+        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+    }
+
     @Test
     fun textOnlyPrimaryUsesSeparateImageGeneratorWhileTextSelectionStaysPut() = runBlocking {
         prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.PRIMARY_MODEL.name)
@@ -379,6 +473,17 @@ class VisualEngineTest {
         assertEquals("DEICTIC_DELIVERED", selected("це саме фото, зміни тільки ракурс").source)
         assertEquals(images[4], selected("this same photo, change only the angle").primary?.image)
         assertEquals("DEICTIC_DELIVERED", selected("this same photo, change only the angle").source)
+        // Device fail (RC9): "це саме фото але погляд в камеру" — the trailing qualifier "в камеру"
+        // diverted an intensified deictic into semantic token matching that could never match and
+        // hard-failed the turn. An intensified or contrast-followed demonstrative is a pointer at
+        // the delivered artifact; the remainder is the requested change.
+        assertEquals(images[4], selected("зроби це саме фото але погляд в камеру").primary?.image)
+        assertEquals("DEICTIC_DELIVERED", selected("зроби це саме фото але погляд в камеру").source)
+        assertEquals(images[4], selected("this exact photo but looking at the camera").primary?.image)
+        // A plain qualifier without intensifier/conjunction still searches history…
+        assertEquals(images[3], selected("this photo at the beach").primary?.image)
+        // …and still fails explicitly when nothing matches.
+        assertThrows(ImageReferentMissing::class.java) { runBlocking { selected("це фото в студії") } }
         assertEquals(images[2], selected("візьми фото 3 як базу, фон з фото 5").primary?.image)
         assertEquals(images[4], selected("візьми фото 3 як базу, фон з фото 5").sources.single().candidate.image)
         assertEquals(5, selected("останнє фото").history.size)
@@ -904,6 +1009,23 @@ class VisualEngineTest {
         val posePrompt = runBlocking { visual.snapshotFor(changedPose.id)!! }.prompt
         assertTrue(posePrompt.contains("outfit: red summer dress"))
         assertTrue(posePrompt.contains("pose: standing at the door"))
+    }
+
+    @Test
+    fun deicticSamePhotoWithContrastDeltaEditsTheDeliveredImage() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "cafe").put("activity", "drinking tea")
+            .put("change", "look straight into the camera")
+        send(a, "зроби селфі")
+        // Exact device-fail phrase (RC9, Pixel 10): the local router classifies it as an edit of
+        // the delivered image without a decision-model call; the resolver must find that image,
+        // pass it on as the edit base, and the contrast delta must reach the compiled request.
+        val edit = send(a, "Зроби це саме фото але погляд в камеру")
+        assertEquals("CHARACTER_IMAGE_EDIT", meta(edit).getJSONObject("route").getString("intent"))
+        assertEquals("Completed", edit.status)
+        val snapshot = runBlocking { visual.snapshotFor(edit.id)!! }
+        assertTrue(JSONArray(snapshot.references).toString().contains("previous"))
+        assertTrue(snapshot.prompt.contains("look straight into the camera"))
     }
 
     @Test

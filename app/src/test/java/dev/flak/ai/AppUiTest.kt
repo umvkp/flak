@@ -1,6 +1,7 @@
 package dev.flak.ai
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -866,6 +867,17 @@ class AppUiTest {
         repeat(3) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Повідомлення").assertTextEquals("")
+    }
+
+    @Test
+    fun emptyChatTapKeepsComposerFocusAndDraft() {
+        launch()
+        val input = compose.onNodeWithContentDescription("Повідомлення")
+        input.performClick().performTextInput("Чернетка")
+        input.assertIsFocused()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        compose.onRoot().performTouchInput { click(Offset(12f, root.height / 2f)) }
+        input.assertIsFocused().assertTextEquals("Чернетка")
     }
 
     @Test

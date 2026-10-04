@@ -543,6 +543,28 @@ fun AssistantMessage(
             ?: PromptInspection.fromVideo(raw)
     }
     var promptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
+    var promptQueued by rememberSaveable(message.id) { mutableStateOf(false) }
+    val imeBottom = if (inspection != null) WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) else 0
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(promptQueued, imeBottom) {
+        if (promptQueued && imeBottom == 0) {
+            promptQueued = false
+            promptOpen = true
+        }
+    }
+    val togglePrompt: () -> Unit = {
+        if (promptOpen || promptQueued) {
+            promptOpen = false
+            promptQueued = false
+        } else if (imeBottom > 0) {
+            // A sheet opens in a separate focused window. Finish the IME transition before
+            // showing it so the chat viewport and the sheet do not animate at the same time.
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+            promptQueued = true
+        } else promptOpen = true
+    }
     if (meta.researchId.isNotBlank()) {
         // Deep Research lives in the chat as a live card (plan → progress → report).
         Box(modifier.fillMaxWidth()) { LocalResearchCard.current?.invoke(meta.researchId) }
@@ -793,9 +815,9 @@ fun AssistantMessage(
                         Spacer(Modifier.width(5.dp))
                         Text(stringResource(R.string.chat_sources), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                if (inspection != null && !active) PromptDisclosure(promptOpen) { promptOpen = !promptOpen }
+                if (inspection != null && !active) PromptDisclosure(promptOpen || promptQueued, togglePrompt)
             }
-        else if (inspection != null && !active) Row(Modifier.offset(x = (-10).dp)) { PromptDisclosure(promptOpen) { promptOpen = !promptOpen } }
+        else if (inspection != null && !active) Row(Modifier.offset(x = (-10).dp)) { PromptDisclosure(promptOpen || promptQueued, togglePrompt) }
         if (inspection != null) PromptInspectorPanel(inspection, promptOpen) { promptOpen = false }
     }
     source?.let { n -> meta.citations.getOrNull(n - 1)?.let { SourceSheet(listOf(it), n) { source = null } } ?: run { source = null } }

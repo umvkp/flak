@@ -1,6 +1,7 @@
 package dev.flak.ai.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -106,21 +107,28 @@ fun FlakNotice(
         tonalElevation = 2.dp,
         shadowElevation = 2.dp,
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // One dense row: icon · text · inline action · close. A second row exists only for
+        // diagnostics ("Деталі"), which need the extra height; transient confirmations do not.
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(palette.icon.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    Icon(badgeIcon, null, Modifier.size(18.dp), tint = palette.icon)
+                Box(Modifier.size(22.dp).clip(CircleShape).background(palette.icon.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                    Icon(badgeIcon, null, Modifier.size(14.dp), tint = palette.icon)
                 }
-                Text(notice.text, Modifier.padding(start = 10.dp).weight(1f),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                Text(notice.text, Modifier.padding(start = 8.dp).weight(1f),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = palette.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.image_close), Modifier.size(16.dp), tint = palette.secondary)
+                if (notice.actionLabel != null && onAction != null && notice.details.isBlank())
+                    Text(notice.actionLabel,
+                        Modifier.clickable(onClick = onAction).padding(horizontal = 6.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelLarge, color = palette.action,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.image_close), Modifier.size(14.dp), tint = palette.secondary)
                 }
             }
-            if (notice.actionLabel != null || notice.details.isNotBlank()) {
+            if (notice.details.isNotBlank()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (notice.details.isNotBlank()) TextButton(onClick = { showDetails = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                    TextButton(onClick = { showDetails = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                         Text(stringResource(R.string.chat_details), color = palette.action, maxLines = 1)
                     }
                     if (notice.actionLabel != null && onAction != null) TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {

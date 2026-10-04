@@ -527,11 +527,6 @@ private fun MessageList(
     var follow by followState
     val nearEndPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.roundToPx() }
     val reversedItems = remember(items) { items.asReversed() }
-    // The list's own available height (set below, from the real layout pass rather than read directly
-    // off BoxWithConstraints — a value effects key off directly, mid-measure as the keyboard animates
-    // open/closed, which raced scrollToItem's own forced remeasure against the measure pass already in
-    // progress and crashed with "performMeasureAndLayout called during measure layout").
-    var viewportHeight by remember { mutableIntStateOf(0) }
     // History prepend: ChatViewModel.loadEarlier() previously had nothing calling it anywhere in
     // the UI — a conversation past its initial window (PAGE messages) had no way to reach its own
     // older history at all. That is a missing TRIGGER, not an "anchor jumps" bug: the list's own
@@ -594,22 +589,15 @@ private fun MessageList(
     // Reverse layout anchors the growing newest item at index 0. Repeated timed scrolls compete
     // with IME and image-card remeasurement, so only actual insertion/viewport changes repin it.
     // Full-width list (scrollable everywhere) whose content sits in a readable centered column.
-    BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { viewportHeight = it.height }) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
     val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) ChatSurfaceTokens.compactSideInset else ChatSurfaceTokens.regularSideInset)
-    // The list's own available height changes whenever the keyboard opens or closes (the shared
-    // imePadding'd Box above grows or shrinks) or the composer resizes (bottomInset, part of
-    // contentPadding). A still-scrolled (0, 0) position doesn't reinterpret itself for a new viewport
-    // size on its own — worth a fresh, explicit re-pin, not just a hope that layout keeps up — and this
-    // is the one case the streaming-only periodic safety net above doesn't cover, since it can happen
-    // well after a reply has finished and that net has stopped running. The keyboard's own open/close
-    // is usually animated (several frames of gradually changing height), so this restarts several
-    // times in a row; the frame wait before acting keeps each restart's scrollToItem off the same
-    // synchronous call stack as the measure pass that produced the new height.
-    LaunchedEffect(follow, viewportHeight, bottomInset) {
-        if (follow) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (follow) list.scrollToItem(0, 0)
-        }
+    // Reverse layout keeps item 0 anchored while the IME changes the viewport. Scrolling to item 0
+    // on every measured IME frame made the list jump between images behind modal sheets, because
+    // those sheets take focus and close the keyboard. Only repair a genuinely displaced anchor
+    // after the composer itself changes size; insertion/focus handling above covers new messages.
+    LaunchedEffect(follow, bottomInset) {
+        if (follow && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0))
+            list.scrollToItem(0, 0)
     }
     LazyColumn(
         state = list,

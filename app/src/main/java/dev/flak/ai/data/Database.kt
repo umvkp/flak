@@ -460,14 +460,15 @@ interface LumaDao {
     fun recentMessages(id: String, limit: Int): Flow<List<Message>>
 
     /**
-     * Newest [limit] messages the model may see, in chronological order: only what follows the
-     * chat's last `/clear` ([Message.CONTEXT_RESET] row). Every context reader (answer context,
-     * summary, character runtime, image pipeline) goes through here; the screen keeps the full thread.
+     * Newest [limit] messages the model may see, in insertion order: only what follows the
+     * chat's last `/clear` ([Message.CONTEXT_RESET] row). Wall-clock timestamps may arrive out
+     * of order (imports, skew, delayed writes); they must never make an older user turn outrank
+     * the newly submitted request. The screen still keeps the full thread.
      */
     @Query(
-        "SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id AND created >= " +
-            "COALESCE((SELECT MAX(created) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) " +
-            "ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq"
+        "SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id AND rowid > " +
+            "COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) " +
+            "ORDER BY rowid DESC LIMIT :limit) ORDER BY seq"
     )
     suspend fun recentHistory(id: String, limit: Int): List<Message>
 

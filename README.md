@@ -2,25 +2,13 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current test candidate: 1.0.0-rc.8 (code 56)
+## Current candidate and handoff — 2026-10-04
 
-RC8 is being prepared for an in-place Pixel 10 test. Its build, signature, install and device results are tracked in [RC8 verification](docs/RC8_VERIFICATION.md). The previously installed candidate was RC7/code 55.
+The signed `1.0.0-rc.10` / code 58 APK was built with the established external GriM key and installed over RC9 on Pixel 10 without clearing app data. Its SHA-256 is `50c23f82bf137c368698f5296bb85b7def13c7431a31214fb8038311c94c86b1`. Launch, retained character chat/photos, global chat isolation, settings, image save notice and final-prompt panel were checked. The source suite passed 825/825 before the later empty-tap edit; the current source suite passes **826/826**. Exact scope and limitations are in [RC10 verification](docs/RC10_VERIFICATION.md).
 
-**Handoff update (2026-10-04):** Pixel 10 is connected again (`58051FDCR006GM`) and still has the older signed RC7 installed. Current source has not been installed. Source fixes cover Google Docs text extraction, a chat draft/new-chat race and a Lint constant. The full JVM/Robolectric suite passed **812/812**, standalone `lintDebug` reported **0 errors**, and `assembleDebug` passed. Device smoke and the next signed RC remain open. The Google file picker still closes on selection without using the file. See [handoff](HANDOFF.md) and [plan](plan.md) before resuming. Do not interrupt an active image generation or clear app data to update.
+**Source/APK boundary:** After building the installed RC10 APK, a separate staged IME/focus task removed the root empty-space tap handler and added a passing regression test. That edit is committed in source but **not** in the installed APK. Build and verify a new signed candidate before distributing it. The remaining ordered chat/image defect work, including the reported long “Завантажую референси...” stage, is in [staged handoff](docs/CHAT_IMAGE_DEFECTS_HANDOFF.md); no preparation timings or provider speedup have been measured.
 
-Source-only follow-up (2026-10-04): chat text now uses more compact heading sizes, no automatic H1 underline, theme typography for plain text, and clearer spacing between Markdown sections. Loose multiline lists retain their numbering while streaming. The [text specimen](docs/screenshots/chat-text-specimen-dark.png) was rendered at mobile width and checked against the supplied ChatGPT screenshots. A [prompt instruction map](docs/PROMPT_PIPELINE_AUDIT.md) records every model-visible instruction layer found in source without changing character data. The full JVM/Robolectric suite passed **810/810**, and a debug APK built; Pixel 10 was absent from ADB, so physical typography, selection and keyboard checks remain open. No release version or signed candidate changed.
-
-`version.properties` is the version source of truth. The RC5 blocking header-height bug was fixed in `bebcd54`; RC6 removes duplicate top spacing, restores the unbubbled assistant document, and adds app-lock/notification privacy and Google Sheets write tooling.
-
-RC7 extends the short model label to video, adjusts spacing above images, and adds an OpenRouter text-to-video route with persisted jobs and local MP4 playback. The Tools sheet keeps a stable height while presets expand.
-
-The current source also contains post-candidate chat fixes (`d0c7923`): the composer stays mounted after Send, Chat Settings closes before the Model Picker opens, the final image prompt is readable and scrollable, the duplicate model menu item is gone, the character chip uses the available width, and video/adult catalog metadata and the image-saved notice are handled more consistently. These changes are **not in the previously signed RC7 APK**. The latest source passed `compileDebugKotlin` and 783 JVM/Robolectric tests; Pixel 10 was absent from ADB, so keyboard and animation behavior still need a physical check. No new release APK or source archive was made for these patches.
-
-Current source work after that snapshot adds character appearance and active-reference transport for photo/video, a full prompt inspector for media turns, a content-sized assistant bubble, compact semantic notices, and local video playback. The signed RC7 APK and its source archives do not include this work. The exact verification result is in `docs/RC7_VERIFICATION.md`; Pixel 10 and live provider identity matching remain open.
-
-Localization is incomplete. The General settings hint was moved to English/Ukrainian/Russian resources, but an initial scan found at least 272 direct UI text/literal patterns across the app. Full extraction, translation-key/format checks and language-by-language verification remain open in [the plan](plan.md); matching resource key counts alone do not establish coverage.
-
-**Verification is not implied by this feature list.** See [RC7 verification](docs/RC7_VERIFICATION.md) for current source tests, physical Pixel 10 checks and open gates; [RC6 verification](docs/RC6_VERIFICATION.md) records the previous installed candidate. Historical notes that called Google PKCE/custom-scheme authorization working were not supported by an end-to-end test.
+The [canonical roadmap](DEVELOPMENT_PLAN.md) governs project priorities. [Release checklist](plan.md) and [handoff](HANDOFF.md) record verified state and next actions. Historic RC9/RC8 results remain in their verification notes. Broad localization, external-provider behavior and whole-app privacy review remain open.
 
 ## Build
 

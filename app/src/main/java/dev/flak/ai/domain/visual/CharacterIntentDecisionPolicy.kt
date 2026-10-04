@@ -35,9 +35,9 @@ object CharacterIntentDecisionPolicy {
     fun requestsVideoGeneration(text: String): Boolean = text.trim().matches(Regex("(?iu)(відео|video|кліп|clip)[!. ]*")) || videoRequest.containsMatchIn(text)
 
     fun needsModel(base: RoutedIntent, context: RouterContext, text: String, pendingClarification: Boolean,
-        unresolvedFailedModification: Boolean): Boolean {
+        unresolvedFailedModification: Boolean, pendingPhotoOffer: Boolean = false): Boolean {
         if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason != "no image request") return true
-        if (pendingClarification || unresolvedFailedModification || context.pendingCharacterPhoto || context.pendingImageCorrection || context.attachedImages > 0) return true
+        if (pendingPhotoOffer || pendingClarification || unresolvedFailedModification || context.pendingCharacterPhoto || context.pendingImageCorrection || context.attachedImages > 0) return true
         if (photoCue.containsMatchIn(text)) return true
         if (contextualCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true
         val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }

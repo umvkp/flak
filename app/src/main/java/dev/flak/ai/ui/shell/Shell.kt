@@ -9,8 +9,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -395,10 +393,23 @@ private fun Shell(shell: ShellViewModel) {
         shell.notices.events.collectLatest { n ->
             snackbar.currentSnackbarData?.dismiss()
             styledSnackbar = n
+            // Transient confirmations (no diagnostics to read, success/info tone) auto-dismiss in
+            // ~2 s; anything with details or an error/warning tone stays long enough to read.
+            val fast = n.details.isBlank() && n.tone in setOf(Notices.Tone.SUCCESS, Notices.Tone.INFO)
             try {
-                val result = snackbar.showSnackbar(n.text, actionLabel = n.actionLabel,
-                    withDismissAction = n.action != null || n.details.isNotBlank(),
-                    duration = if (n.action != null || n.details.isNotBlank() || n.text.length > 60) SnackbarDuration.Long else SnackbarDuration.Short)
+                val result = kotlinx.coroutines.coroutineScope {
+                    if (fast) launch {
+                        kotlinx.coroutines.delay(2_000)
+                        if (styledSnackbar?.id == n.id) snackbar.currentSnackbarData?.dismiss()
+                    }
+                    snackbar.showSnackbar(n.text, actionLabel = n.actionLabel,
+                        withDismissAction = n.action != null || n.details.isNotBlank(),
+                        duration = when {
+                            fast -> SnackbarDuration.Indefinite
+                            n.action != null || n.details.isNotBlank() || n.text.length > 60 -> SnackbarDuration.Long
+                            else -> SnackbarDuration.Short
+                        })
+                }
                 if (result == SnackbarResult.ActionPerformed) n.action?.invoke()
             } finally {
                 if (styledSnackbar?.id == n.id) styledSnackbar = null
@@ -464,13 +475,11 @@ private fun Shell(shell: ShellViewModel) {
     LaunchedEffect(route) { focusManager.clearFocus() }
     // DEVICE FAIL (dev.15): opening the drawer with the composer focused left Gboard up, covering
     // the drawer. Keyed on drawer.isOpen (not the button click) so this also covers the swipe-to-open
-    // gesture, not just the hamburger tap — same clearFocus() the tap-outside/route-change paths
-    // above already use to hide the keyboard, so closing the drawer leaves the composer free to
+    // gesture, not just the hamburger tap. Closing the drawer leaves the composer free to
     // refocus and reopen the keyboard normally, same as before this fix.
     LaunchedEffect(drawer.isOpen) { if (drawer.isOpen) focusManager.clearFocus() }
     val mainContent: @Composable () -> Unit = {
-        // A tap on empty space (not consumed by a control) dismisses the keyboard, as in Gemini.
-        Box(Modifier.pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }) {
+        Box {
             SharedTransitionLayout {
                 NavHost(
                     nav,

@@ -207,7 +207,10 @@ enum class PhotoCapture {
 sealed interface PhotoDecision {
     data class Generate(val request: PhotoRequest, val initiatedBy: String) : PhotoDecision
 
-    data class NoPhoto(val reason: String) : PhotoDecision
+    /** [offerable] marks soft policy gates (limit/interval/explicitness): the Character's proposed
+     * photo is concrete, only its spontaneous execution was held back — the user's confirmation of
+     * the offer is a legitimate authorization and may replay it as a user-requested photo. */
+    data class NoPhoto(val reason: String, val offerable: Boolean = false) : PhotoDecision
 }
 
 /** Cost/spam controls — not content rules. */
@@ -265,10 +268,10 @@ object PhotoDecisionEngine {
             }
         if (!typeAllowed) return PhotoDecision.NoPhoto("photo type ${request.type} disabled in character settings")
         if (userAsked) return PhotoDecision.Generate(request, "user")
-        if (policy.requireExplicit || !policy.allowSpontaneous) return PhotoDecision.NoPhoto("character photos only on explicit user request")
-        if (inConversation >= policy.maxPerConversation) return PhotoDecision.NoPhoto("photo limit for this conversation reached")
+        if (policy.requireExplicit || !policy.allowSpontaneous) return PhotoDecision.NoPhoto("character photos only on explicit user request", offerable = true)
+        if (inConversation >= policy.maxPerConversation) return PhotoDecision.NoPhoto("photo limit for this conversation reached", offerable = true)
         val last = recent.firstOrNull()
-        if (last != null && now - last.created < policy.minIntervalMinutes * 60_000L) return PhotoDecision.NoPhoto("a photo was sent recently")
+        if (last != null && now - last.created < policy.minIntervalMinutes * 60_000L) return PhotoDecision.NoPhoto("a photo was sent recently", offerable = true)
         if (request.scene.isBlank() || request.purpose.isBlank()) return PhotoDecision.NoPhoto("no clear reason to show a photo")
         if (recent.take(3).any { similarity(it.scene, request.scene) > 0.85 && it.photoType == request.type }) return PhotoDecision.NoPhoto("no new visual information")
         return PhotoDecision.Generate(request, "character")
@@ -760,20 +763,33 @@ constructor(
         val request = offered.copy(type = PhotoCapture.effectiveType(capture, offered.type), capture = capture)
         val recent = characters.recentPhotos(character.id, 6)
         val decision = PhotoDecisionEngine.decide(character, request, latestUserText, recent, characters.photoCount(character.id, scope.conversation.id), userAction = userAction)
-        if (decision is PhotoDecision.NoPhoto)
+        if (decision is PhotoDecision.NoPhoto) {
+            // A concrete, policy-held offer is stored so the user's next confirmation can execute
+            // it as their own request; a hard gate (disabled type) or a scene-less call is not an
+            // offer anybody could accept.
+            val offerable = decision.offerable && !userAction &&
+                listOf(request.scene, request.outfit.orEmpty(), request.location.orEmpty()).any { it.isNotBlank() }
             return PhotoOutcome(
                 emptyList(),
                 JSONObject()
                     .put("status", "not_sent")
                     .put("reason", decision.reason)
+                    .put("offerable", offerable)
+                    .apply {
+                        if (offerable) put("offer", JSONObject().put("photoType", request.type)
+                            .put("scene", request.scene).put("outfit", request.outfit.orEmpty()).put("location", request.location.orEmpty()))
+                    }
                     // The model may already have written text claiming or implying a photo was
                     // taken/sent in THIS SAME reply, before this result came back (text and a tool
                     // call can be emitted together). This is the model's one chance, in its next
                     // step, to see the real outcome and correct itself — never leave an
                     // already-written false claim standing uncorrected.
-                    .put("note", "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it.")
+                    .put("note", if (offerable)
+                        "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it. The offered photo is saved: when the user confirms, it will be sent exactly as offered. Invite that confirmation; do not claim you will retry by yourself."
+                    else "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it.")
                     .toString(),
             )
+        }
         val initiatedBy = (decision as PhotoDecision.Generate).initiatedBy
         // A Character's own impulse cannot authorize an explicit scene. Keep manual image
         // requests separate: this guard applies only when the Character initiated the photo.

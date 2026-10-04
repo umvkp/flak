@@ -39,6 +39,12 @@ enum class MediaAction {
 /** Relationship to the last successful shot; independent of scene and Character identity. */
 enum class ShotRelation { UNSPECIFIED, ANOTHER_FRAME, SAME_SHOT, EDIT }
 
+/**
+ * Semantic resolution of a user follow-up to the Character's own pending photo offer. The decision
+ * model classifies the follow-up against the stored offer; no phrase dictionary participates.
+ */
+enum class PhotoOfferResponse { ACCEPT, MODIFY }
+
 /** Wardrobe continuity is independent of identity, place and shot composition. */
 enum class WardrobeRelation { KEEP, CHANGE, FLEXIBLE }
 
@@ -85,6 +91,8 @@ data class RoutedIntent(
     val clarify: Boolean = false,
     /** This turn accepts the one live blocked-image proposal; execution consumes its snapshot. */
     val acceptPendingProposal: Boolean = false,
+    /** This turn accepts/modifies the Character's own pending photo offer; execution consumes it. */
+    val photoOfferResponse: PhotoOfferResponse? = null,
     /** Exact current-state phrase from the latest successful Character prose, only when the user
      * explicitly refers to how the Character is now. Never a durable world or memory mutation. */
     val liveCharacterQuote: String = "",
@@ -104,7 +112,7 @@ data class RoutedIntent(
 
     fun toJson(): JSONObject =
         JSONObject().put("intent", intent.name).put("confidence", confidence).put("reason", reason).put("count", count).put("style", style ?: "").put("selfContained", selfContained)
-            .put("shotRelation", shotRelation.name).put("action", action.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote) }
+            .put("shotRelation", shotRelation.name).put("action", action.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; photoOfferResponse?.let { put("photoOfferResponse", it.name) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote) }
 
     companion object {
         const val DIRECT = 0.8
