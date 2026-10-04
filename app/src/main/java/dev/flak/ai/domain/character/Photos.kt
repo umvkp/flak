@@ -958,9 +958,25 @@ constructor(
         // The structured scene is authoritative. Include the current turn's literal wording only
         // when that turn independently asks for an image; an incidental discussion of a photo
         // must never be smuggled into the provider prompt as a new scene instruction.
-        val providerPrompt = prompt + sourceGuide + if (userAction && isExplicitImageRequestText(latestUserText, context.edit))
-            "\nLatest user request: $latestUserText"
-        else ""
+        // The compiler above still resolves the visual scene and the metadata saved with the shot.
+        // Do not send its verbose working draft to a third-party image provider: visualCanon may
+        // contain an entire JSON design sheet, and custom Character instructions can contain
+        // private conversation context. The provider needs only this turn, the references and a
+        // small, explicitly visual continuity packet.
+        val providerPrompt = characterPhotoInput(
+            name = character.name,
+            identity = identity,
+            scene = scene,
+            request = photoRequest,
+            currentRequest = latestUserText.takeIf { userAction && isExplicitImageRequestText(it, context.edit) }.orEmpty(),
+            referenceLabels = sent.map { it.second },
+            freshScene = context.freshScene,
+            shotRelation = context.shotRelation,
+            style = context.style ?: identity.preferredStyle,
+            natural = character.naturalPhoto,
+            avoid = lock?.avoid.orEmpty(),
+            sourceGuide = sourceGuide,
+        )
         val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(providerPrompt, scene.clothing.isNotBlank()) else providerPrompt
         val result =
             dev.flak.ai.domain.visual.generateAdapted(
@@ -1068,13 +1084,82 @@ fun appearanceLines(character: Character): String {
         .split(". ").filter { cue.containsMatchIn(it) }.distinct().joinToString(". ")
 }
 
-/** Stable user-authored appearance shared by character photo and video requests. */
+/** Only visual fields are shared with a media provider; never the character biography or chat. */
 fun characterAppearance(character: Character): String {
     val identity = VisualIdentity.parse(character.visualIdentity)
     return listOf(identity.face, identity.eyes, identity.skin, identity.body, identity.features,
-        identity.hair, identityOnlyLines(identity.defaultAppearance), identityOnlyLines(identity.visualCanon), appearanceLines(character))
+        identity.hair, identityOnlyLines(identity.defaultAppearance), identityOnlyLines(identity.visualCanon))
         .map(String::trim).filter(String::isNotBlank).distinct().joinToString("; ")
 }
+
+/** The exact, small text packet sent with the selected image references. */
+internal fun characterPhotoInput(
+    name: String,
+    identity: VisualIdentity,
+    scene: VisualScene,
+    request: PhotoRequest,
+    currentRequest: String,
+    referenceLabels: List<String>,
+    freshScene: Boolean,
+    shotRelation: ShotRelation,
+    style: String,
+    natural: Boolean,
+    avoid: List<String>,
+    sourceGuide: String = "",
+): String = buildString {
+    val subject = name.trim().ifBlank { "the character" }
+    append("Subject: ").append(subject).append('.').append('\n')
+    if (currentRequest.isNotBlank()) append("Current request: ").append(currentRequest.trim()).append('\n')
+    else if (request.scene.isNotBlank()) append("Current visual request: ").append(request.scene.trim()).append('\n')
+    val hasIdentityReference = referenceLabels.any { it.startsWith("IDENTITY_") }
+    if (referenceLabels.isNotEmpty()) {
+        append("References: ")
+        append(referenceLabels.mapIndexed { index, label ->
+            "${index + 1}=" + when {
+                label.startsWith("IDENTITY_") -> "character identity"
+                label.startsWith("PREVIOUS_SHOT") -> "previous frame"
+                else -> "requested visual reference"
+            }
+        }.joinToString(", ")).append(".\n")
+    }
+    if (hasIdentityReference) append("Keep the same face and identity as the supplied character references.\n")
+    // A native face reference carries the detailed identity. Without one, use only a bounded
+    // description from the dedicated visual profile; do not export Character canon/profile/chat.
+    val appearance = listOf(identity.face, identity.eyes, identity.skin, identity.body,
+        identity.features, identity.hair, identityOnlyLines(identity.defaultAppearance),
+        identityOnlyLines(identity.visualCanon))
+        .map(String::trim).filter(String::isNotBlank).distinct().joinToString("; ")
+    val appearanceLimit = if (hasIdentityReference) 300 else 900
+    val conciseAppearance = appearance.split(';').map(String::trim).filter(String::isNotBlank)
+        .fold(mutableListOf<String>()) { kept, part ->
+            if (kept.joinToString("; ").length + part.length + 2 <= appearanceLimit) kept.add(part)
+            kept
+        }.joinToString("; ")
+    if (conciseAppearance.isNotBlank()) append("Appearance: ").append(conciseAppearance).append(".\n")
+    if (!freshScene) {
+        val parts = listOf(
+            "place" to scene.location, "action" to scene.action, "outfit" to scene.clothing,
+            "pose" to scene.posture, "props" to scene.heldObjects, "light" to scene.lighting,
+        ).filter { it.second.isNotBlank() }
+            .take(4).map { (key, value) -> "$key: ${value.take(140)}" }
+        if (parts.isNotEmpty()) append("Scene continuity: ").append(parts.joinToString("; ")).append(".\n")
+    }
+    if (shotRelation == ShotRelation.SAME_SHOT) append("Keep the same moment and framing as the previous frame.\n")
+    when (request.capture) {
+        PhotoCapture.SELFIE -> append("Capture: front-camera selfie.\n")
+        PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: photographed by another camera while holding a phone.\n")
+        PhotoCapture.PHOTO_OF_CHARACTER -> append("Capture: photographed by another camera, not a selfie.\n")
+        PhotoCapture.ENVIRONMENT -> Unit
+    }
+    append("Style: ").append(when {
+        style.equals("CINEMATIC", true) -> "cinematic photograph"
+        style.equals("EDITORIAL", true) -> "editorial photograph"
+        natural -> "natural smartphone photograph"
+        else -> "realistic photograph"
+    }).append(".\n")
+    if (avoid.isNotEmpty()) append("Avoid: ").append(avoid.take(8).joinToString(", ")).append(".\n")
+    if (sourceGuide.isNotBlank()) append(sourceGuide.trim()).append('\n')
+}.trim()
 
 data class CharacterVideoInput(val prompt: String, val references: List<CharacterReference>, val transport: String,
     val appearanceInjected: Boolean)
@@ -1083,7 +1168,6 @@ data class CharacterVideoInput(val prompt: String, val references: List<Characte
 fun characterVideoInput(character: Character, request: String, allReferences: List<CharacterReference>, info: ModelInfo): CharacterVideoInput {
     val appearance = characterAppearance(character)
     val style = VisualIdentity.parse(character.visualIdentity).preferredStyle
-    val rules = CharacterInstructions.sections(character)
     val refs = allReferences.filter { !it.isDocument && it.enabled }
         .sortedWith(compareBy<CharacterReference> { if (it.role == "PRIMARY") 0 else 1 }.thenBy { it.sortOrder }.thenBy { it.created })
     val nativeRefs = info.param("input_references") != null ||
@@ -1111,9 +1195,7 @@ fun characterVideoInput(character: Character, request: String, allReferences: Li
         append("Subject: ").append(character.name).append(".\n")
         if (appearance.isNotBlank()) append("Appearance: ").append(appearance).append(".\n")
         append("Current request: ").append(request.trim()).append("\n")
-        listOf(style, rules["IMAGE_STYLE"].orEmpty()).filter { it.isNotBlank() }.distinct()
-            .takeIf { it.isNotEmpty() }?.let { append("Style: ").append(it.joinToString("; ")).append("\n") }
-        rules["IMAGE_RULES"]?.takeIf { it.isNotBlank() }?.let { append("Constraints: ").append(it).append("\n") }
+        if (style.isNotBlank()) append("Style: ").append(style).append("\n")
         if (transported.isNotEmpty()) append("Keep the character's identity consistent with the provided reference image(s).\n")
     }.trim()
     return CharacterVideoInput(prompt, transported, transport, appearance.isNotBlank())
@@ -1121,6 +1203,29 @@ fun characterVideoInput(character: Character, request: String, allReferences: Li
 
 /** Freeform legacy descriptions may mix stable facial traits with an old outfit or location. */
 private fun identityOnlyLines(raw: String): String {
+    // Some imported visual profiles store a complete design document as JSON. Splitting that
+    // JSON on punctuation leaked scene, outfit, camera and even unrelated metadata into the
+    // image prompt. Read its own short identity anchor, or only stable visual sections.
+    if (raw.trimStart().startsWith('{')) {
+        val root = runCatching { JSONObject(raw) }.getOrNull()
+        if (root != null) {
+            val visual = root.optJSONObject("character_design") ?: root
+            val anchor = visual.optJSONObject("prompt_anchor")?.optString("short_identity_description").orEmpty().trim()
+            if (anchor.isNotBlank()) return anchor.take(700)
+            val traits = mutableListOf<String>()
+            fun collect(value: Any?) {
+                when (value) {
+                    is JSONObject -> value.keys().forEach { key ->
+                        if (key !in setOf("avoid", "retouching", "preserve", "identity_priority", "preserve_face_across_generations"))
+                            collect(value.opt(key))
+                    }
+                    is String -> value.trim().takeIf { it.isNotBlank() }?.let { traits += it }
+                }
+            }
+            listOf("identity", "face", "skin", "hair", "body").forEach { collect(visual.opt(it)) }
+            return traits.distinct().joinToString("; ").take(900)
+        }
+    }
     val identity = Regex("(?iu)(волос|очі|очима|зріст|обличч|шкір|блондин|брюнет|рудa|руда|веснян|статур|фігур|hair|eyes|height|face|skin|blonde|brunette|freckles|build|appearance)")
     val scene = Regex("(?iu)(білизн|бралет|трус|прозор|одяг|сукн|ліжк|вікн|телефон|поз[аи]|освітлен|lingerie|bralette|panties|sheer|transparent|outfit|wearing|clothing|bed|window|phone|pose|lighting|camera|f/?8|medium.format)")
     return raw.split('\n', '.', ';', ',').map(String::trim).filter { it.isNotBlank() && identity.containsMatchIn(it) && !scene.containsMatchIn(it) }.distinct().joinToString(". ")

@@ -8,8 +8,11 @@ import dev.flak.ai.domain.character.CharacterImagePromptCompiler
 import dev.flak.ai.domain.character.PhotoRequest
 import dev.flak.ai.domain.character.StateSnapshot
 import dev.flak.ai.domain.character.VisualScene
+import dev.flak.ai.domain.character.PhotoCapture
 import dev.flak.ai.domain.character.appearanceLines
+import dev.flak.ai.domain.character.characterPhotoInput
 import dev.flak.ai.domain.character.characterVideoInput
+import dev.flak.ai.domain.visual.ShotRelation
 import dev.flak.ai.ui.chat.PromptInspection
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -29,7 +32,8 @@ class CharacterVideoInputTest {
     @Test fun textToVideoKeepsAppearanceAndActiveReferences() {
         val input = characterVideoInput(character, "Зніми коротке відео на вулиці", refs, imageVideo)
         assertTrue(input.prompt.contains("Natural red hair and freckles"))
-        assertTrue(input.prompt.contains("Зелені очі"))
+        // Canon and biography can contain private chat facts; only the visual profile is exported.
+        assertFalse(input.prompt.contains("Зелені очі"))
         assertTrue(input.prompt.contains("Зніми коротке відео на вулиці"))
         assertEquals(listOf("face", "body"), input.references.map { it.id })
         assertEquals("INPUT_REFERENCES", input.transport)
@@ -97,5 +101,29 @@ class CharacterVideoInputTest {
             name = character.name, hasReferences = true).first
         assertTrue(prompt.contains("oval face"))
         assertTrue(prompt.contains("short copper hair"))
+    }
+
+    @Test fun outboundPhotoPacketKeepsCurrentRequestReferencesAndShortSceneButNotPrivateDesignSections() {
+        val visualCanon = JSONObject().put("character_design", JSONObject()
+            .put("face", JSONObject().put("face_shape", "oval face"))
+            .put("scene", JSONObject().put("private_chat_fact", "PRIVATE_CHAT_SENTINEL"))
+            .put("prompt_anchor", JSONObject().put("short_identity_description", "oval face and green eyes")
+                .put("short_outfit_description", "PRIVATE_OUTFIT_SENTINEL"))).toString()
+        val prompt = characterPhotoInput(
+            name = "Юлія", identity = VisualIdentity(visualCanon = visualCanon),
+            scene = VisualScene(location = "garden", action = "reading"),
+            request = PhotoRequest("PORTRAIT", "", "", null, null, true, PhotoCapture.PHOTO_OF_CHARACTER),
+            currentRequest = "Зроби фото в саду", referenceLabels = listOf("IDENTITY_PRIMARY_FACE", "IDENTITY_FACE"),
+            freshScene = false, shotRelation = ShotRelation.UNSPECIFIED, style = "RAW_PHONE",
+            natural = true, avoid = emptyList(),
+        )
+        assertTrue(prompt.contains("Current request: Зроби фото в саду"))
+        assertTrue(prompt.contains("References: 1=character identity, 2=character identity"))
+        assertTrue(prompt.contains("oval face and green eyes"))
+        assertTrue(prompt.contains("place: garden"))
+        assertFalse(prompt.contains("PRIVATE_CHAT_SENTINEL"))
+        assertFalse(prompt.contains("PRIVATE_OUTFIT_SENTINEL"))
+        assertFalse(prompt.contains("character_design"))
+        assertTrue(prompt.length < 1200)
     }
 }

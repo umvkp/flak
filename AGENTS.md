@@ -1,5 +1,7 @@
 # FlaK working rules
 
+DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project work, determine which roadmap block the task belongs to. Do not silently change roadmap priorities, scope, or mark items DONE without verification. Update DEVELOPMENT_PLAN.md when verified project state changes.
+
 ## Core principles
 
 - Finish requested UI and UX work alongside backend changes. Do not mark a release complete while a known requested chat surface defect remains.
@@ -13,6 +15,9 @@
 - Increment `version.properties` for every distributable RC. Sign release APKs with the established external GriM key (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`, alias `flak-release-v2`); never present the debug fallback as a distributable build. Keep signing files and secrets out of source archives.
 
 ## Changelog
+
+### RC8 source handoff (2026-10-04)
+- Signed RC8/code 56 was installed over RC7 on Pixel 10. The final prompt is visible, but its sheet oscillates vertically; model picker animation was also reported unstable. The post-install compact photo/video outbound-prompt edits are newer than that APK. Use `DEVELOPMENT_PLAN.md` for priorities and `docs/RC8_VERIFICATION.md` for exact evidence. Older RC7 notes below are historical.
 
 ### Поточний source після RC7 APK (2026-10-03)
 - Після наступних локальних змін character photo/video беруть стабільну зовнішність із профілю та активні референси; відео передає підтримувані нативні image references або використовує опис. Не заявляти про підтверджену схожість чи фізичний Pixel 10 pass без реального запуску. Поточний debug build/source відрізняються від підписаного RC7 APK.

@@ -1,5 +1,7 @@
 # FlaK RC7 — поточний вихідний код і відкриті перевірки
 
+Canonical project roadmap and priority order: `DEVELOPMENT_PLAN.md`. This file remains the release-specific working history and handoff checklist.
+
 ## RC8 Pixel test — 2026-10-04
 
 - [ ] `version.properties` піднято до `1.0.0-rc.8` / code 56 для тестового кандидата. Зібрати з чинним зовнішнім release-ключем, перевірити підпис/хеш і встановити поверх RC7 без очищення даних.
