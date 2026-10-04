@@ -429,6 +429,9 @@ constructor(
     /** The open chat, or a new one carrying what was already chosen in it (temporary, settings, model). */
     private suspend fun ensureConversation(): Conversation {
         session.current.value?.let { id -> dao.conversation(id)?.let { return it } }
+        if (session.hasPendingOwnerChat())
+            return session.awaitOwnerChat() ?: error("The requested owner chat is unavailable")
+        check(!session.isOwnerChatUnavailable()) { "The requested owner chat is unavailable" }
         val pending = session.pending.value
         val c = Conversation(incognito = pending.incognito, chatConfig = pending.config.toJson(), modelOverride = pending.model)
         dao.save(c)
@@ -622,7 +625,10 @@ constructor(
                 ModelSlot.RESEARCH -> modelResolver.research(scope)
                 ModelSlot.EMBEDDING -> null
             }
-        return resolved?.let { it.provider to it.model } ?: models.selected(slot)
+        // A scoped choice that is missing or unsupported must fail at the call site. Falling
+        // through here sent a different global model while the UI still showed the scoped one.
+        return resolved?.let { it.provider to it.model }
+            ?: if (scope == null && slot !in setOf(ModelSlot.IMAGE, ModelSlot.VIDEO)) models.selected(slot) else null
     }
 
     /**

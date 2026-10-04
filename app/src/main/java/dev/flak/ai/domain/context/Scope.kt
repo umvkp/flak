@@ -34,7 +34,7 @@ sealed interface ConversationScope {
         override val project: Project?,
     ) : ConversationScope
 
-    /** Owner was deleted: behave like a main chat, never borrow another owner's context. */
+    /** Owner was deleted: retain history, but never silently execute as an ordinary chat. */
     data class Orphaned(override val conversation: Conversation) : ConversationScope {
         override val project: Project? = null
     }
@@ -100,6 +100,7 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
     data class ImageResolution(val mode: ImageRoutingMode, val target: Resolved?, val availability: ImageAvailability)
 
     suspend fun text(scope: ConversationScope): Resolved? {
+        if (scope is ConversationScope.Orphaned) return null
         val chain =
             listOfNotNull(
                 scope.conversation.modelOverride.takeIf { it.isNotBlank() }?.let { it to "conversation" },
@@ -111,7 +112,10 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
                 },
                 prefs.values.first()[ModelSlot.TEXT.key]?.takeIf { it.isNotBlank() }?.let { it to "global" },
             )
-        return first(chain)
+        // A configured owner/conversation model is authoritative. If it disappeared from the
+        // catalog, fail visibly instead of silently billing the global default under another ID.
+        return chain.firstOrNull()?.let { (ref, source) -> models.resolve(ref)?.takeIf { ModelSlot.TEXT.accepts(models.info(it.second)) }
+            ?.let { Resolved(it.first, it.second, source) } }
     }
 
     suspend fun imageMode(scope: ConversationScope?): ImageRoutingMode {
@@ -122,6 +126,8 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
 
     /** Resolve the actual provider request target; never cross modes as a fallback. */
     suspend fun imageResolution(scope: ConversationScope?, edit: Boolean = false, primary: Pair<ProviderEntity, ModelEntity>? = null): ImageResolution {
+        if (scope is ConversationScope.Orphaned)
+            return ImageResolution(ImageRoutingMode.NONE, null, ImageAvailability.NO_MODEL)
         if (!MediaModule.PHOTO.enabled(prefs.values.first()))
             return ImageResolution(ImageRoutingMode.NONE, null, ImageAvailability.DISABLED)
         val mode = imageMode(scope)
@@ -182,15 +188,18 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
                 scope?.project?.researchModel?.takeIf { it.isNotBlank() }?.let { it to "project" },
                 prefs.values.first()[ModelSlot.RESEARCH.key]?.takeIf { it.isNotBlank() }?.let { it to "global" },
             )
-        return first(chain) ?: text(scope ?: return null)
+        val configured = chain.firstOrNull()
+        if (configured != null) {
+            val (ref, source) = configured
+            return models.resolve(ref)?.takeIf { ModelSlot.RESEARCH.accepts(models.info(it.second)) }
+                ?.let { Resolved(it.first, it.second, source) }
+        }
+        return text(scope ?: return null)
     }
 
-    /**
-     * Video model selection: chat → owner → app default. Falls back to the text model when no
-     * explicit video model is configured and the chat has no video slot — keeps the composer
-     * usable even before any video-capable model is added.
-     */
+    /** Video model selection: chat → owner → app default; an invalid explicit choice never falls through. */
     suspend fun video(scope: ConversationScope?): Resolved? {
+        if (scope is ConversationScope.Orphaned) return null
         val chain =
             listOfNotNull(
                 scope?.conversation?.config?.videoModel?.let { it to "conversation" },
@@ -198,7 +207,8 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
                 scope?.project?.videoModel?.takeIf { it.isNotBlank() }?.let { it to "project" },
                 prefs.values.first()[ModelSlot.VIDEO.key]?.takeIf { it.isNotBlank() }?.let { it to "global" },
             )
-        return first(chain)
+        return chain.firstOrNull()?.let { (ref, source) -> models.resolve(ref)?.takeIf { ModelSlot.VIDEO.accepts(models.info(it.second)) }
+            ?.let { Resolved(it.first, it.second, source) } }
     }
 
     private suspend fun first(chain: List<Pair<String, String>>): Resolved? {

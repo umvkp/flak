@@ -50,7 +50,7 @@ class SpeechTransportTest {
         TestServer.handler = { MockResponse().setHeader("Content-Type", "audio/mpeg")
             .setBody(okio.Buffer().write(byteArrayOf(0xff.toByte(), 0xfb.toByte()) + ByteArray(256))) }
         client.synthesizeSpeech(provider, "openai/gpt-4o-mini-tts", "nova", "Привіт", "Теплий тон")
-        val json = JSONObject(TestServer.requests.single().body.readUtf8())
+        val json = JSONObject(TestServer.requests.single { it.path?.endsWith("/audio/speech") == true }.body.readUtf8())
         assertFalse(json.has("instructions"))
         assertEquals("Теплий тон", json.getJSONObject("provider").getJSONObject("options")
             .getJSONObject("openai").getString("instructions"))

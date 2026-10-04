@@ -81,6 +81,7 @@ constructor(
     val providers = dao.providers().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val selections: StateFlow<Map<ModelSlot, String>?> =
         prefs.values.map { s -> ModelSlot.entries.associateWith { s[it.key].orEmpty() } }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val moduleSettings = prefs.values.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val health = availability.providers
     val runtime = availability.runtime
     val refreshing = MutableStateFlow(false)
@@ -206,11 +207,19 @@ fun ModelPickerSheet(
     val runtime by vm.runtime.collectAsStateWithLifecycle()
     val providers by vm.providers.collectAsStateWithLifecycle()
     val catalogVersion by vm.catalogVersion.collectAsStateWithLifecycle()
+    val moduleSettings by vm.moduleSettings.collectAsStateWithLifecycle()
+    // Wait for the persisted gates so disabled categories never flash during sheet opening.
+    val enabledSlots = moduleSettings?.let { values -> ModelSlot.entries.filter { it.enabled(values) } } ?: return
+    if (initial !in enabledSlots) {
+        LaunchedEffect(initial) { dismiss() }
+        return
+    }
+    val slots = if (onPicked == null) enabledSlots else listOf(initial)
     var slot by remember { mutableStateOf(initial) }
-    val tabCount = if (onPicked == null) ModelSlot.entries.size else 1
-    val pager = rememberPagerState(initialPage = if (onPicked == null) initial.ordinal else 0, pageCount = { tabCount })
+    val pager = rememberPagerState(initialPage = slots.indexOf(initial), pageCount = { slots.size })
     val reducedMotion = LocalMotion.current.reduced
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { slot = if (onPicked == null) ModelSlot.entries[it] else initial } }
+    LaunchedEffect(pager, slots) { snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { slot = slots.getOrElse(it) { slots.first() } } }
+    LaunchedEffect(slots) { if (slot !in slots) pager.scrollToPage(0) }
     var query by remember { mutableStateOf("") }
     val filter = PickerFilter.ALL
     var details by remember { mutableStateOf<CatalogEntry?>(null) }
@@ -265,8 +274,8 @@ fun ModelPickerSheet(
                 IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, stringResource(R.string.model_picker_refresh), Modifier.rotate(angle)) }
             }
             if (onPicked == null)
-                SecondaryScrollableTabRow(selectedTabIndex = slot.ordinal, edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    ModelSlot.entries.forEach { s -> Tab(s == slot, { scope.launch { if (reducedMotion) pager.scrollToPage(s.ordinal) else pager.animateScrollToPage(s.ordinal) } }, text = { Text(s.label) }) }
+                SecondaryScrollableTabRow(selectedTabIndex = slots.indexOf(slot).coerceAtLeast(0), edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    slots.forEachIndexed { index, s -> Tab(s == slot, { scope.launch { if (reducedMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index) } }, text = { Text(s.label) }) }
                 }
             OutlinedTextField(
                 query,
@@ -279,7 +288,7 @@ fun ModelPickerSheet(
                 shape = CircleShape,
             )
             HorizontalPager(pager, Modifier.weight(1f)) { page ->
-                val pageSlot = if (onPicked == null) ModelSlot.entries[page] else initial
+                val pageSlot = slots[page]
                 // Membership is frozen across background status changes; only a user-driven
                 // query/filter/slot change or explicit catalog refresh rebuilds this page.
                 val snapshotKey = listOf(pageSlot, query, filter, catalogVersion, loaded)

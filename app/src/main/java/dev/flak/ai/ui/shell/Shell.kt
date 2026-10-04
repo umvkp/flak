@@ -141,7 +141,7 @@ constructor(
                                 is Target.Project -> Conversation.project(target.id)
                                 is Target.Agent -> dao.agent(target.id)?.let { Conversation.agent(it) }
                                 is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
-                                Target.Main -> null
+                                Target.Main, Target.Unavailable -> null
                             } ?: return@launch
                         val c = base.copy(incognito = true, title = AppLanguageSettings.text(appContext, R.string.shell_temporary_chat_title))
                         dao.save(c)
@@ -188,6 +188,7 @@ constructor(
     /** What a new conversation belongs to; this is the only way conversation types are created. */
     sealed interface Target {
         data object Main : Target
+        data object Unavailable : Target
 
         data class Project(val id: String) : Target
 
@@ -199,6 +200,10 @@ constructor(
     fun newChat(target: Target = Target.Main) = session.leaving { newChatNow(target) }
 
     private fun newChatNow(target: Target) {
+        if (target == Target.Unavailable) {
+            notices.error(AppLanguageSettings.text(appContext, R.string.shell_cannot_open_chat))
+            return
+        }
         if (target == Target.Main) {
             // A fresh main chat is created lazily on first send; no blank rows pile up.
             session.open(null)
@@ -211,16 +216,25 @@ constructor(
         // ChatViewModel.ensureConversation() instead of to the new chat now loading (cross-owner
         // content landing in the wrong conversation, not just a stale screen).
         session.open(null)
+        val pending = session.beginOwnerChat()
         viewModelScope.launch {
-            val c =
-                when (target) {
-                    Target.Main -> return@launch
-                    is Target.Project -> Conversation.project(target.id)
-                    is Target.Agent -> dao.agent(target.id)?.let { Conversation.agent(it) }
-                    is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
-                } ?: return@launch
-            dao.save(c)
-            session.open(c.id)
+            try {
+                val c =
+                    when (target) {
+                        Target.Main, Target.Unavailable -> return@launch
+                        is Target.Project -> Conversation.project(target.id)
+                        is Target.Agent -> dao.agent(target.id)?.let { Conversation.agent(it) }
+                        is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
+                    }
+                if (c != null) dao.save(c)
+                session.completeOwnerChat(pending, c)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                session.completeOwnerChat(pending, null)
+                throw e
+            } catch (e: Exception) {
+                session.completeOwnerChat(pending, null)
+                notices.error(AppLanguageSettings.text(appContext, R.string.shell_cannot_open_chat), e.message.orEmpty())
+            }
         }
     }
 
@@ -272,6 +286,14 @@ constructor(
 
     fun export(c: Conversation, json: Boolean, onResult: (String) -> Unit) =
         viewModelScope.launch { onResult(ConversationExport.render(appContext, c, dao.history(c.id), json)) }
+}
+
+/** The chat toolbar's New Chat keeps the active owner; only a main chat starts a main chat. */
+internal fun newChatTarget(conversation: Conversation?): ShellViewModel.Target = when (conversation?.kind) {
+    ConversationType.CHARACTER -> conversation.ownerId?.let(ShellViewModel.Target::Character) ?: ShellViewModel.Target.Unavailable
+    ConversationType.AGENT -> conversation.ownerId?.let(ShellViewModel.Target::Agent) ?: ShellViewModel.Target.Unavailable
+    ConversationType.PROJECT -> conversation.ownerId?.let(ShellViewModel.Target::Project) ?: ShellViewModel.Target.Unavailable
+    else -> ShellViewModel.Target.Main
 }
 
 object Routes {
@@ -466,7 +488,7 @@ private fun Shell(shell: ShellViewModel) {
                             chatVm,
                             ChatCallbacks(
                                 openDrawer = if (layout.persistentNavigation) null else ({ scope.launch { drawer.open() } }),
-                                newChat = { shell.newChat() },
+                                newChat = { shell.newChat(newChatTarget(c)) },
                                 pickModel = { slot ->
                                     when {
                                         slot == "photo" || slot == "image" -> chatImagePicker = true

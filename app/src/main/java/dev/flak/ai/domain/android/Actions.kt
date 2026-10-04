@@ -314,12 +314,9 @@ class AndroidToolRegistry @Inject constructor(@ApplicationContext private val co
     }
 
     /** Tool schemas for this conversation: allowed groups ∩ supported on this device. */
-    suspend fun specs(scope: ConversationScope?, includeDisabledForGuidance: Boolean = false): List<ToolSpec> {
+    suspend fun specs(scope: ConversationScope?): List<ToolSpec> {
         val allowed = allowedGroups(scope)
-        return ActionCatalog.all.filter { supported(it) && (includeDisabledForGuidance || it.group in allowed) }.map { action ->
-            if (action.group in allowed) action.spec()
-            else ToolSpec(action.name, action.description + " If this action is disabled, call it only for an explicit user request; FlaK will show an enable-setting control and will not execute it.", action.schema)
-        }
+        return ActionCatalog.all.filter { supported(it) && it.group in allowed }.map { it.spec() }
     }
 }
 

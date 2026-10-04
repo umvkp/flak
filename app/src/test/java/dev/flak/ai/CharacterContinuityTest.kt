@@ -127,8 +127,8 @@ class CharacterContinuityTest {
         assertTrue(text.contains("preference = ${StanceKind.PREFERENCE.meaning}"))
         assertTrue(text.contains("boundary = ${StanceKind.BOUNDARY.meaning}"))
         assertTrue(text.contains("opinion = ${StanceKind.OPINION.meaning}"))
-        // The continuity rule itself is always present (required context, never dropped by the budget).
-        assertTrue(text.contains(CharacterVoice.decisions("Nia")))
+        // Stored state reaches the model without the app supplying an extra personality policy.
+        assertFalse(text.contains("How Nia responds:"))
         // State stays state: it is not injected into the user's words.
         val messages = chat(c, "Or not.").getJSONArray("messages")
         assertEquals("Or not.", messages.getJSONObject(messages.length() - 1).getString("content"))
@@ -252,9 +252,7 @@ class CharacterContinuityTest {
             val c = character(Templates.character(t, "Ivy ${t.key}", null).copy(memoryMode = "OFF"))
             val text = system(chat(c, "Hi"))
             mechanical.forEach { r -> assertNull("${t.key}: ${r.pattern}", r.find(text)?.value) }
-            // Both directions are named and neither is prescribed.
-            assertTrue(text.contains("The user's words can convince Ivy ${t.key}, partly move them, raise doubt, reinforce what they thought, lead to a compromise or change nothing"))
-            assertTrue(text.contains("not from a rule to agree or a rule to push back"))
+            assertFalse(text.contains("How Ivy ${t.key} responds:"))
         }
     }
 
@@ -269,9 +267,8 @@ class CharacterContinuityTest {
         assertTrue(real.contains("### Custom instructions\n$rule"))
         assertTrue(real.contains("Boundaries: $boundaries"))
         assertTrue(real.contains("Likes: rain"))
-        assertTrue(real.contains("Likes and dislikes are ordinary preferences, not principles; values matter more; boundaries are Rita's firm limits."))
-        // The user's instructions follow the app framing, so they keep the last word.
-        assertTrue(real.indexOf(CharacterVoice.decisions("Rita")) < real.indexOf(rule))
+        assertFalse(real.contains("How Rita responds:"))
+        assertFalse(real.contains("boundaries are Rita's firm limits"))
         val story = system(chat(character(Character(id = "s1", name = "Sol", fictionMode = "story", memoryMode = "OFF")), "Hi"))
         assertTrue(story.contains("Story mode: fictional scene events are allowed as part of the story."))
         listOf("helpful assistant", "Ask a follow-up", "end with a question").forEach { assertFalse(it, real.contains(it, true) || story.contains(it, true)) }

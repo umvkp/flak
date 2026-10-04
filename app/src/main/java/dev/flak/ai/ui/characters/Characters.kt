@@ -96,7 +96,7 @@ constructor(
 
     fun create(template: Templates.CharacterTemplate, name: String, projectId: String?, done: (String) -> Unit) =
         viewModelScope.launch {
-            val c = Templates.character(template, name.trim().ifBlank { "Персонаж" }, projectId)
+            val c = Templates.character(template, name.trim().ifBlank { AppLanguageSettings.text(context, R.string.char_default_name) }, projectId)
             characters.save(c)
             done(c.id)
         }
@@ -104,13 +104,13 @@ constructor(
     fun duplicate(id: String, full: Boolean) =
         viewModelScope.launch {
             owners.duplicateCharacter(id, full)
-            notices.post(if (full) "Створено повну копію (без чатів)" else "Скопійовано налаштування персонажа")
+            notices.post(AppLanguageSettings.text(context, if (full) R.string.char_full_copy_done else R.string.char_settings_copy_done))
         }
 
     fun delete(id: String, deleteChats: Boolean) =
         viewModelScope.launch {
             owners.deleteCharacter(id, deleteChats)
-            notices.post(if (deleteChats) "Персонажа та його чати видалено" else "Персонажа видалено; чати збережено як звичайні")
+            notices.post(AppLanguageSettings.text(context, if (deleteChats) R.string.char_deleted_with_chats else R.string.char_deleted_keep_chats))
         }
 
     fun import(uri: Uri, done: (String) -> Unit) {
@@ -121,17 +121,18 @@ constructor(
                 val c = withTimeout(45_000) {
                     val text = withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.use { it.readBounded(4_000_000).decodeToString() }
-                    } ?: error("Не вдалося прочитати файл")
+                    } ?: error(AppLanguageSettings.text(context, R.string.char_import_read_failed))
                     owners.importCharacter(text)
                 }
-                notices.post("Персонажа «${c.name}» імпортовано")
+                notices.post(AppLanguageSettings.text(context, R.string.char_import_done, c.name))
                 done(c.id)
             } catch (_: TimeoutCancellationException) {
-                notices.post("Імпорт триває надто довго. Спробуйте вибрати файл ще раз")
+                notices.post(AppLanguageSettings.text(context, R.string.char_import_timeout))
             } catch (e: IllegalArgumentException) {
-                notices.post(if (e.message?.startsWith("File exceeds") == true) "Файл персонажа завеликий" else "Імпорт не вдався: ${e.message}")
+                notices.post(if (e.message?.startsWith("File exceeds") == true) AppLanguageSettings.text(context, R.string.char_import_too_large)
+                    else AppLanguageSettings.text(context, R.string.char_import_failed_detail, e.message.orEmpty()))
             } catch (e: Exception) {
-                notices.post("Імпорт не вдався: ${e.message}")
+                notices.post(AppLanguageSettings.text(context, R.string.char_import_failed_detail, e.message.orEmpty()))
             } finally {
                 importing.value = false
             }
@@ -146,22 +147,23 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
     val importing by vm.importing.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Character?>(null) }
+    val importDescription = stringResource(R.string.char_import_character)
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.import(it, open) } }
     Scaffold(
         topBar = {
-            ScreenTopBar("Персонажі", onBack, actions = {
-                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = !importing) { Icon(Icons.Outlined.FileOpen, "Імпортувати персонажа") }
+            ScreenTopBar(stringResource(R.string.shell_characters), onBack, actions = {
+                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = !importing) { Icon(Icons.Outlined.FileOpen, stringResource(R.string.char_import_character)) }
             })
         },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.char_new_character)) }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (importing) item { LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Імпорт персонажа" }) }
+            if (importing) item { LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = importDescription }) }
             if (list.isEmpty())
                 item {
                     EmptyState(
-                        "Персонажів ще немає",
-                        "Персонаж — окрема особистість зі своїм каноном, інструкціями, пам’яттю, станом і зовнішністю. Його контекст ніколи не змішується з іншими чатами.",
+                        stringResource(R.string.char_empty),
+                        stringResource(R.string.char_empty_description),
                     )
                 }
             items(list, key = { it.id }) { c ->
@@ -176,15 +178,15 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 projects.find { it.id == c.projectId }?.let { Badge("📁 ${it.name}") }
-                                Badge(if (c.fictionMode == "story") "Сюжет" else "Реалістичний")
+                                Badge(stringResource(if (c.fictionMode == "story") R.string.char_story_badge else R.string.char_realistic_badge))
                                 if (PhotoAutonomy.of(c.photoAutonomy) != PhotoAutonomy.OFF) Badge("📷")
                             }
                         }
                         // A direct, visible action per character — starting a chat must not require
                         // opening the overflow menu or going through the character's own editor first.
-                        IconButton({ start(c.id) }) { Icon(Icons.Outlined.ChatBubbleOutline, "Почати чат із ${c.name}") }
+                        IconButton({ start(c.id) }) { Icon(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.char_start_chat_with, c.name)) }
                         Box {
-                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з персонажем") }
+                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.char_character_actions)) }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text(stringResource(R.string.char_start_chat)) }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
                                 DropdownMenuItem({ Text(stringResource(R.string.char_copy_settings)) }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
@@ -198,7 +200,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
         }
     }
     if (creating) CreateCharacterSheet(projects, dismiss = { creating = false }) { t, name, project -> vm.create(t, name, project) { creating = false; open(it) } }
-    deleting?.let { c -> DeleteOwnerDialog("Видалити персонажа «${c.name}»?", "Пам’ять, стан, референси й історія фото персонажа буде видалено.", dismiss = { deleting = null }) { chats -> vm.delete(c.id, chats) } }
+    deleting?.let { c -> DeleteOwnerDialog(stringResource(R.string.char_delete_named, c.name), stringResource(R.string.char_delete_content), dismiss = { deleting = null }) { chats -> vm.delete(c.id, chats) } }
 }
 
 @Composable

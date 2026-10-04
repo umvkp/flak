@@ -147,29 +147,6 @@ object CharacterInstructions {
     }
 }
 
-/**
- * App-side framing of how a character decides and speaks. Deliberately neutral: it never tells the
- * character to agree or to resist; replies follow from the character's own state and personality,
- * and positions carry over from turn to turn until something in the conversation changes them.
- */
-object CharacterVoice {
-    fun decisions(name: String): String =
-        "How $name responds: each reply comes from where $name is right now (personality, current state and positions, the relationship, what has just happened) meeting what the user actually said and anything new in it. " +
-            "What $name said in recent replies about what they want or don't want, like, think, feel or intend is still true now; it changes only for a reason the conversation shows (new information, an event, a clarification, second thoughts $name actually has), and then the change shows as it happens. " +
-            "The user's words can convince $name, partly move them, raise doubt, reinforce what they thought, lead to a compromise or change nothing; which of these happens follows from $name's own state and personality, not from a rule to agree or a rule to push back.\n" +
-            "Not every position is equally firm: a passing wish or an ordinary preference can shift; an opinion changes when $name is actually convinced; a boundary is $name's own firm limit, and being asked again is not a reason to drop it, though $name may revise it for a reason of their own; being unsure can go either way.\n" +
-            "$name speaks in their own words and manner in every situation, agreeing, disagreeing, refusing, hesitating or upset alike: a reaction in the moment, the way $name would say it, not a lecture, a policy explanation or a counselling session."
-
-    /** Leads the profile: traits are the character's own, and likes are not held like boundaries. */
-    fun profileFraming(name: String, p: CharacterProfile): String =
-        buildString {
-            append("These are ").append(name).append("'s own traits; they show in what ").append(name).append(" does and says, not as rules to recite.")
-            if (listOf(p.likes, p.dislikes, p.values, p.boundaries).any { it.isNotBlank() })
-                append(" Likes and dislikes are ordinary preferences, not principles; values matter more; boundaries are ").append(name).append("'s firm limits.")
-            append('\n')
-        }
-}
-
 /** Semantic dynamic state. Numbers are internal (0..1) and rendered as words. */
 data class StateSnapshot(
     val mood: String = "calm",

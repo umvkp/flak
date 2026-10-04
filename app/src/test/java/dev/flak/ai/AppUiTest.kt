@@ -462,7 +462,7 @@ class AppUiTest {
         launch()
         compose.onNodeWithContentDescription("Відкрити меню").performClick()
         compose.onNodeWithText("Персонажі").performClick()
-        seen("Персонажів ще немає")
+        seen("Персонажів поки немає")
         compose.onNodeWithText("Новий персонаж", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Ім'я").performTextInput("Оля")
         shot("17_character_create")

@@ -21,6 +21,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HiltTestApplication::class, sdk = [36])
 class VideoGenerationTest {
+    @Test fun disabledMediaModulesHideTheirModelCategories() {
+        val settings = mapOf(MediaModule.VIDEO.key to "false", MediaModule.PHOTO.key to "false", MediaModule.AUDIO.key to "false")
+        assertFalse(ModelSlot.VIDEO.enabled(settings))
+        assertFalse(ModelSlot.IMAGE.enabled(settings))
+        assertTrue(ModelSlot.TEXT.enabled(settings))
+        assertTrue(ModelSlot.RESEARCH.enabled(settings))
+        assertTrue(ModelSlot.VIDEO.enabled(emptyMap()))
+    }
     @get:Rule val hilt = HiltAndroidRule(this)
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
     @Inject lateinit var dao: LumaDao

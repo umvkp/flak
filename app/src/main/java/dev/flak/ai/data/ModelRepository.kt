@@ -18,6 +18,12 @@ enum class ModelSlot(val key: String, val label: String) {
     RESEARCH("researchModel", "Дослідження"),
     EMBEDDING("embeddingModel", "Embeddings");
 
+    fun enabled(values: Map<String, String>): Boolean = when (this) {
+        IMAGE -> MediaModule.PHOTO.enabled(values)
+        VIDEO -> MediaModule.VIDEO.enabled(values)
+        else -> true
+    }
+
     fun accepts(info: ModelInfo): Boolean =
         when (this) {
             TEXT,

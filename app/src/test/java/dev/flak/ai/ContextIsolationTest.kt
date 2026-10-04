@@ -11,6 +11,7 @@ import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.domain.context.ConversationResolver
 import dev.flak.ai.domain.context.ConversationScope
+import dev.flak.ai.domain.context.ModelResolver
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -47,6 +48,7 @@ class ContextIsolationTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var resolver: ConversationResolver
     @Inject lateinit var assembler: ContextAssembler
+    @Inject lateinit var modelResolver: ModelResolver
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -238,6 +240,97 @@ class ContextIsolationTest {
     }
 
     @Test
+    fun finalProviderRequestKeepsTheUsersClosedTopicAboveOldCharacterProse() {
+        val character = Character(id = "closed-topic", name = "Юлія", memoryMode = "OFF",
+            instructions = "If the user cannot or does not want to call, the call topic is closed until the user reopens it.")
+        val c = Conversation.character(character)
+        runBlocking {
+            characters.save(character)
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Я не можу телефонувати. Більше не пропонуй дзвінки."))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Окей. Більше не згадую."))
+            repeat(4) { n ->
+                dao.save(Message(conversationId = c.id, role = "user", text = "Розкажи про тему $n"))
+                dao.save(Message(conversationId = c.id, role = "assistant", text = "Відповідь $n"))
+            }
+        }
+        val body = JSONObject(send(c, "Порадь фільм"))
+        val messages = body.getJSONArray("messages")
+        val system = messages.getJSONObject(0).getString("content")
+        assertTrue(system.contains(character.instructions))
+        assertTrue(messages.toString().contains("Я не можу телефонувати. Більше не пропонуй дзвінки."))
+        assertEquals("Порадь фільм", messages.getJSONObject(messages.length() - 1).getString("content"))
+        assertFalse(system.contains("How Юлія responds:"))
+        val advertisedTools = body.optJSONArray("tools")?.toString().orEmpty()
+        assertFalse(advertisedTools.contains("place_call"))
+        assertFalse(advertisedTools.contains("open_dialer"))
+        val clipped = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options(
+            strategy = dev.flak.ai.domain.ContextStrategy.LAST_N_MESSAGES, limit = 2, modelContext = 1024)) }
+        assertTrue(clipped.system.contains(character.instructions))
+        val staleSummary = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options(
+            summary = "User cannot call and closed that topic. Earlier model suggestion: call me first is superseded.", modelContext = 1024)) }
+        assertTrue(staleSummary.system.contains("User cannot call and closed that topic"))
+    }
+
+    @Test
+    fun thirtyTurnCharacterRequestStillUsesItsSavedInstructionsAndOwnHistory() = runBlocking {
+        val character = Character(id = "long-owner", name = "Owner", memoryMode = "OFF",
+            instructions = "Saved owner rule: LONG_OWNER_INSTRUCTION")
+        characters.save(character)
+        val c = Conversation.character(character)
+        dao.save(c)
+        repeat(30) { n ->
+            dao.save(Message(conversationId = c.id, role = if (n % 2 == 0) "user" else "assistant",
+                text = "OWN_TURN_$n", created = 1_000L + n))
+        }
+        val body = JSONObject(send(c, "Continue OWN_TURN_29"))
+        val messages = body.getJSONArray("messages")
+        assertTrue(messages.getJSONObject(0).getString("content").contains("LONG_OWNER_INSTRUCTION"))
+        val payload = messages.toString()
+        assertTrue(payload.contains("OWN_TURN_0"))
+        assertTrue(payload.contains("OWN_TURN_29"))
+        assertFalse(payload.contains("SECRET_CHARACTER_A_789"))
+        assertEquals(model.id, body.getString("model"))
+    }
+
+    @Test
+    fun missingCharacterModelNeverFallsThroughToTheGlobalModel() = runBlocking {
+        val character = Character(id = "model-owner", name = "Owner", textModel = "${provider.id}|removed-model")
+        characters.save(character)
+        val c = Conversation.character(character)
+        dao.save(c)
+        assertNull(modelResolver.text(resolver.resolve(c)))
+        assertNotNull(modelResolver.text(resolver.resolve(Conversation.main())))
+        val valid = character.copy(textModel = "${provider.id}|${model.id}")
+        characters.save(valid)
+        val resolved = modelResolver.text(resolver.resolve(c))!!
+        assertEquals("character", resolved.source)
+        assertEquals(model.id, resolved.model.id)
+    }
+
+    @Test fun invalidExplicitResearchModelDoesNotSilentlyUseTheTextModel() = runBlocking {
+        val project = Project(id = "research-owner", name = "Research", researchModel = "${provider.id}|removed-research")
+        dao.save(project)
+        val scope = resolver.resolve(Conversation.project(project.id))
+        assertNull(modelResolver.research(scope))
+        dao.save(project.copy(researchModel = ""))
+        assertEquals(model.id, modelResolver.research(resolver.resolve(Conversation.project(project.id)))?.model?.id)
+    }
+
+    @Test fun anUnsupportedSelectedVideoModelIsNotExecutableOrReplacedSilently() = runBlocking {
+        val fakeVideo = ModelEntity(providerId = provider.id, id = "unavailable-video", name = "Unavailable video",
+            raw = """{"id":"unavailable-video","architecture":{"input_modalities":["text"],"output_modalities":["video"]}}""")
+        dao.saveModels(listOf(fakeVideo))
+        prefs.set("videoModel", "${provider.id}|${fakeVideo.id}")
+        assertNull(modelResolver.video(resolver.resolve(Conversation.main())))
+        val realVideo = ModelEntity(providerId = provider.id, id = "working-video", name = "Working video",
+            raw = """{"id":"working-video","_api":"videos","supported_durations":[4]}""")
+        dao.saveModels(listOf(realVideo))
+        prefs.set("videoModel", "${provider.id}|${realVideo.id}")
+        assertEquals(realVideo.id, modelResolver.video(resolver.resolve(Conversation.main()))?.model?.id)
+    }
+
+    @Test
     fun legacyNullableFieldsCannotWidenScope() {
         // A MAIN conversation that happens to carry a stale projectId must not get project context.
         val tampered = Conversation(projectId = "pa")
@@ -248,12 +341,18 @@ class ContextIsolationTest {
     }
 
     @Test
-    fun deletedOwnerFallsBackToNoContext() {
+    fun deletedOwnerCannotSilentlyBecomeAGlobalChat() {
         val c = Conversation(type = ConversationType.CHARACTER.name, ownerId = "missing")
         runBlocking { dao.save(c) }
         val scope = runBlocking { resolver.resolve(c.id) }
         assertTrue(scope is ConversationScope.Orphaned)
-        assertOnly(send(c), emptySet())
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Hello"))
+            val before = TestServer.requests.size
+            withTimeout(10_000) { engine.generate(c, provider, model, ChatSettings())!!.join() }
+            assertEquals(before, TestServer.requests.size)
+            assertNull(modelResolver.text(scope))
+        }
     }
 
     @Test

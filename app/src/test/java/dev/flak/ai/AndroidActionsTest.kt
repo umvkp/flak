@@ -95,7 +95,7 @@ class AndroidActionsTest {
         assertTrue(registry.specs(resolver.resolve(Conversation.agent(dao.agent("a")!!))).isEmpty())
         characters.save(Character(id = "c", name = "C"))
         assertTrue(registry.specs(resolver.resolve(Conversation.character(characters.character("c")!!))).isEmpty())
-        assertTrue(registry.specs(resolver.resolve(Conversation.character(characters.character("c")!!)), includeDisabledForGuidance = true).any { it.name == "set_alarm" })
+        assertFalse(registry.specs(resolver.resolve(Conversation.character(characters.character("c")!!))).any { it.name == "set_alarm" })
         characters.save(characters.character("c")!!.copy(autonomyConfig = """{"androidTools":["TIMERS"]}"""))
         assertEquals(listOf("set_timer"), registry.specs(resolver.resolve(Conversation.character(characters.character("c")!!))).map { it.name })
         // Master switch.
@@ -194,7 +194,7 @@ class AndroidActionsTest {
     }
 
     @Test
-    fun disabledCharacterActionIsAdvertisedForGuidanceButNeverExecutes() = runBlocking {
+    fun disabledCharacterActionIsNotAdvertisedAndNeverExecutesEvenIfModelCallsIt() = runBlocking {
         val provider = Fixtures.seedProvider(dao, prefs)
         val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
         val character = Character(id = "guided-character", name = "Юля")
@@ -216,11 +216,11 @@ class AndroidActionsTest {
             )
         }
         withTimeout(15_000) { engine.generate(conversation, provider, model, ChatSettings())!!.join() }
-        assertTrue(bodies.joinToString("\n").take(3000), bodies.any { it.contains("set_alarm") })
-        assertTrue(bodies.last().contains("TOOL_DISABLED"))
+        assertTrue(bodies.joinToString("\n").take(3000), bodies.none { JSONObject(it).optJSONArray("tools")?.toString()?.contains("set_alarm") == true })
+        assertTrue(bodies.last().contains("Tool is not enabled"))
         assertNull(nextStarted())
         val tool = JSONObject(dao.history(conversation.id).single { it.role == "tool" }.text)
-        assertEquals("character-actions/${character.id}", JSONObject(tool.getString("result")).getJSONObject("data").getString("settingsRoute"))
+        assertTrue(tool.getString("result").contains("Tool is not enabled"))
     }
 
     @Test

@@ -52,6 +52,8 @@ class Session @Inject constructor(private val preferences: Preferences) {
     private val _current = MutableStateFlow<String?>(null)
     val current = _current.asStateFlow()
     private val restored = CompletableDeferredFlag()
+    private var creatingOwnerChat: kotlinx.coroutines.CompletableDeferred<Conversation?>? = null
+    private var ownerChatUnavailable = false
 
     init {
         scope.launch {
@@ -119,6 +121,9 @@ class Session @Inject constructor(private val preferences: Preferences) {
     }
 
     private fun openNow(id: String?) {
+        creatingOwnerChat?.complete(null)
+        creatingOwnerChat = null
+        ownerChatUnavailable = false
         _current.value = id
         _pending.value = PendingChat()
         scope.launch { preferences.set("currentConversation", id.orEmpty()) }
@@ -135,12 +140,38 @@ class Session @Inject constructor(private val preferences: Preferences) {
      * remembered as "the last open chat", so it cannot come back after a restart.
      */
     fun opened(c: Conversation) {
+        creatingOwnerChat?.complete(null)
+        creatingOwnerChat = null
+        ownerChatUnavailable = false
         _current.value = c.id
         _pending.value = PendingChat()
         if (c.incognito) {
             _incognito.value = c.id
             scope.launch { preferences.set("currentConversation", "") }
         } else scope.launch { preferences.set("currentConversation", c.id) }
+    }
+
+    /** Holds a new owner chat while its owner is loaded and the row is saved. */
+    fun beginOwnerChat(): kotlinx.coroutines.CompletableDeferred<Conversation?> {
+        val pending = kotlinx.coroutines.CompletableDeferred<Conversation?>()
+        creatingOwnerChat?.complete(null)
+        creatingOwnerChat = pending
+        ownerChatUnavailable = false
+        return pending
+    }
+
+    suspend fun awaitOwnerChat(): Conversation? = creatingOwnerChat?.await()
+
+    fun hasPendingOwnerChat(): Boolean = creatingOwnerChat != null
+
+    fun isOwnerChatUnavailable(): Boolean = ownerChatUnavailable
+
+    fun completeOwnerChat(pending: kotlinx.coroutines.CompletableDeferred<Conversation?>, conversation: Conversation?) {
+        if (creatingOwnerChat !== pending) return
+        creatingOwnerChat = null
+        ownerChatUnavailable = conversation == null
+        if (conversation != null) opened(conversation)
+        pending.complete(conversation)
     }
 
     /** Message the chat should scroll to once (e.g. the result a notification points to). */

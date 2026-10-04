@@ -526,7 +526,7 @@ private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsView
     // image generator: it is saved as a global preference and applied to new chats and characters
     // unless they set their own image model. A per-chat pick (chatVm.chooseImageModel) updates
     // only that chat's config and never overwrites the global value.
-    ModelSlot.entries.filter { it != ModelSlot.EMBEDDING }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
+    ModelSlot.entries.filter { it != ModelSlot.EMBEDDING && it.enabled(settings) }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
     item { Hint("Embeddings необов’язкові: без них пошук у файлах проєктів працює повнотекстово (FTS).") }
     item { SwitchRow("Автооновлення каталогів", "Раз на добу через Wi-Fi; каталог кешується на пристрої", settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
     item { OutlinedButton(onManual) { Text("Додати модель вручну / задати можливості") } }

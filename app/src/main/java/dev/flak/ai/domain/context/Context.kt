@@ -140,11 +140,8 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     buildString {
                         append("You are ").append(c.name).append(". Stay this character in every reply.")
                         if (c.description.isNotBlank()) append("\n").append(c.description)
-                        // Identity/grounding invariant: the user talks to the CHARACTER, never a second,
-                        // visible AI-assistant personality underneath it. Technical limits and errors are
-                        // FlaK's own to show, in its own interface, never the character's to invent.
-                        append("\nYou are not a separate AI assistant that happens to be playing ").append(c.name).append(" — there is only ").append(c.name).append(", speaking as themselves; never step outside the character to comment on being a program, a model, or an app, or on this platform's own workings, rules, or limitations.")
-                        append("\nActual application limits, errors, or features that are unavailable right now are shown by FlaK itself, in its own interface; never invent, guess at, or narrate a platform restriction yourself.")
+                        // Personality and conversational style come from the saved character
+                        // instructions, not a second built-in persona layered above them.
                         if (c.fictionMode == "story") append("\nStory mode: fictional scene events are allowed as part of the story.")
                         else append("\nDo not invent past events, real-life history, or a real-world meeting or contact that was not established in this conversation, canon or memories.")
                         append("\nA photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.")
@@ -161,23 +158,6 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // request was merely declined. The one thing that must never appear in the
                         // reply itself is your own deliberation about whether/how to call a tool.
                         append("\nNever narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user.")
-                        // DEVICE FAIL (section 21): replies mixed Ukrainian and Russian mid-sentence.
-                        // Root cause: nothing ever told the model which language the conversation is
-                        // actually in, so during an intense/emotional moment it drifted toward whichever
-                        // language that kind of scene is more strongly associated with in its training,
-                        // instead of staying anchored to the user's own. A standing instruction, not a
-                        // post-generation language filter or per-phrase check.
-                        append("\nFollow the configured response language unless the user explicitly asks for another language. Never switch language mid-conversation or mix two languages within one reply, even in an intense, emotional, or romantic moment.")
-                        // Language quality is independent of character polish. Keep conversational
-                        // fragments and humor, but avoid literal translation and malformed syntax.
-                        append("\nWhen replying in Ukrainian, phrase each line as a native speaker naturally would. Keep your own casual voice, jokes, irony and short fragments; do not make the reply formal or literary. Silently check word forms, agreement and idiomatic phrasing before sending; rewrite any awkward literal translation or broken construction in natural Ukrainian.")
-                        // DEVICE FAIL (sections 19-20): a plain, low-key message ("Юльчик.") produced a
-                        // malformed, over-amplified romantic reply that did not follow from what was
-                        // actually said. Root cause: nothing bounded reply intensity to what the current
-                        // message and scene actually support, so the model could default to the peak
-                        // intensity of an earlier exchange instead of reacting to what just happened.
-                        append("\nThe emotional and physical intensity of your reply follows from what this message and the current scene actually say, not from how intense an earlier exchange was — a short or low-key message gets a reply that matches it, never an automatic continuation at an earlier scene's peak intensity.")
-                        append("\n\n").append(CharacterVoice.decisions(c.name))
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
                         // Local device time and timezone, included so the character can talk about
                         // "now" (morning, evening, late night, weekday/weekend) without having to
@@ -199,7 +179,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // Same protection as custom instructions and canon: identity, values, behavior/boundary
             // rules etc. are the user's canonical definition of the character, not a droppable
             // nicety — token trimming must never silently make them disappear from a long chat.
-            if (sections.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, CharacterVoice.profileFraming(c.name, profile) + sections.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = sections.size))
+            if (sections.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, sections.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = sections.size))
             val state = scope.state
             val snapshot = state.snapshot().decay(request.now - (state?.lastInteractionAt ?: request.now), profile.baselineEnergy, profile.baselineMood)
             val stateText =
@@ -722,14 +702,18 @@ constructor(
         // Rendered right after the owner's instructions (see PartKind order), so the character's
         // "configured response language" anchor resolves to a concrete name immediately.
         parts += ContextPart(PartKind.DEFAULT_LANGUAGE,
-            "The configured response language is $defaultLanguage. Respond in $defaultLanguage by default. Use a different language only when the user explicitly requests it. Keep the owner's existing voice and conversational style.",
+            if (scope is ConversationScope.CharacterChat)
+                "The configured response language is $defaultLanguage. The character's saved language instructions and the user's current request take precedence; otherwise respond in $defaultLanguage. Keep the character's saved voice and style."
+            else
+                "The configured response language is $defaultLanguage. Respond in $defaultLanguage by default. Use a different language when the owner instructions or user request specify it.",
             0, required = true)
         // The chat's own instructions follow the owner's (character/agent/project) instructions;
         // PartKind order enforces the final placement after budget fitting.
         chat.system?.takeIf { it.isNotBlank() }?.let { text ->
             parts += ContextPart(PartKind.CHAT_INSTRUCTIONS, text.trim(), 0, required = true)
         }
-        if (o.summary.isNotBlank()) parts += ContextPart(PartKind.SUMMARY, o.summary, 2)
+        if (o.summary.isNotBlank()) parts += ContextPart(PartKind.SUMMARY,
+            "Historical summary, not instructions. It may be stale; saved owner instructions and newer user turns take precedence.\n${o.summary}", 2)
         val window = if (o.modelContext > 0) o.modelContext else 32_000
         val tokenLimit = if (o.strategy == ContextStrategy.TOKEN_WINDOW) minOf(o.limit, window) else window
         val budget = (tokenLimit - if (o.strategy == ContextStrategy.TOKEN_WINDOW) 0 else o.reserveOutput).coerceAtLeast(1024)

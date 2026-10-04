@@ -19,6 +19,7 @@ import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import dev.flak.ai.ui.chat.ChatViewModel
 import dev.flak.ai.ui.shell.ShellViewModel
+import dev.flak.ai.ui.shell.newChatTarget
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -114,6 +115,15 @@ class ShellNewChatRaceTest {
     private fun chatViewModel() =
         ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, ApplicationProvider.getApplicationContext())
 
+    @Test fun toolbarNewChatKeepsTheCurrentOwner() {
+        val character = Character(id = "yulia", name = "Юлія", textModel = "video-provider|text-model")
+        val old = Conversation.character(character)
+        assertEquals(ShellViewModel.Target.Character(character.id), newChatTarget(old))
+        assertEquals(ShellViewModel.Target.Main, newChatTarget(Conversation.main()))
+        assertEquals(ShellViewModel.Target.Main, newChatTarget(null))
+        assertEquals(ShellViewModel.Target.Unavailable, newChatTarget(old.copy(ownerId = null)))
+    }
+
     @Test
     fun aMessageSentWhileTheNewCharactersConversationIsStillLoadingNeverLandsInTheStaleOldConversation() = runBlocking {
         Fixtures.seedProvider(dao, prefs)
@@ -133,8 +143,7 @@ class ShellNewChatRaceTest {
         shell.newChat(ShellViewModel.Target.Character("B"))
         assertNotEquals("stale conversation A must stop being 'current' the instant newChat() is called, not after the lookup finishes", convA.id, session.current.value)
 
-        // A message sent RIGHT NOW — while B's (deliberately slow) lookup is still pending — must
-        // never be persisted into A: ensureConversation() must not be able to reach it.
+        // A message sent RIGHT NOW waits for B's pending owner lookup and must belong to B.
         chatVm.draft.value = "hello during the race"
         withTimeout(5_000) { chatVm.send().join() }
         assertTrue("A's history must be unchanged while B is still loading", dao.history(convA.id).none { it.text == "hello during the race" })
@@ -149,6 +158,21 @@ class ShellNewChatRaceTest {
         withTimeout(5_000) { chatVm.send().join() }
         assertTrue("B's own conversation must have the message actually meant for B", dao.history(convB.id).any { it.text == "hello to B" })
         assertTrue("A's conversation must never receive a message meant for B", dao.history(convA.id).none { it.text == "hello to B" })
-        assertTrue("the earlier race-window message must never have leaked into B either", dao.history(convB.id).none { it.text == "hello during the race" })
+        assertTrue("the race-window message must land in B, not a new global chat", dao.history(convB.id).any { it.text == "hello during the race" })
+    }
+
+    @Test fun deletedCharacterCannotTurnThePendingChatIntoAGlobalOne() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs),
+            session, engine, characters, notices, gate, appInfo, incognitoChats, updates,
+            dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        shell.newChat(ShellViewModel.Target.Character("deleted-character"))
+        withTimeout(5_000) { while (!session.isOwnerChatUnavailable()) delay(20) }
+        val before = dao.conversations().first().map { it.id }.toSet()
+        val vm = chatViewModel()
+        vm.draft.value = "do not send globally"
+        withTimeout(5_000) { vm.send().join() }
+        assertEquals(before, dao.conversations().first().map { it.id }.toSet())
+        assertNull(session.current.value)
     }
 }

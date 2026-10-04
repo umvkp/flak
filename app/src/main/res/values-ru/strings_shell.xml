@@ -375,6 +375,25 @@
     <string name="settings_tiny">Крошечный</string>
 
     <!-- Characters.kt -->
+    <string name="shell_cannot_open_chat">Не удалось открыть новый чат</string>
+    <string name="char_default_name">Персонаж</string>
+    <string name="char_full_copy_done">Создана полная копия (без чатов)</string>
+    <string name="char_settings_copy_done">Настройки персонажа скопированы</string>
+    <string name="char_deleted_with_chats">Персонаж и его чаты удалены</string>
+    <string name="char_deleted_keep_chats">Персонаж удалён; чаты сохранены как обычные</string>
+    <string name="char_import_read_failed">Не удалось прочитать файл</string>
+    <string name="char_import_done">Персонаж «%1$s» импортирован</string>
+    <string name="char_import_timeout">Импорт выполняется слишком долго. Выберите файл ещё раз.</string>
+    <string name="char_import_too_large">Файл персонажа слишком большой</string>
+    <string name="char_import_failed_detail">Ошибка импорта: %1$s</string>
+    <string name="char_import_character">Импортировать персонажа</string>
+    <string name="char_empty_description">У персонажа свои канон, инструкции, память, состояние и внешность. Его контекст не смешивается с другими чатами.</string>
+    <string name="char_story_badge">Сюжетный</string>
+    <string name="char_realistic_badge">Реалистичный</string>
+    <string name="char_start_chat_with">Начать чат с %1$s</string>
+    <string name="char_character_actions">Действия с персонажем</string>
+    <string name="char_delete_named">Удалить персонажа «%1$s»?</string>
+    <string name="char_delete_content">Память, состояние, референсы и история фото персонажа будут удалены.</string>
     <string name="char_new_character">Новый персонаж</string>
     <string name="char_start_chat">Начать чат</string>
     <string name="char_copy_settings">Копия настроек</string>

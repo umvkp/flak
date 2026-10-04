@@ -371,6 +371,25 @@
     <string name="settings_tiny">Tiny</string>
 
     <!-- Characters.kt -->
+    <string name="shell_cannot_open_chat">Could not open the new chat</string>
+    <string name="char_default_name">Character</string>
+    <string name="char_full_copy_done">Full copy created (without chats)</string>
+    <string name="char_settings_copy_done">Character settings copied</string>
+    <string name="char_deleted_with_chats">Character and chats deleted</string>
+    <string name="char_deleted_keep_chats">Character deleted; chats kept as regular chats</string>
+    <string name="char_import_read_failed">Could not read the file</string>
+    <string name="char_import_done">Character “%1$s” imported</string>
+    <string name="char_import_timeout">Import is taking too long. Select the file again.</string>
+    <string name="char_import_too_large">Character file is too large</string>
+    <string name="char_import_failed_detail">Import failed: %1$s</string>
+    <string name="char_import_character">Import character</string>
+    <string name="char_empty_description">A character has their own canon, instructions, memory, state and appearance. Their context stays separate from other chats.</string>
+    <string name="char_story_badge">Story</string>
+    <string name="char_realistic_badge">Realistic</string>
+    <string name="char_start_chat_with">Start chat with %1$s</string>
+    <string name="char_character_actions">Character actions</string>
+    <string name="char_delete_named">Delete character “%1$s”?</string>
+    <string name="char_delete_content">The character’s memory, state, references and photo history will be deleted.</string>
     <string name="char_new_character">New character</string>
     <string name="char_start_chat">Start chat</string>
     <string name="char_copy_settings">Copy settings</string>
