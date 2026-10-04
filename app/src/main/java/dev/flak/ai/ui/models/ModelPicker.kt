@@ -224,13 +224,6 @@ fun ModelPickerSheet(
     val filter = PickerFilter.ALL
     var details by remember { mutableStateOf<CatalogEntry?>(null) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    // Keep the sheet's measured target height fixed for this opening. The IME changes
-    // available height while it animates; a fractional fill remeasured the sheet mid-flight
-    // and moved its top edge a second time.
-    val sheetHeight = remember(configuration.orientation, configuration.screenWidthDp) {
-        configuration.screenHeightDp.dp * 0.92f
-    }
     val scope = rememberCoroutineScope()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var closing by remember { mutableStateOf(false) }
@@ -263,7 +256,9 @@ fun ModelPickerSheet(
         }
     }
     FlakBottomSheet(dismiss, sheetState = sheet) {
-        Column(Modifier.height(sheetHeight)) {
+        // Dialog constraints already account for the safe area / IME exactly once.
+        // Activity configuration must not feed another height into the sheet anchor.
+        Column(Modifier.fillMaxHeight(0.92f)) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.model_picker_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 // Lives in the header (not as a list row) so it never shifts the list.

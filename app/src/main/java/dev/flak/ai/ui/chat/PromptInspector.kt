@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -169,7 +168,10 @@ fun PromptDisclosure(expanded: Boolean, onToggle: () -> Unit) {
 fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDismiss: () -> Unit = {}) {
     val context = LocalContext.current
     if (expanded) FlakBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.8f)
+        // Measure against the dialog's constraints, not Activity configuration (which changes
+        // with the IME). One bounded viewport; scrolling never changes the sheet's anchors.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.8f)
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp)
             .testTag("prompt-inspector"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             @Composable
@@ -226,6 +228,7 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDism
                     }
                 }
             }
+        }
         }
     }
 }

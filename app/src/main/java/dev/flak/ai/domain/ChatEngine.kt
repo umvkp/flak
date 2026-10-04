@@ -784,19 +784,27 @@ constructor(
                     val rawPrompt = requireNotNull(user).text
                     val info = modelRepository.info(model)
                     val owner = resolver.resolve(conversation.id)
+                    // Only attachments on this exact turn, never images from conversation history.
+                    val currentReferences = JSONArray(user.images).let { refs ->
+                        (0 until refs.length()).map { refs.getString(it) }
+                    }
                     val characterInput = (owner as? ConversationScope.CharacterChat)?.let { owned ->
                         dev.flak.ai.domain.character.characterVideoInput(owned.character, rawPrompt,
-                            characters.references(owned.character.id), info)
+                            dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("PORTRAIT",
+                                dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(owned.character.id), conversation.config)),
+                            info, photos.scene(owned.character, conversation.id), currentReferences)
                     }
                     val prompt = characterInput?.prompt ?: rawPrompt
                     val references = characterInput?.references.orEmpty().map { ref ->
                         require(java.io.File(ref.path).isFile) { "Character reference is missing: ${ref.id}" }
                         "${ref.mime}|${ref.path}"
-                    }
+                    } + currentReferences
+                    val transport = characterInput?.transport
+                        ?: dev.flak.ai.domain.character.videoReferenceTransport(info, references.size)
                     val prepared = client.prepareVideoBody(provider, model.id, prompt, info, references,
-                        characterInput?.transport ?: "TEXT")
+                        transport)
                     meta.put("videoPrompt", prompt).put("videoRequest", rawPrompt).put("videoReferenceCount", references.size)
-                        .put("videoTransport", characterInput?.transport ?: "TEXT")
+                        .put("videoTransport", transport)
                     answer = answer.copy(meta = meta.toString())
                     dao.save(answer)
                     dev.flak.ai.domain.background.JobLog.event("VIDEO_INPUT_READY", record.id,

@@ -702,7 +702,7 @@ class ImageRoutingTest {
         val body = imageBodies().single()
         val prompt = body.getString("prompt")
         // The request's own scene: the kitchen and the cup (the explicit words lock it as "a mug in hands").
-        assertTrue(prompt, prompt.contains("Place: home kitchen") && (prompt.contains("coffee") || prompt.contains("mug")))
+        assertTrue(prompt, prompt.contains("place: home kitchen") && (prompt.contains("coffee") || prompt.contains("mug")))
         assertEquals("canonical identity reference present", faceDataUri(), references(body).first())
         val everything = body.toString() + briefBodies().joinToString()
         listOf("ZXQ-ADULT-1", "ZXQ-ADULT-2", "ZXQ-BLOCKED-PROMPT", "ZXQ-BLOCKED-SCENE", "ZXQ-BLOCKED-OUTFIT", "ZXQ-OLD-OUTFIT", "ZXQ-OLD-PLACE", "ZXQ-OLD-ACTION").forEach {

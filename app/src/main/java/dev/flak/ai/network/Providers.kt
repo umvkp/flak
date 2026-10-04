@@ -328,6 +328,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     fun prepareVideoBody(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
         references: List<String> = emptyList(), transport: String = "TEXT"): JSONObject {
         require(dialect(p) == Dialect.OPENROUTER)
+        require(transport != "FIRST_FRAME" || references.size == 1) { "First-frame video requires exactly one reference" }
         val body = JSONObject().put("model", model).put("prompt", prompt)
         if (references.isNotEmpty()) {
             val encoded = references.map { ref ->

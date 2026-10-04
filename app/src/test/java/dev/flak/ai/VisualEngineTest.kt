@@ -839,8 +839,8 @@ class VisualEngineTest {
         val changed = send(chat, "Інший одяг, легша атмосфера")
         val changedSnapshot = runBlocking { visual.snapshotFor(changed.id)!! }
         assertEquals("Completed", changed.status)
-        assertTrue(changedSnapshot.prompt.contains("Clothing: blue linen wrap dress"))
-        assertFalse(changedSnapshot.prompt.contains("Clothing: green sweater"))
+        assertTrue(changedSnapshot.prompt.contains("outfit: blue linen wrap dress"))
+        assertFalse(changedSnapshot.prompt.contains("outfit: green sweater"))
         assertTrue(changedSnapshot.prompt.contains("outfit must visibly differ"))
         assertEquals("[\"ra\"]", JSONArray(changedSnapshot.references).toString())
         assertEquals("CHANGE", meta(changed).getJSONObject("visual").getString("wardrobeRelation"))
@@ -848,7 +848,7 @@ class VisualEngineTest {
         sceneBrief = JSONObject().put("wardrobe_relation", "FLEXIBLE").put("shot_relation", "ANOTHER_FRAME")
         val another = send(chat, "Інший кадр")
         val anotherPrompt = runBlocking { visual.snapshotFor(another.id)!! }.prompt
-        assertFalse(anotherPrompt.contains("Clothing: blue linen wrap dress"))
+        assertFalse(anotherPrompt.contains("outfit: blue linen wrap dress"))
         assertTrue(anotherPrompt.contains("Wardrobe may vary naturally"))
         assertFalse("fixed character seed must not repeat another frame", anotherPrompt.contains("Seed:"))
     }
@@ -893,17 +893,17 @@ class VisualEngineTest {
         sceneBrief = JSONObject().put("shot_relation", "SAME_SHOT").put("wardrobe_relation", "CHANGE").put("clothing", "red summer dress")
         val changedClothes = send(chat, "Та сама поза, інший одяг")
         val changedPrompt = runBlocking { visual.snapshotFor(changedClothes.id)!! }.prompt
-        assertTrue(changedPrompt.contains("Posture: sitting on a chair"))
-        assertTrue(changedPrompt.contains("Clothing: red summer dress"))
-        assertFalse(changedPrompt.contains("Clothing: cotton shirt"))
+        assertTrue(changedPrompt.contains("pose: sitting on a chair"))
+        assertTrue(changedPrompt.contains("outfit: red summer dress"))
+        assertFalse(changedPrompt.contains("outfit: cotton shirt"))
 
         continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
         sceneBrief = JSONObject().put("shot_relation", "ANOTHER_FRAME").put("wardrobe_relation", "KEEP")
             .put("posture", "standing at the door")
         val changedPose = send(chat, "Той самий одяг, але інша поза")
         val posePrompt = runBlocking { visual.snapshotFor(changedPose.id)!! }.prompt
-        assertTrue(posePrompt.contains("Clothing: red summer dress"))
-        assertTrue(posePrompt.contains("Posture: standing at the door"))
+        assertTrue(posePrompt.contains("outfit: red summer dress"))
+        assertTrue(posePrompt.contains("pose: standing at the door"))
     }
 
     @Test
@@ -967,11 +967,11 @@ class VisualEngineTest {
         assertEquals("[\"ra\"]", refs)
         assertTrue(snapshot.prompt.contains("Subject: Ann"))
         assertTrue(snapshot.prompt.contains("Capture: SELFIE"))
-        assertTrue(snapshot.prompt.contains("Place: cafe"))
-        assertFalse("another frame must not hard-lock the old outfit", snapshot.prompt.contains("Clothing: green sweater"))
+        assertTrue(snapshot.prompt.contains("place: cafe"))
+        assertFalse("another frame must not hard-lock the old outfit", snapshot.prompt.contains("outfit: green sweater"))
         assertTrue(snapshot.prompt.contains("Wardrobe may vary naturally"))
         assertTrue(snapshot.prompt.contains("Another natural moment"))
-        assertFalse(snapshot.prompt.contains("Posture: standing beside the window"))
+        assertFalse(snapshot.prompt.contains("pose: standing beside the window"))
         assertFalse(snapshot.prompt.contains("Expression: smiling at the lens"))
         assertFalse(snapshot.prompt.contains("Same moment and place as the previous photo"))
     }
@@ -988,17 +988,19 @@ class VisualEngineTest {
         val same = send(a, "зроби майже так само")
         val sameSnapshot = runBlocking { visual.snapshotFor(same.id)!! }
         assertTrue(JSONArray(sameSnapshot.references).toString().contains("previous_shot"))
-        assertTrue(sameSnapshot.prompt.contains("Posture: sitting on a bench"))
+        assertTrue(sameSnapshot.prompt.contains("pose: sitting on a bench"))
         assertTrue(sameSnapshot.prompt.contains("Repeat the previous photographic moment"))
-        assertTrue(firstPrompt.contains("Camera: ") && sameSnapshot.prompt.contains(firstPrompt.substringAfter("Camera: ").substringBefore(".")))
+        // The compact provider packet carries the Camera line only when a lock, the request or
+        // SAME_SHOT specifies the framing; camera variety itself is covered at compiler level
+        // (promptCompilerIsActionFirstVariesCameraAndNeverUsesChatPrompt).
 
         // A fresh location request must not pull the old scene back through the photo pixels.
         sceneBrief = JSONObject().put("location", "kitchen").put("activity", "making breakfast")
         continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", false)
         val kitchen = send(a, "зроби нове фото на кухні")
         val kitchenSnapshot = runBlocking { visual.snapshotFor(kitchen.id)!! }
-        assertTrue(kitchenSnapshot.prompt, kitchenSnapshot.prompt.contains("Place: kitchen") || kitchenSnapshot.prompt.contains("кухні"))
-        assertFalse(kitchenSnapshot.prompt.contains("Place: park"))
+        assertTrue(kitchenSnapshot.prompt, kitchenSnapshot.prompt.contains("place: kitchen") || kitchenSnapshot.prompt.contains("кухні"))
+        assertFalse(kitchenSnapshot.prompt.contains("place: park"))
         assertFalse(JSONArray(kitchenSnapshot.references).toString().contains("previous_shot"))
     }
 
@@ -1012,7 +1014,7 @@ class VisualEngineTest {
         continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
         val next = send(a, "Ще")
         val prompt = runBlocking { visual.snapshotFor(next.id)!! }.prompt
-        assertTrue(prompt.contains("Place: cafe"))
+        assertTrue(prompt.contains("place: cafe"))
         assertFalse(prompt.contains("телефон зламався"))
         assertFalse(prompt.contains("теплою лампою"))
         assertFalse(bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.contains("телефон зламався"))

@@ -124,6 +124,8 @@ class CharacterVideoInputTest {
         assertFalse(prompt.contains("PRIVATE_CHAT_SENTINEL"))
         assertFalse(prompt.contains("PRIVATE_OUTFIT_SENTINEL"))
         assertFalse(prompt.contains("character_design"))
-        assertTrue(prompt.length < 1200)
+        // Compact budget: the packet carries the full device-proven instruction lines (identity
+        // lock, capture guidance, style, continuity) but never the 15k visual JSON or private data.
+        assertTrue(prompt.length < 1600)
     }
 }

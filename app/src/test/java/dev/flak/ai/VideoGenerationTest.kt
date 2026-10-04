@@ -33,6 +33,8 @@ class VideoGenerationTest {
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
     @Inject lateinit var dao: LumaDao
     @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var visual: VisualDao
+    @Inject lateinit var memory: MemoryDao
     @Inject lateinit var jobs: GenerationJobDao
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var client: ProviderClient
@@ -156,11 +158,19 @@ class VideoGenerationTest {
         }
         try {
             val character = Character(id = "video-character", name = "Юлія",
+                description = "PRIVATE_BIO", canon = "PRIVATE_CANON", instructions = "PRIVATE_INSTRUCTIONS",
+                profile = """{"identity":"PRIVATE_PROFILE"}""",
                 visualIdentity = dev.flak.ai.domain.character.VisualIdentity(defaultAppearance = "distinctive cheek freckles and auburn hair").toJson().toString())
             characters.save(character)
             characters.save(CharacterReference(id = "video-face", characterId = character.id, path = file.absolutePath, role = "PRIMARY"))
             val c = Conversation.character(character)
             dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "PRIVATE_HISTORY",
+                images = """["image/png|/PRIVATE_UNRELATED_ATTACHMENT.png"]"""))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = character.id, content = "PRIVATE_MEMORY"))
+            visual.save(VisualState(conversationId = c.id, characterId = character.id,
+                scene = dev.flak.ai.domain.character.VisualScene(location = "garden", clothing = "blue shirt").toJson()
+                    .put("private_note", "PRIVATE_SCENE_METADATA").toString(), context = """{"text":"PRIVATE_CONTEXT"}"""))
             val imageVideo = model.copy(raw = JSONObject(raw).put("architecture",
                 JSONObject().put("input_modalities", org.json.JSONArray().put("text").put("image"))
                     .put("output_modalities", org.json.JSONArray().put("video"))).toString())
@@ -175,16 +185,24 @@ class VideoGenerationTest {
             val payload = JSONObject(request.body.clone().readUtf8())
             assertTrue(payload.getString("prompt").contains("distinctive cheek freckles and auburn hair"))
             assertTrue(payload.getString("prompt").contains(user.text))
+            assertTrue(payload.getString("prompt").contains("place: garden"))
+            assertTrue(payload.getString("prompt").contains("outfit: blue shirt"))
+            assertFalse(payload.toString().contains("PRIVATE_"))
+            assertFalse(payload.has("messages"))
+            assertTrue(payload.getString("prompt").length < 1800)
             val refs = payload.getJSONArray("input_references")
             assertEquals(1, refs.length())
             assertTrue(refs.getJSONObject(0).getJSONObject("image_url").getString("url").startsWith("data:image/png;base64,"))
+            assertEquals(dev.flak.ai.network.ImageInput.dataUrl("image/png|${file.absolutePath}"),
+                refs.getJSONObject(0).getJSONObject("image_url").getString("url"))
             val meta = JSONObject(dao.history(c.id).last().meta)
+            assertEquals(payload.getString("prompt"), meta.getString("videoPrompt"))
             assertEquals(1, meta.getInt("videoReferenceCount"))
             assertEquals("INPUT_REFERENCES", meta.getString("videoTransport"))
         } finally { file.delete() }
     }
 
-    @Test fun firstFrameVideoPayloadUsesFrameImagesWithoutDroppingTheImage() = runBlocking {
+    @Test fun firstFrameVideoPayloadUsesFrameImagesWithoutDroppingTheImage(): Unit = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val file = java.io.File(ctx.filesDir, "video-first-frame.png")
         android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888).apply {
@@ -201,6 +219,35 @@ class VideoGenerationTest {
             assertEquals(1, frames.length())
             assertEquals("first_frame", frames.getJSONObject(0).getString("frame_type"))
             assertTrue(frames.getJSONObject(0).getJSONObject("image_url").getString("url").startsWith("data:image/png;base64,"))
+            assertEquals(dev.flak.ai.network.ImageInput.dataUrl("image/png|${file.absolutePath}"),
+                frames.getJSONObject(0).getJSONObject("image_url").getString("url"))
+            assertThrows(IllegalArgumentException::class.java) {
+                client.prepareVideoBody(provider, model.id, "frame", ModelInfo.parse(raw),
+                    List(2) { "image/png|${file.absolutePath}" }, "FIRST_FRAME")
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun imageToVideoExportsOnlyTheCurrentTurnsAttachment() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = java.io.File(ctx.filesDir, "current-video-frame.png")
+        android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            file.outputStream().use { compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; recycle()
+        }
+        try {
+            val (c, original) = seed()
+            dao.save(Message(conversationId = c.id, role = "user", text = "PRIVATE_HISTORY",
+                images = """["image/png|/PRIVATE_UNRELATED_ATTACHMENT.png"]"""))
+            val user = original.copy(images = org.json.JSONArray().put("image/png|${file.absolutePath}").toString())
+            dao.save(user)
+            val frameModel = model.copy(raw = JSONObject(raw).put("supported_frame_images", org.json.JSONArray().put("first_frame")).toString())
+            TestServer.handler = { MockResponse().setResponseCode(503) }
+            withTimeout(15_000) { engine.generateVideo(c, provider, frameModel, user)!!.join() }
+            val body = JSONObject(TestServer.requests.single { it.method == "POST" }.body.clone().readUtf8())
+            assertEquals(user.text, body.getString("prompt"))
+            assertFalse(body.toString().contains("PRIVATE_"))
+            assertEquals(dev.flak.ai.network.ImageInput.dataUrl("image/png|${file.absolutePath}"),
+                body.getJSONArray("frame_images").getJSONObject(0).getJSONObject("image_url").getString("url"))
         } finally { file.delete() }
     }
 }

@@ -129,7 +129,17 @@ fun FlakBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismissRequest, modifier = modifier, sheetState = sheetState, content = content)
+    // Material pre-consumes the top content inset using the animated sheet offset. If that
+    // inset also changes the measured content height, height -> expanded anchor -> offset ->
+    // inset forms a feedback loop (especially a capped scroll viewport / IME resize).
+    // Apply the top safe area once, outside that offset-dependent content measurement.
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+        sheetState = sheetState,
+        contentWindowInsets = { WindowInsets.systemBars.only(WindowInsetsSides.Bottom) },
+        content = content,
+    )
 }
 
 @Composable

@@ -55,6 +55,27 @@ class ChatSurfaceRc6Test {
         compose.onNodeWithText(app.getString(R.string.chat_pi_copy_final)).performScrollTo().performClick()
         assertEquals(prompt, app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
     }
+    /**
+     * The inspector sheet must size itself from the dialog's own constraints, never from Activity
+     * configuration: a configuration-derived cap that ignores the dialog's real (IME-shrunk) height
+     * fed height -> anchor -> offset -> inset back into Material's measurement and made the open
+     * sheet oscillate vertically on device. Bounded + identical across consecutive idle passes.
+     */
+    @Test fun inspectorSheetStaysBoundedAndStillAcrossIdlePasses() {
+        val prompt = (1..120).joinToString("\n") { "Scene detail $it: natural daylight and accurate hands." }
+        compose.setContent { FlakTheme { Surface { PromptInspectorPanel(PromptInspection("Short request", null, "", prompt, emptyMap()), true) } } }
+        compose.waitForIdle()
+        val inspector = compose.onNodeWithTag("prompt-inspector")
+        val first = inspector.fetchSemanticsNode().boundsInRoot
+        assertTrue("sheet content must fit the 923dp test window", first.height <= 923f + 1f)
+        repeat(3) {
+            compose.waitForIdle()
+            val again = inspector.fetchSemanticsNode().boundsInRoot
+            assertEquals("sheet must not move without input", first.top, again.top, 0.5f)
+            assertEquals(first.height, again.height, 0.5f)
+        }
+        compose.onNodeWithTag("final-prompt-text").assertExists()
+    }
     @Test fun inspectorUsesPromptActuallySentRatherThanAnEarlierAdaptation() {
         val visual = org.json.JSONObject().put("rawRequest", "user request")
             .put("prompt", "final provider prompt")

@@ -145,14 +145,14 @@ class ReferenceFidelityTest {
         val briefRequest = bodies.single { it.second.contains("REFERENCE_BRIEF") }.second
         assertTrue("image part sent", briefRequest.contains("image_url") && briefRequest.contains("base64,"))
         val prompt = imageBodies().single()
-        assertTrue("outfit from the reference", prompt.contains("Clothing: light grey sleeveless tank top, short denim shorts"))
-        assertTrue("place from the reference", prompt.contains("Place: bright home kitchen"))
+        assertTrue("outfit from the reference", prompt.contains("outfit: light grey sleeveless tank top, short denim shorts"))
+        assertTrue("place from the reference", prompt.contains("place: bright home kitchen"))
         assertTrue("light from the reference", prompt.contains("daylight"))
         assertTrue("prop from the reference", prompt.contains("white mug"))
         assertTrue("framing from the reference", prompt.contains("medium shot, knees up"))
-        assertTrue("pose from the reference", prompt.contains("Pose: standing, leaning on the counter"))
-        assertFalse("no sweater as clothing", Regex("Clothing: [^.]*sweater").containsMatchIn(prompt))
-        assertFalse("no couch as place", Regex("Place: [^.]*couch").containsMatchIn(prompt))
+        assertTrue("pose from the reference", prompt.contains("pose: standing, leaning on the counter"))
+        assertFalse("no sweater as clothing", Regex("outfit: [^.]*sweater").containsMatchIn(prompt))
+        assertFalse("no couch as place", Regex("place: [^.]*couch").containsMatchIn(prompt))
         assertTrue("replaced details named as not-this", prompt.contains("Do not show:") && prompt.contains("oversized knit sweater") && prompt.contains("couch in the living room"))
         assertTrue("strict with a reference", prompt.contains("Follow this description and the reference images literally"))
         assertTrue("mood colours only the expression", prompt.contains("Expression: tired (expression only"))
@@ -171,9 +171,9 @@ class ReferenceFidelityTest {
     fun testB_sameCharacterTankTopInsteadOfSweater() {
         val answer = send(chat(), "скинь фото, те саме, тільки в майці замість светра", attach = false)
         val prompt = imageBodies().single()
-        assertTrue(prompt.contains("Clothing: sleeveless tank top, bare arms"))
+        assertTrue(prompt.contains("outfit: sleeveless tank top, bare arms"))
         assertTrue(prompt.contains("Do not show:") && prompt.contains("sweater"))
-        assertFalse(Regex("Clothing: [^.]*sweater").containsMatchIn(prompt))
+        assertFalse(Regex("outfit: [^.]*sweater").containsMatchIn(prompt))
         // Identity stays the character's own reference.
         assertTrue(prompt.contains("exactly the person in the face reference images"))
         val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
@@ -184,9 +184,9 @@ class ReferenceFidelityTest {
     fun testC_sameCharacterCouchToKitchen() {
         send(chat(), "а тепер фото на кухні", attach = false)
         val prompt = imageBodies().single()
-        assertTrue(prompt.contains("Place: home kitchen"))
+        assertTrue(prompt.contains("place: home kitchen"))
         assertTrue(prompt.contains("couch in the living room"))
-        assertFalse(Regex("Place: [^.]*couch").containsMatchIn(prompt))
+        assertFalse(Regex("place: [^.]*couch").containsMatchIn(prompt))
         assertTrue(prompt.contains("exactly the person in the face reference images"))
     }
 
@@ -195,7 +195,7 @@ class ReferenceFidelityTest {
         sceneBrief = JSONObject().put("photo_type", "SELFIE").put("held_objects", "phone").put("emotional", "calm")
         send(chat(), "зроби так", attach = true)
         val prompt = imageBodies().single()
-        assertTrue(prompt.contains("Holding: white mug held in both hands"))
+        assertTrue(prompt.contains("props: white mug held in both hands"))
     }
 
     @Test
