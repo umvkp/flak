@@ -39,6 +39,9 @@
     <string name="image_preset_minimal_processing">Minimal processing</string>
     <string name="video_provider_unsupported">Video generation requires an OpenRouter video model. Refresh the provider catalog.</string>
     <string name="video_text_only">This video flow supports text prompts only. Remove attachments before sending.</string>
+    <string name="video_duration_max">The model supports at most %1$d s. The video will be %2$d s.</string>
+    <string name="video_duration_min">The model supports at least %1$d s. The video will be %2$d s.</string>
+    <string name="video_duration_nearest">The model doesn’t support %1$d s. The video will be %2$d s.</string>
     <string name="video_acceptance_unknown">The earlier request may have been accepted. It cannot be repeated automatically; submit a new prompt only if you accept a possible second charge.</string>
     <string name="video_generating">Generating video…</string>
     <string name="video_stopped_remote">Stopped waiting. The provider may continue rendering and charge for the video.</string>

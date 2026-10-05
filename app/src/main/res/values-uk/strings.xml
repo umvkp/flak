@@ -39,6 +39,9 @@
     <string name="image_preset_minimal_processing">Мінімальна обробка</string>
     <string name="video_provider_unsupported">Для генерації відео потрібна відеомодель OpenRouter. Оновіть каталог провайдера.</string>
     <string name="video_text_only">Цей режим відео підтримує лише текстові запити. Приберіть вкладення перед надсиланням.</string>
+    <string name="video_duration_max">Модель підтримує максимум %1$d с. Відео буде створено на %2$d с.</string>
+    <string name="video_duration_min">Модель підтримує мінімум %1$d с. Відео буде створено на %2$d с.</string>
+    <string name="video_duration_nearest">Модель не підтримує %1$d с. Відео буде створено на %2$d с.</string>
     <string name="video_acceptance_unknown">Попередній запит міг бути прийнятий. Автоматичний повтор заборонено; надішліть новий запит лише якщо згодні на можливе повторне списання.</string>
     <string name="video_generating">Генерую відео…</string>
     <string name="video_stopped_remote">Очікування зупинено. Провайдер може продовжити генерацію та списати кошти.</string>

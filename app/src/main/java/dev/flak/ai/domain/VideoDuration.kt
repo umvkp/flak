@@ -27,4 +27,23 @@ object VideoDuration {
         if (requested == null) return allowed.first()
         return allowed.minWith(compareBy<Int> { kotlin.math.abs(it - requested) }.thenBy { it })
     }
+
+    enum class Limit { MAX, MIN, NEAREST }
+
+    /** A requested length the model cannot honour exactly: what is sent instead, and why. */
+    data class Adjustment(val requested: Int, val sent: Int, val limit: Limit)
+
+    /** Null when nothing was asked or the asked length is sent as is; [pick] decides the value. */
+    fun adjustment(supported: List<Int>, requested: Int?): Adjustment? {
+        if (requested == null) return null
+        val sent = pick(supported, requested) ?: return null
+        if (sent == requested) return null
+        val allowed = supported.filter { it > 0 }
+        val limit = when {
+            requested > allowed.max() -> Limit.MAX
+            requested < allowed.min() -> Limit.MIN
+            else -> Limit.NEAREST
+        }
+        return Adjustment(requested, sent, limit)
+    }
 }

@@ -290,4 +290,19 @@ class VideoGenerationTest {
         assertEquals(6, VideoDuration.pick(listOf(8, 4, 6), 6))
         assertEquals(4, VideoDuration.pick(listOf(8, 4, 6), 5))
     }
+
+    @Test @Config(qualifiers = "uk")
+    fun unsupportedVideoLengthShowsANoticeAndASupportedOneDoesNot() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val wanInfo = ModelInfo.parse(wan)
+        assertEquals("Модель підтримує максимум 30 с. Відео буде створено на 30 с.",
+            dev.flak.ai.ui.chat.videoDurationNotice(context, wanInfo, "Зроби відео на 45 секунд"))
+        assertEquals("Модель підтримує мінімум 2 с. Відео буде створено на 2 с.",
+            dev.flak.ai.ui.chat.videoDurationNotice(context, wanInfo, "відео на 1 сек"))
+        assertNull(dev.flak.ai.ui.chat.videoDurationNotice(context, wanInfo, "Зроби відео 20 секунд"))
+        assertNull(dev.flak.ai.ui.chat.videoDurationNotice(context, wanInfo, "Кораблик на воді"))
+        val gaps = ModelInfo.parse("""{"id":"alibaba/wan-2.6","supported_durations":[5,10]}""")
+        assertEquals("Модель не підтримує 7 с. Відео буде створено на 5 с.",
+            dev.flak.ai.ui.chat.videoDurationNotice(context, gaps, "відео 7 секунд"))
+    }
 }

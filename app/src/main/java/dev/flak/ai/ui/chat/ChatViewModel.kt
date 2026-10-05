@@ -934,6 +934,7 @@ constructor(
         dao.save(user)
         consumeDraft(c, text)
         mode.value = ComposerMode.CHAT
+        videoDurationNotice(context, video.info, text)?.let { notices.post(it) }
         engine.generateVideo(c, provider, video.entity, user)
     }
 
@@ -1213,5 +1214,20 @@ object ConversationExport {
                     }
                 }
             }
+    }
+}
+
+/**
+ * The short notice shown when the asked video length is not one the model supports and the
+ * closest supported one is sent instead; null when the request is sent as asked.
+ */
+internal fun videoDurationNotice(context: Context, info: dev.flak.ai.domain.ModelInfo, request: String): String? {
+    val durations = info.raw.optJSONArray("supported_durations") ?: return null
+    val supported = (0 until durations.length()).map { durations.optInt(it) }
+    val change = dev.flak.ai.domain.VideoDuration.adjustment(supported, dev.flak.ai.domain.VideoDuration.requested(request)) ?: return null
+    return when (change.limit) {
+        dev.flak.ai.domain.VideoDuration.Limit.MAX -> AppLanguageSettings.text(context, R.string.video_duration_max, change.sent, change.sent)
+        dev.flak.ai.domain.VideoDuration.Limit.MIN -> AppLanguageSettings.text(context, R.string.video_duration_min, change.sent, change.sent)
+        dev.flak.ai.domain.VideoDuration.Limit.NEAREST -> AppLanguageSettings.text(context, R.string.video_duration_nearest, change.requested, change.sent)
     }
 }
