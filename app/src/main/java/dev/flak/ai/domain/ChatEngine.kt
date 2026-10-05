@@ -900,8 +900,9 @@ constructor(
                     } + currentReferences
                     val transport = characterInput?.transport
                         ?: dev.flak.ai.domain.character.videoReferenceTransport(info, references.size)
+                    // The length the user asked for travels as the API's own `duration` parameter.
                     val prepared = client.prepareVideoBody(provider, model.id, prompt, info, references,
-                        transport)
+                        transport, VideoDuration.requested(rawPrompt))
                     meta.put("videoPrompt", prompt).put("videoRequest", rawPrompt).put("videoReferenceCount", references.size)
                         .put("videoTransport", transport)
                     answer = answer.copy(meta = meta.toString())

@@ -250,4 +250,44 @@ class VideoGenerationTest {
                 body.getJSONArray("frame_images").getJSONObject(0).getJSONObject("image_url").getString("url"))
         } finally { file.delete() }
     }
+
+    /** Wan 3.0 as OpenRouter's `/videos/models` actually lists it (durations 2–30 s). */
+    private val wan = """{"id":"alibaba/wan-3.0","name":"Alibaba: Wan 3.0","supported_resolutions":["480p","720p","1080p"],"supported_aspect_ratios":["16:9","4:3","1:1","3:4","9:16"],"supported_durations":[2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],"supported_frame_images":["first_frame"]}"""
+
+    /** Capabilities come from the catalog request, then the asked length goes out as `duration`. */
+    private suspend fun wanDurationSent(text: String): Int {
+        TestServer.handler = { r -> MockResponse().setBody(if (r.path!!.endsWith("videos/models")) """{"data":[$wan]}""" else """{"data":[]}""") }
+        val listed = client.models(provider).single { it.id == "alibaba/wan-3.0" }
+        val wanModel = ModelEntity(id = listed.id, providerId = provider.id, name = listed.name, raw = listed.raw)
+        dao.save(provider); dao.saveModels(listOf(wanModel))
+        val c = Conversation().also { dao.save(it) }
+        val user = Message(conversationId = c.id, role = "user", text = text, meta = "{\"mode\":\"video\"}").also { dao.save(it) }
+        TestServer.requests.clear()
+        complete()
+        withTimeout(15_000) { engine.generateVideo(c, provider, wanModel, user)!!.join() }
+        val post = TestServer.requests.single { it.method == "POST" && it.path!!.endsWith("/videos") }
+        return JSONObject(post.body.clone().readUtf8()).getInt("duration")
+    }
+
+    @Test fun requestedVideoLengthIsSentAsTheDurationParameter(): Unit = runBlocking {
+        assertEquals(20, wanDurationSent("Зроби відео 20 секунд"))
+    }
+
+    @Test fun requestedLengthOutsideTheCatalogRangeUsesTheClosestSupportedDuration(): Unit = runBlocking {
+        assertEquals(30, wanDurationSent("Зроби відео на 45 секунд"))
+    }
+
+    @Test fun videoLengthIsParsedFromCommonWordings() {
+        assertEquals(20, VideoDuration.requested("Зроби відео 20 секунд"))
+        assertEquals(20, VideoDuration.requested("відео 20 сек про море"))
+        assertEquals(20, VideoDuration.requested("зроби на 20с"))
+        assertEquals(15, VideoDuration.requested("15-секундне відео"))
+        assertEquals(12, VideoDuration.requested("a 12 seconds clip"))
+        assertEquals(8, VideoDuration.requested("make it 8s"))
+        assertNull(VideoDuration.requested("20 сторінок тексту"))
+        assertNull(VideoDuration.requested("Кораблик на воді"))
+        assertEquals(4, VideoDuration.pick(listOf(8, 4, 6), null))
+        assertEquals(6, VideoDuration.pick(listOf(8, 4, 6), 6))
+        assertEquals(4, VideoDuration.pick(listOf(8, 4, 6), 5))
+    }
 }

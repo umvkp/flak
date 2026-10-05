@@ -326,7 +326,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
 
     /** Dedicated OpenRouter async API, not an assumed OpenAI-compatible contract. */
     fun prepareVideoBody(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
-        references: List<String> = emptyList(), transport: String = "TEXT"): JSONObject {
+        references: List<String> = emptyList(), transport: String = "TEXT", requestedDuration: Int? = null): JSONObject {
         require(dialect(p) == Dialect.OPENROUTER)
         require(transport != "FIRST_FRAME" || references.size == 1) { "First-frame video requires exactly one reference" }
         val body = JSONObject().put("model", model).put("prompt", prompt)
@@ -341,9 +341,9 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             }
         }
         val durations = info.raw.optJSONArray("supported_durations") ?: error("Text-to-video durations are unavailable")
-        val shortest = (0 until durations.length()).map { durations.getInt(it) }.filter { it > 0 }.minOrNull()
+        val duration = VideoDuration.pick((0 until durations.length()).map { durations.getInt(it) }, requestedDuration)
             ?: error("Text-to-video durations are unavailable")
-        body.put("duration", shortest)
+        body.put("duration", duration)
         info.raw.optJSONArray("supported_resolutions")?.strings()?.let { resolutions ->
             (resolutions.find { it == "720p" } ?: resolutions.firstOrNull())?.let { body.put("resolution", it) }
         }
@@ -357,8 +357,8 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         post(p, "videos", body, model, networkStage = { _, _ -> })
 
     suspend fun submitVideo(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
-        references: List<String> = emptyList(), transport: String = "TEXT"): JSONObject =
-        submitPreparedVideo(p, model, prepareVideoBody(p, model, prompt, info, references, transport))
+        references: List<String> = emptyList(), transport: String = "TEXT", requestedDuration: Int? = null): JSONObject =
+        submitPreparedVideo(p, model, prepareVideoBody(p, model, prompt, info, references, transport, requestedDuration))
 
     private fun videoPath(id: String): String {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,200}"))) { "Invalid video job ID" }
