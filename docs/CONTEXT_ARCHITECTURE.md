@@ -53,13 +53,30 @@ Default strategy: **`SUMMARY_PLUS_RECENT`** with window `N = contextLimit` (40 b
 ## Token budget (`TokenBudget.fit`)
 
 - Budget = model context window (32 000 when unknown) minus reserved output.
-- Required parts are always included. Space for the last 4 turns is reserved before optional parts are fitted. Optional parts are added in priority order; a part of priority 2 or lower may be truncated. Older turns fill whatever budget remains.
+- Order of inclusion:
+  1. required parts;
+  2. the current request;
+  3. up to the last 4 turns, newest first;
+  4. optional parts in priority order (a part of priority 2 or lower may be truncated);
+  5. older turns into whatever budget remains.
+- **Budget-aware since the post-RC12 change.**
+  - The current request's text is always sent whole.
+  - An attached file that does not fit is reduced by `DocumentExcerpt.select`: it keeps the opening passage and the passages that share the most terms with the retrieval query, in original order, under a header that marks the text as an excerpt.
+  - The excerpt may take at most ¾ of the room left for the current request and ½ for an earlier turn, so one large file cannot crowd out the recent turns and the summary. If even a minimal excerpt does not fit, the file is replaced by a one-line note.
+  - An earlier turn that still does not fit loses its images. If it does not fit even then, it is dropped together with everything older; the four most recent turns are no longer forced in.
+  - «Контекст запиту» reports "N attached file(s) shortened to fit".
 - Estimate: `characters / 3` per text, plus 800 per image.
 
 ## Memory
 
 - Namespaces: `CHARACTER:<id>` (shared by all chats of that character), `AGENT:<id>`, and `ORDINARY_CHAT_MEMORY`, which is off by default and covers ordinary chats only. Project chats use project memory. Memory can be switched off per chat.
-- Retrieval: memories related to the current request plus pinned memories, ranked by overlap, importance and recency (top 8). Inactive or consolidated records are never used.
+- Retrieval: memories related to the retrieval query plus pinned memories, ranked by overlap, importance and recency (top 8). Inactive or consolidated records are never used.
+- **Retrieval query (`retrievalQuery`, post-RC12).**
+  - A self-contained request is used as is.
+  - A short or referential follow-up ("а чому?", "ще", "зроби так само", "а потім?", "давай", "and then?", "про це") is one with fewer than 3 content terms, or one that matches a follow-up cue. For it, the previous user request and the reply it follows are added, at most 400 characters each, and service blocks are stripped.
+  - The query drives memory and project-file retrieval and the selection of excerpts from attachments.
+  - Character sections and open loops still match the current request only, as in RC12.
+  - The query itself is never sent to the model.
 - Rendering (changed in this audit): selected memories are listed oldest first, each with the date it was recorded, under the rule that when two memories conflict, the later one is current. Newer statements in the conversation outrank all memories.
 - Extraction runs after the answer, in the background. Character memories must quote a user message; character prose is not a source.
 
@@ -93,8 +110,9 @@ Every answer stores a `ContextReport`. The UI shows it under Більше дій
 
 ## Known limits (not changed)
 
-- The 4 most recent turns are always kept, even when they exceed the budget, for example with a very large attached document. The provider then rejects the request as too long.
-- Relevance for memories, sections and knowledge is matched against the current request text only. A very short follow-up relies on the raw history.
+- Since the post-RC12 change, only the current request's text can exceed the budget, for example a single message longer than the window. Everything else is fitted.
+- Character sections and open loops are retrieved by the current request only.
+- Excerpts are chosen by term overlap with the query, not by embeddings.
 - There is no explicit replacement of a memory. A contradicting new fact is a separate record; the dated, ordered rendering tells the model which one is current.
 - Character state (mood, relationship, stances) belongs to the character, so it is shared by all of that character's chats by design.
 - A model can still invent past events against the instructions. On the device, ERNIE 4.5 VL did so in an empty chat. That is model behavior, not context leakage.
