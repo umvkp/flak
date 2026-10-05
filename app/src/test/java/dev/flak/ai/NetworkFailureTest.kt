@@ -617,8 +617,11 @@ class NetworkFailureTest {
         assertTrue(runtime.running.value.isEmpty())
     }
 
+    /** A retry Stop is classified exactly like a first-attempt Stop: once the retried request has
+     * reached the provider the outcome is unknown, so it is never a confirmed Cancelled and the
+     * Retry button must not blindly re-send a possibly billed request. */
     @Test
-    fun stopDuringImageRetryEndsInACancelledStateThatCanBeRetriedAgain() {
+    fun stopAfterAnImageRetryWasSentIsAmbiguousAndBlocksABlindResend() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
         val c = Conversation().also { runBlocking { dao.save(it) } }
@@ -637,16 +640,15 @@ class NetworkFailureTest {
         }
         assertTrue(job.isCancelled)
         assertTrue(c.id !in engine.active.value)
-        val cancelled = runBlocking { dao.message(failed.id)!! }
-        assertEquals("Cancelled", cancelled.status)
-        assertEquals(FailureCategory.CANCELLED, present(cancelled).category)
-        assertEquals("Створення зображення зупинено", present(cancelled).title)
-        // …and it can be retried again with the same request.
-        TestServer.handler = { r -> if (r.path!!.contains("/images")) imageOk() else MockResponse().setResponseCode(404) }
-        runBlocking { withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id) {}!!.join() } }
-        val done = runBlocking { dao.message(failed.id)!! }
-        assertEquals(1, JSONArray(done.images).length())
-        assertEquals("Completed", done.status)
+        val stopped = runBlocking { dao.message(failed.id)!! }
+        assertEquals("Failed", stopped.status)
+        assertEquals("UNKNOWN", JSONObject(stopped.meta).getJSONObject("imageFailure").getString("remoteRequestState"))
+        assertEquals(FailureCategory.RECOVERY_REQUIRED, present(stopped).category)
+        assertEquals(JobState.RECOVERY_REQUIRED, runBlocking { jobs.forMessage(failed.id) }?.jobState)
+        // …and the Retry button refuses to re-send it blindly.
+        val sent = TestServer.requests.count { it.path!!.contains("/images") }
+        assertTrue(runBlocking { engine.retryImage(failed.id) }.orEmpty().contains("повтор заблоковано"))
+        assertEquals(sent, TestServer.requests.count { it.path!!.contains("/images") })
         assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
     }
 

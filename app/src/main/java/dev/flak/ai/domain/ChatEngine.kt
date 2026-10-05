@@ -1048,12 +1048,14 @@ constructor(
             null
         } catch (e: CancellationException) {
             cancelled = true
-            // Stop: the same card shows "cancelled" and keeps the original request so it can be retried again.
+            // Stop is classified exactly as on the first attempt: before the request was sent it is a
+            // safe Cancelled that keeps the original request for another retry; after it may have
+            // reached the provider it is ambiguous (RecoveryRequired) and blocks a blind re-send.
             // No continuity update here: a cancelled/failed run must never mutate character state.
             withContext(NonCancellable) {
-                val stopped = NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title)
-                meta.put("imageFailure", failureJson(stopped, intent.name, user?.id, failure.optString("arguments"), routed))
-                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Cancelled.name, diagnostics = "")) }
+                val (stopped, status) = stoppedImageFailure(messageId, intent.name, user?.id.orEmpty(), routed)
+                meta.put("imageFailure", stopped.put("arguments", failure.optString("arguments")))
+                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = status.name, diagnostics = "")) }
             }
             throw e
         } catch (e: Throwable) {
@@ -1068,7 +1070,8 @@ constructor(
                 if (cancelled) {
                     try { visual.discardCancelledTurn(scope, messageId, visualBefore) }
                     catch (failure: Exception) { android.util.Log.e("FlaK", "Cancelled retry cleanup failed", failure) }
-                    dao.message(messageId)?.let { dao.save(it.copy(status = GenerationState.Cancelled.name, images = "[]", diagnostics = "")) }
+                    // An ambiguous (post-submit) Stop keeps its Failed verdict; only a safe stop is Cancelled.
+                    dao.message(messageId)?.let { dao.save(it.copy(status = if (it.status == GenerationState.Failed.name) it.status else GenerationState.Cancelled.name, images = "[]", diagnostics = "")) }
                 }
                 finishJob(job.id, dao.message(messageId), cancelled)
             }
