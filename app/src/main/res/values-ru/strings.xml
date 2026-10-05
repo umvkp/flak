@@ -8,6 +8,7 @@
     <string name="tools_title">Инструменты</string>
     <string name="tools_deep_research">Deep Research</string>
     <string name="tools_deep_research_subtitle">План → поиск → источники → отчёт с цитатами</string>
+    <string name="tools_chat_model">Модель чата</string>
     <string name="tools_create_image">Создать изображение</string>
     <string name="tools_create_video">Создать видео</string>
     <string name="tools_change_image_model">Сменить модель изображений</string>

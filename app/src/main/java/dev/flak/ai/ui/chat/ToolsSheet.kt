@@ -89,6 +89,15 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
 
+            // ── Chat model (first): the existing text-model picker, for this chat only ──
+            ToolCard(
+                icon = ToolGlyph.MODEL,
+                title = stringResource(R.string.tools_chat_model),
+                subtitle = state.model?.info?.name?.ifBlank { state.model.entity.id } ?: stringResource(R.string.chat_pick_text_model),
+                trailing = null,
+                onClick = { pick("text") },
+            )
+
             // ── Image generation ────────────────────────────────────────────
             ToolCard(
                 icon = ToolGlyph.IMAGE,

@@ -120,6 +120,22 @@ class ChatSurfaceRc6Test {
         compose.waitForIdle()
         assertEquals("research", chosen); assertEquals("", inserted); assertTrue(dismissed)
     }
+    /** «Модель чату» is the first tool, shows the current model and opens the per-chat text picker. */
+    @Test fun chatModelIsTheFirstToolAndOpensTheTextModelPicker() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        var chosen = ""; var dismissed = false
+        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, { chosen = it })
+        compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { ToolsSheet(ChatUiState(), actions, { dismissed = true }) } } }
+        val chatModel = compose.onNodeWithText(app.getString(R.string.tools_chat_model)).assertIsDisplayed()
+        val modelTop = compose.onNodeWithText(app.getString(R.string.tools_chat_model)).fetchSemanticsNode().boundsInRoot.top
+        val imageTop = compose.onNodeWithText(app.getString(R.string.tools_create_image)).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Модель чату comes before Створити зображення", modelTop < imageTop)
+        compose.onNodeWithText(app.getString(R.string.chat_pick_text_model)).assertIsDisplayed()
+        chatModel.performClick()
+        compose.waitForIdle()
+        assertEquals("text", chosen); assertTrue(dismissed)
+    }
+
     @Test fun videoHasOneBoundedModelLabelAboveResultAndDetailsRemainClickable() {
         val message = dev.flak.ai.data.Message(conversationId = "c", role = "assistant", created = 1,
             model = "vendor/very-long-video-model-name-".repeat(8), provider = "OpenRouter",

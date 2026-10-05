@@ -7,6 +7,7 @@
     <string name="tools_title">Tools</string>
     <string name="tools_deep_research">Deep Research</string>
     <string name="tools_deep_research_subtitle">Plan → search → sources → cited report</string>
+    <string name="tools_chat_model">Chat model</string>
     <string name="tools_create_image">Create image</string>
     <string name="tools_create_video">Create video</string>
     <string name="tools_video_unavailable">Video generation is off</string>
