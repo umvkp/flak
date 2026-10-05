@@ -49,7 +49,7 @@ import org.json.JSONObject
 class ScreenCapture @Inject constructor(@ApplicationContext private val context: Context, private val bridge: ActivityBridge) {
     suspend fun captureDevice(delaySeconds: Int): ActionResult {
         val manager = context.getSystemService(MediaProjectionManager::class.java) ?: return ActionResult(ActionStatus.UNAVAILABLE, "Screen capture is not available")
-        val consent = bridge.launch(ActivityResultContracts.StartActivityForResult(), manager.createScreenCaptureIntent()) ?: return ActionResult(ActionStatus.CANCELLED, "No visible app to ask for consent")
+        val consent = bridge.launch(ActivityResultContracts.StartActivityForResult(), manager.createScreenCaptureIntent()) ?: return ActionResult.notConfirmed(ConfirmationDecision.UI_UNAVAILABLE)
         if (consent.resultCode != Activity.RESULT_OK || consent.data == null) return ActionResult(ActionStatus.CANCELLED, "The user declined screen capture")
         val result = CompletableDeferred<Result<File>>()
         pending = result

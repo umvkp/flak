@@ -929,7 +929,7 @@ private fun actionStatusLabel(status: String): String =
 
 /** Compact card for a real device action: what was requested and what actually happened. */
 @Composable
-private fun DeviceActionCard(name: String, arguments: String, running: Boolean, result: String) {
+private fun DeviceActionCard(name: String, arguments: String, running: Boolean, result: String, awaitingConfirmation: Boolean = false) {
     val action = remember(name) { dev.flak.ai.domain.android.ActionCatalog.find(name) }
     val args = remember(arguments) { runCatching { JSONObject(arguments) }.getOrDefault(JSONObject()) }
     val outcome = remember(result) { runCatching { JSONObject(result) }.getOrNull() }
@@ -970,13 +970,22 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                if (awaitingConfirmation) Text(stringResource(R.string.chat_action_status_pending), style = MaterialTheme.typography.labelMedium, color = palette.action,
+                    modifier = Modifier.testTag("device-action-pending"))
+                else if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Text(actionStatusLabel(status), style = MaterialTheme.typography.labelMedium, color = palette.action)
             }
             if (expanded && outcome != null) {
                 Spacer(Modifier.height(6.dp))
-                Text(outcome.optString("message"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                outcome.optJSONObject("data")?.takeIf { it.length() > 0 && disabledToken.isBlank() }?.let { Text(it.toString(2).take(2000), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                // Confirmation outcomes are explained in the user's language, not as engine text.
+                val explained = when (data?.optString("reason")) {
+                    dev.flak.ai.domain.android.ActionResult.REASON_USER_DECLINED -> stringResource(R.string.chat_action_declined)
+                    dev.flak.ai.domain.android.ActionResult.REASON_CONFIRMATION_UNAVAILABLE -> stringResource(R.string.chat_action_confirmation_unavailable)
+                    dev.flak.ai.domain.android.ActionResult.REASON_CONFIRMATION_TIMEOUT -> stringResource(R.string.chat_action_confirmation_timeout)
+                    else -> null
+                }
+                Text(explained ?: outcome.optString("message"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (explained == null) outcome.optJSONObject("data")?.takeIf { it.length() > 0 && disabledToken.isBlank() }?.let { Text(it.toString(2).take(2000), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
             }
             if (disabledToken.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
@@ -995,7 +1004,8 @@ fun ToolCard(message: Message) {
     val record = remember(message.text) { runCatching { JSONObject(message.text) }.getOrNull() }
     val name = record?.optString("tool") ?: message.text.substringBefore('\n')
     if (name in dev.flak.ai.domain.android.ActionCatalog.names) {
-        DeviceActionCard(name, record?.optString("arguments").orEmpty(), record?.optString("status") == "running", record?.optString("result").orEmpty())
+        val state = record?.optString("status")
+        DeviceActionCard(name, record?.optString("arguments").orEmpty(), state == "running" || state == "pending", record?.optString("result").orEmpty(), awaitingConfirmation = state == "pending")
         return
     }
     val status = record?.optString("status") ?: "done"

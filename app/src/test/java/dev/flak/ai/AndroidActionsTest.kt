@@ -248,7 +248,9 @@ class AndroidActionsTest {
         val first = JSONObject(bodies.first())
         assertTrue((0 until first.getJSONArray("tools").length()).any { first.getJSONArray("tools").getJSONObject(it).toString().contains("set_alarm") })
         val second = bodies.last()
-        assertTrue(second.contains("CANCELLED"))
+        // A neutral fact, not the raw status the model used to build explanations on.
+        assertTrue(second.contains("tapped Cancel"))
+        assertFalse(second.contains("CANCELLED"))
         assertFalse(second.contains("\\\"SUCCESS\\\""))
         val tool = dao.history(c.id).single { it.role == "tool" }
         assertEquals("failed", JSONObject(tool.text).getString("status"))

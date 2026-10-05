@@ -156,6 +156,8 @@ constructor(
 
     fun respond(id: Int, allowed: Boolean) = gate.respond(id, allowed)
 
+    fun shown(id: Int) = gate.shown(id)
+
     val conversations = dao.conversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val projects = dao.projects().map { it.filter { p -> !p.archived } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val current = session.current
@@ -350,9 +352,21 @@ private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier
 }
 
 @Composable
-private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirmation, onDecision: (Boolean) -> Unit) {
+private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirmation, onShown: () -> Unit, onDecision: (Boolean) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    ModalBottomSheet(onDismissRequest = { onDecision(false) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    // Only the two buttons decide. A scrim tap, Back, a swipe or a system-driven dismissal (e.g.
+    // while the keyboard closes) used to be recorded as "the user cancelled" although the user
+    // never saw or answered the sheet; now the sheet simply stays until a button is tapped.
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden })
+    ModalBottomSheet(
+        onDismissRequest = {},
+        sheetState = state,
+        sheetGesturesEnabled = false,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+        modifier = Modifier.testTag("action-confirmation-sheet"),
+    ) {
+        // Composed inside the sheet's own window: the request is really on screen.
+        LaunchedEffect(p.id) { onShown() }
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(stringResource(R.string.shell_action_requested, p.requester), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
@@ -711,7 +725,7 @@ private fun Shell(shell: ShellViewModel) {
             go("settings/providers")
         }) { chatPicker = false }
     val pendingAction by shell.confirmation.collectAsStateWithLifecycle()
-    pendingAction?.let { p -> ActionConfirmationSheet(p, onDecision = { shell.respond(p.id, it) }) }
+    pendingAction?.let { p -> key(p.id) { ActionConfirmationSheet(p, onShown = { shell.shown(p.id) }, onDecision = { shell.respond(p.id, it) }) } }
     if (chatImagePicker)
         ModelPickerSheet(modelsVm, ModelSlot.IMAGE, onPicked = { chatVm.chooseImageModel(it) }, onManageProviders = {
             chatImagePicker = false

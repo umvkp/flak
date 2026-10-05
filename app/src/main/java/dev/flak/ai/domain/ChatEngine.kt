@@ -1771,6 +1771,8 @@ constructor(
         dao.save(record)
         val toolStep = agentRun?.let { AgentRunStep(runId = it.id, type = ToolRegistry.stepType(call.name), name = call.name, input = call.arguments.take(2000)).also { s -> runs.save(s) } }
         var imageChild: GenerationJob? = null
+        // The card keeps the full outcome; the model may get a plainer fact (device actions).
+        var storedResult: String? = null
         val result =
             try {
                 if (call.name !in tools.map { it.name }) throw ToolNotEnabled(call.name)
@@ -1820,14 +1822,18 @@ constructor(
                     outcome.modelResult
                 } else if (call.name in ActionCatalog.names) {
                     // Real device action: validated, confirmed, executed; the model
-                    // only ever sees the actual ActionResult.
-                    val outcome = androidActions.execute(call.name, call.arguments, scopeNow, requesterName(scopeNow), record.id)
+                    // only ever sees the actual ActionResult. While the user decides, the
+                    // card shows the action as pending — never as cancelled.
+                    val outcome = androidActions.execute(call.name, call.arguments, scopeNow, requesterName(scopeNow), record.id) {
+                        dao.save(record.copy(text = toolRecord(call.name, call.arguments, "", "pending")))
+                    }
                     if (outcome.attachments.isNotEmpty()) {
                         answer = answer.copy(images = JSONArray(answer.images).apply { outcome.attachments.forEach { put(it) } }.toString())
                         dao.save(answer)
                     }
                     if (!outcome.success) actionFailures += call.id
-                    outcome.toJson().toString()
+                    storedResult = outcome.toJson().toString()
+                    outcome.forModel()
                 } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
                 else localTools.run(call, scopeNow.project?.id, agentConfig)
             } catch (e: CancellationException) {
@@ -1861,7 +1867,7 @@ constructor(
             }
         val failed = result.startsWith("Tool failed") || call.id in actionFailures
         if (autonomousTool && meta.has("autonomousImageFailure")) dao.delete(record)
-        else dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
+        else dao.save(record.copy(text = toolRecord(call.name, call.arguments, storedResult ?: result, if (failed) "failed" else "done")))
         toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
         result
     }

@@ -184,6 +184,10 @@
     <string name="chat_action_status_unavailable">unavailable</string>
     <string name="chat_action_status_invalid_arguments">invalid parameters</string>
     <string name="chat_action_status_failed">error</string>
+    <string name="chat_action_status_pending">awaiting confirmation</string>
+    <string name="chat_action_declined">You declined this action. Nothing was changed.</string>
+    <string name="chat_action_confirmation_unavailable">The confirmation window could not be shown. Nothing was changed; you can ask again.</string>
+    <string name="chat_action_confirmation_timeout">No decision was made in time. Nothing was changed.</string>
     <string name="chat_enable">Enable</string>
     <string name="chat_continue_after_enabling">Continue after enabling</string>
     <string name="chat_tool_error">Tool error</string>

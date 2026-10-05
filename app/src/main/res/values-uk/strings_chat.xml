@@ -186,6 +186,10 @@
     <string name="chat_action_status_unavailable">недоступно</string>
     <string name="chat_action_status_invalid_arguments">некоректні параметри</string>
     <string name="chat_action_status_failed">помилка</string>
+    <string name="chat_action_status_pending">очікує підтвердження</string>
+    <string name="chat_action_declined">Ви скасували цю дію. Нічого не змінено.</string>
+    <string name="chat_action_confirmation_unavailable">Не вдалося показати вікно підтвердження. Нічого не змінено; можна попросити ще раз.</string>
+    <string name="chat_action_confirmation_timeout">Рішення не отримано вчасно. Нічого не змінено.</string>
     <string name="chat_enable">Увімкнути</string>
     <string name="chat_continue_after_enabling">Продовжити після увімкнення</string>
     <string name="chat_tool_error">Помилка інструмента</string>

@@ -16,7 +16,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Connects tool execution (which runs in the engine, off the UI) with the visible Activity:
@@ -94,39 +100,95 @@ class ActivityBridge @Inject constructor(@ApplicationContext private val context
 data class PendingConfirmation(val id: Int, val title: String, val detail: String, val confirmLabel: String, val risk: ActionRisk, val requester: String)
 
 /**
+ * Outcome of one confirmation request. Only [DECLINED] is a user decision against the action (an
+ * explicit tap on Cancel); [UI_UNAVAILABLE] and [TIMED_OUT] mean nobody decided and must never be
+ * reported as "the user cancelled".
+ */
+enum class ConfirmationDecision { CONFIRMED, DECLINED, UI_UNAVAILABLE, TIMED_OUT }
+
+/**
  * User control over side-effect actions — not content moderation. The engine suspends until the
- * user taps Confirm/Cancel in the sheet the shell shows for [pending].
+ * user taps Confirm/Cancel in the sheet the shell shows for [pending]. Until then the request is
+ * pending: a sheet dismissal, a second request or a missing window never count as Cancel.
  */
 @Singleton
-class ConfirmationGate @Inject constructor(private val bridge: ActivityBridge) {
+class ConfirmationGate @Inject constructor(private val bridge: ActivityBridge, private val visibility: dev.flak.ai.domain.background.AppVisibility) {
     private val _pending = MutableStateFlow<PendingConfirmation?>(null)
     val pending = _pending.asStateFlow()
-    private var answer: CompletableDeferred<Boolean>? = null
+    private var answer: CompletableDeferred<ConfirmationDecision>? = null
+    private var displayed: CompletableDeferred<Unit>? = null
     private val ids = AtomicInteger()
+
+    /** One sheet at a time: a second request waits instead of silently cancelling the first. */
+    private val serial = Mutex()
 
     /** Tests (and headless runs) may pre-answer; null means ask the user. */
     @Volatile var autoAnswer: Boolean? = null
 
-    suspend fun confirm(title: String, detail: String, confirmLabel: String, risk: ActionRisk, requester: String): Boolean {
-        autoAnswer?.let { return it }
-        // Without a visible UI nobody can confirm, so a side-effect action never runs silently.
-        if (!bridge.hasActivity) return false
-        val deferred = CompletableDeferred<Boolean>()
+    /** While the app is visible, the sheet must report itself displayed within this window. */
+    @Volatile var displayTimeoutMs: Long = 15_000
+
+    /** Upper bound for an undecided request; it then ends as "no decision", not "cancelled". */
+    @Volatile var decisionTimeoutMs: Long = 10 * 60_000L
+
+    suspend fun confirm(title: String, detail: String, confirmLabel: String, risk: ActionRisk, requester: String): Boolean =
+        request(title, detail, confirmLabel, risk, requester) == ConfirmationDecision.CONFIRMED
+
+    suspend fun request(title: String, detail: String, confirmLabel: String, risk: ActionRisk, requester: String): ConfirmationDecision {
+        autoAnswer?.let { return if (it) ConfirmationDecision.CONFIRMED else ConfirmationDecision.DECLINED }
+        return serial.withLock { ask(title, detail, confirmLabel, risk, requester) }
+    }
+
+    private suspend fun ask(title: String, detail: String, confirmLabel: String, risk: ActionRisk, requester: String): ConfirmationDecision {
+        // Without any Activity nobody can be asked: an internal condition, never a user decision.
+        if (!bridge.hasActivity) return ConfirmationDecision.UI_UNAVAILABLE.also { log("UI_UNAVAILABLE", "no activity") }
+        val decision = CompletableDeferred<ConfirmationDecision>()
+        val shown = CompletableDeferred<Unit>()
+        val request = PendingConfirmation(ids.incrementAndGet(), title, detail, confirmLabel, risk, requester)
         synchronized(this) {
-            answer?.complete(false)
-            answer = deferred
-            _pending.value = PendingConfirmation(ids.incrementAndGet(), title, detail, confirmLabel, risk, requester)
+            answer = decision
+            displayed = shown
+            _pending.value = request
         }
+        log("REQUESTED", "id=${request.id}")
         return try {
-            deferred.await()
+            coroutineScope {
+                // Once the app is on screen the sheet must appear; if it never does, that is an app
+                // error reported as such (not a silent cancel and not an endless wait).
+                val watchdog = launch {
+                    visibility.visible.first { it }
+                    if (withTimeoutOrNull(displayTimeoutMs) { shown.await() } == null) {
+                        log("UI_UNAVAILABLE", "id=${request.id} sheet not displayed")
+                        decision.complete(ConfirmationDecision.UI_UNAVAILABLE)
+                    }
+                }
+                val result = withTimeoutOrNull(decisionTimeoutMs) { decision.await() } ?: ConfirmationDecision.TIMED_OUT
+                watchdog.cancel()
+                log(result.name, "id=${request.id}")
+                result
+            }
         } finally {
-            synchronized(this) { if (answer === deferred) { answer = null; _pending.value = null } }
+            synchronized(this) {
+                if (answer === decision) {
+                    answer = null
+                    displayed = null
+                    _pending.value = null
+                }
+            }
         }
     }
 
+    /** The confirmation sheet for [id] is on screen. */
+    fun shown(id: Int) {
+        synchronized(this) { if (_pending.value?.id == id) displayed?.complete(Unit) }
+    }
+
+    /** An explicit tap: Confirm ([allowed] = true) or Cancel ([allowed] = false). */
     fun respond(id: Int, allowed: Boolean) {
         synchronized(this) {
-            if (_pending.value?.id == id) answer?.complete(allowed)
+            if (_pending.value?.id == id) answer?.complete(if (allowed) ConfirmationDecision.CONFIRMED else ConfirmationDecision.DECLINED)
         }
     }
+
+    private fun log(what: String, detail: String) = dev.flak.ai.domain.background.JobLog.event("ACTION_CONFIRMATION_$what", detail = detail)
 }

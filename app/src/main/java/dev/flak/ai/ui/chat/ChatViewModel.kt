@@ -181,7 +181,12 @@ constructor(
 
     fun resumeDeviceAction(token: String) = launch {
         val result = deviceActions.resume(token)
-        notices.post(result.message)
+        notices.post(when (result.confirmationReason) {
+            dev.flak.ai.domain.android.ActionResult.REASON_USER_DECLINED -> str(R.string.chat_action_declined)
+            dev.flak.ai.domain.android.ActionResult.REASON_CONFIRMATION_UNAVAILABLE -> str(R.string.chat_action_confirmation_unavailable)
+            dev.flak.ai.domain.android.ActionResult.REASON_CONFIRMATION_TIMEOUT -> str(R.string.chat_action_confirmation_timeout)
+            else -> result.message
+        })
     }
     /** Draft text is its own flow so typing never recomposes the message list. */
     val draft = MutableStateFlow("")

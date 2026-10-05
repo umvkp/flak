@@ -93,6 +93,40 @@ data class ActionResult(val status: ActionStatus, val message: String, val data:
 
     val success
         get() = status == ActionStatus.SUCCESS || status == ActionStatus.OPENED_UI
+
+    /** Why a confirmation-gated action did not run; null for every other result. */
+    val confirmationReason: String?
+        get() = data.optString("reason").takeIf { it in CONFIRMATION_REASONS }
+
+    /**
+     * The tool result the model reads. Confirmation outcomes are plain facts, never internal status
+     * codes the model could build an explanation on (e.g. an invented permission error).
+     */
+    fun forModel(): String {
+        val note =
+            when (confirmationReason) {
+                REASON_USER_DECLINED -> "The user tapped Cancel in the app's confirmation dialog. The action was not performed and nothing changed on the device. Acknowledge this briefly; do not suggest other causes."
+                REASON_CONFIRMATION_UNAVAILABLE -> "The app could not show its confirmation dialog because of an internal app error. This was not the user's decision and not an Android permission problem. The action was not performed and nothing changed on the device. Say briefly that it could not be done this time and the user can ask again; do not guess at causes."
+                REASON_CONFIRMATION_TIMEOUT -> "No decision was made in the app's confirmation dialog in time. The action was not performed and nothing changed on the device. Say so briefly; the user can ask again."
+                else -> return toJson().toString()
+            }
+        return JSONObject().put("performed", false).put("result", note).toString()
+    }
+
+    companion object {
+        const val REASON_USER_DECLINED = "USER_DECLINED"
+        const val REASON_CONFIRMATION_UNAVAILABLE = "CONFIRMATION_UNAVAILABLE"
+        const val REASON_CONFIRMATION_TIMEOUT = "CONFIRMATION_TIMEOUT"
+        private val CONFIRMATION_REASONS = setOf(REASON_USER_DECLINED, REASON_CONFIRMATION_UNAVAILABLE, REASON_CONFIRMATION_TIMEOUT)
+
+        /** Result of a confirmation that did not end in Confirm. */
+        fun notConfirmed(decision: ConfirmationDecision): ActionResult =
+            when (decision) {
+                ConfirmationDecision.DECLINED -> ActionResult(ActionStatus.CANCELLED, "The user declined the action", JSONObject().put("reason", REASON_USER_DECLINED))
+                ConfirmationDecision.TIMED_OUT -> ActionResult(ActionStatus.FAILED, "No confirmation decision was received", JSONObject().put("reason", REASON_CONFIRMATION_TIMEOUT))
+                else -> ActionResult(ActionStatus.FAILED, "The confirmation dialog could not be shown", JSONObject().put("reason", REASON_CONFIRMATION_UNAVAILABLE))
+            }
+    }
 }
 
 class ActionArgs(val o: JSONObject) {
@@ -114,7 +148,12 @@ class AndroidAction(
     /** Actions that only open another app's screen, where the user completes the effect. */
     val opensUi: Boolean = false,
 ) {
-    fun spec() = ToolSpec(name, description, schema)
+    fun spec() = ToolSpec(name, "$description $CONFIRMATION_NOTE", schema)
+
+    private companion object {
+        /** Confirmation belongs to the app's own dialog; the model neither imitates nor pre-empts it. */
+        const val CONFIRMATION_NOTE = "The app itself asks the user to confirm when needed; just call the tool, do not ask for confirmation in text, and do not say the action is done until this tool's result reports it."
+    }
 }
 
 private fun schema(required: List<String>, vararg props: Pair<String, String>): JSONObject {
@@ -335,7 +374,12 @@ constructor(
     private val resolver: ConversationResolver,
     private val dao: LumaDao,
 ) {
-    suspend fun execute(name: String, arguments: String, scope: ConversationScope?, requester: String, recordId: String? = null): ActionResult {
+    /**
+     * [onAwaitingConfirmation] runs right before the confirmation sheet is requested, so the caller
+     * can show the action as pending (never as cancelled) while the user decides.
+     */
+    suspend fun execute(name: String, arguments: String, scope: ConversationScope?, requester: String, recordId: String? = null,
+        onAwaitingConfirmation: suspend () -> Unit = {}): ActionResult {
         val action = ActionCatalog.find(name) ?: return ActionResult(ActionStatus.UNAVAILABLE, "Unknown device action $name")
         val allowed = registry.allowedGroups(scope)
         when (registry.availability(action, allowed)) {
@@ -355,7 +399,9 @@ constructor(
         val args = ActionArgs(json)
         if (needsConfirmation(action)) {
             val (title, detail, button) = action.confirmation(args)
-            if (!gate.confirm(title, detail, button, action.risk, requester)) return ActionResult(ActionStatus.CANCELLED, "The user did not confirm the action")
+            onAwaitingConfirmation()
+            val decision = gate.request(title, detail, button, action.risk, requester)
+            if (decision != ConfirmationDecision.CONFIRMED) return ActionResult.notConfirmed(decision)
         }
         return try {
             run(action, args)

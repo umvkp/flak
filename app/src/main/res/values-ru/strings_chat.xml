@@ -186,6 +186,10 @@
     <string name="chat_action_status_unavailable">недоступно</string>
     <string name="chat_action_status_invalid_arguments">некорректные параметры</string>
     <string name="chat_action_status_failed">ошибка</string>
+    <string name="chat_action_status_pending">ожидает подтверждения</string>
+    <string name="chat_action_declined">Вы отменили это действие. Ничего не изменено.</string>
+    <string name="chat_action_confirmation_unavailable">Не удалось показать окно подтверждения. Ничего не изменено; можно попросить ещё раз.</string>
+    <string name="chat_action_confirmation_timeout">Решение не получено вовремя. Ничего не изменено.</string>
     <string name="chat_enable">Включить</string>
     <string name="chat_continue_after_enabling">Продолжить после включения</string>
     <string name="chat_tool_error">Ошибка инструмента</string>

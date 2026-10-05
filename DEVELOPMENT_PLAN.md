@@ -85,7 +85,7 @@ Earlier audit baseline: source and tests on `codex/ui-refactor-rc18`, HEAD `1be3
 ## 9. Tools / Agents / Projects — IN PROGRESS
 
 - **Objective:** Scoped actions and isolated project/agent/character data with explicit permissions.
-- **Current state:** Tool, Agent and Project implementations and isolation tests exist (`AgentImageCapabilityTest`, `ProjectRepositoryTest`, `ContextIsolationTest`). Full permission and outbound-action audit is open.
+- **Current state:** Tool, Agent and Project implementations and isolation tests exist (`AgentImageCapabilityTest`, `ProjectRepositoryTest`, `ContextIsolationTest`). Full permission and outbound-action audit is open. A5 (2026-10-05, source + JVM tests only, Pixel 10 not yet re-verified): device-action confirmation no longer turns a non-decision into CANCELLED — the sheet closes only via its two buttons, a missing/never-displayed sheet is an internal error, no decision in time is "no decision", a second request waits instead of cancelling the first, the card shows "awaiting confirmation" while pending, and the model gets a neutral fact instead of raw `CANCELLED`/"did not confirm" (`DeviceActionConfirmationTest`).
 - **Tasks:** Trace tool invocation, device actions, search and file access; enforce owner scope and user confirmation where required. Verify disabled capabilities are not advertised to models.
 - **Dependencies:** Blocks 2–5 for privacy, context and routing.
 - **Tests/verification:** Cross-owner leakage and permission-denial tests, fake tool/provider request capture, device action smoke.
