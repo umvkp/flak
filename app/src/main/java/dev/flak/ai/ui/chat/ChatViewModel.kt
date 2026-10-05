@@ -127,7 +127,7 @@ data class OwnerInfo(
                     ConversationType.CHARACTER ->
                         characters.find { it.id == c.ownerId }?.let { ch ->
                             val p = project(ch.projectId)
-                            OwnerInfo(ConversationType.CHARACTER, ch.id, ch.name, ch.avatar, p?.name, mapOf(ModelSlot.TEXT to ch.textModel.ifBlank { p?.textModel.orEmpty() }, ModelSlot.IMAGE to ch.imageModel.ifBlank { p?.imageModel.orEmpty() }), webSearchAllowed = ch.webSearch)
+                            OwnerInfo(ConversationType.CHARACTER, ch.id, ch.name, ch.avatar, p?.name, mapOf(ModelSlot.TEXT to ch.textModel.ifBlank { p?.textModel.orEmpty() }, ModelSlot.IMAGE to ch.imageModel.ifBlank { p?.imageModel.orEmpty() }, ModelSlot.VIDEO to ch.videoModel), webSearchAllowed = ch.webSearch)
                         } ?: OwnerInfo()
                 }
             val withOverride = if (c.modelOverride.isNotBlank()) base.overrides + (ModelSlot.TEXT to c.modelOverride) else base.overrides
@@ -758,11 +758,15 @@ constructor(
 
     /**
      * Retries the failed image in place: the same card becomes the loading state and then the result
-     * or the updated failure (the card itself shows the error, so no second notice is posted).
+     * or the updated failure. A retry refused before any request (for example a possibly accepted
+     * request that must not be re-sent blindly) leaves the card unchanged, so its reason is posted.
      * Runs as the conversation's job, so Stop cancels it and a double tap is ignored.
      */
     fun retryPhoto(message: Message) {
-        engine.retryImageAsync(message.id, message.conversationId, onNotice = { notices.post(it) }) {}
+        engine.retryImageAsync(message.id, message.conversationId, onNotice = { notices.post(it) }) { error ->
+            // A refusal writes nothing; an attempt that ran rewrote the failure the card shows.
+            launch { if (dao.message(message.id)?.meta == message.meta) notices.post(error) }
+        }
     }
 
     /** The failed image whose "Змінити генератор" opened the picker; the next pick retries it. */

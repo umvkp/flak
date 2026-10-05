@@ -212,4 +212,16 @@ class CharacterVideoTest {
         assertTrue(bodies.none { it.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) })
         assertTrue(TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
     }
+
+    /**
+     * Pixel 10 RC11: the model chosen in the profile's «Відео» tab must reach the chat composer.
+     * "Надішли мені відео на 5 секунд" answered «Оберіть модель відео» because the character's
+     * owner overrides carried only text and image models.
+     */
+    @Test
+    fun theProfileVideoModelIsTheCharacterChatsVideoChoice() = runBlocking {
+        val (character, c) = character()
+        val owner = dev.flak.ai.ui.chat.OwnerInfo.of(c, emptyList(), emptyList(), listOf(character))
+        assertEquals(character.videoModel, owner.overrides[ModelSlot.VIDEO])
+    }
 }
