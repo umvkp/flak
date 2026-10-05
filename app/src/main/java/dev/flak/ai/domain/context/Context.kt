@@ -73,7 +73,29 @@ data class ContextPart(
         get() = estimateTokens(body) + 8
 }
 
-data class ContextRequest(val query: String, val now: Long = System.currentTimeMillis())
+data class ContextRequest(
+    val query: String,
+    val now: Long = System.currentTimeMillis(),
+    /** What memories and project files are retrieved for; see [retrievalQuery]. */
+    val retrieval: String = query,
+)
+
+private val followUpCue = Regex("(?iu)(?<![\\p{L}])(так само|те саме|ще раз|ще одн\\p{L}*|про це|про нього|про неї|про них|а потім|а чому|чому так|а далі|і що|як і раніше|the same|same way|again|one more|about (it|that|this)|and then|why so)(?![\\p{L}])")
+private const val FOLLOW_UP_MAX_TERMS = 3
+private const val RETRIEVAL_TURN_CHARS = 400
+
+/**
+ * The text memories and project files are retrieved for. A self-contained request is used as is.
+ * A short or referential follow-up ("а чому?", "ще", "зроби так само", "давай") names no topic of
+ * its own, so the previous user request and the reply it follows are appended (bounded) to carry
+ * the active topic. Retrieval input only: nothing extra is sent to the model.
+ */
+fun retrievalQuery(current: String, earlier: List<Turn>): String {
+    if (MemoryRanker.tokens(current).size >= FOLLOW_UP_MAX_TERMS && !followUpCue.containsMatchIn(current)) return current
+    val reply = earlier.lastOrNull()?.takeIf { it.role == "assistant" }?.let { HiddenBlocks.visible(it.text).trim() }.orEmpty()
+    val previous = earlier.lastOrNull { it.role == "user" }?.text?.trim().orEmpty()
+    return listOf(current, previous.take(RETRIEVAL_TURN_CHARS), reply.take(RETRIEVAL_TURN_CHARS)).filter { it.isNotBlank() }.joinToString("\n")
+}
 
 interface ContextProvider {
     suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart>
@@ -347,11 +369,11 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             }
         if (mode == MemoryMode.OFF) return emptyList()
         if (JSONObject(scope.conversation.memoryConfig.ifBlank { "{}" }).optString("mode") == "OFF") return emptyList()
-        val fts = ftsTerms(request.query)
+        val fts = ftsTerms(request.retrieval)
         val lexical = if (fts.isBlank()) emptyList() else runCatching { memory.search(type, owner, fts, 30) }.getOrDefault(emptyList())
         // Importance ranks retrieved facts; it does not make an unrelated past topic a
         // standing instruction on every turn. Explicitly pinned memories remain global.
-        val terms = MemoryRanker.tokens(request.query)
+        val terms = MemoryRanker.tokens(request.retrieval)
         fun relevant(record: dev.flak.ai.data.MemoryRecord): Boolean = terms.any { term ->
             MemoryRanker.tokens(record.content).any { word ->
                 word.startsWith(term.take(5)) || term.startsWith(word.take(5))
@@ -362,7 +384,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // already-loaded active set as a fallback so a relevant durable fact survives restart.
         val related = (lexical + active).distinctBy { it.id }.filter(::relevant)
         val pinned = active.filter { it.pinned }
-        val ranked = MemoryRanker.rank((related + pinned).distinctBy { it.id }, request.query, request.now)
+        val ranked = MemoryRanker.rank((related + pinned).distinctBy { it.id }, request.retrieval, request.now)
         if (ranked.isEmpty()) return emptyList()
         memory.touch(ranked.map { it.id }, request.now)
         val namespace = if (type == "ORDINARY") "ORDINARY_CHAT_MEMORY" else "$type:$owner"
@@ -389,8 +411,8 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
 class KnowledgeContextProvider @Inject constructor(private val retriever: Retriever) : ContextProvider {
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         val p = scope.project ?: return emptyList()
-        if (request.query.isBlank()) return emptyList()
-        val found = retriever.retrieve(request.query, p.id)
+        if (request.retrieval.isBlank()) return emptyList()
+        val found = retriever.retrieve(request.retrieval, p.id)
         // Defence in depth: never pass another workspace's documents even if a retriever misbehaves.
         val own = found.filter { it.projectId == p.id }
         if (own.isEmpty()) return emptyList()
@@ -459,24 +481,43 @@ fun videoEventNote(meta: JSONObject, status: String): String = when {
 
 /** Priority-based fitting to the model's window. Original history always stays in the database. */
 object TokenBudget {
-    data class Result(val parts: List<ContextPart>, val history: List<Turn>, val droppedParts: List<ContextPart>, val droppedHistory: Int, val tokens: Int)
+    data class Result(
+        val parts: List<ContextPart>,
+        val history: List<Turn>,
+        val droppedParts: List<ContextPart>,
+        val droppedHistory: Int,
+        val tokens: Int,
+        /** The current turn as sent: its text is never cut; oversized attachments may be excerpted. */
+        val current: Turn = Turn("user", ""),
+        /** Attached files sent as excerpts (or omitted) so the request fits the model's window. */
+        val shortenedAttachments: Int = 0,
+    )
 
     fun turnTokens(t: Turn) = estimateTokens(t.text) + t.documents.sumOf { estimateTokens(it.second) } + 4 + t.images.size * 800
+
+    /** Below this many tokens an attachment excerpt is not worth sending; the file is named instead. */
+    private const val MIN_EXCERPT_TOKENS = 200
 
     /**
      * Fit parts and history into the model's token budget.
      *
      * Priority order (highest to lowest):
      * 1. Required parts (instructions, canon, profile, state) — never dropped
-     * 2. Recent conversation turns (last [minRecent] messages) — always preserved
-     * 3. Optional parts sorted by priority (lower number = higher priority)
-     * 4. Older conversation turns
+     * 2. The current request — its text is always sent whole
+     * 3. Recent conversation turns (up to the last [minRecent]), newest first, within the budget
+     * 4. Optional parts sorted by priority (lower number = higher priority)
+     * 5. Older conversation turns
      *
      * Recent turns outrank optional context parts: a long chat must never lose its tail to make
-     * room for memories or knowledge that the model can re-retrieve on the next turn.
+     * room for memories or knowledge that the model can re-retrieve on the next turn. They are no
+     * longer added unconditionally: an attached file that does not fit is reduced to the passages
+     * most relevant to [query] (the current request and, for a short follow-up, its topic), and a
+     * recent turn that cannot fit even without its attachments is dropped like an older one. Only
+     * the current request's own text may exceed the budget, since it is what the model must answer.
      */
-    fun fit(parts: List<ContextPart>, history: List<Turn>, current: Turn, budget: Int, minRecent: Int = 4): Result {
-        var used = turnTokens(current)
+    fun fit(parts: List<ContextPart>, history: List<Turn>, current: Turn, budget: Int, minRecent: Int = 4, query: String = current.text): Result {
+        var used = 0
+        var shortened = 0
         val included = mutableListOf<ContextPart>()
         val dropped = mutableListOf<ContextPart>()
         // Step 1: required parts always included
@@ -484,18 +525,28 @@ object TokenBudget {
             included += it
             used += it.tokens
         }
-        // Step 2: reserve space for recent turns BEFORE fitting optional parts.
-        // This guarantees the last minRecent messages always fit, even if it means dropping
-        // some optional context (memories, knowledge, open loops).
-        val recentReserve = history.takeLast(minRecent).sumOf { turnTokens(it) }
-        val optionalBudget = (budget - used - recentReserve).coerceAtLeast(0)
-        // Step 3: fit optional parts within the remaining budget
+        // Step 2: the current request, whole; only its attachments may be excerpted.
+        val sentCurrent = shrink(current, budget - used, query, keepText = true, attachmentShare = 0.75) ?: current
+        if (sentCurrent !== current) shortened += changedDocuments(current, sentCurrent)
+        used += turnTokens(sentCurrent)
+        // Step 3: recent turns, newest first, each only if it (or its excerpted form) still fits.
+        val keptHistory = ArrayDeque<Turn>()
+        var index = history.lastIndex
+        while (index >= 0 && keptHistory.size < minRecent) {
+            val t = history[index]
+            val fitted = shrink(t, budget - used, query, keepText = false, attachmentShare = 0.5) ?: break
+            if (fitted !== t) shortened += changedDocuments(t, fitted)
+            keptHistory.addFirst(fitted)
+            used += turnTokens(fitted)
+            index--
+        }
+        // Step 4: fit optional parts within the remaining budget
         parts.filterNot { it.required }.sortedBy { it.priority }.forEach { p ->
-            if (used + p.tokens <= budget - recentReserve) {
+            if (used + p.tokens <= budget) {
                 included += p
                 used += p.tokens
             } else {
-                val room = budget - recentReserve - used - 16
+                val room = budget - used - 16
                 if (p.priority <= 2 && room > 200) {
                     val cut = p.copy(body = p.body.take(room * 3) + "\n…")
                     included += cut
@@ -503,25 +554,98 @@ object TokenBudget {
                 } else dropped += p
             }
         }
-        // Step 4: add recent turns (guaranteed to fit due to reservation)
-        val keptHistory = ArrayDeque<Turn>()
-        var index = history.lastIndex
-        while (index >= 0 && keptHistory.size < minRecent) {
-            val t = history[index]
-            keptHistory.addFirst(t)
-            used += turnTokens(t)
-            index--
-        }
         // Step 5: add older turns if budget allows
-        while (index >= 0) {
+        if (keptHistory.size == minRecent || index < 0) while (index >= 0) {
             val t = history[index]
             if (used + turnTokens(t) > budget) break
             keptHistory.addFirst(t)
             used += turnTokens(t)
             index--
         }
-        return Result(included.sortedBy { it.kind.ordinal }, keptHistory.toList(), dropped, index + 1, used)
+        return Result(included.sortedBy { it.kind.ordinal }, keptHistory.toList(), dropped, index + 1, used, sentCurrent, shortened)
     }
+
+    private fun changedDocuments(before: Turn, after: Turn) =
+        before.documents.zip(after.documents).count { (a, b) -> a.second != b.second } + (before.documents.size - after.documents.size).coerceAtLeast(0)
+
+    /**
+     * [t] as it can be sent within [room] tokens, or null when it cannot. Attached files are cut to
+     * their passages most relevant to [query] first; an earlier turn may then lose its images. The
+     * current request ([keepText]) is never dropped and its text is never cut. Excerpts take at
+     * most [attachmentShare] of the room left, so one oversized file cannot crowd out the recent
+     * turns and the summary that follow it in priority.
+     */
+    private fun shrink(t: Turn, room: Int, query: String, keepText: Boolean, attachmentShare: Double): Turn? {
+        if (turnTokens(t) <= room) return t
+        val base = estimateTokens(t.text) + 4 + t.images.size * 800
+        if (t.documents.isNotEmpty()) {
+            val docRoom = ((room - base) * attachmentShare).toInt() - t.documents.size * 24
+            val excerpted =
+                if (docRoom >= MIN_EXCERPT_TOKENS) {
+                    val perDoc = docRoom * 3 / t.documents.size
+                    t.copy(documents = t.documents.map { (name, text) -> name to DocumentExcerpt.select(text, query, perDoc) })
+                } else t.copy(documents = t.documents.map { (name, text) -> name to DocumentExcerpt.omitted(text) })
+            if (turnTokens(excerpted) <= room || keepText) return excerpted
+            return if (excerpted.images.isNotEmpty() && turnTokens(excerpted.copy(images = emptyList())) <= room) excerpted.copy(images = emptyList()) else null
+        }
+        if (keepText) return t
+        return if (t.images.isNotEmpty() && turnTokens(t.copy(images = emptyList())) <= room) t.copy(images = emptyList()) else null
+    }
+}
+
+/**
+ * Relevance-ranked excerpt of an attached file that does not fit the model's window. The opening
+ * passage (title, headings, definitions) is always kept; the remaining room goes to the passages
+ * that share the most terms with the query, shown in their original order. The full file stays in
+ * the chat; the model is told the text is an excerpt.
+ */
+object DocumentExcerpt {
+    private const val PASSAGE_CHARS = 1200
+
+    fun omitted(text: String) = "[File not included: ${text.length} characters do not fit this model's context window. The full file stays in the chat.]"
+
+    fun select(text: String, query: String, maxChars: Int): String {
+        if (text.length <= maxChars) return text
+        val header = "[Excerpt: passages most relevant to this request, ${"%,d".format(java.util.Locale.ROOT, text.length)} characters in full; the full file stays in the chat.]\n"
+        val room = maxChars - header.length
+        if (room < 200) return omitted(text)
+        val passages = passages(text)
+        val terms = MemoryRanker.tokens(query)
+        fun score(p: String): Int {
+            val words = MemoryRanker.tokens(p)
+            return terms.count { term -> words.any { it.startsWith(term.take(5)) || term.startsWith(it.take(5)) } }
+        }
+        val chosen = sortedSetOf<Int>()
+        var used = 0
+        fun take(i: Int): Boolean {
+            val cost = passages[i].length + 2
+            if (used + cost > room) return false
+            chosen += i
+            used += cost
+            return true
+        }
+        take(0)
+        passages.indices.drop(1).map { it to score(passages[it]) }.filter { it.second > 0 }
+            .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first })
+            .forEach { (i, _) -> take(i) }
+        // Without matching passages, continue from the opening in order.
+        passages.indices.forEach { if (it !in chosen) take(it) }
+        if (chosen.isEmpty()) return header + text.take(room)
+        val body = StringBuilder()
+        var previous = -1
+        chosen.forEach { i ->
+            if (body.isNotEmpty()) body.append(if (i == previous + 1) "\n\n" else "\n\n[…]\n\n")
+            body.append(passages[i])
+            previous = i
+        }
+        return header + body
+    }
+
+    private fun passages(text: String): List<String> =
+        text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.flatMap { block ->
+            if (block.length <= PASSAGE_CHARS) listOf(block.trim())
+            else block.chunked(PASSAGE_CHARS).map { it.trim() }
+        }
 }
 
 data class ContextReport(
@@ -785,7 +909,7 @@ constructor(
                 o.strategy == ContextStrategy.SUMMARY_PLUS_RECENT -> older.takeLast((o.limit - 1).coerceAtLeast(0) + 2 * COMPACTION_BATCH)
                 else -> older
             }
-        val request = ContextRequest(current.text, o.now)
+        val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)))
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val parts = providers.flatMap { provider ->
             val started = System.nanoTime()
@@ -881,7 +1005,8 @@ constructor(
                 parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Reference files from ${scope.character.name}'s profile (added by the app from the character settings, not written by the user in this chat)", files, dev.flak.ai.domain.character.CharacterReferenceStore.MAX_CONTEXT_CHARS)
             }
         }
-        val fitted = TokenBudget.fit(parts, older, current, budget)
+        val fitted = TokenBudget.fit(parts, older, current, budget, query = request.retrieval)
+        current = fitted.current
         mark("TOKEN_BUDGET")
         val system = render(fitted.parts)
         val out = buildList {
@@ -937,7 +1062,8 @@ constructor(
                 approxTokens = fitted.tokens,
                 budget = budget,
                 parts = included.map { it.title to it.tokens },
-                droppedParts = fitted.droppedParts.map { it.title } + listOfNotNull(skippedImages.takeIf { it > 0 }?.let { "$it earlier image(s) not re-sent" }),
+                droppedParts = fitted.droppedParts.map { it.title } + listOfNotNull(skippedImages.takeIf { it > 0 }?.let { "$it earlier image(s) not re-sent" },
+                    fitted.shortenedAttachments.takeIf { it > 0 }?.let { "$it attached file(s) shortened to fit" }),
                 turnId = history[currentIndex].id,
                 memoryNamespace = included.firstOrNull { it.kind == PartKind.MEMORY }?.namespace.orEmpty(),
                 memoryIds = included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids },

@@ -12,6 +12,7 @@ import dev.flak.ai.domain.ContextStrategy
 import dev.flak.ai.domain.DEFAULT_CONTEXT_STRATEGY
 import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.domain.context.IncrementalSummary
+import dev.flak.ai.domain.estimateTokens
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -336,4 +337,102 @@ class ContextPipelineTest {
         assertTrue(bodies.none(::isSummary))
     }
 
+
+    // ---- Follow-up retrieval and budget-aware fitting (post-RC12) ----
+
+    /** A text model with a small window; max output is unknown, so 4096 tokens are reserved. */
+    private fun smallWindowModel(window: Int): ModelEntity = runBlocking {
+        val raw = JSONObject().put("id", "test/small-window").put("name", "Small Window").put("_api", "chat").put("context_length", window)
+            .put("architecture", JSONObject().put("input_modalities", JSONArray().put("text")).put("output_modalities", JSONArray().put("text")))
+        ModelEntity(provider.id, "test/small-window", "Small Window", raw.toString(), false).also { dao.saveModels(listOf(it)) }
+    }
+
+    private fun requestTokens(body: JSONObject) = messages(body).sumOf { estimateTokens(it.get("content").toString()) }
+
+    private fun attachment(name: String, text: String): String {
+        val file = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, name).apply { writeText(text) }
+        return JSONObject().put("files", JSONArray().put(JSONObject().put("name", name).put("path", file.absolutePath).put("mime", "text/plain"))).toString()
+    }
+
+    /** About [chars] of filler that shares no terms with the test questions. */
+    private fun filler(chars: Int) = (0 until chars / 60).joinToString("\n\n") { "Lorem ipsum dolor sit amet, consectetur adipiscing elit $it." }
+
+    @Test
+    fun aShortFollowUpRetrievesMemoryThroughThePreviousTurn() {
+        val ch = Character(id = "follow-mem", name = "Lia", memoryMode = "MANUAL")
+        val c = Conversation.character(ch)
+        runBlocking {
+            characters.save(ch)
+            dao.save(c)
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = ch.id, content = "Сестра користувача Олена живе у Львові й працює лікаркою", importance = 3))
+            dao.save(Message(conversationId = c.id, role = "user", text = "Розкажи, що ти знаєш про мою сестру Олену"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Вона дуже турботлива.", status = "Completed"))
+        }
+        assertTrue("«а чому?» retrieves the memory of the topic it follows", system(send(c, "а чому?")).contains("Сестра користувача Олена"))
+        // A self-contained new topic is retrieved for on its own, without the previous turn.
+        assertFalse(system(send(c, "Порадь хороший фільм на сьогоднішній вечір")).contains("Сестра користувача Олена"))
+    }
+
+    @Test
+    fun aFollowUpRetrievesProjectFilesThroughThePreviousTurn() {
+        val project = Project(id = "follow-proj", name = "Coffee")
+        val c = Conversation.project(project.id)
+        runBlocking {
+            dao.save(project)
+            dao.saveDocument(Document(projectId = project.id, name = "roasting.md", text = "Roasting coffee beans: ROAST_GUIDE_777 keep the drum at 200 degrees.", source = "roasting.md"))
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "How do I roast coffee beans?"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Start with green beans.", status = "Completed"))
+        }
+        assertTrue(system(send(c, "and then?")).contains("ROAST_GUIDE_777"))
+    }
+
+    @Test
+    fun aLargeEarlierAttachmentIsExcerptedToItsRelevantPassagesWithinTheWindow() {
+        val small = smallWindowModel(8_000)
+        val budget = 8_000 - 4_096
+        val c = Conversation.main()
+        val contract = filler(60_000) + "\n\nPENALTY_CLAUSE_17: a late delivery penalty is five percent per week.\n\n" + filler(60_000)
+        runBlocking {
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Here is the contract.", meta = attachment("contract.txt", contract)))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "I have read it.", status = "Completed"))
+        }
+        val body = send(c, "What does the contract say about the late delivery penalty?", with = small)
+        val text = body.toString()
+        assertTrue("the relevant passage survives", text.contains("PENALTY_CLAUSE_17"))
+        assertTrue(text.contains("[Excerpt: passages most relevant to this request"))
+        assertTrue("the request fits the window: ${requestTokens(body)} > $budget", requestTokens(body) <= budget)
+        assertEquals("What does the contract say about the late delivery penalty?", dialogue(body).last().getString("content"))
+        val report = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.meta
+        assertTrue(report.contains("attached file(s) shortened to fit"))
+    }
+
+    @Test
+    fun theCurrentRequestTextStaysWholeWhenItsOwnAttachmentIsTooLarge() {
+        val small = smallWindowModel(8_000)
+        val c = Conversation.main().also { runBlocking { dao.save(it) } }
+        val question = "Summarize the section about WARRANTY_TERMS_42 and nothing else. " + "Keep it short. ".repeat(20)
+        val manual = filler(80_000) + "\n\nWARRANTY_TERMS_42: the warranty lasts two years.\n\n" + filler(80_000)
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = question, meta = attachment("manual.txt", manual))) }
+        val body = send(c, "", with = small)
+        val last = dialogue(body).last().getString("content")
+        assertTrue("the request text is sent whole", last.endsWith(question))
+        assertTrue(last.contains("WARRANTY_TERMS_42: the warranty lasts two years."))
+        assertTrue(requestTokens(body) <= 8_000 - 4_096)
+    }
+
+    @Test
+    fun aSmallWindowDropsRecentTurnsThatDoNotFitInsteadOfOverflowing() {
+        val small = smallWindowModel(6_000)
+        val budget = 6_000 - 4_096
+        val c = Conversation.main()
+        runBlocking { seed(c, 8) { i -> "RECENT_$i " + "words ".repeat(400) } }
+        val body = send(c, "Short question?", ChatSettings(strategy = ContextStrategy.LAST_N_MESSAGES, limit = 40), with = small)
+        val texts = dialogue(body).map { it.getString("content") }
+        assertTrue("before: the last 4 turns were forced in at ~${4 * 800} tokens", requestTokens(body) <= budget)
+        assertEquals("Short question?", texts.last())
+        assertTrue("the newest earlier turn is kept", texts.any { it.startsWith("RECENT_7") })
+        assertFalse("an older turn is not kept while a newer one was dropped", texts.any { it.startsWith("RECENT_0") })
+    }
 }
