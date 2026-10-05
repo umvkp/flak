@@ -2,6 +2,10 @@
 
 Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Гілка `codex/ui-refactor-rc18`, HEAD `1be333d` («Stabilize character photo pipeline and optimize context»). `version.properties`: `1.0.0-rc.10` / code 58 — **не змінено**; нового підписаного APK ще немає. Встановлений на Pixel 10 підписаний RC10/code58 **передує всій поточній source-роботі** (порожній тап, 10-блоковий defect pass, стабілізація photo pipeline, оптимізація контексту). Докази RC10 — `docs/RC10_VERIFICATION.md`; поточний source-стан — `docs/CURRENT_AUDIT.md`.
 
+## RC12 — аудит контексту (2026-10-05)
+
+RC12 (`1.0.0-rc.12`/code 60, 2026-10-05): глобальний аудит контексту (`a26509d`). Типовою стала compaction (`SUMMARY_PLUS_RECENT`) без розриву між summary й сирою історією та з оновленням раз на 20 ходів; summary видаленої історії відкидається; зупинені відповіді й службові блоки не підсумовуються; відео стали runtime-фактами в історії; спогади датовані й упорядковані; відповідь після поточного запиту не ставиться перед ним. 896/896 тестів (`ContextPipelineTest` перевіряє тіло запиту mock-провайдера). Підписаний APK SHA-256 `204762950ca5e1542c758414dc73f6087b0b1114dbdb5422e6e935ab386b81d3` (з `5234984`, GriM v2, mapping поруч у `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-1.0.0-rc.12/`), встановлено `adb install -r`. Pixel 10: summary з'являється з 2-го ходу, у сталому стані 0 відкинутих повідомлень, персонаж знає про надіслане відео, новий чат не бачить історії/summary іншого. Архітектура — `docs/CONTEXT_ARCHITECTURE.md`, докази — `docs/RC12_VERIFICATION.md`.
+
 ## RC11 — зібрано й перевірено на Pixel 10 (2026-10-05)
 
 Підписаний `1.0.0-rc.11`/code 59 з `dbdfd13` (GriM v2), APK SHA-256 `9dce8b31ba98c1aeb08631400606f08146e08f5625fe8525ec7f5b3ea7b3fbf2`, встановлено `adb install -r` без очищення даних; 882/882 тестів. Результати, три device-фікси й відкриті пункти — `docs/RC11_VERIFICATION.md`.

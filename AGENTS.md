@@ -16,6 +16,10 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### RC12 / v1.0.0-rc.12 (VERSION_CODE=60), 2026-10-05
+- Context audit (`a26509d`): compaction is the default; every turn after the summary's last covered message travels verbatim; a refresh runs once per 20 unsummarized turns; summaries of deleted history are dropped; video turns are `<runtime>` facts; memories are dated and oldest-first. Architecture and limits: `docs/CONTEXT_ARCHITECTURE.md`; evidence: `docs/RC12_VERIFICATION.md`. Verify context changes in `ContextPipelineTest` against the mock provider's request body.
+- Signed APK SHA-256 `204762950ca5e1542c758414dc73f6087b0b1114dbdb5422e6e935ab386b81d3` (from `5234984`), mapping in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-1.0.0-rc.12/`. 896/896 tests.
+
 ### RC11 / v1.0.0-rc.11 (VERSION_CODE=59), 2026-10-05
 - Signed with the external GriM v2 key from `dbdfd13`; APK SHA-256 `9dce8b31ba98c1aeb08631400606f08146e08f5625fe8525ec7f5b3ea7b3fbf2`, mapping kept beside it in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-1.0.0-rc.11/`. Installed on Pixel 10 with `adb install -r`, data preserved. 882/882 tests. Device PASS and the three device-found fixes (character video model reaching the composer, refused-retry notice, primary reference as first frame) are in `docs/RC11_VERIFICATION.md`. Robolectric needs JDK 21.
 - OpenRouter video models accept only `first_frame`/`last_frame`, never several identity references: keep the PRIMARY reference as the frame and refuse only a competing request attachment.

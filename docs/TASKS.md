@@ -1,5 +1,13 @@
 # FlaK — Master Task Ledger
 
+## Аудит контексту — 2026-10-05 (RC12)
+
+- [x] Простежено final request: system/instructions, поточний запит, історія й ролі, вікно/бюджет, summary, пам'ять, media/tools, ізоляція, retry/edit/branch, зміна моделі, runtime-блоки — [CONTEXT_ARCHITECTURE.md](CONTEXT_ARCHITECTURE.md).
+- [x] Виправлено 7 дефектів (`a26509d`); `ContextPipelineTest` (14) на тілі запиту mock-провайдера; 896/896.
+- [x] Підписаний RC12 (`1.0.0-rc.12`/60) встановлено на Pixel 10; summary/вікно/відео/ізоляція перевірені — [RC12_VERIFICATION.md](RC12_VERIFICATION.md).
+- [ ] Device: довгі Project/Agent чати, compaction після редагування, суперечливі спогади.
+- [ ] Відомі обмеження: перевищення бюджету 4 останніми ходами з великим документом; релевантність лише за поточним запитом; явна заміна спогадів.
+
 ## Stop/Cancel, відео персонажів і стабілізація — 2026-10-05 (гілка `claude/laughing-mendel-j7bwnn`)
 
 - [x] `imagePhase` race у Stop/Cancel і однакова класифікація Stop для retry.
