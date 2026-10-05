@@ -249,7 +249,7 @@ fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, on
 
 @Composable
 private fun AllNotesSheet(notes: List<ReleaseNote>, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    dev.flak.ai.ui.components.FlakBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(stringResource(R.string.about_all_changes), style = MaterialTheme.typography.titleLarge)
             notes.forEach { note ->

@@ -43,7 +43,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
     val references by vm.characterReferences.collectAsStateWithLifecycle()
     val global by vm.globalDefaults.collectAsStateWithLifecycle()
     fun update(transform: (ChatConfig) -> ChatConfig) = vm.updateConfig(transform)
-    ModalBottomSheet(dismiss, sheetState = sheetState, modifier = Modifier.testTag("chat-settings")) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = sheetState, modifier = Modifier.testTag("chat-settings")) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(R.string.chat_settings), style = MaterialTheme.typography.titleLarge)
             Text(

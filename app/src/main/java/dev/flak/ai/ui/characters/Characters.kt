@@ -187,10 +187,11 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                         IconButton({ start(c.id) }) { Icon(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.char_start_chat_with, c.name)) }
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.char_character_actions)) }
-                            DropdownMenu(menu, { menu = false }) {
+                            dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text(stringResource(R.string.char_start_chat)) }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
                                 DropdownMenuItem({ Text(stringResource(R.string.char_copy_settings)) }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
                                 DropdownMenuItem({ Text(stringResource(R.string.char_full_copy)) }, { menu = false; vm.duplicate(c.id, true) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) })
+                                dev.flak.ai.ui.components.FlakMenuDivider()
                                 DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = c }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                             }
                         }
@@ -208,7 +209,7 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
     var name by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(Templates.characters[1]) }
     var project by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(dismiss) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
         // DEVICE FAIL: with the keyboard open, "Створити" was pushed behind the IME (a fixed Column
         // with no scroll and no ime inset never made room for it). imePadding() grows the bottom
         // padding to the keyboard's height and verticalScroll lets the whole sheet ride up so the
@@ -616,7 +617,7 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 OutlinedButton({ providerMenu = true }) {
                     Text(selectedProvider?.name ?: "Вибрати провайдера голосу")
                 }
-                DropdownMenu(providerMenu, { providerMenu = false }) {
+                dev.flak.ai.ui.components.FlakDropdownMenu(providerMenu, { providerMenu = false }) {
                     providers.forEach { provider -> DropdownMenuItem(text = { Text(provider.name) }, onClick = {
                         providerMenu = false
                         update(c.copy(voiceConfig = JSONObject().put("providerId", provider.id)
@@ -630,7 +631,7 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 OutlinedButton({ modelMenu = true }, enabled = selectedProvider != null) {
                     Text(selected?.second?.name ?: "Вибрати голосову модель")
                 }
-                DropdownMenu(modelMenu, { modelMenu = false }) {
+                dev.flak.ai.ui.components.FlakDropdownMenu(modelMenu, { modelMenu = false }) {
                     available.filter { it.first.id == selectedProvider?.id }.forEach { (provider, model, _) ->
                         DropdownMenuItem(text = { Text(model.name) }, onClick = {
                             modelMenu = false
@@ -734,10 +735,11 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                     }, enabled = dirty) { Text(stringResource(R.string.char_save)) }
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }
-                        DropdownMenu(menu, { menu = false }) {
+                        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text(newChatLabel) }, { menu = false; newChat(c0.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.char_export_no_memory)) }, { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.char_export_with_memory)) }, { menu = false; vm.export(true) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
+                            dev.flak.ai.ui.components.FlakMenuDivider()
                             DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                         }
                     }
@@ -1154,7 +1156,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                     Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з файлом ${r.name}") }
-                        DropdownMenu(menu, { menu = false }) {
+                        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             if (!r.isDocument) {
                                 DropdownMenuItem({ Text("Теги й нотатки") }, { menu = false; editing = r }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
                                 if (index > 0) DropdownMenuItem({ Text("Вище") }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
@@ -1168,6 +1170,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                                 HorizontalDivider()
                             }
                             DropdownMenuItem({ Text("Замінити") }, { menu = false; replacing = r; runCatching { filePicker.launch(types) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                            dev.flak.ai.ui.components.FlakMenuDivider()
                             DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                         }
                     }
@@ -1221,7 +1224,7 @@ private fun ReferenceEditor(r: CharacterReference, dismiss: () -> Unit, save: (L
     var tags by remember(r.id) { mutableStateOf(r.tagList) }
     var notes by remember(r.id) { mutableStateOf(r.notes) }
     var inDefault by remember(r.id) { mutableStateOf(r.inDefaultSet) }
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("reference-editor")) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("reference-editor")) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Референс", style = MaterialTheme.typography.titleLarge)
             Text("Що показує фото", style = MaterialTheme.typography.labelLarge)
@@ -1324,7 +1327,7 @@ private fun VideoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 OutlinedButton({ modelMenu = true }, Modifier.fillMaxWidth()) {
                     Text(selected?.let { it.info.name.ifBlank { it.entity.id } } ?: stringResource(R.string.char_video_model_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                DropdownMenu(modelMenu, { modelMenu = false }) {
+                dev.flak.ai.ui.components.FlakDropdownMenu(modelMenu, { modelMenu = false }) {
                     DropdownMenuItem({ Text(stringResource(R.string.char_video_model_default)) }, { modelMenu = false; update(c.copy(videoModel = "")) })
                     available.forEach { e ->
                         DropdownMenuItem({ Text("${e.info.name.ifBlank { e.entity.id }} · ${e.providerName}") }, { modelMenu = false; update(c.copy(videoModel = e.ref)) })

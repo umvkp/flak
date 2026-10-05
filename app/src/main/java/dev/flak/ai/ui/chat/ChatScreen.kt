@@ -406,30 +406,25 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                 IconButton({ menu = true }, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions), tint = MaterialTheme.colorScheme.onSurface)
                 }
-                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 8.dp) {
-                    MenuRow(Icons.Outlined.Tune, stringResource(R.string.chat_settings)) { menu = false; callbacks.openSettings() }
+                dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_settings), { menu = false; callbacks.openSettings() }, Icons.Outlined.Tune)
                     if (c != null) {
                         if (!c.incognito) {
-                            MenuRow(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.chat_rename)) { menu = false; callbacks.rename() }
-                            MenuRow(Icons.Outlined.PushPin, stringResource(R.string.chat_pin)) { menu = false; callbacks.togglePin() }
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_rename), { menu = false; callbacks.rename() }, Icons.Outlined.DriveFileRenameOutline)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_pin), { menu = false; callbacks.togglePin() }, Icons.Outlined.PushPin, selected = c.pinned)
                         }
-                        HorizontalDivider()
-                        MenuRow(Icons.Outlined.Share, stringResource(R.string.chat_share_markdown)) { menu = false; callbacks.export(false) }
-                        MenuRow(Icons.Outlined.DataObject, stringResource(R.string.chat_export_json)) { menu = false; callbacks.export(true) }
-                        HorizontalDivider()
-                        if (c.incognito) MenuRow(Icons.Outlined.Close, stringResource(R.string.chat_close_temporary_chat), MaterialTheme.colorScheme.error) { menu = false; callbacks.delete() }
-                        else MenuRow(Icons.Outlined.Delete, stringResource(R.string.chat_delete), MaterialTheme.colorScheme.error) { menu = false; callbacks.delete() }
+                        dev.flak.ai.ui.components.FlakMenuDivider()
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_share_markdown), { menu = false; callbacks.export(false) }, Icons.Outlined.Share)
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_export_json), { menu = false; callbacks.export(true) }, Icons.Outlined.DataObject)
+                        dev.flak.ai.ui.components.FlakMenuDivider()
+                        if (c.incognito) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_close_temporary_chat), { menu = false; callbacks.delete() }, Icons.Outlined.Close, destructive = true)
+                        else dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_delete), { menu = false; callbacks.delete() }, Icons.Outlined.Delete, destructive = true)
                     }
                 }
             }
             }
         }
     }
-}
-
-@Composable
-private fun MenuRow(icon: ImageVector, label: String, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
-    DropdownMenuItem({ Text(label, color = tint) }, onClick, leadingIcon = { Icon(icon, null, tint = tint) })
 }
 
 @Composable

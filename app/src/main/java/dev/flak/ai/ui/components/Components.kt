@@ -127,6 +127,8 @@ fun FlakBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(),
+    sheetGesturesEnabled: Boolean = true,
+    properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Material pre-consumes the top content inset using the animated sheet offset. If that
@@ -137,6 +139,11 @@ fun FlakBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
         sheetState = sheetState,
+        sheetGesturesEnabled = sheetGesturesEnabled,
+        properties = properties,
+        // One sheet surface app-wide (see FlakMenus.kt): the same container tone, no tonal tint.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
         contentWindowInsets = { WindowInsets.systemBars.only(WindowInsetsSides.Bottom) },
         content = content,
     )

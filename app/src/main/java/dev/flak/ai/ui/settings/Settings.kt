@@ -304,7 +304,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
         }
     }
     if (addingProvider)
-        ModalBottomSheet({ addingProvider = false }) {
+        dev.flak.ai.ui.components.FlakBottomSheet({ addingProvider = false }) {
             Text(stringResource(R.string.settings_new_provider), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
                 items(providerPresets) { p ->
@@ -492,10 +492,11 @@ private fun ThemeListRow(id: String, name: String, subtitle: String, swatch: Col
         if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         if (imported) Box {
             IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Default.MoreVert), stringResource(R.string.model_actions)) }
-            DropdownMenu(menu, { menu = false }) {
+            dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.settings_theme_apply)) }, { menu = false; apply() })
                 DropdownMenuItem({ Text(stringResource(R.string.settings_theme_details)) }, { menu = false; details() })
-                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_delete)) }, { menu = false; delete() })
+                dev.flak.ai.ui.components.FlakMenuDivider()
+                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; delete() })
             }
         } else Spacer(Modifier.width(48.dp))
     }
@@ -771,7 +772,7 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
     }
     val headersValid = headers == null || runCatching { JSONObject(headers!!.ifBlank { "{}" }) }.isSuccess
     val urlValid = url.startsWith("https://") && url.length > 10
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    dev.flak.ai.ui.components.FlakBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         // Fields scroll; the action row stays pinned above the keyboard.
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -846,7 +847,7 @@ private fun ManualModelSheet(vm: SettingsViewModel, close: () -> Unit) {
     var embeddings by remember { mutableStateOf(false) }
     var context by remember { mutableStateOf("") }
     var params by remember { mutableStateOf("temperature,top_p,max_tokens") }
-    ModalBottomSheet(close) {
+    dev.flak.ai.ui.components.FlakBottomSheet(close) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Модель вручну", style = MaterialTheme.typography.titleLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1074,7 +1075,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
         }
     }
     open?.let { i ->
-        ModalBottomSheet({ open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        dev.flak.ai.ui.components.FlakBottomSheet({ open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${i.method} ${i.endpoint}", style = MaterialTheme.typography.titleSmall)
                 Text("Статус ${i.status} · ${i.duration} мс · ${i.provider} ${i.model}", style = MaterialTheme.typography.labelMedium)

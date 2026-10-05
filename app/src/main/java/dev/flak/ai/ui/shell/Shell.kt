@@ -358,7 +358,7 @@ private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirm
     // while the keyboard closes) used to be recorded as "the user cancelled" although the user
     // never saw or answered the sheet; now the sheet simply stays until a button is tapped.
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden })
-    ModalBottomSheet(
+    dev.flak.ai.ui.components.FlakBottomSheet(
         onDismissRequest = {},
         sheetState = state,
         sheetGesturesEnabled = false,
@@ -368,12 +368,17 @@ private fun ActionConfirmationSheet(p: dev.flak.ai.domain.android.PendingConfirm
         // Composed inside the sheet's own window: the request is really on screen.
         LaunchedEffect(p.id) { onShown() }
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+            // Hierarchy: who asks · what · the exact parameters · risk · decision.
             Text(stringResource(R.string.shell_action_requested, p.requester), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(p.title, style = MaterialTheme.typography.headlineSmall)
-            if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
+            if (p.detail.isNotBlank()) Surface(
+                shape = dev.flak.ai.ui.components.FlakMenuTokens.rowShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) { Text(p.detail, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
             if (p.risk == dev.flak.ai.domain.android.ActionRisk.SENSITIVE)
-                Text(stringResource(R.string.shell_action_sensitive), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                Text(stringResource(R.string.shell_action_sensitive), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton({ onDecision(false) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.common_cancel)) }
@@ -950,10 +955,11 @@ private fun ChatRow(
                 )
             }
         }
-        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
+        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(stringResource(R.string.shell_rename)) }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
             DropdownMenuItem({ Text(stringResource(if (c.pinned) R.string.shell_unpin else R.string.shell_pin)) }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
             DropdownMenuItem({ Text(stringResource(R.string.shell_duplicate)) }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+            dev.flak.ai.ui.components.FlakMenuDivider()
             DropdownMenuItem({ Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
         }
     }

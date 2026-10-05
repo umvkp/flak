@@ -543,7 +543,7 @@ private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: 
             Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з файлом ${r.name}") }
-                DropdownMenu(menu, { menu = false }) {
+                dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     if (index > 0) DropdownMenuItem({ Text("Вище") }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
                     if (index in 0 until all.lastIndex) DropdownMenuItem({ Text("Нижче") }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
                     HorizontalDivider()
@@ -553,6 +553,7 @@ private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: 
                     }
                     HorizontalDivider()
                     DropdownMenuItem({ Text("Замінити") }, { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                    dev.flak.ai.ui.components.FlakMenuDivider()
                     DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                 }
             }

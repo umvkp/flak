@@ -80,14 +80,10 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
             actions.onPickModel(slot)
         }
     }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheetState) {
+    dev.flak.ai.ui.components.FlakBottomSheet(onDismissRequest = dismiss, sheetState = sheetState) {
         // Preset expansion changes the scroll document, not the sheet animation anchors.
         Column(Modifier.fillMaxWidth().height(sheetHeight).verticalScroll(scroll).padding(bottom = 16.dp).testTag("tools-scroll")) {
-            Text(
-                stringResource(R.string.tools_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-            )
+            dev.flak.ai.ui.components.FlakSheetTitle(stringResource(R.string.tools_title))
 
             // ── Chat model (first): the existing text-model picker, for this chat only ──
             ToolCard(
@@ -102,6 +98,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
             ToolCard(
                 icon = ToolGlyph.IMAGE,
                 title = stringResource(R.string.tools_create_image),
+                selected = state.mode == ComposerMode.IMAGE,
                 subtitle = when {
                     state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.DISABLED ->
                         stringResource(R.string.tools_image_unavailable)
@@ -177,6 +174,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
             if (state.videoModuleEnabled) ToolCard(
                 icon = ToolGlyph.VIDEO,
                 title = stringResource(R.string.tools_create_video),
+                selected = state.mode == ComposerMode.VIDEO,
                 subtitle = when {
                     state.videoModel == null -> stringResource(R.string.tools_choose_video_model)
                     state.videoAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION ->
@@ -195,6 +193,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
             ToolCard(
                 icon = ToolGlyph.RESEARCH,
                 title = stringResource(R.string.tools_deep_research),
+                selected = state.mode == ComposerMode.RESEARCH,
                 subtitle = state.researchModel?.let { stringResource(R.string.tools_generator_model, it.info.name) }
                     ?: stringResource(R.string.tools_choose_research_model),
                 trailing = {
@@ -212,10 +211,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
     }
 }
 
-/**
- * Single tool row, compact: 12dp internal padding, 36dp icon, 1-line title, 1-line subtitle,
- * trailing slot. No leading divider; the surrounding 4dp vertical padding is the only gap.
- */
+/** One tool: the shared sheet row (FlakMenus.kt); the active mode is a tinted row. */
 @Composable
 private fun ToolCard(
     icon: ToolGlyph,
@@ -223,52 +219,17 @@ private fun ToolCard(
     subtitle: String,
     trailing: @Composable (() -> Unit)?,
     onClick: (() -> Unit)?,
+    selected: Boolean = false,
 ) {
-    Surface(
-        onClick = onClick ?: {},
-        enabled = onClick != null,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(LocalThemeShapes.current.panel),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .testTag("tool-card-${title}"),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = androidx.compose.foundation.shape.CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(36.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    ToolGlyphIcon(icon, Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (trailing != null) {
-                Spacer(Modifier.width(8.dp))
-                trailing()
-            }
-        }
-    }
+    dev.flak.ai.ui.components.FlakSheetRow(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        selected = selected,
+        leading = { ToolGlyphIcon(icon, Modifier.size(dev.flak.ai.ui.components.FlakMenuTokens.iconSize)) },
+        trailing = trailing,
+        modifier = Modifier.testTag("tool-card-${title}"),
+    )
 }
 
 @Composable

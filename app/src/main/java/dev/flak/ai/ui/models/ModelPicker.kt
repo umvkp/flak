@@ -494,7 +494,7 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
         }
         Box {
             IconButton({ menu = true }) { Icon(themedIcon("more", Icons.Default.MoreVert), stringResource(R.string.model_actions)) }
-            DropdownMenu(menu, { menu = false }) {
+            dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.model_details)) }, { menu = false; onInfo() }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
                 DropdownMenuItem(
                     { Text(if (e.entity.favorite) stringResource(R.string.model_remove_favorite) else stringResource(R.string.model_add_favorite)) },

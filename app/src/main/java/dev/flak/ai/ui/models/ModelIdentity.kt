@@ -200,7 +200,7 @@ fun CopyModelIdButton(id: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("model-identity-sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp),

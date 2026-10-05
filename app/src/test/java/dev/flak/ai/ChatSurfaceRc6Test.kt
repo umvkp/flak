@@ -12,6 +12,10 @@ import androidx.test.core.app.ApplicationProvider
 import dev.flak.ai.ui.chat.*
 import dev.flak.ai.ui.theme.FlakTheme
 import org.junit.Assert.*
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.onNodeWithTag
+import dev.flak.ai.ui.chat.ComposerMode
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,6 +138,16 @@ class ChatSurfaceRc6Test {
         chatModel.performClick()
         compose.waitForIdle()
         assertEquals("text", chosen); assertTrue(dismissed)
+    }
+
+    /** Menu design system: the active tool is marked selected; the others are not. */
+    @Test fun theActiveToolRowIsVisiblySelected() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+        compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { ToolsSheet(ChatUiState(mode = ComposerMode.RESEARCH), actions, {}) } } }
+        compose.onNodeWithTag("tool-card-${app.getString(R.string.tools_deep_research)}").assertIsSelected()
+        compose.onNodeWithTag("tool-card-${app.getString(R.string.tools_create_image)}").assertIsNotSelected()
+        compose.onNodeWithTag("tool-card-${app.getString(R.string.tools_chat_model)}").assertIsNotSelected()
     }
 
     @Test fun videoHasOneBoundedModelLabelAboveResultAndDetailsRemainClickable() {

@@ -278,7 +278,7 @@ private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Mod
 
 @Composable
 private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: () -> Unit) {
-    ModalBottomSheet(dismiss) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
                     Triple(ToolGlyph.CAMERA, stringResource(R.string.chat_attach_camera), actions.onAttachCamera),

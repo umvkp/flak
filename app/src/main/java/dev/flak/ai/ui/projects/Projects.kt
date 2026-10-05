@@ -209,7 +209,7 @@ fun ProjectEditorSheet(project: Project?, dismiss: () -> Unit, save: (String, St
     var icon by remember { mutableStateOf(project?.icon.orEmpty()) }
     var color by remember { mutableLongStateOf(project?.color?.takeIf { it != 0L } ?: projectColors.first()) }
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
-    ModalBottomSheet(dismiss) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
         // Scrollable above the keyboard so Save is always reachable.
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(if (project == null) "Новий проєкт" else "Проєкт", style = MaterialTheme.typography.titleLarge)
@@ -276,11 +276,12 @@ fun ProjectDetailRoute(
                 actions = {
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з проєктом") }
-                        DropdownMenu(menu, { menu = false }) {
+                        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Редагувати") }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                             DropdownMenuItem({ Text(if (p.archived) "Повернути з архіву" else "Архівувати") }, { menu = false; vm.update { it.copy(archived = !it.archived) } }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
                             DropdownMenuItem({ Text("Дублювати") }, { menu = false; vm.duplicate { navigate("project/$it") } }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
                             DropdownMenuItem({ Text("Експорт ZIP") }, { menu = false; exporter.launch("FlaK-${p.name}.zip") }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
+                            dev.flak.ai.ui.components.FlakMenuDivider()
                             DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                         }
                     }
@@ -424,7 +425,7 @@ private fun FileRow(f: ProjectFile, onDelete: () -> Unit) {
     )
     if (confirm) ConfirmDialog("Видалити ${f.source}?", "Файл буде прибрано з бази знань проєкту.", dismiss = { confirm = false }, onConfirm = onDelete)
     if (preview)
-        ModalBottomSheet({ preview = false }) {
+        dev.flak.ai.ui.components.FlakBottomSheet({ preview = false }) {
             LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
                 item { Text(f.source, style = MaterialTheme.typography.titleLarge) }
                 items(f.documents, key = { it.id }) { d ->

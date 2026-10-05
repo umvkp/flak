@@ -350,7 +350,7 @@ private fun PlanEditorSheet(r: Research, dismiss: () -> Unit, start: (ResearchPl
     var scope by remember { mutableStateOf(initial.scope) }
     val questions = remember { mutableStateListOf(*initial.subQuestions.map { it.text }.toTypedArray()) }
     var depth by remember { mutableStateOf(ResearchConfig.parse(r.config).depth.takeIf { it != ResearchDepth.CUSTOM } ?: ResearchDepth.STANDARD) }
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text("План дослідження", style = MaterialTheme.typography.titleLarge) }
             item { OutlinedTextField(scope, { scope = it }, Modifier.fillMaxWidth(), label = { Text("Межі дослідження") }, minLines = 2) }
@@ -445,7 +445,7 @@ private fun NewResearchSheet(settings: Map<String, String>, dismiss: () -> Unit,
     var autoStart by remember { mutableStateOf(settings["researchAutoStart"] == "true") }
     var advanced by remember { mutableStateOf(false) }
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         // Simple by default (question → depth → start); everything else sits under "Розширені".
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Що дослідити?", style = MaterialTheme.typography.titleLarge)
@@ -507,7 +507,7 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
                     if (status == ResearchStatus.COMPLETED) IconButton({ vm.share(r, false) }) { Icon(Icons.Outlined.Share, "Поділитися звітом") }
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }
-                        DropdownMenu(menu, { menu = false }) {
+                        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Копіювати контент") }, { menu = false; vm.copy(r) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
                             DropdownMenuItem({ Text("Експорт Markdown") }, { menu = false; vm.share(r, false) }, leadingIcon = { Icon(Icons.Outlined.Description, null) })
                             DropdownMenuItem({ Text("Експорт JSON-архіву") }, { menu = false; vm.share(r, true) }, leadingIcon = { Icon(Icons.Outlined.DataObject, null) })
@@ -638,7 +638,7 @@ private fun SourceRow(s: ResearchSource, vm: ResearchViewModel, onCite: () -> Un
         trailingContent = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з джерелом") }
-                DropdownMenu(menu, { menu = false }) {
+                dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     if (s.origin != "PROJECT_FILE") DropdownMenuItem({ Text("Відкрити сторінку") }, { menu = false; runCatching { uri.openUri(s.url) } })
                     DropdownMenuItem({ Text("Виключити джерело") }, { menu = false; vm.excludeSource(s.id) })
                     if (s.domain.isNotBlank() && s.origin != "PROJECT_FILE") DropdownMenuItem({ Text("Виключити домен ${s.domain}") }, { menu = false; vm.excludeDomain(s.researchId, s.domain) })
@@ -654,7 +654,7 @@ private fun SourceRow(s: ResearchSource, vm: ResearchViewModel, onCite: () -> Un
 private fun SourceDetailSheet(s: ResearchSource, vm: ResearchViewModel, dismiss: () -> Unit) {
     val uri = LocalUriHandler.current
     val evidence by produceState<List<ResearchEvidence>>(emptyList(), s.id) { value = vm.evidenceFor(s.id) }
-    ModalBottomSheet(dismiss) {
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text((if (s.number > 0) "[${s.number}] " else "") + s.title.ifBlank { s.domain }, style = MaterialTheme.typography.titleLarge)

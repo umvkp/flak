@@ -473,30 +473,16 @@ fun UserBubble(
                 ) {
                     Text(visibleText, Modifier.padding(horizontal = ChatSurfaceTokens.userBubbleHorizontalPadding, vertical = ChatSurfaceTokens.userBubbleVerticalPadding), style = MaterialTheme.typography.bodyLarge)
                 }
-                DropdownMenu(menu, { menu = false }) {
-                     val copyLabel = stringResource(R.string.chat_copy)
-                     DropdownMenuItem({ Text(copyLabel) }, {
-                         copyToClipboard(context, message.text, copyLabel)
-                        menu = false
-                    }, leadingIcon = { Icon(themedIcon("copy", Icons.Default.ContentCopy), null) })
-                    DropdownMenuItem({ Text(stringResource(R.string.chat_edit)) }, {
-                        onEdit(message)
-                        menu = false
-                    }, leadingIcon = { Icon(Icons.Default.Edit, null) })
-                    DropdownMenuItem({ Text(stringResource(R.string.chat_branch_from_here)) }, {
-                        onBranch(message)
-                        menu = false
-                    }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
+                dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
+                    val copyLabel = stringResource(R.string.chat_copy)
+                    dev.flak.ai.ui.components.FlakMenuItem(copyLabel, { copyToClipboard(context, message.text, copyLabel); menu = false }, themedIcon("copy", Icons.Default.ContentCopy))
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_edit), { onEdit(message); menu = false }, Icons.Default.Edit)
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_branch_from_here), { onBranch(message); menu = false }, Icons.AutoMirrored.Filled.CallSplit)
                     LocalRememberMessage.current?.let { remember ->
-                        DropdownMenuItem({ Text(stringResource(R.string.chat_remember)) }, {
-                            remember(message)
-                            menu = false
-                        }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_remember), { remember(message); menu = false }, Icons.Outlined.BookmarkAdd)
                     }
-                    DropdownMenuItem({ Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) }, {
-                        deleting = true
-                        menu = false
-                    }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
+                    dev.flak.ai.ui.components.FlakMenuDivider()
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_delete), { deleting = true; menu = false }, themedIcon("delete", Icons.Outlined.Delete), destructive = true)
                 }
             }
         if (deleting) ConfirmDialog(stringResource(R.string.chat_delete_message_title), stringResource(R.string.chat_delete_message_body), dismiss = { deleting = false }) { onDelete(message) }
@@ -789,25 +775,28 @@ fun AssistantMessage(
                 }
                 Box {
                     Action(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.chat_more_actions)) { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
+                    dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                          val regenerateLabel = stringResource(R.string.chat_regenerate)
                          val goodAnswerLabel = stringResource(R.string.chat_good_answer)
                          val badAnswerLabel = stringResource(R.string.chat_bad_answer)
                          val copyTextLabel = stringResource(R.string.chat_copy_text)
                          val branchFromAnswerLabel = stringResource(R.string.chat_branch_from_answer)
                          val rememberLabel = stringResource(R.string.chat_remember)
-                          if (!imageResult && meta.mode != "video" && item.last) DropdownMenuItem({ Text(regenerateLabel) }, { menu = false; onRetry() }, enabled = !running, leadingIcon = { Icon(themedIcon("retry", Icons.Outlined.Refresh), null) })
+                         // Groups: regenerate · feedback · text/branch/memory/details · delete (last, apart).
+                         if (!imageResult && meta.mode != "video" && item.last) dev.flak.ai.ui.components.FlakMenuItem(regenerateLabel, { menu = false; onRetry() }, themedIcon("retry", Icons.Outlined.Refresh), enabled = !running)
                          if (feedbackAction != null) {
-                             DropdownMenuItem({ Text(goodAnswerLabel) }, { menu = false; feedbackAction(message, "up") }, leadingIcon = { Icon(Icons.Outlined.ThumbUp, null) })
-                             DropdownMenuItem({ Text(badAnswerLabel) }, { menu = false; feedbackAction(message, "down") }, leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) })
+                             dev.flak.ai.ui.components.FlakMenuItem(goodAnswerLabel, { menu = false; feedbackAction(message, "up") }, Icons.Outlined.ThumbUp, selected = message.feedback == "up")
+                             dev.flak.ai.ui.components.FlakMenuItem(badAnswerLabel, { menu = false; feedbackAction(message, "down") }, Icons.Outlined.ThumbDown, selected = message.feedback == "down")
+                             dev.flak.ai.ui.components.FlakMenuDivider()
                          }
-                          if (imageResult && shown.isNotBlank()) DropdownMenuItem({ Text(copyTextLabel) }, { menu = false; copyToClipboard(context, shown, copyTextLabel) }, leadingIcon = { Icon(themedIcon("copy", Icons.Outlined.ContentCopy), null) })
-                          if (!imageResult) DropdownMenuItem({ Text(branchFromAnswerLabel) }, { menu = false; onBranch(message) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, null) })
+                         if (imageResult && shown.isNotBlank()) dev.flak.ai.ui.components.FlakMenuItem(copyTextLabel, { menu = false; copyToClipboard(context, shown, copyTextLabel) }, themedIcon("copy", Icons.Outlined.ContentCopy))
+                         if (!imageResult) dev.flak.ai.ui.components.FlakMenuItem(branchFromAnswerLabel, { menu = false; onBranch(message) }, Icons.AutoMirrored.Filled.CallSplit)
                          LocalRememberMessage.current?.let { remember ->
-                             DropdownMenuItem({ Text(rememberLabel) }, { menu = false; remember(message) }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) })
+                             dev.flak.ai.ui.components.FlakMenuItem(rememberLabel, { menu = false; remember(message) }, Icons.Outlined.BookmarkAdd)
                          }
-                        DropdownMenuItem({ Text(stringResource(R.string.chat_answer_details)) }, { menu = false; info = true }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
-                        DropdownMenuItem({ Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_answer_details), { menu = false; info = true }, Icons.Outlined.Info)
+                        dev.flak.ai.ui.components.FlakMenuDivider()
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_delete), { menu = false; deleting = true }, themedIcon("delete", Icons.Outlined.Delete), destructive = true)
                     }
                 }
                 if (meta.citations.isNotEmpty())
@@ -867,9 +856,9 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
                     contentScale = ContentScale.Fit,
                     onSuccess = { if (index == 0) onFirstLoaded() },
                 )
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.chat_share)) }, { menu = false; dev.flak.ai.ui.components.shareImageFile(context, value) }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
-                    if (useAsReference != null) DropdownMenuItem({ Text(stringResource(R.string.chat_edit_this_image)) }, { menu = false; useAsReference(value) }, leadingIcon = { Icon(Icons.Outlined.AdsClick, null) })
+                dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_share), { menu = false; dev.flak.ai.ui.components.shareImageFile(context, value) }, Icons.Outlined.Share)
+                    if (useAsReference != null) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_edit_this_image), { menu = false; useAsReference(value) }, Icons.Outlined.AdsClick)
                 }
             }
         }
