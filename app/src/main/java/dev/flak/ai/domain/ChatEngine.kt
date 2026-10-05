@@ -630,6 +630,9 @@ constructor(
         val assembled = assembler.assemble(scopeNow, ContextAssembler.Options(
             strategy = settings.strategy, limit = settings.limit, summary = summary, summaryThroughMessageId = summaryThrough,
             regenerate = regenerate, excludeMessageId = answerId, vision = info.capabilities.vision,
+            photoAvailable = scopeNow !is ConversationScope.CharacterChat ||
+                models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE,
+            videoAvailable = scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null,
             modelContext = info.context,
             reserveOutput = settings.options.maxTokens ?: info.maxOutput.takeIf { it in 1..32000 } ?: 4096,
             model = model.id,

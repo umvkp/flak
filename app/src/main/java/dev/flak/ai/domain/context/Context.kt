@@ -787,6 +787,9 @@ constructor(
         /** Last message [summary] covers; every later turn travels verbatim (no gap, no duplicate). */
         val summaryThroughMessageId: String = "",
         val regenerate: Boolean = false,
+        /** Whether this Character can actually deliver a photo / a video in this turn. */
+        val photoAvailable: Boolean = true,
+        val videoAvailable: Boolean = true,
         val excludeMessageId: String? = null,
         val vision: Boolean = false,
         val modelContext: Int = 0,
@@ -966,6 +969,11 @@ constructor(
                         "Last delivered image edit in this conversation: target=${edit.editTarget}; operation=${edit.editOperation}; destination=${edit.editDestination}. If the user corrects the target, keep the successful image as base and carry only the still-relevant operation/destination. Interpret this turn before acting; ordinary conversation does not imply an edit.",
                         3, title = "Active image edit")
             }
+        }
+        // Minimal capability only (can / cannot send media now); routing and blocking stay in code.
+        if (scope is ConversationScope.CharacterChat && (!o.photoAvailable || !o.videoAvailable)) {
+            val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
+            parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media in this chat.", 0, required = true, title = "Media capability")
         }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.
         if (chat.memory == false) parts.removeAll { it.kind == PartKind.MEMORY }

@@ -159,6 +159,8 @@ class CharacterInRoleRoutingTest {
             assertInRole(answer)
             assertEquals("«$text» sends no media request", media, mediaRequests())
             assertEquals("«$text» resolves no media decision", semantic, decisions())
+            val sent = TestServer.requests.last { it.path!!.endsWith("/chat/completions") }.body.clone().readUtf8()
+            assertTrue("only the capability reaches the model", sent.contains("Right now you cannot send photos") && !sent.contains("module") && !sent.contains("provider"))
         }
     }
 
