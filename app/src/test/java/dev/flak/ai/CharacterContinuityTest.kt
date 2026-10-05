@@ -9,6 +9,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.ContextStrategy
+import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.domain.context.IncrementalSummary
 import dev.flak.ai.domain.agent.Templates
 import dev.flak.ai.domain.character.*
@@ -283,7 +284,8 @@ class CharacterContinuityTest {
             if (isSummary(body)) sse("Earlier: they talked about the move.") else sse("Mm.")
         }
         val settings = ChatSettings(strategy = ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2)
-        val seed = { id: String -> runBlocking { repeat(6) { i -> dao.save(Message(conversationId = id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } } }
+        // Compaction starts once the unsummarized tail exceeds the window by a full batch.
+        val seed = { id: String -> runBlocking { repeat(2 + ContextAssembler.COMPACTION_BATCH + 4) { i -> dao.save(Message(conversationId = id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } } }
         val c = character(Character(id = "m1", name = "Mira", memoryMode = "OFF"))
         seed(c.id)
         chat(c, "And now?", settings)
@@ -319,12 +321,15 @@ class CharacterContinuityTest {
         }
         val settings = ChatSettings(strategy = ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2)
         val c = Conversation.main().also { runBlocking { dao.save(it) } }
-        runBlocking { repeat(6) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } }
+        val batch = 2 + ContextAssembler.COMPACTION_BATCH + 4
+        runBlocking { repeat(batch) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "line $i", created = System.currentTimeMillis() - 60_000 + i)) } }
         // The first answer uses recent turns; its summary is ready for later turns.
         assertFalse(chat(c, "first?", settings).toString().contains("SUMMARY-1"))
-        // The window moved: the stored summary is stale. The summary provider now hangs, the answer must not.
+        runBlocking { withTimeout(15_000) { engine.background.first { it == 0 } } }
+        // Another full batch moved the window: the stored summary is stale. The summary provider
+        // now hangs, the answer must not.
         slowSummary.set(true)
-        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "second?")) }
+        runBlocking { repeat(batch) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "assistant" else "user", text = "more $i")) } }
         val job = engine.generate(runBlocking { dao.conversation(c.id)!! }, provider, model, settings)!!
         runBlocking { withTimeout(8_000) { job.join() } }
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }

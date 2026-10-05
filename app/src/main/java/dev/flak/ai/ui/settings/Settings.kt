@@ -546,7 +546,7 @@ private fun LazyListScope.chat(settings: Map<String, String>, vm: SettingsViewMo
         Text("Стратегія контексту", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
         FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("FULL" to "Уся історія", "LAST_N_MESSAGES" to "Останні N", "TOKEN_WINDOW" to "Вікно токенів", "SUMMARY_PLUS_RECENT" to "Підсумок + останні").forEach { (v, l) ->
-                FilterChip((settings["context"] ?: "LAST_N_MESSAGES") == v, { vm.set("context", v) }, { Text(l) })
+                FilterChip((settings["context"] ?: dev.flak.ai.domain.DEFAULT_CONTEXT_STRATEGY.name) == v, { vm.set("context", v) }, { Text(l) })
             }
         }
         SettingText(

@@ -84,7 +84,8 @@ class CharacterSuiteTest {
             engine.background.first { it == 0 }
         }
         // Image requests are multipart; direct image turns send no streamed chat request at all.
-        synchronized(bodies) { bodies.drop(before).firstOrNull { runCatching { JSONObject(it).optBoolean("stream") }.getOrDefault(false) }.orEmpty() }
+        // A long chat also compacts in the background; that summary request is not the answer's.
+        synchronized(bodies) { bodies.drop(before).firstOrNull { runCatching { JSONObject(it).optBoolean("stream") }.getOrDefault(false) && !it.contains("Update the earlier-conversation summary") }.orEmpty() }
     }
 
     private fun sse(text: String) = TestServer.sse(Fixtures.chunk(text), Fixtures.finish(), "[DONE]")

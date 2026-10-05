@@ -24,9 +24,20 @@ private const val BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION =
 private const val AUTONOMOUS_PHOTO_TEXT_FALLBACK =
     "No photo was sent. Continue the conversation naturally in text; do not describe the provider error or claim that an image was delivered."
 
+/** Context strategy when the user has not chosen one in Settings → Чат. */
+val DEFAULT_CONTEXT_STRATEGY = ContextStrategy.SUMMARY_PLUS_RECENT
+
+/** Summary batches one background compaction may send while catching up a long chat. */
+private const val MAX_COMPACTION_ROUNDS = 5
+
 /** Snapshot of chat settings taken when a generation starts. */
 data class ChatSettings(
-    val strategy: ContextStrategy = ContextStrategy.LAST_N_MESSAGES,
+    /**
+     * Default: compaction. The recent window travels verbatim and older turns are folded into an
+     * incremental summary, so a long chat keeps its earlier facts instead of silently dropping
+     * everything beyond the window. LAST_N_MESSAGES stays available as an explicit choice.
+     */
+    val strategy: ContextStrategy = DEFAULT_CONTEXT_STRATEGY,
     val limit: Int = 40,
     val rawParameters: String = "{}",
     val options: GenerationOptions = GenerationOptions(),
@@ -44,7 +55,7 @@ data class ChatSettings(
         fun resolve(global: Map<String, String>, chat: ChatConfig, canWeb: Boolean): ChatSettings {
             val options = GenerationOptions.fromJson(global["generation"])
             return ChatSettings(
-                strategy = runCatching { ContextStrategy.valueOf(global["context"] ?: "LAST_N_MESSAGES") }.getOrDefault(ContextStrategy.LAST_N_MESSAGES),
+                strategy = runCatching { ContextStrategy.valueOf(global["context"] ?: DEFAULT_CONTEXT_STRATEGY.name) }.getOrDefault(DEFAULT_CONTEXT_STRATEGY),
                 limit = global["contextLimit"]?.toIntOrNull()?.coerceAtLeast(1) ?: 40,
                 rawParameters = global["rawParams"] ?: "{}",
                 options =
@@ -612,10 +623,10 @@ constructor(
         model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
         info: ModelInfo): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
         val summaryStarted = System.nanoTime()
-        val summary = summarize(scopeNow, provider, model, settings)
+        val (summary, summaryThrough) = summarize(scopeNow, provider, model, settings)
         val summaryMs = (System.nanoTime() - summaryStarted) / 1_000_000
         val assembled = assembler.assemble(scopeNow, ContextAssembler.Options(
-            strategy = settings.strategy, limit = settings.limit, summary = summary,
+            strategy = settings.strategy, limit = settings.limit, summary = summary, summaryThroughMessageId = summaryThrough,
             regenerate = regenerate, excludeMessageId = answerId, vision = info.capabilities.vision,
             modelContext = info.context,
             reserveOutput = settings.options.maxTokens ?: info.maxOutput.takeIf { it in 1..32000 } ?: 4096,
@@ -2072,32 +2083,51 @@ constructor(
         }
     }
 
-    private suspend fun summarize(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings): String {
-        if (settings.strategy != ContextStrategy.SUMMARY_PLUS_RECENT) return ""
+    /**
+     * Compaction for [ContextStrategy.SUMMARY_PLUS_RECENT]. Returns the stored summary and the last
+     * message it covers; the assembler sends every turn after that message verbatim, so no turn is
+     * ever in neither the summary nor the raw history while a refresh is still running.
+     *
+     * A refresh starts only when the unsummarized tail is [ContextAssembler.COMPACTION_BATCH]
+     * messages longer than the recent window, so a long chat pays for one background summary
+     * request per batch of turns instead of one per turn. It folds everything up to the recent
+     * window into the summary, catching up in bounded batches.
+     */
+    private suspend fun summarize(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings): Pair<String, String> {
+        if (settings.strategy != ContextStrategy.SUMMARY_PLUS_RECENT) return "" to ""
         val conversation = scope.conversation
         val recentCount = settings.limit.coerceAtLeast(1)
-        val cutoff = dao.summaryWindow(conversation.id, recentCount + 1).getOrNull(recentCount)?.seq ?: return ""
         val stored = preferences.values.first()
+        // A summary whose last covered message was deleted (edit, retry, delete) describes a
+        // history that no longer exists; it is rebuilt from the surviving turns instead.
         val state = IncrementalSummary.decode(stored["summaryState.${conversation.id}"])
-        val legacy = stored["summary.${conversation.id}"].orEmpty()
-        val prior = state?.text ?: legacy
-        if (state != null && state.cursor >= cutoff) return prior
+            ?.takeUnless { it.summaryThroughMessageId.isNotBlank() && dao.message(it.summaryThroughMessageId) == null }
+        val legacy = if (state == null && stored["summaryState.${conversation.id}"] == null) stored["summary.${conversation.id}"].orEmpty() else ""
+        val current = (state?.text ?: legacy) to state?.summaryThroughMessageId.orEmpty()
+        val window = dao.summaryWindow(conversation.id, recentCount + ContextAssembler.COMPACTION_BATCH + 1)
+        val oldestOverflow = window.getOrNull(recentCount + ContextAssembler.COMPACTION_BATCH) ?: return current
+        if (oldestOverflow.seq <= (state?.cursor ?: 0)) return current
+        val cutoff = window[recentCount].seq
         // A summary is supporting context. It must never add a second paid request to the
-        // answer's critical path; recent raw turns and canonical state are available now.
-        if (!summarizing.add(conversation.id)) return prior
+        // answer's critical path; the unsummarized turns travel verbatim meanwhile.
+        if (!summarizing.add(conversation.id)) return current
         val character = (scope as? ConversationScope.CharacterChat)?.character
+        val unfinished = setOf(GenerationState.Failed.name, GenerationState.Cancelled.name)
         fun render(row: SummaryRow): String {
             val m = row.message
             val name = if (character == null) m.role else if (m.role == "user") "User" else "${character.name} (model-authored prose)"
-            val body = if (m.role == "assistant" && character != null) {
-                val images = runCatching { JSONArray(m.images).length() }.getOrDefault(0)
-                val metadata = runCatching { JSONObject(m.meta) }.getOrDefault(JSONObject())
-                when {
-                    images > 0 -> "[successful photo delivered; artifact details are not world facts]"
-                    metadata.has("imageFailure") -> "[image action did not deliver an image; no scene established]"
-                    else -> HiddenBlocks.visible(m.text)
-                }
-            } else m.text
+            val metadata = runCatching { JSONObject(m.meta) }.getOrDefault(JSONObject())
+            val body = when {
+                m.role != "assistant" -> m.text
+                character != null && runCatching { JSONArray(m.images).length() }.getOrDefault(0) > 0 ->
+                    "[successful photo delivered; artifact details are not world facts]"
+                metadata.has("imageFailure") ->
+                    if (character != null) "[image action did not deliver an image; no scene established]" else "[image request did not deliver an image]"
+                // The raw context never replays a failed or stopped reply; its partial prose must
+                // not become a summarized fact either.
+                m.status in unfinished -> "[reply was not completed; its partial text is not part of the conversation]"
+                else -> HiddenBlocks.visible(m.text)
+            }
             return "$name: $body"
         }
         val instruction =
@@ -2107,12 +2137,15 @@ constructor(
         background.update { it + 1 }
         this.scope.launch {
             try {
-                // The legacy v2 summary has no cursor. A six-turn overlap advances it without
-                // sending hundreds of already summarized turns to the provider again.
-                val rows = if (state == null && legacy.isNotBlank()) dao.summaryTail(conversation.id, cutoff, 6).asReversed()
-                    else dao.summaryDelta(conversation.id, state?.cursor ?: 0, cutoff, 40)
-                val batch = summaryBatch(rows, ::render)
-                if (batch.isNotEmpty()) {
+                var latest = state
+                var prior = current.first
+                for (round in 0 until MAX_COMPACTION_ROUNDS) {
+                    // The legacy v2 summary has no cursor. A six-turn overlap advances it without
+                    // sending hundreds of already summarized turns to the provider again.
+                    val rows = if (latest == null && legacy.isNotBlank()) dao.summaryTail(conversation.id, cutoff, 6).asReversed()
+                        else dao.summaryDelta(conversation.id, latest?.cursor ?: 0, cutoff, 40)
+                    val batch = summaryBatch(rows, ::render)
+                    if (batch.isEmpty()) break
                     val source = batch.joinToString("\n\n") { it.second }
                     val request = buildString {
                         append(instruction)
@@ -2122,20 +2155,23 @@ constructor(
                     val out = StringBuilder()
                     client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", request)), provider.protocol == "ANTHROPIC")))
                         .collect { if (it is StreamEvent.Text) out.append(it.value) }
-                    if (out.isNotBlank()) {
-                        // One DataStore write binds the revised summary to exactly the last turn
-                        // included in the request. A crash cannot publish a cursor without text.
-                        preferences.set("summaryState.${conversation.id}", IncrementalSummary(
-                            text = out.toString(),
-                            cursor = batch.last().first.seq,
-                            summaryVersion = (state?.summaryVersion ?: 0) + 1,
-                            summaryThroughMessageId = batch.last().first.message.id,
-                            sourceStartMessageId = batch.first().first.message.id,
-                            sourceEndMessageId = batch.last().first.message.id,
-                            createdAt = System.currentTimeMillis(),
-                            tokenEstimate = estimateTokens(out.toString()),
-                        ).encode())
-                    }
+                    if (out.isBlank()) break
+                    // One DataStore write binds the revised summary to exactly the last turn
+                    // included in the request. A crash cannot publish a cursor without text.
+                    val next = IncrementalSummary(
+                        text = out.toString(),
+                        cursor = batch.last().first.seq,
+                        summaryVersion = (latest?.summaryVersion ?: 0) + 1,
+                        summaryThroughMessageId = batch.last().first.message.id,
+                        sourceStartMessageId = batch.first().first.message.id,
+                        sourceEndMessageId = batch.last().first.message.id,
+                        createdAt = System.currentTimeMillis(),
+                        tokenEstimate = estimateTokens(out.toString()),
+                    )
+                    preferences.set("summaryState.${conversation.id}", next.encode())
+                    latest = next
+                    prior = next.text
+                    if (next.cursor >= cutoff) break
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -2146,7 +2182,7 @@ constructor(
                 background.update { it - 1 }
             }
         }
-        return prior
+        return current
     }
 
     /** Conversations whose summary is being refreshed in the background (one refresh at a time). */
