@@ -1,8 +1,6 @@
 # Тестування
 
-**Стан передачі 2026-10-04:** для Google Docs `GoogleSheetsApiTest` пройшов **5/5** (MockWebServer). Повний suite поточного HEAD — **812/812 PASS**, 0 failures/errors/skips; окремий `:app:lintDebug` — 0 errors, 992 warnings, 2 hints; `:app:assembleDebug` PASS. Pixel smoke ще потрібно провести; попередні числа нижче стосуються старіших зрізів source. На Pixel 10 встановлено старий підписаний RC7/code 55. Див. `HANDOFF.md` і `plan.md`.
-
-Поточний source-стан `1.0.0-rc.7` після `d0c7923`: `:app:compileDebugKotlin` успішно, `:app:testDebugUnitTest` — **783 тести, 0 failures/errors** (JDK 21, offline). Є попередження Android SDK XML schema й annotation processor, не нові помилки Kotlin у зміненому коді. Ці тести не підтверджують фактичну IME-анімацію, плавність Model Picker, live-провайдерів або dark/light QA на Pixel 10; пристрій був відсутній в ADB. Раніше підписаний RC7 APK не включає ці source-виправлення. Деталі — `docs/RC7_VERIFICATION.md`.
+**Стан передачі 2026-10-05 (HEAD `1be333d`):** повний JVM/Robolectric suite — **857/857 PASS**, 0 failures/errors/skips; `:app:assembleDebug` PASS. Нові набори: `CharacterPipelineStabilizationTest` (12 сценаріїв photo-offer/автономного шляху/таксономії/ізоляції/оптимізації контексту), fieldSource-тести в `ImageReferentResolverTest`, оновлені stop/retry-тести в `BackgroundExecutionTest`/`AppUiTest`. Встановлений підписаний RC10 APK передує цій роботі; device- і live-перевірки відкриті. Див. `HANDOFF.md`, `plan.md`, `docs/CURRENT_AUDIT.md`.
 
 Запускайте Gradle з JDK 21: Robolectric для API 36 не запускається на JDK 17. Ціль Java/Kotlin застосунку залишається 17.
 
@@ -19,7 +17,8 @@ python3 tools/icu_literals.py            # усі regex-літерали з ви
 |---|---|
 | `ProtocolTest`, `ChatProtocolTest` | Нормалізація провайдерів, SSE, маскування ключів, Markdown-блоки. |
 | `ContextIsolationTest` | Реальні HTTP-тіла запитів: жоден секрет не перетікає між типами чатів. |
-| `CharacterEngineTest`, `CharacterSuiteTest` | Стан, пам’ять після довгої розмови, канон, фото персонажа, повтор після збою. |
+| `CharacterEngineTest`, `CharacterSuiteTest` | Стан, пам’ять після довгої розмови, канон, фото персонажа, повтор після збою, policy-hold як рішення для моделі. |
+| `CharacterPipelineStabilizationTest` | Photo-offer матриця (так/давай/парафраз/відмова/сторонній хід/fallback при недоступній класифікації), автономне фото без user-text reference resolution, missing/explicit reference, таксономія помилок (PHOTO_POLICY/EmptyResponse/CONTENT_POLICY), ізоляція чатів, оптимізація контексту з заміром токенів. |
 | `VisualRouterTest` | Матриця фраз: текст vs зображення, продовження, редагування, фото персонажа, RAW як стиль. |
 | `VisualEngineTest` | Через рушій і HTTPS: identity lock, сцена з розмови, логотип із контексту, відсутність витоку між чатами, відсутня модель зображень. |
 | `ResearchEngineTest` | Deep Research на фейкових пошуку/сторінках/моделі: дублікати, першоджерела, вигадані цитати, суперечності, невалідні цитати. |

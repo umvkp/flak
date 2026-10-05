@@ -2,6 +2,8 @@
 
 The user's full ten-block, ordered defect request is preserved in `docs/CHAT_IMAGE_DEFECTS_REQUEST.md`. Read it before changing code. No live paid image call is authorized for this pass. Finish one block before beginning the next; do not infer root causes from symptoms. The separate report for each block must distinguish local tests from device results.
 
+> **Status 2026-10-05:** all ten blocks below are DONE locally (block 3 investigated, block 7 boundary verified with the device root cause UNCONFIRMED) and committed in `1be333d` together with the follow-up photo-pipeline stabilization and context-optimization pass (`CharacterPipelineStabilizationTest`; see `docs/CURRENT_AUDIT.md`). Full suite **857/857**. Every block still needs its physical Pixel 10 check; the installed signed RC10 APK predates all of this work.
+
 ## Current progress
 
 1. **IME/focus — source change and local regression test complete; device verification open.** `Shell.kt` had a root `pointerInput`/`detectTapGestures` handler that cleared focus on any empty-space tap. The handler was removed while route-change/drawer focus handling and the system IME path remain. `AppUiTest.emptyChatTapKeepsComposerFocusAndDraft` passes: a tap on blank left margin retains the draft and focused composer. Intentional system Back/IME hide behavior and Pixel 10 behavior still need a physical check. The signed RC10 APK currently installed was built *before* this last `Shell.kt` edit.

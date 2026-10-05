@@ -1,6 +1,20 @@
-# Поточний аудит FlaK RC7 — 2026-10-03
+# Поточний аудит FlaK — 2026-10-05 (HEAD `1be333d`)
 
-## Передача 2026-10-04
+## Стан після стабілізації photo pipeline і оптимізації контексту
+
+Гілка `codex/ui-refactor-rc18`, HEAD `1be333d` («Stabilize character photo pipeline and optimize context»), робоче дерево чисте. `version.properties`: `1.0.0-rc.10`/code 58 — не змінено; встановлений підписаний RC10 APK **передує всій роботі нижче**. Повний JVM/Robolectric прогін: **857/857 PASS**, 0 failures/errors/skips; `:app:assembleDebug` PASS.
+
+Зроблено локально (уся робота після RC10 APK, у порядку):
+
+1. **Порожній тап** більше не скидає фокус композера (`Shell.kt`); regression `AppUiTest.emptyChatTapKeepsComposerFocusAndDraft`.
+2. **10-блоковий defect pass** — статус кожного блоку в `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md` (mode chips, таймінги підготовки, request state, model selection, photo continuation, prompt leak, transient outfit, компактний контекст). Блок 3: причину 114+ секунд не відтворено; локальні таймінги знято, провайдер не вимірювався (платно). Блок 7: межа «промпт не потрапляє в текст повідомлення» перевірена regression-тестом; device root cause UNCONFIRMED.
+3. **Два photo-фікси попередньої сесії**: описовий запит («Тепер романтичне фото в білизні») більше не падає `ReferentNotFound` до провайдера; policy-hold (`not_sent`) досягає моделі як рішення замість `EmptyResponse` з фальшивою технічною історією.
+4. **Стабілізація photo pipeline** (`CharacterPipelineStabilizationTest`, 12 сценаріїв): `PhotoOfferConsent` fallback (semantic decision недоступна + живий офер → коротка згода виконує офер); автономне фото резолвить референси без тексту розмови, capture — з tool args; fieldSource scoring fallback; transport-ліміти → `ReferenceTransportFailed`; `ErrorKind.PhotoPolicyHold`/`FailureCategory.PHOTO_POLICY` з чесною причиною і без Retry; таксономія закріплена тестами (EmptyResponse/CONTENT_POLICY/PHOTO_POLICY не змішувались).
+5. **Оптимізація контексту персонажа**: media-секції геть із chat-контексту; core завжди, довгі ситуативні — за релевантністю (≤240 символів завжди); «Local time» в state-частині → стабільний префікс (provider prefix caching). Замір: короткий хід ≈1841 → 672 токенів (−64%). Телеметрія: `ContextReport.sections`+`historyTokens`, `PHOTO_OFFER_*`, `AUTONOMOUS_PHOTO_HELD`.
+
+Відкриті гейти: device-верифікація всього вище на Pixel 10 (пристрій був заблокований keyguard під час останньої спроби), новий підписаний RC, live provider offer/acceptance і поведінка на закритій темі, фактичний ефект prefix caching, повна локалізація (≥272 кандидатів), Google picker/OAuth.
+
+## Передача 2026-10-04 (історична)
 
 Pixel 10 `58051FDCR006GM` знову видно через ADB; встановлений пакет має **старий** RC7/code 55, а поточний source на пристрій не встановлювали. На момент огляду в чаті персонажа була активна генерація, тому перезапуску й оновлення не робили. `GoogleApiClient.readDoc` виправлено для реальної вкладеної структури Google Docs і таблиць. Гонку чернетки при швидкій зміні чату закрито після невдалого першого загального прогону. Фінальні перевірки HEAD: **812/812 JVM/Robolectric PASS**, `lintDebug` 0 errors, `assembleDebug` PASS. Живий Google OAuth/Docs не перевірено. Silent no-op у picker Google Drive/Docs/Sheets, повна локалізація, device QA і наступний підписаний RC залишаються відкритими. Актуальна черга — [plan.md](../plan.md), умови передачі — [HANDOFF.md](../HANDOFF.md).
 

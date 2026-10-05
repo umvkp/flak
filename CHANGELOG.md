@@ -2,10 +2,26 @@
 
 Формат: `## [версія] - YYYY-MM-DD`, розділи Додано / Змінено / Виправлено / Видалено / Відомі проблеми.
 
-## Незібрана source-зміна після RC10 — 2026-10-04
+## Незібрана source-робота після RC10 — 2026-10-04/05 (коміт `1be333d`)
 
-- Порожній тап у чаті більше не скидає фокус поля вводу через загальний shell gesture. Додано UI-регресію; повний поточний JVM/Robolectric прогін 826/826. Ця зміна **не входить** у встановлений signed RC10 APK; фізична перевірка та нова збірка відкриті.
-- Новий поетапний defect pass (режими вводу, 114+ секунд на референсах, request state, model selection, photo continuation, prompt leak, transient scene і bounded context) задокументовано в `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`; причину затримки ще не виміряно.
+Уся робота нижче — лише вихідний код: **857/857** JVM/Robolectric тестів, `assembleDebug` PASS; `version.properties` (rc.10/code 58) і встановлений підписаний APK не змінювалися. Device- і live-перевірки відкриті.
+
+### Виправлено
+- Порожній тап у чаті більше не скидає фокус поля вводу через загальний shell gesture (`AppUiTest.emptyChatTapKeepsComposerFocusAndDraft`).
+- 10-блоковий defect pass (деталі — `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`): прибрано in-input mode chips на користь Tools sheet; pre-submit transport retry тепер рівно один із ротацією `ImageTrace.requestId`; Stop після надсилання класифікується як неоднозначний (`RecoveryRequired`, `remoteRequestState=UNKNOWN`) замість хибного «Скасовано»; вихід із режиму композера гасить pending photo offer; явний новий одяг замінює попередній у payload; межа «промпт не потрапляє в текст повідомлення» закрита regression-тестом.
+- Character photo pipeline: описовий запит («Тепер романтичне фото в білизні») більше не падає `ReferentNotFound` до провайдера — це бажане нове фото, а не вказівник; демонстративні вказівники («те фото…») як і раніше фейлять голосно. Policy-hold (`status=not_sent`) — рішення, яке модель бачить у tool result, а не `EmptyResponse` з фальшивою технічною історією. Автономне фото не трактує текст розмови як image reference і не зчитує capture-геометрію з розмовного тексту. FieldSource («одяг з фото зверху») резолвиться scoring-ом перед помилкою. Transport-ліміти моделі тепер `ReferenceTransportFailed` («Референс не передано»), а не «зображення не знайдено».
+- Таксономія помилок: новий `ErrorKind.PhotoPolicyHold` / `FailureCategory.PHOTO_POLICY` — ліміт фото або вимкнений тип показуються з чесною причиною, без поради «спробуйте ще раз», яке не може усунути причину; Retry для такої картки не пропонується. Moderation-відмова лишається `CONTENT_POLICY` (не внутрішній баг), реальна порожня відповідь провайдера — `EmptyResponse`.
+
+### Додано
+- `PhotoOfferConsent` — обмежений fallback згоди («так/давай/скидай/ага/хочу/роби…») тільки коли semantic decision недоступна й офер живий; semantic intent залишається основним механізмом.
+- Оптимізація контексту персонажа: media-секції (PHOTO_BEHAVIOR/VISUAL_IDENTITY/IMAGE_STYLE/IMAGE_RULES) виключені з chat-контексту (photo pipeline читає їх з entity); core-секції завжди, довгі ситуативні — за релевантністю до ходу (≤240 символів їдуть завжди); «Local time» перенесено в state-частину — стабільний префікс системного промпта відкриває provider automatic prefix caching. Замір на тестовому персонажі: короткий хід ≈1841 → 672 токени (−64%). Жодного довільного token cap не введено.
+- Телеметрія: `ContextReport.sections` (внесок токенів по категоріях: core instructions/profile/canon/state/relevant/loops/memories/history/summary/media) + `historyTokens`; події `PHOTO_OFFER_STORED/CONSUMED/REJECTED/EXPIRED` і `AUTONOMOUS_PHOTO_HELD` (metadata, без приватних текстів).
+- Новий тестовий набір `CharacterPipelineStabilizationTest` (12 сценаріїв: offer-матриця, автономний шлях, референси, таксономія, ізоляція, оптимізація контексту) і два resolver-тести fieldSource.
+
+### Відомі проблеми / відкриті перевірки
+- Встановлений RC10 APK передує всій цій роботі: device-верифікація на Pixel 10 і новий підписаний RC — відкриті.
+- Live provider-generated offer → acceptance, поведінка моделі на закритій темі, фактичний ефект prefix caching — не перевірені.
+- Повний аудит локалізації (≥272 прямих літералів) і Google picker/OAuth — відкриті.
 
 ## [1.0.0-rc.10] - 2026-10-04
 

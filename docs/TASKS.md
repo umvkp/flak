@@ -1,6 +1,16 @@
 # FlaK — Master Task Ledger
 
-## Source follow-up 2026-10-04
+## Стабілізація photo pipeline й оптимізація контексту — 2026-10-05 (HEAD `1be333d`)
+
+- [x] 10-блоковий defect pass виконано локально; статус блоків — [CHAT_IMAGE_DEFECTS_HANDOFF.md](CHAT_IMAGE_DEFECTS_HANDOFF.md).
+- [x] Photo pipeline: описовий запит ≠ вказівник (без ReferentNotFound до провайдера); policy-hold = рішення для моделі; автономне фото без user-text reference resolution; fieldSource scoring; transport-ліміти → `ReferenceTransportFailed`; `PhotoPolicyHold`/`PHOTO_POLICY` з чесною причиною; `PhotoOfferConsent` fallback. Тести: `CharacterPipelineStabilizationTest` (12), `ImageReferentResolverTest` (+2).
+- [x] Контекст персонажа: media-секції геть із chat-контексту; core/retrieved split за релевантністю; «Local time» в state-частині (стабільний префікс); замір короткого ходу ≈1841 → 672 токени; телеметрія `ContextReport.sections`/`historyTokens`, `PHOTO_OFFER_*`, `AUTONOMOUS_PHOTO_HELD`.
+- [x] Повний suite **857/857**, `assembleDebug` PASS; коміт `1be333d`; `version.properties` не змінено.
+- [ ] Device-верифікація всього вище на Pixel 10; новий підписаний RC з цього source.
+- [ ] Live: provider-generated offer → acceptance; поведінка на закритій темі; ефект prefix caching за usage-метриками.
+- [ ] Повна локалізація (≥272 кандидатів) і Google picker/OAuth — відкриті.
+
+## Source follow-up 2026-10-04 (історичний)
 
 - [x] Аудит усіх знайдених model-visible інструкцій FlaK: [PROMPT_PIPELINE_AUDIT.md](PROMPT_PIPELINE_AUDIT.md); збережені персонажі та їхні інструкції не змінювалися.
 - [x] Точкове наближення типографіки й Markdown тексту за 19 скріншотами; [мобільний тестовий знімок](screenshots/chat-text-specimen-dark.png), 810/810 JVM/Robolectric, debug APK PASS.

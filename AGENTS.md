@@ -16,8 +16,8 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
-### Current handoff (2026-10-04)
-- Signed RC10/code 58 was installed in place on Pixel 10; the current source has a later empty-tap/focus fix and passes 826/826 JVM/Robolectric tests, but that fix is not in the installed APK. Read `HANDOFF.md`, `docs/RC10_VERIFICATION.md` and `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md` before work. The next defect pass is ordered block by block; do not make a paid live image call. Rebuild/sign/install only from the matching source after verification. Older notes below are historical snapshots.
+### Current handoff (2026-10-05)
+- HEAD `1be333d` on `codex/ui-refactor-rc18`: the ten-block chat/image defect pass, character photo pipeline stabilization and character context optimization are complete locally — **857/857** JVM/Robolectric tests, `assembleDebug` PASS. `version.properties` stays `1.0.0-rc.10`/code 58; the installed signed RC10 APK predates ALL of this work, so no device claim may be made for it. Read `HANDOFF.md`, `docs/CURRENT_AUDIT.md`, `docs/RC10_VERIFICATION.md` and `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md` before work. Next: device verification on Pixel 10, then a new signed RC from this source. Do not make a paid live image call without separate authorization. Older notes below are historical snapshots.
 
 ### RC8 source handoff (2026-10-04)
 - Signed RC8/code 56 was installed over RC7 on Pixel 10. The final prompt is visible, but its sheet oscillates vertically; model picker animation was also reported unstable. The post-install compact photo/video outbound-prompt edits are newer than that APK. Use `DEVELOPMENT_PLAN.md` for priorities and `docs/RC8_VERIFICATION.md` for exact evidence. Older RC7 notes below are historical.

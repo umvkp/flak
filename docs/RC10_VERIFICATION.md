@@ -30,4 +30,13 @@ Source branch: `codex/ui-refactor-rc18`. The signed APK `app/build/outputs/apk/r
 - The follow-up staged request removed the shell-wide empty-space tap focus clearer and added `AppUiTest.emptyChatTapKeepsComposerFocusAndDraft`. The focused test passes. Physical empty-tap/system-Back/IME-hide verification and a matching signed APK are open. Further stages, including the reported 114-second “Завантажую референси...” wait, are listed in `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md` and are unmeasured.
 - Final full JVM/Robolectric count after this source edit: **826/826**, 0 failures/errors/skips. The focused empty-tap test also passed by itself. The installed APK still predates this edit.
 
+## Subsequent source work (not in any APK)
+
+After the empty-tap edit, two more source passes landed on the same branch (HEAD `1be333d`, 2026-10-05):
+
+1. **Ten-block chat/image defect pass** — per-block status in `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`; all blocks done locally, device verification open.
+2. **Character photo pipeline stabilization + context optimization** — descriptive photo requests no longer fail with ReferentNotFound before any provider call; a policy hold (`not_sent`) reaches the model as a decision instead of an EmptyResponse failure; autonomous photos do not treat conversational text as an image reference; transport limits are `ReferenceTransportFailed`; a new `ErrorKind.PhotoPolicyHold`/`FailureCategory.PHOTO_POLICY` shows the real cause without retry advice; a bounded `PhotoOfferConsent` fallback covers semantic-decision outages; media sections are excluded from chat context, long situational sections are retrieved by relevance, and the system prefix is now stable across turns (short turn measured ≈1841 → 672 tokens). Telemetry: `ContextReport.sections`/`historyTokens`, `PHOTO_OFFER_*` and `AUTONOMOUS_PHOTO_HELD` events.
+
+Full suite after all of this: **857/857**, 0 failures/errors/skips; `assembleDebug` PASS. None of it is device- or live-verified; the installed RC10 APK predates all of it. Current state: `docs/CURRENT_AUDIT.md`.
+
 Screen recordings and screenshots contain private character content and remain outside Git. They are not included in source archives.

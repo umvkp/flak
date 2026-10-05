@@ -1,25 +1,26 @@
-# Поточна передача — RC10 і наступний поетапний defect pass (2026-10-04)
+# Поточна передача — source після стабілізації photo pipeline (2026-10-05)
 
-**Починати тут:** гілка `codex/ui-refactor-rc18`; після отримання цього коміту перевірити `git status`, HEAD, `DEVELOPMENT_PLAN.md`, `plan.md`, `docs/RC10_VERIFICATION.md` та `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`. Історію чатів, персонажів і дані Pixel 10 не очищати. Підписувач зберігається поза репозиторієм. Не запускати платний live image call для наступного defect pass.
+**Починати тут:** гілка `codex/ui-refactor-rc18`, HEAD `1be333d` («Stabilize character photo pipeline and optimize context»), робоче дерево чисте. Перевірити `git status`, HEAD, `DEVELOPMENT_PLAN.md`, `plan.md`, `docs/CURRENT_AUDIT.md`, `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`. Історію чатів, персонажів і дані Pixel 10 не очищати. Підписувач зберігається поза репозиторієм (`/Users/grim/.config/flak/signing/`). Платний live image call — лише з окремого дозволу.
 
-## Перевірений стан
+## Перевірений стан (локально)
 
-- RC10/code58 зібрано з зовнішнім GriM V2 ключем; APK SHA-256 `50c23f82bf137c368698f5296bb85b7def13c7431a31214fb8038311c94c86b1`, cert SHA-256 `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`. `adb install -r` на Pixel 10 `58051FDCR006GM` успішний, старий чат/фото Юлії видно. APK лежить в `app/build/outputs/apk/release/FlaK-1.0.0-rc.10-release.apk` і є локальним build artifact, не файлом Git.
-- RC10 до останньої source-only IME-зміни: повний JVM/Robolectric 825/825; release build + `lintVitalRelease` PASS. Pixel smoke: запуск, Юлія й global chat без витоку плашки, налаштування, image save notice, фінальний prompt sheet з клавіатури. 20 циклів IME→sheet на проміжному підписаному білді з тією самою UI-зміною — коректний кінцевий стан. Разовий порожній кадр після дуже швидкого Back/menu не відтворився у повторних переходах; root cause невідомий.
-- Поточний source включає наступний перший етап: прибрано shell-wide empty-space tap focus clear, додано `emptyChatTapKeepsComposerFocusAndDraft`; повний JVM/Robolectric прогін **826/826**, 0 failures/errors/skips. **Ця остання зміна ще не входить у встановлений signed APK**, тому її фізичний PASS не заявляти.
+- Повний JVM/Robolectric прогін: **857 тестів, 0 failures/errors/skips**; `:app:assembleDebug` PASS. `version.properties` — `1.0.0-rc.10`/code 58, не змінено; нового підписаного APK немає.
+- Встановлений на Pixel 10 підписаний RC10/code58 (APK SHA-256 `50c23f82bf137c368698f5296bb85b7def13c7431a31214fb8038311c94c86b1`, cert `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`) **передує всій поточній source-роботі**: порожній тап, 10-блоковий defect pass, два photo-фікси попередньої сесії (ReferentNotFound на описових запитах; policy-hold ≠ EmptyResponse), стабілізація photo pipeline й оптимізація контексту. Жодну з цих змін не заявляти device-перевіреною.
+- Зроблено локально (деталі — `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`, `docs/CURRENT_AUDIT.md`, `plan.md`): 10 блоків defect pass; стабілізація photo pipeline (offer fallback `PhotoOfferConsent`, автономне фото без user-text reference resolution, fieldSource scoring, transport-ліміти → `ReferenceTransportFailed`, `ErrorKind.PhotoPolicyHold` + `FailureCategory.PHOTO_POLICY` без поради повторити); оптимізація контексту (media-секції геть із chat-контексту, core/retrieved split за релевантністю, «Local time» в state-частині для стабільного префікса; замір короткого ходу ≈1841 → 672 токени); телеметрія (`ContextReport.sections`+`historyTokens`, `PHOTO_OFFER_*`, `AUTONOMOUS_PHOTO_HELD`).
+- Технічні рішення, які не ламати: semantic decision лишається основним механізмом accept/modify/reject оферу (hardcoded список — тільки fallback при недоступній моделі); moderation-відмова провайдера — `CONTENT_POLICY`, не внутрішній баг; auto-rephrase після блоку заборонено тестовим контрактом; жодного довільного token cap у контексті не введено.
 
 ## Наступна робота, чітко по черзі
 
-1. Завершити block 1 IME/focus фізично: порожній тап не закриває клавіатуру; Back/IME hide закривають. Після цього перейти до block 2. Усі 10 блоків, обмеження й точні критерії — `docs/CHAT_IMAGE_DEFECTS_REQUEST.md` та `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`. Не змішувати IME та image-request зміни.
-2. Block 2 — chips Image/Deep Research тільки якщо відповідні зовнішні контролі вже є. Block 3 — спочатку відрізнити завислий label від реальної повільної підготовки; локальні timestamps, без платного API. Blocks 4–9 — request state, модель, pending-photo, prompt leak, transient scene, bounded context. Для непідтвердженого root cause ставити UNCONFIRMED, для відсутнього required control — BLOCKED.
-3. Після завершення цих блоків: їхні цільові тести, повний suite, debug build і окрема device-верифікація. Потім новий signed APK з чинного commit та `adb install -r`; не видавати старий RC10 APK за відповідний поточному source.
-4. Окремо з RC10 залишаються: live provider-generated photo offer/acceptance, live поведінка персонажа на закритій темі, ширші acceptance criteria `DEVELOPMENT_PLAN.md`, Google picker/OAuth, повна локалізація. Не позначати їх DONE за unit tests.
+1. Device-верифікація на Pixel 10 `58051FDCR006GM` (останній раз був заблокований keyguard — розблокувати пальцем): порожній тап/Back/IME; Stop після надсилання (RecoveryRequired, без другого списання); photo offer → «давай» → фото; автономне фото під час звичайної розмови; картка PHOTO_POLICY з чесною причиною; довгий/короткий контекст. Результати — у новий `docs/RC11_VERIFICATION.md` або оновлений `docs/RC10_VERIFICATION.md`.
+2. Після device-верифікації: підняти `version.properties` (RC11/code 59), зібрати підписаний APK зовнішнім ключем, перевірити `apksigner`/`aapt`/SHA-256, встановити `adb install -r` без очищення даних.
+3. Live-гейти (окремо, з дозволу): provider-generated offer → acceptance; поведінка моделі на закритій темі; фактичний ефект prefix caching за usage-метриками.
+4. Відкриті поза цим циклом: повна локалізація (≥272 кандидатів), Google picker/OAuth, ширша outbound-privacy інвентаризація (`DEVELOPMENT_PLAN.md`, блоки 2–3).
 
 ## Де докази
 
-- `docs/RC9_VERIFICATION.md`: same-photo edit, компактні media payloads і попередні sheet tests.
-- `docs/RC10_VERIFICATION.md`: exact build/signature/hash, 826 тестів і Pixel 10 smoke, межа source/APK.
-- `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`: нова поетапна черга; 114+ секунд на “Завантажую референси...” — user observation, локальна причина й таймінги ще UNMEASURED.
+- `docs/RC10_VERIFICATION.md`: exact build/signature/hash, 826 тестів і Pixel 10 smoke **перед** поточною роботою; розділ про пізніші source-зміни.
+- `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`: статус кожного з 10 блоків (локально DONE, device відкритий).
+- `docs/CURRENT_AUDIT.md`: поточний source-стан після `1be333d`.
 - Приватні записи екрана лишаються поза Git; не копіювати їх у source archive.
 
 ## Історичні передачі
