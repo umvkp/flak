@@ -67,8 +67,14 @@ class CharacterVideoInputTest {
         val single = characterVideoInput(character, "Іди вулицею", refs.take(1), frameOnly)
         assertEquals("FIRST_FRAME", single.transport)
         assertEquals(listOf("face"), single.references.map { it.id })
+        // Pixel 10 RC11: every OpenRouter video model is first-frame only, so a character with
+        // several references could not get any video. Its PRIMARY reference is the frame.
+        val several = characterVideoInput(character, "Іди вулицею", refs, frameOnly)
+        assertEquals("FIRST_FRAME", several.transport)
+        assertEquals(listOf("face"), several.references.map { it.id })
+        // An image attached to this request competes with the character's frame: refused, not dropped.
         assertThrows(IllegalStateException::class.java) {
-            characterVideoInput(character, "Іди вулицею", refs, frameOnly)
+            characterVideoInput(character, "Іди вулицею", refs, frameOnly, currentReferences = listOf("image/png|/test/scene.png"))
         }
     }
 

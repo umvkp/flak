@@ -1278,7 +1278,10 @@ fun characterVideoInput(character: Character, request: String, allReferences: Li
         throw IllegalStateException("Ця відеомодель не підтримує потрібні фото-референси")
     if (refs.isNotEmpty() && transport == "TEXT" && appearance.isBlank())
         throw IllegalStateException("Ця відеомодель не підтримує референси, а опис зовнішності персонажа порожній")
-    if (transport == "FIRST_FRAME" && refs.size + currentReferences.size > 1)
+    // Every OpenRouter video model takes at most a first frame. The character's own references are
+    // ordered PRIMARY first, so that one becomes the frame; only an image attached to this request
+    // that would compete with the character's references is a real loss and is refused.
+    if (transport == "FIRST_FRAME" && currentReferences.isNotEmpty() && refs.size + currentReferences.size > 1)
         throw IllegalStateException("Ця відеомодель підтримує лише один кадр, але персонаж має кілька активних референсів")
     val transported = when (transport) {
         "INPUT_REFERENCES" -> refs
