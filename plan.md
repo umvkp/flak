@@ -2,7 +2,11 @@
 
 Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Гілка `codex/ui-refactor-rc18`, HEAD `1be333d` («Stabilize character photo pipeline and optimize context»). `version.properties`: `1.0.0-rc.10` / code 58 — **не змінено**; нового підписаного APK ще немає. Встановлений на Pixel 10 підписаний RC10/code58 **передує всій поточній source-роботі** (порожній тап, 10-блоковий defect pass, стабілізація photo pipeline, оптимізація контексту). Докази RC10 — `docs/RC10_VERIFICATION.md`; поточний source-стан — `docs/CURRENT_AUDIT.md`.
 
-## Новіший source-стан — umvkp/flak (2026-10-05)
+## RC11 — зібрано й перевірено на Pixel 10 (2026-10-05)
+
+Підписаний `1.0.0-rc.11`/code 59 з `dbdfd13` (GriM v2), APK SHA-256 `9dce8b31ba98c1aeb08631400606f08146e08f5625fe8525ec7f5b3ea7b3fbf2`, встановлено `adb install -r` без очищення даних; 882/882 тестів. Результати, три device-фікси й відкриті пункти — `docs/RC11_VERIFICATION.md`.
+
+## Source-стан перед RC11 — umvkp/flak (2026-10-05)
 
 гілка `claude/laughing-mendel-j7bwnn` у `umvkp/flak` ([PR #1](https://github.com/umvkp/flak/pull/1)) поверх `origin/main` `509f555`: виправлено `imagePhase` race у Stop/Cancel (і для retry), `ChatEngine.run` розбито на фази (65 430 → 2 628 байт), тривалість відео йде параметром `duration`, retry медіа працює після зміни генератора, службові факти FlaK про медіа не потрапляють у мову персонажа, додано відео для персонажів (профіль «Відео», Room v22). Повний JVM/Robolectric прогін: 880 тестів, 877 PASS (1 таймінговий бенчмарк контейнера, 2 нестабільні UI-тести, що проходять окремо). `version.properties` — `1.0.0-rc.10`/code 58; нового підписаного APK немає. Деталі — `docs/CURRENT_AUDIT.md`.
 

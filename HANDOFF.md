@@ -1,4 +1,17 @@
-# Поточна передача — Stop/Cancel, відео персонажів, umvkp/flak (2026-10-05)
+# Поточна передача — RC11 зібрано й перевірено на Pixel 10 (2026-10-05)
+
+**Починати тут:** `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)). Підписаний RC11 (`1.0.0-rc.11`/code 59) зібрано з `dbdfd13` зовнішнім ключем GriM v2 (APK SHA-256 `9dce8b31ba98c1aeb08631400606f08146e08f5625fe8525ec7f5b3ea7b3fbf2`, cert `ca144524…f8a4`, mapping збережено поруч у `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-1.0.0-rc.11/`) і встановлено на Pixel 10 через `adb install -r` без очищення даних. Повний прогін **882/882**. Device PASS: Stop під час фото (до відправки → Cancelled; після → RecoveryRequired без крашу), retry після Stop, «Змінити генератор» → новий генератор, без `[FlaK…]` у новій репліці, вкладка «Відео», пряме відео персонажа 5 с (Wan 2.7). Під час перевірки знайдено й виправлено три дефекти: відеомодель профілю не доходила до композера; «Повторити» на картці RecoveryRequired мовчало; персонаж із кількома референсами не міг отримати відео на жодній моделі OpenRouter (усі лише `first_frame`). Деталі — `docs/RC11_VERIFICATION.md`.
+
+## Наступна робота, чітко по черзі
+
+1. Відкрите з RC11 (`docs/RC11_VERIFICATION.md`): Stop живого відео після submit, відео з власної ініціативи та вимкнене відео на пристрої; успішний шлях «Змінити генератор» з реальної provider-error картки.
+2. Якщо native SIGSEGV повториться — tombstone (`dumpsys dropbox --print data_app_native_crash` / `adb bugreport`) + `FlaK-1.0.0-rc.11-mapping.txt`.
+3. Дрібні спостереження без дефекту для користувача: 400 при submit відео пишеться як `RECOVERY_REQUIRED`; деталі відео-помилки кажуть «Операція: Відповідь».
+4. Гейти поза RC: повна локалізація, Google picker/OAuth, outbound-privacy інвентаризація (`DEVELOPMENT_PLAN.md`).
+
+Тести Robolectric (`sdk=36`) потребують JDK 21 (`/opt/homebrew/opt/openjdk@21`); під JDK 17 усі Robolectric-класи падають на створенні sandbox.
+
+# Попередня передача — Stop/Cancel, відео персонажів, umvkp/flak (2026-10-05)
 
 **Починати тут:** репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` у `umvkp/flak` ([PR #1](https://github.com/umvkp/flak/pull/1)) поверх `origin/main` `509f555`: виправлено `imagePhase` race у Stop/Cancel (і для retry), `ChatEngine.run` розбито на фази (65 430 → 2 628 байт), тривалість відео йде параметром `duration`, retry медіа працює після зміни генератора, службові факти FlaK про медіа не потрапляють у мову персонажа, додано відео для персонажів (профіль «Відео», Room v22). Повний JVM/Robolectric прогін: 880 тестів, 877 PASS (1 таймінговий бенчмарк контейнера, 2 нестабільні UI-тести, що проходять окремо). `version.properties` — `1.0.0-rc.10`/code 58; нового підписаного APK немає.
 

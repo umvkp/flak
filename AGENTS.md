@@ -16,7 +16,11 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
-### Current handoff (2026-10-05, umvkp/flak)
+### RC11 / v1.0.0-rc.11 (VERSION_CODE=59), 2026-10-05
+- Signed with the external GriM v2 key from `dbdfd13`; APK SHA-256 `9dce8b31ba98c1aeb08631400606f08146e08f5625fe8525ec7f5b3ea7b3fbf2`, mapping kept beside it in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-1.0.0-rc.11/`. Installed on Pixel 10 with `adb install -r`, data preserved. 882/882 tests. Device PASS and the three device-found fixes (character video model reaching the composer, refused-retry notice, primary reference as first frame) are in `docs/RC11_VERIFICATION.md`. Robolectric needs JDK 21.
+- OpenRouter video models accept only `first_frame`/`last_frame`, never several identity references: keep the PRIMARY reference as the frame and refuse only a competing request attachment.
+
+### Source handoff before RC11 (2026-10-05, umvkp/flak)
 - Repository is now `umvkp/flak`; work branch гілка `claude/laughing-mendel-j7bwnn` у `umvkp/flak` ([PR #1](https://github.com/umvkp/flak/pull/1)) поверх `origin/main` `509f555`: виправлено `imagePhase` race у Stop/Cancel (і для retry), `ChatEngine.run` розбито на фази (65 430 → 2 628 байт), тривалість відео йде параметром `duration`, retry медіа працює після зміни генератора, службові факти FlaK про медіа не потрапляють у мову персонажа, додано відео для персонажів (профіль «Відео», Room v22). Повний JVM/Robolectric прогін: 880 тестів, 877 PASS (1 таймінговий бенчмарк контейнера, 2 нестабільні UI-тести, що проходять окремо). `version.properties` — `1.0.0-rc.10`/code 58; нового підписаного APK немає. Character video settings live in `Character.videoConfig` (`CharacterVideoSettings`); model-dependent options come only from the model's catalog entry. FlaK runtime facts for the model use `HiddenBlocks.runtime`, never assistant speech. A distributable APK still needs the external GriM v2 key on the developer machine.
 
 ### Earlier handoff (2026-10-05)
