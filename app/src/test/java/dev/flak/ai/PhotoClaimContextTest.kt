@@ -188,4 +188,48 @@ class PhotoClaimContextTest {
         assertEquals("re-deriving the same context from the DB must not depend on any in-memory state", first, second)
         assertTrue(first.contains("FlaK delivered a successful photo in this turn"))
     }
+
+    // ---- FlaK runtime facts about a media turn are context, never the character's speech ----
+
+    private fun assistantContext(meta: JSONObject, images: String = "[]", text: String = ""): String = runBlocking {
+        dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
+        dao.save(Message(conversationId = conversation.id, role = "assistant", text = text, images = images, status = "Completed", meta = meta.toString(), created = 2))
+        dao.save(Message(conversationId = conversation.id, role = "user", text = "гарно", created = 3))
+        assemble().turns.single { it.role == "assistant" }.text
+    }
+
+    @Test
+    fun aDeliveredPhotoFactReachesTheModelOnlyThroughTheRuntimeChannel() {
+        val text = assistantContext(JSONObject().put("mode", "image"), images = """["image/png|/tmp/a.png"]""")
+        val split = dev.flak.ai.domain.HiddenBlocks.split(text)
+        assertEquals("nothing of it is speech the model could repeat as a reply", "", split.visible.trim())
+        assertTrue(split.hidden.single { it.tag == "runtime" }.text.contains("FlaK delivered a successful photo"))
+    }
+
+    @Test
+    fun anAutonomousPhotoWithProseKeepsTheFactOutOfTheVisibleChannel() {
+        val text = assistantContext(JSONObject(), images = """["image/png|/tmp/auto.png"]""", text = "Ось я біля моря!")
+        val split = dev.flak.ai.domain.HiddenBlocks.split(text)
+        assertFalse(split.visible.contains("FlaK"))
+        assertTrue(split.hidden.any { it.tag == "runtime" && it.text.contains("FlaK delivered a successful photo") })
+    }
+
+    @Test
+    fun aFailedPhotoFactAlsoTravelsAsRuntimeContext() {
+        val text = assistantContext(JSONObject().put("mode", "image").put("imageFailure", JSONObject().put("kind", "Timeout")))
+        val split = dev.flak.ai.domain.HiddenBlocks.split(text)
+        assertEquals("", split.visible.trim())
+        assertTrue(split.hidden.single { it.tag == "runtime" }.text.contains("No photo was actually sent"))
+    }
+
+    @Test
+    fun aVideoTurnCarriesNoInternalMarkerAsSpeech() {
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь відео", created = 1))
+            dao.save(Message(conversationId = conversation.id, role = "assistant", text = "", status = "Completed",
+                meta = JSONObject().put("mode", "video").put("video", "video/mp4|/tmp/v.mp4").toString(), created = 2))
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "гарно", created = 3))
+        }
+        assertTrue(assemble().turns.filter { it.role == "assistant" }.none { dev.flak.ai.domain.HiddenBlocks.split(it.text).visible.contains("FlaK") })
+    }
 }

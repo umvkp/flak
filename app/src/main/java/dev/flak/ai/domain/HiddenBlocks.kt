@@ -21,6 +21,14 @@ object HiddenBlocks {
             "runtime", "runtime_state", "runtime_metadata", "metadata", "memory_update", "system_state",
         )
 
+    /**
+     * FlaK's own runtime facts for the model (what a past turn actually delivered or failed to
+     * deliver) travel in the `runtime` service channel, never as the character's speech. The model
+     * reads them as metadata; anything it writes back in that channel is split off by [split]
+     * before the reply is shown or stored, so a fact can never become a visible message.
+     */
+    fun runtime(note: String): String = "<runtime>$note</runtime>"
+
     private val open = Regex("<\\s*([A-Za-z_][A-Za-z0-9_-]*)(\\s[^<>]*?)?\\s*(/?)>")
     private val strayClose = Regex("</\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*>")
 

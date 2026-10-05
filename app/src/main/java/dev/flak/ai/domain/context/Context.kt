@@ -731,7 +731,10 @@ constructor(
                         // request never asks the model for text, so a sent photo's own turn can be
                         // blank (BUG8); a failed/cancelled photo request must not silently look the
                         // same in later turns as one that actually reached the user.
-                        imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
+                        // That grounding is FlaK's runtime fact about the turn, not the character's
+                        // words: it rides the service channel, so the model cannot learn to say it.
+                        val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
+                        if (imgs.isNotEmpty() || turnMeta.has("imageFailure")) HiddenBlocks.runtime(note) else note
                     } else m.text
                 Turn(m.role, text, images, documents(m))
             }
