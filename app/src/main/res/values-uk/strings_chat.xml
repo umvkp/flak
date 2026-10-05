@@ -36,6 +36,7 @@
     <string name="chat_greeting">Привіт</string>
     <string name="chat_greeting_named">Привіт, %1$s</string>
     <string name="chat_agent_ready">%1$s готовий до роботи</string>
+    <string name="chat_character_ready">%1$s на зв’язку</string>
     <string name="chat_project_title">Проєкт «%1$s»</string>
     <string name="chat_how_can_i_help">Чим можу допомогти?</string>
     <string name="chat_connect_provider">Під’єднайте провайдера</string>

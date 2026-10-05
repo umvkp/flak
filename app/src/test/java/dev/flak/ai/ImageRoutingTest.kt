@@ -636,6 +636,25 @@ class ImageRoutingTest {
         assertEquals(FailureCategory.UNSUPPORTED_PARAMETER, view.category)
     }
 
+    /**
+     * Pixel 10 device audit: «Редагувати запит» on a Seedream image copied resolution=2K into the
+     * studio draft; with FLUX.2 Klein selected (no resolution control shown) every generation then
+     * failed with "не підтримує параметр resolution". Only parameters the model takes are kept.
+     */
+    @Test
+    fun aDraftKeepsOnlyTheParametersTheSelectedModelSupports() {
+        val info = ModelInfo.parse(grok)
+        val carried = JSONObject().put("resolution", "2K").put("quality", "ultra").put("seed", 7).put("provider", JSONObject().put("order", "x"))
+        val kept = ImageParams.supportedBy(info, carried)
+        assertEquals("2K", kept.getString("resolution"))
+        assertFalse("a value the model does not list is dropped", kept.has("quality"))
+        assertFalse("a parameter the model does not list is dropped", kept.has("seed"))
+        assertTrue("routing preferences are kept", kept.has("provider"))
+        assertFalse("a route rejection drops it too", ImageParams.supportedBy(info, carried, rejected = setOf("resolution")).has("resolution"))
+        val unknown = ModelInfo.parse(JSONObject().put("id", "vendor/some-image").put("_api", "images"))
+        assertEquals("unknown metadata keeps the user's values", 4, ImageParams.supportedBy(unknown, carried).length())
+    }
+
     @Test
     fun t3b_normalizationRules() {
         val info = ModelInfo.parse(grok)

@@ -125,6 +125,22 @@ object ImageParams {
             is ParamSpec.Free -> true
         }
 
+    /**
+     * The explicit parameters of a draft that [info] can take. A draft carried over from another
+     * model ("Редагувати запит" on an image made elsewhere, or a model switch) must not keep a
+     * value the new model rejects: the studio shows only the new model's controls, so the user
+     * could neither see nor remove it, and every generation failed before any request.
+     */
+    fun supportedBy(info: ModelInfo, explicit: JSONObject, rejected: Set<String> = RouteRejections.of(info.id)): JSONObject {
+        if (!info.parametersKnown) return explicit
+        val kept = JSONObject()
+        explicit.keys().forEach { key ->
+            val value = explicit.get(key)
+            if (key == "provider" || key !in rejected && allowed(info.param(key), value)) kept.put(key, value)
+        }
+        return kept
+    }
+
     fun normalize(info: ModelInfo, defaults: JSONObject, explicit: JSONObject = JSONObject(), rejected: Set<String> = RouteRejections.of(info.id)): Normalized {
         val sent = JSONObject()
         val dropped = JSONObject()

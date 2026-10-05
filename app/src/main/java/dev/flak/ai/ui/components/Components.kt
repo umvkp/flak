@@ -361,6 +361,15 @@ suspend fun shareFile(context: Context, file: File, mime: String) {
     }
 }
 
+/** Plays a local video in the system player, the same way the chat's full-screen video button does. */
+fun openVideo(context: Context, file: File, mime: String = "video/mp4"): Boolean {
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    return runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime.ifBlank { "video/mp4" })
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+}
+
 fun shareMessage(context: Context, text: String) {
     context.startActivity(
         Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), AppLanguageSettings.text(context, R.string.common_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

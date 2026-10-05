@@ -31,6 +31,7 @@
     <string name="chat_greeting">Hi</string>
     <string name="chat_greeting_named">Hi, %1$s</string>
     <string name="chat_agent_ready">%1$s is ready</string>
+    <string name="chat_character_ready">%1$s is here</string>
     <string name="chat_project_title">Project “%1$s”</string>
     <string name="chat_how_can_i_help">How can I help?</string>
     <string name="chat_connect_provider">Connect a provider</string>

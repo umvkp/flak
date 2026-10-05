@@ -445,6 +445,8 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
         )
         Text(
             when {
+                // A character's gender is unknown: the agent phrase ("готовий") misgendered characters.
+                state.agentName != null && state.ownerType == ConversationType.CHARACTER -> stringResource(R.string.chat_character_ready, state.agentName)
                 state.agentName != null -> stringResource(R.string.chat_agent_ready, state.agentName)
                 state.projectName != null -> stringResource(R.string.chat_project_title, state.projectName)
                 else -> stringResource(R.string.chat_how_can_i_help)

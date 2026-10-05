@@ -959,7 +959,7 @@
     <string name="project_search">Поиск проектов</string>
     <string name="project_active">Активные</string>
     <string name="project_archive">Архив</string>
-    <string name="project_chats_count">%1$d чатов</string>
+    <plurals name="project_chats_count"><item quantity="one">%1$d чат</item><item quantity="few">%1$d чата</item><item quantity="many">%1$d чатов</item><item quantity="other">%1$d чата</item></plurals>
     <string name="project_name">Название</string>
     <string name="project_description">Описание</string>
     <string name="project_icon">Иконка</string>

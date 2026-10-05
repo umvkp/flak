@@ -955,7 +955,7 @@
     <string name="project_search">Search projects</string>
     <string name="project_active">Active</string>
     <string name="project_archive">Archive</string>
-    <string name="project_chats_count">%1$d chats</string>
+    <plurals name="project_chats_count"><item quantity="one">%1$d chat</item><item quantity="other">%1$d chats</item></plurals>
     <string name="project_name">Name</string>
     <string name="project_description">Description</string>
     <string name="project_icon">Icon</string>

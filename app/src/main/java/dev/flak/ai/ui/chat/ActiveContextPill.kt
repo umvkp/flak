@@ -133,12 +133,19 @@ private fun ActiveContextAvatar(state: ChatUiState) {
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
-        if (avatar.isNotBlank() && File(avatar).exists()) {
+        // A character's photo avatar is stored as "avatar:<path>" (CharacterAvatarStore); the pill
+        // used to test the prefixed value as a file and always fell back to the initial.
+        val photo = dev.flak.ai.domain.character.CharacterAvatarStore.path(avatar) ?: avatar.takeIf { it.isNotBlank() && File(it).isFile }
+        if (photo != null) {
             AsyncImage(
-                model = File(avatar),
+                model = File(photo),
                 contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier.size(24.dp).clip(CircleShape),
             )
+        } else if (avatar.isNotBlank() && !avatar.startsWith("avatar:") && avatar.length <= 4) {
+            // An emoji avatar (a character's, or the icon chosen for a project), as the lists show it.
+            Text(avatar, style = MaterialTheme.typography.labelSmall)
         } else {
             val initial = when (state.ownerType) {
                 ConversationType.CHARACTER -> state.conversation?.title?.firstOrNull()?.toString()

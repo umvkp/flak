@@ -4,6 +4,7 @@ package dev.flak.ai.ui.projects
 
 import dev.flak.ai.ui.adaptive.ContentWidth
 import dev.flak.ai.ui.adaptive.adaptivePadding
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.flak.ai.R
 
@@ -190,7 +191,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
                         Column(Modifier.weight(1f)) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (p.description.isNotBlank()) Text(p.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(stringResource(R.string.project_chats_count, conversations.count { it.projectId == p.id }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(conversations.count { it.projectId == p.id }.let { n -> pluralStringResource(R.plurals.project_chats_count, n, n) }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.Default.ChevronRight, null)
                     }

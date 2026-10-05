@@ -288,8 +288,12 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
                                 entry.id in selection,
                                 onClick = {
                                     if (selecting) vm.toggle(entry.id)
-                                    else if (entry.kind == LibraryKind.FILE) scope.launch { shareFile(context, File(entry.path), entry.mime) }
-                                    else openImage(entry.path)
+                                    else when (libraryOpenAction(entry.kind)) {
+                                        LibraryOpen.SHARE -> scope.launch { shareFile(context, File(entry.path), entry.mime) }
+                                        // A video used to open in the image viewer: a black screen with photo actions.
+                                        LibraryOpen.PLAY -> dev.flak.ai.ui.components.openVideo(context, File(entry.path), entry.mime)
+                                        LibraryOpen.VIEW -> openImage(entry.path)
+                                    }
                                 },
                                 onLongClick = { vm.toggle(entry.id) },
                                 onDetails = { details = entry },
@@ -372,7 +376,8 @@ private fun LibraryTile(entry: LibraryEntry, selecting: Boolean, selected: Boole
         if (selecting)
             Icon(
                 if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                stringResource(R.string.common_selected),
+                // Only a selected tile is announced as selected; every tile used to say "Вибрано".
+                if (selected) stringResource(R.string.common_selected) else null,
                 tint = if (selected) MaterialTheme.colorScheme.primary else media.mediaText,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(media.mediaChrome).padding(2.dp),
             )
@@ -411,3 +416,12 @@ private fun sizeLabel(bytes: Long): String =
         bytes < 1024 * 1024 -> stringResource(R.string.lib_size_kb, bytes / 1024)
         else -> stringResource(R.string.lib_size_mb, bytes / (1024.0 * 1024.0))
     }
+
+internal enum class LibraryOpen { VIEW, PLAY, SHARE }
+
+/** How a tapped library tile opens: photos in FlaK's viewer, videos in a player, files via the system. */
+internal fun libraryOpenAction(kind: String): LibraryOpen = when (kind) {
+    LibraryKind.VIDEO -> LibraryOpen.PLAY
+    LibraryKind.FILE -> LibraryOpen.SHARE
+    else -> LibraryOpen.VIEW
+}

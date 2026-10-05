@@ -427,7 +427,7 @@ private fun NoneRow(selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean, selected: Boolean, onClick: () -> Unit, onFavorite: () -> Unit, onInfo: () -> Unit) {
+internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean, selected: Boolean, onClick: () -> Unit, onFavorite: () -> Unit, onInfo: () -> Unit) {
     val info = e.info
     val identity = remember(e) { ModelIdentity.of(e) }
     val caps = capabilityIcons(info)

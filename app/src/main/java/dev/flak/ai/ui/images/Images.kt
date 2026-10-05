@@ -156,7 +156,24 @@ constructor(
         }
 
     fun editPrompt(image: GeneratedImage) =
-        viewModelScope.launch { drafts.update { it.copy(prompt = image.prompt, parameters = JSONObject(image.parameters.ifBlank { "{}" }).toString()) } }
+        viewModelScope.launch {
+            val carried = JSONObject(image.parameters.ifBlank { "{}" })
+            val parameters = model.value?.info?.let { dev.flak.ai.domain.visual.ImageParams.supportedBy(it, carried) } ?: carried
+            drafts.update { it.copy(prompt = image.prompt, parameters = parameters.toString()) }
+        }
+
+    init {
+        // A newly selected model keeps only the draft parameters it supports (see ImageParams.supportedBy).
+        viewModelScope.launch {
+            model.filterNotNull().map { it.ref to it.info }.distinctUntilChangedBy { it.first }.collect { (_, info) ->
+                drafts.update { d ->
+                    val current = JSONObject(d.parameters.ifBlank { "{}" })
+                    val kept = dev.flak.ai.domain.visual.ImageParams.supportedBy(info, current)
+                    if (kept.length() == current.length()) d else d.copy(parameters = kept.toString())
+                }
+            }
+        }
+    }
 
     fun generate(prompt: String = draft.value.prompt, parameters: String = draft.value.parameters, references: List<Pair<String, String>> = draft.value.references) {
         if (prompt.isBlank() || generating.value > 0 || !photoModuleEnabled.value) return
