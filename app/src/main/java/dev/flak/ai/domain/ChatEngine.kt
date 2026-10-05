@@ -1197,34 +1197,48 @@ constructor(
     }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    private suspend fun run(conversationId: String, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings, regenerate: Boolean, jobId: String = uid()) {
-        val info = ModelInfo.parse(model.raw, model.image)
-        // State machine of one answer (one source of truth, persisted on every change):
-        // Preparing (context, routing — no network yet) → Connecting (only while a connection is set
-        // up) → Thinking (request is with the provider, waiting for the first token) → Streaming →
-        // Completed; ToolCall between model steps; Failed / Cancelled from any active state.
+    /**
+     * Mutable state of one answer, shared by [run]'s phases.
+     *
+     * State machine of one answer (one source of truth, persisted on every change):
+     * Preparing (context, routing — no network yet) → Connecting (only while a connection is set
+     * up) → Thinking (request is with the provider, waiting for the first token) → Streaming →
+     * Completed; ToolCall between model steps; Failed / Cancelled from any active state.
+     */
+    private inner class Turn(val conversationId: String, val jobId: String, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings) {
         var answer = Message(conversationId = conversationId, role = "assistant", status = GenerationState.Preparing.name, model = model.id, provider = provider.name)
         val meta = JSONObject()
         // Everything the model wrote; message text is its visible part (service blocks split off).
         val raw = StringBuilder()
+        val citations = linkedMapOf<String, Citation>()
+        var cancelled = false
+        val start = System.currentTimeMillis()
+        val trace = RequestTrace(settings.requestedAt.takeIf { it in 1..start } ?: start)
+        // Streaming writes: at most one per 50 ms, but the latest text is ALWAYS written within 50 ms
+        // (trailing write), so a chunk followed by a pause is never held back until the next chunk.
+        private val saveLock = kotlinx.coroutines.sync.Mutex()
+        var lastSave = 0L
+        var trailing: Job? = null
+        private val latest = java.util.concurrent.atomic.AtomicReference(answer)
+        var firstToken = 0L
+        var activeProvider = provider
+        var activeModel = model
+        var agentRun: AgentRun? = null
+        var scopeRef: ConversationScope? = null
+        var visualCheckpoint: dev.flak.ai.domain.visual.VisualEngine.TurnCheckpoint? = null
+
+        init {
+            if (settings.requestedAt in 1..start) trace.mark(RequestTrace.USER_ACTION, settings.requestedAt)
+            trace.mark(RequestTrace.CREATED, start)
+        }
+
         fun applyRaw(complete: Boolean) {
             val split = HiddenBlocks.split(raw.toString(), complete)
             answer = answer.copy(text = split.visible)
             // Private model blocks are transient protocol output, never durable chat state.
             meta.remove("hidden")
         }
-        val citations = linkedMapOf<String, Citation>()
-        var cancelled = false
-        val start = System.currentTimeMillis()
-        val trace = RequestTrace(settings.requestedAt.takeIf { it in 1..start } ?: start)
-        if (settings.requestedAt in 1..start) trace.mark(RequestTrace.USER_ACTION, settings.requestedAt)
-        trace.mark(RequestTrace.CREATED, start)
-        // Streaming writes: at most one per 50 ms, but the latest text is ALWAYS written within 50 ms
-        // (trailing write), so a chunk followed by a pause is never held back until the next chunk.
-        val saveLock = kotlinx.coroutines.sync.Mutex()
-        var lastSave = 0L
-        var trailing: Job? = null
-        val latest = java.util.concurrent.atomic.AtomicReference(answer)
+
         suspend fun persist() {
             trailing?.cancelAndJoin()
             trailing = null
@@ -1237,6 +1251,7 @@ constructor(
                 saveLock.unlock()
             }
         }
+
         suspend fun persistSoon() {
             latest.set(answer)
             val now = System.currentTimeMillis()
@@ -1254,553 +1269,648 @@ constructor(
                         }
                     }
         }
-        var firstToken = 0L
-        var activeProvider = provider
-        var activeModel = model
-        var run: AgentRun? = null
-        var scopeRef: ConversationScope? = null
-        var visualCheckpoint: dev.flak.ai.domain.visual.VisualEngine.TurnCheckpoint? = null
+    }
+
+    /** The routing decision of one turn, made before any provider request. */
+    private class TurnRoute(
+        val scopeNow: ConversationScope,
+        val turnImageRoute: ModelResolver.ImageResolution,
+        val lastUser: Message?,
+        val routed: dev.flak.ai.domain.visual.RoutedIntent?,
+        val guardCharacterProse: Boolean,
+        val cancelsImage: Boolean,
+        val imageRequested: Boolean,
+    )
+
+    /**
+     * One text turn's model/tool loop state. Its phases are split into separate functions so no
+     * single coroutine state machine grows to the size the whole turn used to have in [run].
+     */
+    private class TextTurn(
+        val route: TurnRoute,
+        val assembled: AssembledContext,
+        val agent: Agent?,
+        val params: String,
+        val webLocal: Boolean,
+        val imageAvailable: Boolean,
+        val characterAutonomy: Boolean,
+        val toolsAllowed: Boolean,
+        val agentConfig: JSONObject,
+        var dialect: Dialect,
+        var messages: JSONArray,
+        var selection: ToolRegistry.Selection,
+        var tools: List<ToolSpec>,
+        var options: GenerationOptions,
+        var activeInfo: ModelInfo,
+    ) {
+        val actionFailures = mutableSetOf<String>()
+        var fallbackUsed = false
+        var done = false
+        // Cumulative across steps: a tool call in an earlier step already left something visible
+        // (a tool row), even if the final step's own text is empty.
+        var anyToolCalls = false
+        // Set after ANY image failure (terminal or not — network/timeout included): further
+        // image tool calls this turn are not sent again, but the model still gets its one
+        // guaranteed next step to react to (and correct any false claim about) the real outcome.
+        var imageRefused = false
+        var finishReason = ""
+        val usage = JSONObject()
+        // A provider can emit an image tool call even when no image tool was offered. Leave
+        // one text-only step to recover without creating an image job or showing a failure.
+        val maxSteps = agent?.maxSteps?.coerceAtLeast(1) ?: if (tools.isNotEmpty()) 12 else if (route.scopeNow is ConversationScope.CharacterChat && !characterAutonomy) 2 else 1
+        val lastUserText = assembled.turns.lastOrNull { it.role == "user" }?.text.orEmpty()
+    }
+
+    private suspend fun run(conversationId: String, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings, regenerate: Boolean, jobId: String = uid()) {
+        val info = ModelInfo.parse(model.raw, model.image)
+        val t = Turn(conversationId, jobId, provider, model, settings)
         try {
-            // Runtime ownership begins inside the same try/finally that ends it. A Stop between
-            // coroutine dispatch and the first Room write can no longer strand a running service.
-            runtime.begin(dev.flak.ai.domain.background.RunningJob(jobId, conversationId, GenerationJob.KIND_ROUTING, provider.name, model.id))
-            // Moved inside try (was before it): a failure here (e.g. a Room write error) used to
-            // throw out of run() before this function's own try/finally could ever run finishJob(),
-            // permanently leaking the job from GenerationRuntime._running — the foreground
-            // notification/active-job count would then never go back down for that job.
-            withContext(NonCancellable) {
-                jobStateMutex.withLock { database.withTransaction {
-                    dao.save(answer)
-                    val stopRequested = synchronized(this@ChatEngine) { jobs[conversationId] in cancellingJobs }
-                    jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id,
-                        kind = GenerationJob.KIND_ROUTING, providerId = provider.id, provider = provider.name,
-                        model = model.id, state = if (stopRequested) JobState.CANCEL_REQUESTED.name else JobState.QUEUED.name,
-                        status = "Готую запит…"))
-                } }
-                lastSave = System.currentTimeMillis()
-                trace.state(answer.status)
-            }
-            currentCoroutineContext().ensureActive()
-            meta.put("contextStage", "RESOLVE_SCOPE")
-            val scopeNow = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
-            check(scopeNow !is ConversationScope.Orphaned) { "Chat owner is unavailable; no provider request was sent." }
-            scopeRef = scopeNow
-            // Immutable model policy/target for THIS turn. A picker change while this job is
-            // running affects the next turn only; text and image work share this snapshot.
-            val turnImageRoute = models.imageResolution(scopeNow, primary = provider to model)
-            // Multimodal routing: an obvious image request goes straight to the image pipeline
-            // (no mode switch needed); everything else goes to the text model, which can still
-            // call generate_image itself.
-            val lastUser = dao.recentHistory(conversationId, 6).lastOrNull { it.role == "user" }
-            // Everything a background run needs is recorded with the job (references, not bytes).
-            track(jobId) { it.copy(requestMessageId = lastUser?.id.orEmpty(), prompt = lastUser?.text.orEmpty().take(500), attachments = lastUser?.images ?: "[]", characterId = (scopeNow as? ConversationScope.CharacterChat)?.character?.id.orEmpty()) }
-            // "Це ти" / "оце твоє фото" + an attached photo: the photo becomes this character's
-            // canonical face reference now, whether or not this turn also generates a photo.
-            promoteExplicitCharacterIdentity(scopeNow, lastUser)
-            meta.put("contextStage", "RESOLVE_IMAGE_INTENT")
-            val routeAndContext = if (lastUser != null) boundedStage(jobId, answer.id, "RESOLVE_IMAGE_INTENT") {
-                resolveTurnIntent(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute)
-            } else null
-            trace.mark(RequestTrace.SEMANTIC_READY)
-            val routed = routeAndContext?.first
-            if (routed != null) meta.put("route", routed.toJson())
-            val directImageAction = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage) &&
-                ToolRegistry.imageAllowed(scopeNow) && turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE
-            track(jobId) { it.copy(kind = if (directImageAction) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, semanticRequestKind = routed?.intent?.name ?: "TEXT_RESPONSE") }
-            logMediaRoute(jobId, routed, directImageAction)
-            // Character text is provisional until the provider step is complete. A model can
-            // append a tool call after apparent prose even when no tool was offered; publishing
-            // those early tokens leaked its private plan before the protocol violation was known.
-            // A completed text reply is checked against authoritative runtime events before it
-            // becomes visible or part of future conversational context.
-            val guardCharacterProse = scopeNow is ConversationScope.CharacterChat && routed?.intent == dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE
-            val cancelsImage = lastUser != null && dev.flak.ai.domain.visual.MultimodalIntentRouter.cancelsImageAction(
-                lastUser.text, routeAndContext?.second?.let { it.pendingCharacterPhoto || it.pendingImageCorrection } == true
-            )
-            if (cancelsImage) visual.dismissPendingImage(conversationId)
-            visual.reconcileCorrection(scopeNow, lastUser)
-            val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
-            earlyMediaAnswer(scopeNow, lastUser, routed, imageRequested, turnImageRoute, answer, meta)?.let {
-                answer = it
-                persist()
-                return
-            }
-            if (imageRequested && !ToolRegistry.imageAllowed(scopeNow)) {
-                // The router (or an explicit "create image" UI action) would have jumped straight
-                // into the image pipeline, but this agent's own capability is off: fall through to
-                // a normal text turn instead — never a fake "Генерую зображення…" state, never an
-                // error card, just the text model answering (it doesn't even see generate_image as
-                // an offered tool below, so it can't quietly redo the same thing).
-                dev.flak.ai.domain.background.JobLog.event("IMAGE_BLOCKED_CAPABILITY", jobId, "conversationId=$conversationId agentId=${(scopeNow as? ConversationScope.AgentChat)?.agent?.id.orEmpty()}")
-            }
-            if (imageRequested && ToolRegistry.imageAllowed(scopeNow)) {
-                visualCheckpoint = visual.checkpoint(scopeNow, answer.id)
-                val imageTarget = turnImageRoute.target?.takeIf { turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
-                meta.put("mode", "image").put("route", routed.toJson()).put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
-                answer = answer.copy(status = GenerationState.ToolCall.name)
-                dao.save(answer.copy(meta = meta.toString()))
-                track(jobId) { it.copy(kind = GenerationJob.KIND_IMAGE, state = JobState.GENERATING.name, status = "Генерую зображення…", providerId = imageTarget?.provider?.id ?: it.providerId, provider = imageTarget?.provider?.name ?: it.provider, model = imageTarget?.model?.id ?: it.model) }
-                val direct = executeDirectImage(jobId, scopeNow, routed, lastUser, answer.id, provider to model, turnImageRoute)
-                if (direct.cancelled) {
-                    cancelled = true
-                    val (stoppedFailure, stoppedStatus) = stoppedImageFailure(answer.id, routed.intent.name, lastUser?.id.orEmpty(), routed)
-                    meta.put("imageFailure", stoppedFailure)
-                    answer = answer.copy(status = stoppedStatus.name, meta = meta.toString())
-                    return
-                }
-                answer = answer.copy(diagnostics = "")
-                direct.outcome?.let { meta.put("visual", it.inspector); answer = answer.copy(images = JSONArray(it.images).toString()) }
-                direct.failure?.let { meta.put("imageFailure", it) }
-                meta.put("latencyMs", System.currentTimeMillis() - start)
-                answer = answer.copy(status = if (meta.has("imageFailure")) GenerationState.Failed.name else GenerationState.Completed.name, meta = meta.toString())
+            t.begin(provider, model)
+            val route = t.route(provider, model, settings) ?: return
+            if (route.imageRequested && ToolRegistry.imageAllowed(route.scopeNow)) {
+                t.runDirectImage(route, provider, model)
                 // This branch returns before the ordinary end-of-function continuity call below, so a
                 // direct image turn must trigger it here — otherwise a character's state/memory/last-
                 // interaction time never advances on any turn that produces a photo instead of text.
                 return
             }
-            meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
-            val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId)
-            meta.put("contextStage", "READY")
-            if (summaryUsed) meta.put("summaryUsed", true)
-            answer = answer.copy(diagnostics = "")
-            meta.put("context", assembled.report.toJson())
-            meta.put("contextSubstagesMs", assembled.timings)
-            trace.mark(RequestTrace.CONTEXT_READY)
-            (scopeNow as? ConversationScope.CharacterChat)?.let { meta.put("instructionVersion", it.character.instructionVersion) }
-            (scopeNow as? ConversationScope.AgentChat)?.let { meta.put("instructionVersion", it.agent.instructionVersion) }
-            var dialect = dialect(activeProvider)
-            val serializationStarted = System.nanoTime()
-            var messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
-            assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
-            val agent = (scopeNow as? ConversationScope.AgentChat)?.agent
-            val params =
-                JSONObject(settings.rawParameters.ifBlank { "{}" })
-                    .apply {
-                        val extra = JSONObject(agent?.parameters?.ifBlank { "{}" } ?: "{}")
-                        extra.keys().forEach { key -> put(key, extra.get(key)) }
-                    }
-                    .toString()
-            val webAllowed = (scopeNow as? ConversationScope.CharacterChat)?.character?.webSearch != false
-            val webLocal = webAllowed && settings.options.webSearch && dialect == Dialect.OPENAI_COMPATIBLE && !info.capabilities.webSearch && localTools.searchConfigured()
-            // A user-requested image action is resolved before prose. Character photo autonomy is
-            // a separate, opt-in capability: the non-OFF modes may offer an unsolicited
-            // photo during an ordinary text turn, subject to PhotoDecisionEngine at execution.
-            val characterAutonomy = scopeNow is ConversationScope.CharacterChat && PhotoPolicy.of(scopeNow.character).let { it.allowSpontaneous && !it.requireExplicit }
-            val imageAvailable = turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE && (scopeNow !is ConversationScope.CharacterChat || routed?.intent?.isImage == true || characterAutonomy)
-            var selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable)
-            val agentConfig = selection.agentConfig
-            var options =
-                settings.options.copy(
-                    webSearch = webAllowed && settings.options.webSearch && !webLocal,
-                    reasoningEffort = agentConfig.optString("reasoning").ifBlank { null } ?: settings.options.reasoningEffort,
-                    structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
-                )
-            // Device actions: only groups allowed for this owner and supported by this device.
-            val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow) else emptyList()
-            // Deep Research tools only for agents that have them enabled.
-            val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
-            // "Інструменти" off in this chat's settings: the model gets no tools at all.
-            val toolsAllowed = dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false
-            var tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
-            val actionFailures = mutableSetOf<String>()
-            var activeInfo = info
-            var fallbackUsed = false
-            var done = false
-            // Cumulative across steps: a tool call in an earlier step already left something visible
-            // (a tool row), even if the final step's own text is empty.
-            var anyToolCalls = false
-            // Set after ANY image failure (terminal or not — network/timeout included): further
-            // image tool calls this turn are not sent again, but the model still gets its one
-            // guaranteed next step to react to (and correct any false claim about) the real outcome.
-            var imageRefused = false
-            var finishReason = ""
-            // A provider can emit an image tool call even when no image tool was offered. Leave
-            // one text-only step to recover without creating an image job or showing a failure.
-            val maxSteps = agent?.maxSteps?.coerceAtLeast(1) ?: if (tools.isNotEmpty()) 12 else if (scopeNow is ConversationScope.CharacterChat && !characterAutonomy) 2 else 1
-            val usage = JSONObject()
-            if (agent != null || tools.isNotEmpty()) {
-                run = AgentRun(agentId = agent?.id, conversationId = conversationId, messageId = answer.id, model = model.id)
-                runs.save(run)
-            }
-            val lastUserText = assembled.turns.lastOrNull { it.role == "user" }?.text.orEmpty()
-            for (step in 0 until maxSteps) {
-                val calls = mutableListOf<ToolCall>()
-                val opaque = mutableListOf<JSONObject>()
-                val text = StringBuilder()
-                val modelStep = run?.let { AgentRunStep(runId = it.id, type = "MODEL", name = activeModel.id, input = "step ${step + 1}").also { s -> runs.save(s) } }
-                val request = ChatRequest(activeModel.id, messages, tools, options, params, activeInfo, settings.stream)
-                if (step == 0) {
-                    // Parts count and MIME types only — never content, base64 or keys.
-                    val summary = requestSummary(messages, dialect.name).put("provider", activeProvider.name).put("model", activeModel.id)
-                    meta.put("request", summary)
-                    if (dev.flak.ai.BuildConfig.DEBUG) android.util.Log.d("FlaK", "request $summary")
-                }
-                dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", jobId, "chat step=${step + 1} provider=${activeProvider.name} model=${activeModel.id}")
-                var generating = false
-                // Large payloads (images, files) take noticeable time to upload on mobile networks.
-                val uploading = messages.toString().length > 512_000
-                client
-                    .chat(activeProvider, request)
-                    .timeout(streamIdleTimeout)
-                    .retryWhen { cause, attempt ->
-                        // Only when the connection could not be opened and nothing arrived yet.
-                        val retry = cause is ChatTransportFailure && !cause.requestMayHaveStarted && text.isEmpty() && calls.isEmpty() && connectPhase(cause) && attempt < networkRetryDelays.size
-                        if (retry) {
-                            val wait = networkRetryDelays[attempt.toInt()]
-                            dev.flak.ai.domain.background.JobLog.event("NETWORK_RETRY", jobId, "attempt=${attempt + 1} waitMs=$wait type=${cause.javaClass.simpleName}")
-                            track(jobId) { it.copy(state = JobState.WAITING_NETWORK.name, status = waitingText(wait)) }
-                            answer = answer.copy(status = GenerationState.Connecting.name, diagnostics = waitingText(wait))
-                            persist()
-                            delay(wait)
-                            track(jobId) { it.copy(state = JobState.CONNECTING.name, status = "Підключення…") }
-                            answer = answer.copy(diagnostics = "")
-                            persist()
-                        }
-                        retry
-                    }
-                    .catch { failure ->
-                        val n = failure.normalized(activeProvider.name)
-                        val safeTransportFallback = failure is ChatTransportFailure && !failure.requestMayHaveStarted &&
-                            n.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout)
-                        val eligible = safeTransportFallback || n.kind in setOf(ErrorKind.ServerError, ErrorKind.RateLimited)
-                        val ref = agent?.fallbackModel.orEmpty().split('|', limit = 2)
-                        if (!eligible || fallbackUsed || step != 0 || raw.isNotEmpty() || calls.isNotEmpty() || ref.size != 2) throw failure
-                        val nextProvider = dao.provider(ref[0]) ?: throw failure
-                        val nextModel = dao.catalog(ref[0]).find { it.id == ref[1] } ?: throw failure
-                        fallbackUsed = true
-                        activeProvider = nextProvider
-                        activeModel = nextModel
-                        activeInfo = ModelInfo.parse(nextModel.raw, nextModel.image)
-                        dialect = dialect(nextProvider)
-                        messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
-                        selection = ToolRegistry.select(scopeNow, activeInfo, localTools, webLocal, imageAvailable)
-                        tools = if (toolsAllowed) selection.tools else emptyList()
-                        answer = answer.copy(model = nextModel.id, provider = nextProvider.name)
-                        dao.save(Message(conversationId = conversationId, role = "tool", text = toolRecord("fallback", "${nextProvider.name} / ${nextModel.id}", n.kind.title, "done")))
-                        emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, info = activeInfo)).timeout(streamIdleTimeout))
-                    }
-                    .collect { event ->
-                        when (event) {
-                            is StreamEvent.Network -> {
-                                trace.mark(RequestTrace.key(event.stage), event.at)
-                                val waiting = text.isEmpty() && calls.isEmpty()
-                                when (event.stage) {
-                                    NetStage.STARTED ->
-                                        if (waiting && answer.status != GenerationState.Connecting.name) {
-                                            answer = answer.copy(status = GenerationState.Connecting.name)
-                                            persist()
-                                            track(jobId) { it.copy(state = JobState.CONNECTING.name, status = "Підключення…") }
-                                        }
-                                    // Connected: "Підключення…" ends here. Big payloads are still being sent.
-                                    NetStage.CONNECTED ->
-                                        if (waiting) {
-                                            answer = if (uploading) answer.copy(status = GenerationState.Connecting.name, diagnostics = "Надсилаю вкладення…") else answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
-                                            persist()
-                                        }
-                                    // The request is with the provider: waiting for the first token is "thinking", not "connecting".
-                                    NetStage.SENT ->
-                                        if (waiting && answer.status != GenerationState.Thinking.name) {
-                                            answer = answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
-                                            persist()
-                                        }
-                                    else -> Unit
-                                }
-                            }
-                            is StreamEvent.Text -> {
-                                trace.mark(RequestTrace.FIRST_TEXT)
-                                if (!generating) {
-                                    generating = true
-                                    track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую відповідь…") }
-                                }
-                                if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
-                                text.append(event.value)
-                                // With tools offered, the provider may append a structured tool call
-                                // after this prose. Until the step ends, the prose is provisional and
-                                // may be private tool planning. Never stream or persist it as a reply.
-                                if (tools.isEmpty() && !guardCharacterProse) {
-                                    raw.append(event.value)
-                                    applyRaw(complete = false)
-                                    val status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name
-                                    val first = answer.status != status
-                                    answer = answer.copy(status = status, diagnostics = "")
-                                    if (first) persist() else persistSoon()
-                                }
-                            }
-                            is StreamEvent.Reasoning -> {
-                                trace.mark(RequestTrace.FIRST_REASONING)
-                                if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
-                                meta.put("reasoning", true)
-                                if (answer.status != GenerationState.Thinking.name && text.isEmpty()) {
-                                    answer = answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
-                                    persist()
-                                }
-                            }
-                            is StreamEvent.Usage -> JSONObject(event.raw).let { u -> u.keys().forEach { k -> usage.put(k, u.get(k)) } }
-                            is StreamEvent.Tool -> calls += event.call
-                            is StreamEvent.Cite -> citations.putIfAbsent(event.citation.url, event.citation)
-                            is StreamEvent.Image -> {
-                                val stored = withContext(Dispatchers.IO) { media.store(event.url) }
-                                answer = answer.copy(images = JSONArray(answer.images).put("${stored.first}|${stored.second.absolutePath}").toString())
-                                persist()
-                            }
-                            is StreamEvent.Finish -> finishReason = event.reason
-                            is StreamEvent.Opaque -> opaque += event.block
-                            StreamEvent.Done -> Unit
-                        }
-                    }
-                val blockedAutonomousCall = blockedAutonomousPhoto(scopeNow, characterAutonomy, routed, calls)
-                if (blockedAutonomousCall) {
-                    calls.clear()
-                    if (step + 1 < maxSteps) {
-                        messages.put(JSONObject().put("role", "system").put("content",
-                            BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION))
-                        continue
-                    }
-                    text.clear()
-                    text.append(ui(dev.flak.ai.R.string.engine_fallback_tell_more))
-                }
-                if (calls.isEmpty() && (tools.isNotEmpty() || guardCharacterProse)) {
-                    raw.append(text)
-                    if (!guardCharacterProse) applyRaw(complete = true)
-                    answer = answer.copy(status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name, diagnostics = "")
-                }
-                persist()
-                modelStep?.let { runs.save(it.copy(status = "DONE", output = if (calls.isEmpty()) "${text.length} chars" else calls.joinToString { c -> c.name }, finished = System.currentTimeMillis())) }
-                if (calls.isNotEmpty()) anyToolCalls = true
-                if (calls.isEmpty()) {
-                    done = true
-                    break
-                }
-                messages.put(assistantToolTurn(dialect, "", calls, opaque))
-                val results = mutableListOf<Pair<ToolCall, String>>()
-                for (call in calls) {
-                    currentCoroutineContext().ensureActive()
-                    val autonomousTool = autonomousPhotoCall(scopeNow, characterAutonomy, routed, call)
-                    answer = answer.copy(status = GenerationState.ToolCall.name)
-                    persist()
-                    val record = Message(conversationId = conversationId, role = "tool", text = toolRecord(call.name, call.arguments, "", "running"))
-                    dao.save(record)
-                    val toolStep = run?.let { AgentRunStep(runId = it.id, type = ToolRegistry.stepType(call.name), name = call.name, input = call.arguments.take(2000)).also { s -> runs.save(s) } }
-                    var imageChild: GenerationJob? = null
-                    val result =
-                        try {
-                            if (call.name !in tools.map { it.name }) throw ToolNotEnabled(call.name)
-                            if (imageRefused && (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"))
-                                if (autonomousTool) "No photo was sent. Continue the conversation naturally in text; do not attempt another photo in this turn."
-                                else "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
-                            // Deterministic guarantee, independent of the model's own judgement: an explicit
-                            // "не роби фото" / "без фото" / "no photo" in THIS turn's own latest message must
-                            // result in ZERO provider call, even if the model decided to call the tool anyway
-                            // (e.g. a stale/planned action from earlier in its own reasoning). Checked here, at
-                            // the actual execution boundary, not only at the router (dev.18 device fail).
-                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && cancelsImage)
-                                "Tool failed: the user's latest message explicitly asked not to take/send a photo. No image was generated. Do not call an image tool again in this turn; acknowledge in your own words instead."
-                            // DEVICE FAIL: "покажи" (show) is a real photo-request verb ("покажи своє
-                            // фото") but the same verb also appears in purely informational messages
-                            // ("покажи, як це працює", "покажи, де налаштування") that have nothing to
-                            // do with a picture — the router itself never routes these DIRECT (no
-                            // visual noun makes it non-image), but a model offered the image tool this
-                            // turn could still decide to call it anyway, purely because that one literal
-                            // word is present. Narrower than "no image request" in general (which would
-                            // also block a Character's own autonomous/NATURAL photo offer): this only
-                            // fires when the triggering message itself contains one of the image
-                            // command's own trigger words AND is otherwise asking about the topic in
-                            // words, with no visual noun/self-reference/look-cue anywhere.
-                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(lastUserText))
-                                "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
-                            else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
-                                "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
-                            else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
-                                if (visualCheckpoint == null) visualCheckpoint = visual.checkpoint(scopeNow, answer.id)
-                                // One execution state in place: this message shows "Створюю зображення…".
-                                val imageTarget = turnImageRoute.target?.takeIf { turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
-                                meta.put("mode", "image").put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
-                                answer = answer.copy(meta = meta.toString())
-                                dao.save(answer)
-                                track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую зображення…") }
-                                // A text-model tool call owns an explicit image child execution.
-                                val outcome = executeToolImage(call, scopeNow, lastUser, answer.id, jobId,
-                                    activeProvider to activeModel, turnImageRoute, { imageChild = it },
-                                    userAction = routed?.intent?.isImage == true)
-                                if (outcome.images.isNotEmpty()) {
-                                    answer = answer.copy(images = JSONArray(answer.images).apply { outcome.images.forEach { put(it) } }.toString())
-                                    meta.put("visual", outcome.inspector)
-                                    dao.save(answer)
-                                }
-                                outcome.modelResult
-                            } else if (call.name in ActionCatalog.names) {
-                                // Real device action: validated, confirmed, executed; the model
-                                // only ever sees the actual ActionResult.
-                                val outcome = androidActions.execute(call.name, call.arguments, scopeNow, requesterName(scopeNow), record.id)
-                                if (outcome.attachments.isNotEmpty()) {
-                                    answer = answer.copy(images = JSONArray(answer.images).apply { outcome.attachments.forEach { put(it) } }.toString())
-                                    dao.save(answer)
-                                }
-                                if (!outcome.success) actionFailures += call.id
-                                outcome.toJson().toString()
-                            } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
-                            else localTools.run(call, scopeNow.project?.id, agentConfig)
-                        } catch (e: CancellationException) {
-                            imageChild?.let { cancelImageChild(it) }
-                            throw e
-                        } catch (e: ToolNotEnabled) {
-                            // A config rejection, never an image-generation attempt: no provider call was
-                            // ever made, so this must not be recorded as an `imageFailure` (that would
-                            // conflate "not permitted here" with "the runtime tried and failed") nor
-                            // classified through the same reason text a real generation failure gets.
-                            "Tool failed: ${e.message}"
-                        } catch (e: Throwable) {
-                            if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
-                                if (autonomousTool) {
-                                    recordAutonomousPhotoFailure(e, scopeNow, lastUser?.id, call.arguments, meta, jobId)
-                                    imageRefused = true
-                                    AUTONOMOUS_PHOTO_TEXT_FALLBACK
-                                } else {
-                                    imageRefused = true
-                                    recordManualImageToolFailure(e, scopeNow, call, lastUser?.id, answer.id, meta)
-                                }
-                            } else "Tool failed: ${e.message}"
-                        }
-                    imageChild?.let {
-                        finishImageChild(it, meta)
-                        track(jobId) { parent -> parent.copy(state = JobState.GENERATING.name, status = "Завершую відповідь…") }
-                    }
-                    if (call.name == "web_search")
-                        runCatching { JSONArray(result) }.getOrNull()?.let { arr ->
-                            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> citations.putIfAbsent(c.url, c) } }
-                        }
-                    val failed = result.startsWith("Tool failed") || call.id in actionFailures
-                    if (autonomousTool && meta.has("autonomousImageFailure")) dao.delete(record)
-                    else dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
-                    toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
-                    results += call to result
-                }
-                // A failed image action must never stand as scene truth (handled above: the tool
-                // result the model sees is the real, classified failure, plus a guaranteed next step
-                // grounded in it) — but the text this step already streamed to the screen is real,
-                // already-shown conversation, not a claim the runtime invents; wiping it here used to
-                // delete legitimate visible replies (an answer to something else asked in the same
-                // turn, an acknowledgement, anything not about the photo) whenever an image action in
-                // the same step failed for any reason, including an ordinary declined/refused case.
-                // The model's own corrective next step (imageRefused / the "Tool failed" message above)
-                // still runs and is appended to this same message, so a false claim gets an honest,
-                // visible self-correction right below it instead of a silent disappearance.
-                toolResultTurns(dialect, results).forEach(messages::put)
-                if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
-            }
-            if (guardCharacterProse && raw.isNotBlank() && JSONArray(answer.images).length() == 0) {
-                val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(),
-                    meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"))
-                if (changed) { raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true) }
-            }
-            applyRaw(complete = true)
-            if (meta.has("autonomousImageFailure") && answer.text.isBlank() && JSONArray(answer.images).length() == 0)
-                answer = answer.copy(text = ui(dev.flak.ai.R.string.engine_fallback_how_are_you), diagnostics = "")
-            val latency = System.currentTimeMillis() - start
-            meta.put("latencyMs", latency).put("ttftMs", firstToken)
-            if (finishReason.isNotBlank()) meta.put("finishReason", finishReason)
-            if (usage.length() > 0) meta.put("usage", usage)
-            if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
-            if (scopeNow is ConversationScope.CharacterChat) {
-                val previous = dao.recentHistory(conversationId, 12).filter { it.role == "assistant" && it.id != answer.id }.map { it.text }
-                val issues = QualityChecker.check(scopeNow.character, answer.text, previous)
-                if (issues.isNotEmpty()) meta.put("quality", JSONArray(issues))
-            }
-            if (usage.length() > 0)
-                dao.save(Usage(conversationId = conversationId, provider = activeProvider.name, model = activeModel.id, raw = usage.toString(), latencyMs = latency, projectId = scopeNow.project?.id ?: scopeNow.conversation.projectId, ttftMs = firstToken))
-            // A turn that ends with nothing visible — no text, no image, no tool activity — must
-            // never read as a quiet success: it is indistinguishable from a stuck reply otherwise
-            // (reasoning-only output, empty choices, a finish_reason with no content, malformed/
-            // partial SSE that still reached [DONE]). Never true for a step-limit stop: that already
-            // ends Cancelled with its own explicit diagnostics.
-            completeTextTurn(answer, run, meta, usage, done, anyToolCalls, finishReason, maxSteps, scopeNow,
-                lastUser, jobId, activeProvider, activeModel).let { (finalAnswer, finalRun) ->
-                answer = finalAnswer
-                run = finalRun
-            }
-            // Real evidence for the model picker's status dot: the provider did answer (connectivity
-            // is fine), whether or not its content was usable.
-            availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Available)
+            t.runTextTurn(route, provider, model, info, settings, regenerate)
         } catch (e: TimeoutCancellationException) {
             // NOT the user's own STOP (that is a plain CancellationException, handled by the next
             // branch) — [streamIdleTimeout] fired because the provider stopped making real progress
             // (see that property's own doc comment). `cancelled` stays false, so this ends Failed
             // with Retry, never Cancelled: CONNECTING/Thinking must never be an effectively infinite
             // state, but a bounded timeout is a real failure, not the user asking to stop.
-            val contextTimeout = answer.status == GenerationState.Preparing.name
-            val n = NormalizedError(ErrorKind.Timeout,
-                if (contextTimeout) "Підготовка контексту перевищила ${contextPreparationTimeoutMs / 1000} с (етап ${meta.optString("contextStage")})." else "Провайдер не відповідає понад ${streamIdleTimeout.inWholeSeconds} с — жодної події від моделі.",
-                activeProvider.name, activeProvider.baseUrl)
-            if (contextTimeout) meta.put("contextFailureStage", meta.optString("contextStage"))
-            if (raw.isNotEmpty()) applyRaw(complete = true)
-            if (!contextTimeout) availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))
-            meta.put("error", n.toJson()).put("latencyMs", System.currentTimeMillis() - start)
-            if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
-            answer = answer.copy(status = GenerationState.Failed.name, diagnostics = n.message, meta = meta.toString())
-            run = run?.copy(status = "FAILED")
+            t.failOnTimeout()
         } catch (e: CancellationException) {
-            cancelled = true
-            if (raw.isNotEmpty()) applyRaw(complete = true)
-            var stoppedStatus = GenerationState.Cancelled
-            if (meta.optString("mode") == "image" && !meta.has("imageFailure")) {
-                val requestMessageId = withContext(NonCancellable) { jobDao.job(jobId)?.requestMessageId.orEmpty() }
-                val (stoppedFailure, status) = stoppedImageFailure(answer.id,
-                    meta.optJSONObject("route")?.optString("intent").orEmpty().ifBlank { "GENERATE_IMAGE" }, requestMessageId, null)
-                meta.put("imageFailure", stoppedFailure)
-                stoppedStatus = status
-            }
-            meta.put("latencyMs", System.currentTimeMillis() - start).put("ttftMs", firstToken)
-            if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
-            answer = answer.copy(status = stoppedStatus.name, meta = meta.toString())
-            run = run?.copy(status = "CANCELLED")
+            t.markStopped()
             throw e
         } catch (e: Throwable) {
-            val n = e.normalized(activeProvider.name).orEndpoint(activeProvider.baseUrl)
-            if (raw.isNotEmpty()) applyRaw(complete = true)
-            if (n.kind in setOf(ErrorKind.Unauthorized, ErrorKind.NetworkError, ErrorKind.Timeout) || n.status == 403 || n.status == 404)
-                availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))
-            meta.put("error", n.toJson()).put("latencyMs", System.currentTimeMillis() - start)
-            if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
-            answer = answer.copy(status = GenerationState.Failed.name, diagnostics = if (e is ApiFailure) e.details else "${e.javaClass.simpleName}: ${e.message}", meta = meta.toString())
-            run = run?.copy(status = "FAILED")
+            t.fail(e)
         } finally {
-            if (!currentCoroutineContext().isActive) cancelled = true
-            withContext(NonCancellable) {
-                trailing?.cancelAndJoin()
-                if (cancelled) {
-                    scopeRef?.let { owner -> visualCheckpoint?.let { before ->
-                        try { visual.discardCancelledTurn(owner, answer.id, before) }
-                        catch (failure: Exception) {
-                            dev.flak.ai.domain.background.JobLog.event("RESOURCE_CLEANUP_FAILED", jobId,
-                                "reason=${failure.javaClass.simpleName}")
-                            android.util.Log.e("FlaK", "Cancelled image cleanup failed", failure)
-                        }
-                    } }
-                    voiceMedia.discard(answer.audio)
-                    dev.flak.ai.domain.background.JobLog.event("RESOURCE_CLEANUP", jobId,
-                        "imageCheckpoint=${visualCheckpoint != null}")
-                    val voiceChild = jobDao.job(jobId)?.childJobId?.takeIf { it.isNotBlank() }?.let { jobDao.job(it) }
-                    val committedTranscript = if (voiceChild?.kind == GenerationJob.KIND_VOICE)
-                        dao.message(answer.id)?.takeIf { it.status == GenerationState.Completed.name } else null
-                    // STOP during speech cancels the paid audio call, not the text that already
-                    // completed and was committed before synthesis began.
-                    answer = committedTranscript?.copy(audio = "{}", diagnostics = "")
-                        ?: answer.copy(status = GenerationState.Cancelled.name, images = "[]", audio = "{}", diagnostics = "")
-                    run = run?.copy(status = "CANCELLED")
-                }
-                trace.mark(RequestTrace.FINISHED)
-                trace.state(answer.status)
-                meta.put("timings", trace.timings()).put("states", trace.statesJson())
-                trace.ttft()?.let { t ->
-                    meta.put("ttft", t)
-                    dev.flak.ai.domain.background.JobLog.event("TTFT", jobId, "totalMs=${t.optLong("totalMs")} bottleneck=${t.optString("bottleneck")} ${t.optLong("bottleneckMs")}ms stages=${t.optJSONObject("stages")}")
-                }
-                answer = answer.copy(meta = meta.toString())
-                if (dev.flak.ai.BuildConfig.DEBUG) runCatching { android.util.Log.d("FlaK/Timing", "job=$jobId ${trace.line()} states=${trace.stateNames()}") }
-                persistTerminalTurn(conversationId, jobId, answer, run, cancelled)
-                if (jobDao.job(jobId)?.jobState == JobState.COMPLETED) scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }
-            }
+            if (!currentCoroutineContext().isActive) t.cancelled = true
+            withContext(NonCancellable) { t.finish() }
         }
+    }
+
+    private suspend fun Turn.begin(provider: ProviderEntity, model: ModelEntity) {
+        // Runtime ownership begins inside the same try/finally that ends it. A Stop between
+        // coroutine dispatch and the first Room write can no longer strand a running service.
+        runtime.begin(dev.flak.ai.domain.background.RunningJob(jobId, conversationId, GenerationJob.KIND_ROUTING, provider.name, model.id))
+        // Moved inside try (was before it): a failure here (e.g. a Room write error) used to
+        // throw out of run() before this function's own try/finally could ever run finishJob(),
+        // permanently leaking the job from GenerationRuntime._running — the foreground
+        // notification/active-job count would then never go back down for that job.
+        withContext(NonCancellable) {
+            jobStateMutex.withLock { database.withTransaction {
+                dao.save(answer)
+                val stopRequested = synchronized(this@ChatEngine) { jobs[conversationId] in cancellingJobs }
+                jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id,
+                    kind = GenerationJob.KIND_ROUTING, providerId = provider.id, provider = provider.name,
+                    model = model.id, state = if (stopRequested) JobState.CANCEL_REQUESTED.name else JobState.QUEUED.name,
+                    status = "Готую запит…"))
+            } }
+            lastSave = System.currentTimeMillis()
+            trace.state(answer.status)
+        }
+        currentCoroutineContext().ensureActive()
+    }
+
+    /** Resolves owner and media route. Null when the turn was already answered without a model call. */
+    private suspend fun Turn.route(provider: ProviderEntity, model: ModelEntity, settings: ChatSettings): TurnRoute? {
+        meta.put("contextStage", "RESOLVE_SCOPE")
+        val scopeNow = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
+        check(scopeNow !is ConversationScope.Orphaned) { "Chat owner is unavailable; no provider request was sent." }
+        scopeRef = scopeNow
+        // Immutable model policy/target for THIS turn. A picker change while this job is
+        // running affects the next turn only; text and image work share this snapshot.
+        val turnImageRoute = models.imageResolution(scopeNow, primary = provider to model)
+        // Multimodal routing: an obvious image request goes straight to the image pipeline
+        // (no mode switch needed); everything else goes to the text model, which can still
+        // call generate_image itself.
+        val lastUser = dao.recentHistory(conversationId, 6).lastOrNull { it.role == "user" }
+        // Everything a background run needs is recorded with the job (references, not bytes).
+        track(jobId) { it.copy(requestMessageId = lastUser?.id.orEmpty(), prompt = lastUser?.text.orEmpty().take(500), attachments = lastUser?.images ?: "[]", characterId = (scopeNow as? ConversationScope.CharacterChat)?.character?.id.orEmpty()) }
+        // "Це ти" / "оце твоє фото" + an attached photo: the photo becomes this character's
+        // canonical face reference now, whether or not this turn also generates a photo.
+        promoteExplicitCharacterIdentity(scopeNow, lastUser)
+        meta.put("contextStage", "RESOLVE_IMAGE_INTENT")
+        val routeAndContext = if (lastUser != null) boundedStage(jobId, answer.id, "RESOLVE_IMAGE_INTENT") {
+            resolveTurnIntent(scopeNow, lastUser, settings.forceImage, provider to model, turnImageRoute)
+        } else null
+        trace.mark(RequestTrace.SEMANTIC_READY)
+        val routed = routeAndContext?.first
+        if (routed != null) meta.put("route", routed.toJson())
+        val directImageAction = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage) &&
+            ToolRegistry.imageAllowed(scopeNow) && turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE
+        track(jobId) { it.copy(kind = if (directImageAction) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, semanticRequestKind = routed?.intent?.name ?: "TEXT_RESPONSE") }
+        logMediaRoute(jobId, routed, directImageAction)
+        // Character text is provisional until the provider step is complete. A model can
+        // append a tool call after apparent prose even when no tool was offered; publishing
+        // those early tokens leaked its private plan before the protocol violation was known.
+        // A completed text reply is checked against authoritative runtime events before it
+        // becomes visible or part of future conversational context.
+        val guardCharacterProse = scopeNow is ConversationScope.CharacterChat && routed?.intent == dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE
+        val cancelsImage = lastUser != null && dev.flak.ai.domain.visual.MultimodalIntentRouter.cancelsImageAction(
+            lastUser.text, routeAndContext?.second?.let { it.pendingCharacterPhoto || it.pendingImageCorrection } == true
+        )
+        if (cancelsImage) visual.dismissPendingImage(conversationId)
+        visual.reconcileCorrection(scopeNow, lastUser)
+        val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
+        earlyMediaAnswer(scopeNow, lastUser, routed, imageRequested, turnImageRoute, answer, meta)?.let {
+            answer = it
+            persist()
+            return null
+        }
+        if (imageRequested && !ToolRegistry.imageAllowed(scopeNow)) {
+            // The router (or an explicit "create image" UI action) would have jumped straight
+            // into the image pipeline, but this agent's own capability is off: fall through to
+            // a normal text turn instead — never a fake "Генерую зображення…" state, never an
+            // error card, just the text model answering (it doesn't even see generate_image as
+            // an offered tool below, so it can't quietly redo the same thing).
+            dev.flak.ai.domain.background.JobLog.event("IMAGE_BLOCKED_CAPABILITY", jobId, "conversationId=$conversationId agentId=${(scopeNow as? ConversationScope.AgentChat)?.agent?.id.orEmpty()}")
+        }
+        return TurnRoute(scopeNow, turnImageRoute, lastUser, routed, guardCharacterProse, cancelsImage, imageRequested)
+    }
+
+    private suspend fun Turn.runDirectImage(r: TurnRoute, provider: ProviderEntity, model: ModelEntity) {
+        val routed = r.routed!!
+        visualCheckpoint = visual.checkpoint(r.scopeNow, answer.id)
+        val imageTarget = r.turnImageRoute.target?.takeIf { r.turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
+        meta.put("mode", "image").put("route", routed.toJson()).put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
+        answer = answer.copy(status = GenerationState.ToolCall.name)
+        dao.save(answer.copy(meta = meta.toString()))
+        track(jobId) { it.copy(kind = GenerationJob.KIND_IMAGE, state = JobState.GENERATING.name, status = "Генерую зображення…", providerId = imageTarget?.provider?.id ?: it.providerId, provider = imageTarget?.provider?.name ?: it.provider, model = imageTarget?.model?.id ?: it.model) }
+        val direct = executeDirectImage(jobId, r.scopeNow, routed, r.lastUser, answer.id, provider to model, r.turnImageRoute)
+        if (direct.cancelled) {
+            cancelled = true
+            val (stoppedFailure, stoppedStatus) = stoppedImageFailure(answer.id, routed.intent.name, r.lastUser?.id.orEmpty(), routed)
+            meta.put("imageFailure", stoppedFailure)
+            answer = answer.copy(status = stoppedStatus.name, meta = meta.toString())
+            return
+        }
+        answer = answer.copy(diagnostics = "")
+        direct.outcome?.let { meta.put("visual", it.inspector); answer = answer.copy(images = JSONArray(it.images).toString()) }
+        direct.failure?.let { meta.put("imageFailure", it) }
+        meta.put("latencyMs", System.currentTimeMillis() - start)
+        answer = answer.copy(status = if (meta.has("imageFailure")) GenerationState.Failed.name else GenerationState.Completed.name, meta = meta.toString())
+    }
+
+    private suspend fun Turn.runTextTurn(r: TurnRoute, provider: ProviderEntity, model: ModelEntity, info: ModelInfo, settings: ChatSettings, regenerate: Boolean) {
+        val scopeNow = r.scopeNow
+        meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
+        val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId)
+        meta.put("contextStage", "READY")
+        if (summaryUsed) meta.put("summaryUsed", true)
+        answer = answer.copy(diagnostics = "")
+        meta.put("context", assembled.report.toJson())
+        meta.put("contextSubstagesMs", assembled.timings)
+        trace.mark(RequestTrace.CONTEXT_READY)
+        (scopeNow as? ConversationScope.CharacterChat)?.let { meta.put("instructionVersion", it.character.instructionVersion) }
+        (scopeNow as? ConversationScope.AgentChat)?.let { meta.put("instructionVersion", it.agent.instructionVersion) }
+        val dialect = dialect(activeProvider)
+        val serializationStarted = System.nanoTime()
+        val messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
+        assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
+        val agent = (scopeNow as? ConversationScope.AgentChat)?.agent
+        val params =
+            JSONObject(settings.rawParameters.ifBlank { "{}" })
+                .apply {
+                    val extra = JSONObject(agent?.parameters?.ifBlank { "{}" } ?: "{}")
+                    extra.keys().forEach { key -> put(key, extra.get(key)) }
+                }
+                .toString()
+        val webAllowed = (scopeNow as? ConversationScope.CharacterChat)?.character?.webSearch != false
+        val webLocal = webAllowed && settings.options.webSearch && dialect == Dialect.OPENAI_COMPATIBLE && !info.capabilities.webSearch && localTools.searchConfigured()
+        // A user-requested image action is resolved before prose. Character photo autonomy is
+        // a separate, opt-in capability: the non-OFF modes may offer an unsolicited
+        // photo during an ordinary text turn, subject to PhotoDecisionEngine at execution.
+        val characterAutonomy = scopeNow is ConversationScope.CharacterChat && PhotoPolicy.of(scopeNow.character).let { it.allowSpontaneous && !it.requireExplicit }
+        val imageAvailable = r.turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE && (scopeNow !is ConversationScope.CharacterChat || r.routed?.intent?.isImage == true || characterAutonomy)
+        val selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable)
+        val agentConfig = selection.agentConfig
+        val options =
+            settings.options.copy(
+                webSearch = webAllowed && settings.options.webSearch && !webLocal,
+                reasoningEffort = agentConfig.optString("reasoning").ifBlank { null } ?: settings.options.reasoningEffort,
+                structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
+            )
+        // Device actions: only groups allowed for this owner and supported by this device.
+        val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow) else emptyList()
+        // Deep Research tools only for agents that have them enabled.
+        val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
+        // "Інструменти" off in this chat's settings: the model gets no tools at all.
+        val toolsAllowed = dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false
+        val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
+        val x = TextTurn(r, assembled, agent, params, webLocal, imageAvailable, characterAutonomy, toolsAllowed, agentConfig,
+            dialect, messages, selection, tools, options, info)
+        if (agent != null || tools.isNotEmpty()) {
+            agentRun = AgentRun(agentId = agent?.id, conversationId = conversationId, messageId = answer.id, model = model.id)
+            runs.save(agentRun!!)
+        }
+        for (step in 0 until x.maxSteps) {
+            if (!modelStep(x, step, settings)) continue
+            if (x.done) break
+        }
+        finishTextTurn(x)
+    }
+
+    /**
+     * One model step: stream the provider response, then run its tool calls. False when the step
+     * was replaced by a blocked-autonomous-photo instruction and the loop continues to the next step.
+     */
+    private suspend fun Turn.modelStep(x: TextTurn, step: Int, settings: ChatSettings): Boolean = with(x) {
+        val calls = mutableListOf<ToolCall>()
+        val opaque = mutableListOf<JSONObject>()
+        val text = StringBuilder()
+        val modelStep = agentRun?.let { AgentRunStep(runId = it.id, type = "MODEL", name = activeModel.id, input = "step ${step + 1}").also { s -> runs.save(s) } }
+        val request = ChatRequest(activeModel.id, messages, tools, options, params, activeInfo, settings.stream)
+        if (step == 0) {
+            // Parts count and MIME types only — never content, base64 or keys.
+            val summary = requestSummary(messages, dialect.name).put("provider", activeProvider.name).put("model", activeModel.id)
+            meta.put("request", summary)
+            if (dev.flak.ai.BuildConfig.DEBUG) android.util.Log.d("FlaK", "request $summary")
+        }
+        dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", jobId, "chat step=${step + 1} provider=${activeProvider.name} model=${activeModel.id}")
+        streamStep(x, step, request, calls, opaque, text)
+        val blockedAutonomousCall = blockedAutonomousPhoto(route.scopeNow, characterAutonomy, route.routed, calls)
+        if (blockedAutonomousCall) {
+            calls.clear()
+            if (step + 1 < maxSteps) {
+                messages.put(JSONObject().put("role", "system").put("content",
+                    BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION))
+                return false
+            }
+            text.clear()
+            text.append(ui(dev.flak.ai.R.string.engine_fallback_tell_more))
+        }
+        if (calls.isEmpty() && (tools.isNotEmpty() || route.guardCharacterProse)) {
+            raw.append(text)
+            if (!route.guardCharacterProse) applyRaw(complete = true)
+            answer = answer.copy(status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name, diagnostics = "")
+        }
+        persist()
+        modelStep?.let { runs.save(it.copy(status = "DONE", output = if (calls.isEmpty()) "${text.length} chars" else calls.joinToString { c -> c.name }, finished = System.currentTimeMillis())) }
+        if (calls.isNotEmpty()) anyToolCalls = true
+        if (calls.isEmpty()) {
+            done = true
+            return true
+        }
+        messages.put(assistantToolTurn(dialect, "", calls, opaque))
+        val results = mutableListOf<Pair<ToolCall, String>>()
+        for (call in calls) results += call to toolCall(x, call)
+        // A failed image action must never stand as scene truth (handled above: the tool
+        // result the model sees is the real, classified failure, plus a guaranteed next step
+        // grounded in it) — but the text this step already streamed to the screen is real,
+        // already-shown conversation, not a claim the runtime invents; wiping it here used to
+        // delete legitimate visible replies (an answer to something else asked in the same
+        // turn, an acknowledgement, anything not about the photo) whenever an image action in
+        // the same step failed for any reason, including an ordinary declined/refused case.
+        // The model's own corrective next step (imageRefused / the "Tool failed" message above)
+        // still runs and is appended to this same message, so a false claim gets an honest,
+        // visible self-correction right below it instead of a silent disappearance.
+        toolResultTurns(dialect, results).forEach(messages::put)
+        if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
+        true
+    }
+
+    /** Collects one provider stream into [calls]/[opaque]/[text] and the visible answer. */
+    private suspend fun Turn.streamStep(x: TextTurn, step: Int, request: ChatRequest, calls: MutableList<ToolCall>,
+        opaque: MutableList<JSONObject>, text: StringBuilder) = with(x) {
+        var generating = false
+        // Large payloads (images, files) take noticeable time to upload on mobile networks.
+        val uploading = messages.toString().length > 512_000
+        client
+            .chat(activeProvider, request)
+            .timeout(streamIdleTimeout)
+            .retryWhen { cause, attempt ->
+                // Only when the connection could not be opened and nothing arrived yet.
+                val retry = cause is ChatTransportFailure && !cause.requestMayHaveStarted && text.isEmpty() && calls.isEmpty() && connectPhase(cause) && attempt < networkRetryDelays.size
+                if (retry) {
+                    val wait = networkRetryDelays[attempt.toInt()]
+                    dev.flak.ai.domain.background.JobLog.event("NETWORK_RETRY", jobId, "attempt=${attempt + 1} waitMs=$wait type=${cause.javaClass.simpleName}")
+                    track(jobId) { it.copy(state = JobState.WAITING_NETWORK.name, status = waitingText(wait)) }
+                    answer = answer.copy(status = GenerationState.Connecting.name, diagnostics = waitingText(wait))
+                    persist()
+                    delay(wait)
+                    track(jobId) { it.copy(state = JobState.CONNECTING.name, status = "Підключення…") }
+                    answer = answer.copy(diagnostics = "")
+                    persist()
+                }
+                retry
+            }
+            .catch { failure ->
+                val n = failure.normalized(activeProvider.name)
+                val safeTransportFallback = failure is ChatTransportFailure && !failure.requestMayHaveStarted &&
+                    n.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout)
+                val eligible = safeTransportFallback || n.kind in setOf(ErrorKind.ServerError, ErrorKind.RateLimited)
+                val ref = agent?.fallbackModel.orEmpty().split('|', limit = 2)
+                if (!eligible || fallbackUsed || step != 0 || raw.isNotEmpty() || calls.isNotEmpty() || ref.size != 2) throw failure
+                val nextProvider = dao.provider(ref[0]) ?: throw failure
+                val nextModel = dao.catalog(ref[0]).find { it.id == ref[1] } ?: throw failure
+                fallbackUsed = true
+                activeProvider = nextProvider
+                activeModel = nextModel
+                activeInfo = ModelInfo.parse(nextModel.raw, nextModel.image)
+                dialect = dialect(nextProvider)
+                messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
+                selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable)
+                tools = if (toolsAllowed) selection.tools else emptyList()
+                answer = answer.copy(model = nextModel.id, provider = nextProvider.name)
+                dao.save(Message(conversationId = conversationId, role = "tool", text = toolRecord("fallback", "${nextProvider.name} / ${nextModel.id}", n.kind.title, "done")))
+                emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, info = activeInfo)).timeout(streamIdleTimeout))
+            }
+            .collect { event ->
+                when (event) {
+                    is StreamEvent.Network -> {
+                        trace.mark(RequestTrace.key(event.stage), event.at)
+                        val waiting = text.isEmpty() && calls.isEmpty()
+                        when (event.stage) {
+                            NetStage.STARTED ->
+                                if (waiting && answer.status != GenerationState.Connecting.name) {
+                                    answer = answer.copy(status = GenerationState.Connecting.name)
+                                    persist()
+                                    track(jobId) { it.copy(state = JobState.CONNECTING.name, status = "Підключення…") }
+                                }
+                            // Connected: "Підключення…" ends here. Big payloads are still being sent.
+                            NetStage.CONNECTED ->
+                                if (waiting) {
+                                    answer = if (uploading) answer.copy(status = GenerationState.Connecting.name, diagnostics = "Надсилаю вкладення…") else answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
+                                    persist()
+                                }
+                            // The request is with the provider: waiting for the first token is "thinking", not "connecting".
+                            NetStage.SENT ->
+                                if (waiting && answer.status != GenerationState.Thinking.name) {
+                                    answer = answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
+                                    persist()
+                                }
+                            else -> Unit
+                        }
+                    }
+                    is StreamEvent.Text -> {
+                        trace.mark(RequestTrace.FIRST_TEXT)
+                        if (!generating) {
+                            generating = true
+                            track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую відповідь…") }
+                        }
+                        if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
+                        text.append(event.value)
+                        // With tools offered, the provider may append a structured tool call
+                        // after this prose. Until the step ends, the prose is provisional and
+                        // may be private tool planning. Never stream or persist it as a reply.
+                        if (tools.isEmpty() && !route.guardCharacterProse) {
+                            raw.append(event.value)
+                            applyRaw(complete = false)
+                            val status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name
+                            val first = answer.status != status
+                            answer = answer.copy(status = status, diagnostics = "")
+                            if (first) persist() else persistSoon()
+                        }
+                    }
+                    is StreamEvent.Reasoning -> {
+                        trace.mark(RequestTrace.FIRST_REASONING)
+                        if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
+                        meta.put("reasoning", true)
+                        if (answer.status != GenerationState.Thinking.name && text.isEmpty()) {
+                            answer = answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
+                            persist()
+                        }
+                    }
+                    is StreamEvent.Usage -> JSONObject(event.raw).let { u -> u.keys().forEach { k -> usage.put(k, u.get(k)) } }
+                    is StreamEvent.Tool -> calls += event.call
+                    is StreamEvent.Cite -> citations.putIfAbsent(event.citation.url, event.citation)
+                    is StreamEvent.Image -> {
+                        val stored = withContext(Dispatchers.IO) { media.store(event.url) }
+                        answer = answer.copy(images = JSONArray(answer.images).put("${stored.first}|${stored.second.absolutePath}").toString())
+                        persist()
+                    }
+                    is StreamEvent.Finish -> finishReason = event.reason
+                    is StreamEvent.Opaque -> opaque += event.block
+                    StreamEvent.Done -> Unit
+                }
+            }
+    }
+
+    /** Executes one model tool call and returns the result text the model sees. */
+    private suspend fun Turn.toolCall(x: TextTurn, call: ToolCall): String = with(x) {
+        val scopeNow = route.scopeNow
+        val lastUser = route.lastUser
+        currentCoroutineContext().ensureActive()
+        val autonomousTool = autonomousPhotoCall(scopeNow, characterAutonomy, route.routed, call)
+        answer = answer.copy(status = GenerationState.ToolCall.name)
+        persist()
+        val record = Message(conversationId = conversationId, role = "tool", text = toolRecord(call.name, call.arguments, "", "running"))
+        dao.save(record)
+        val toolStep = agentRun?.let { AgentRunStep(runId = it.id, type = ToolRegistry.stepType(call.name), name = call.name, input = call.arguments.take(2000)).also { s -> runs.save(s) } }
+        var imageChild: GenerationJob? = null
+        val result =
+            try {
+                if (call.name !in tools.map { it.name }) throw ToolNotEnabled(call.name)
+                if (imageRefused && (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"))
+                    if (autonomousTool) "No photo was sent. Continue the conversation naturally in text; do not attempt another photo in this turn."
+                    else "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
+                // Deterministic guarantee, independent of the model's own judgement: an explicit
+                // "не роби фото" / "без фото" / "no photo" in THIS turn's own latest message must
+                // result in ZERO provider call, even if the model decided to call the tool anyway
+                // (e.g. a stale/planned action from earlier in its own reasoning). Checked here, at
+                // the actual execution boundary, not only at the router (dev.18 device fail).
+                else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && route.cancelsImage)
+                    "Tool failed: the user's latest message explicitly asked not to take/send a photo. No image was generated. Do not call an image tool again in this turn; acknowledge in your own words instead."
+                // DEVICE FAIL: "покажи" (show) is a real photo-request verb ("покажи своє
+                // фото") but the same verb also appears in purely informational messages
+                // ("покажи, як це працює", "покажи, де налаштування") that have nothing to
+                // do with a picture — the router itself never routes these DIRECT (no
+                // visual noun makes it non-image), but a model offered the image tool this
+                // turn could still decide to call it anyway, purely because that one literal
+                // word is present. Narrower than "no image request" in general (which would
+                // also block a Character's own autonomous/NATURAL photo offer): this only
+                // fires when the triggering message itself contains one of the image
+                // command's own trigger words AND is otherwise asking about the topic in
+                // words, with no visual noun/self-reference/look-cue anywhere.
+                else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(lastUserText))
+                    "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
+                else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
+                    "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
+                else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
+                    if (visualCheckpoint == null) visualCheckpoint = visual.checkpoint(scopeNow, answer.id)
+                    // One execution state in place: this message shows "Створюю зображення…".
+                    val imageTarget = route.turnImageRoute.target?.takeIf { route.turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
+                    meta.put("mode", "image").put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
+                    answer = answer.copy(meta = meta.toString())
+                    dao.save(answer)
+                    track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую зображення…") }
+                    // A text-model tool call owns an explicit image child execution.
+                    val outcome = executeToolImage(call, scopeNow, lastUser, answer.id, jobId,
+                        activeProvider to activeModel, route.turnImageRoute, { imageChild = it },
+                        userAction = route.routed?.intent?.isImage == true)
+                    if (outcome.images.isNotEmpty()) {
+                        answer = answer.copy(images = JSONArray(answer.images).apply { outcome.images.forEach { put(it) } }.toString())
+                        meta.put("visual", outcome.inspector)
+                        dao.save(answer)
+                    }
+                    outcome.modelResult
+                } else if (call.name in ActionCatalog.names) {
+                    // Real device action: validated, confirmed, executed; the model
+                    // only ever sees the actual ActionResult.
+                    val outcome = androidActions.execute(call.name, call.arguments, scopeNow, requesterName(scopeNow), record.id)
+                    if (outcome.attachments.isNotEmpty()) {
+                        answer = answer.copy(images = JSONArray(answer.images).apply { outcome.attachments.forEach { put(it) } }.toString())
+                        dao.save(answer)
+                    }
+                    if (!outcome.success) actionFailures += call.id
+                    outcome.toJson().toString()
+                } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
+                else localTools.run(call, scopeNow.project?.id, agentConfig)
+            } catch (e: CancellationException) {
+                imageChild?.let { cancelImageChild(it) }
+                throw e
+            } catch (e: ToolNotEnabled) {
+                // A config rejection, never an image-generation attempt: no provider call was
+                // ever made, so this must not be recorded as an `imageFailure` (that would
+                // conflate "not permitted here" with "the runtime tried and failed") nor
+                // classified through the same reason text a real generation failure gets.
+                "Tool failed: ${e.message}"
+            } catch (e: Throwable) {
+                if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
+                    if (autonomousTool) {
+                        recordAutonomousPhotoFailure(e, scopeNow, lastUser?.id, call.arguments, meta, jobId)
+                        imageRefused = true
+                        AUTONOMOUS_PHOTO_TEXT_FALLBACK
+                    } else {
+                        imageRefused = true
+                        recordManualImageToolFailure(e, scopeNow, call, lastUser?.id, answer.id, meta)
+                    }
+                } else "Tool failed: ${e.message}"
+            }
+        imageChild?.let {
+            finishImageChild(it, meta)
+            track(jobId) { parent -> parent.copy(state = JobState.GENERATING.name, status = "Завершую відповідь…") }
+        }
+        if (call.name == "web_search")
+            runCatching { JSONArray(result) }.getOrNull()?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> citations.putIfAbsent(c.url, c) } }
+            }
+        val failed = result.startsWith("Tool failed") || call.id in actionFailures
+        if (autonomousTool && meta.has("autonomousImageFailure")) dao.delete(record)
+        else dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
+        toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
+        result
+    }
+
+    private suspend fun Turn.finishTextTurn(x: TextTurn) = with(x) {
+        val scopeNow = route.scopeNow
+        if (route.guardCharacterProse && raw.isNotBlank() && JSONArray(answer.images).length() == 0) {
+            val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(),
+                meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"))
+            if (changed) { raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true) }
+        }
+        applyRaw(complete = true)
+        if (meta.has("autonomousImageFailure") && answer.text.isBlank() && JSONArray(answer.images).length() == 0)
+            answer = answer.copy(text = ui(dev.flak.ai.R.string.engine_fallback_how_are_you), diagnostics = "")
+        val latency = System.currentTimeMillis() - start
+        meta.put("latencyMs", latency).put("ttftMs", firstToken)
+        if (finishReason.isNotBlank()) meta.put("finishReason", finishReason)
+        if (usage.length() > 0) meta.put("usage", usage)
+        if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
+        if (scopeNow is ConversationScope.CharacterChat) {
+            val previous = dao.recentHistory(conversationId, 12).filter { it.role == "assistant" && it.id != answer.id }.map { it.text }
+            val issues = QualityChecker.check(scopeNow.character, answer.text, previous)
+            if (issues.isNotEmpty()) meta.put("quality", JSONArray(issues))
+        }
+        if (usage.length() > 0)
+            dao.save(Usage(conversationId = conversationId, provider = activeProvider.name, model = activeModel.id, raw = usage.toString(), latencyMs = latency, projectId = scopeNow.project?.id ?: scopeNow.conversation.projectId, ttftMs = firstToken))
+        // A turn that ends with nothing visible — no text, no image, no tool activity — must
+        // never read as a quiet success: it is indistinguishable from a stuck reply otherwise
+        // (reasoning-only output, empty choices, a finish_reason with no content, malformed/
+        // partial SSE that still reached [DONE]). Never true for a step-limit stop: that already
+        // ends Cancelled with its own explicit diagnostics.
+        completeTextTurn(answer, agentRun, meta, usage, done, anyToolCalls, finishReason, maxSteps, scopeNow,
+            route.lastUser, jobId, activeProvider, activeModel).let { (finalAnswer, finalRun) ->
+            answer = finalAnswer
+            agentRun = finalRun
+        }
+        // Real evidence for the model picker's status dot: the provider did answer (connectivity
+        // is fine), whether or not its content was usable.
+        availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Available)
+    }
+
+    private fun Turn.failOnTimeout() {
+        val contextTimeout = answer.status == GenerationState.Preparing.name
+        val n = NormalizedError(ErrorKind.Timeout,
+            if (contextTimeout) "Підготовка контексту перевищила ${contextPreparationTimeoutMs / 1000} с (етап ${meta.optString("contextStage")})." else "Провайдер не відповідає понад ${streamIdleTimeout.inWholeSeconds} с — жодної події від моделі.",
+            activeProvider.name, activeProvider.baseUrl)
+        if (contextTimeout) meta.put("contextFailureStage", meta.optString("contextStage"))
+        if (raw.isNotEmpty()) applyRaw(complete = true)
+        if (!contextTimeout) availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))
+        meta.put("error", n.toJson()).put("latencyMs", System.currentTimeMillis() - start)
+        if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
+        answer = answer.copy(status = GenerationState.Failed.name, diagnostics = n.message, meta = meta.toString())
+        agentRun = agentRun?.copy(status = "FAILED")
+    }
+
+    private suspend fun Turn.markStopped() {
+        cancelled = true
+        if (raw.isNotEmpty()) applyRaw(complete = true)
+        var stoppedStatus = GenerationState.Cancelled
+        if (meta.optString("mode") == "image" && !meta.has("imageFailure")) {
+            val requestMessageId = withContext(NonCancellable) { jobDao.job(jobId)?.requestMessageId.orEmpty() }
+            val (stoppedFailure, status) = stoppedImageFailure(answer.id,
+                meta.optJSONObject("route")?.optString("intent").orEmpty().ifBlank { "GENERATE_IMAGE" }, requestMessageId, null)
+            meta.put("imageFailure", stoppedFailure)
+            stoppedStatus = status
+        }
+        meta.put("latencyMs", System.currentTimeMillis() - start).put("ttftMs", firstToken)
+        if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
+        answer = answer.copy(status = stoppedStatus.name, meta = meta.toString())
+        agentRun = agentRun?.copy(status = "CANCELLED")
+    }
+
+    private fun Turn.fail(e: Throwable) {
+        val n = e.normalized(activeProvider.name).orEndpoint(activeProvider.baseUrl)
+        if (raw.isNotEmpty()) applyRaw(complete = true)
+        if (n.kind in setOf(ErrorKind.Unauthorized, ErrorKind.NetworkError, ErrorKind.Timeout) || n.status == 403 || n.status == 404)
+            availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))
+        meta.put("error", n.toJson()).put("latencyMs", System.currentTimeMillis() - start)
+        if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
+        answer = answer.copy(status = GenerationState.Failed.name, diagnostics = if (e is ApiFailure) e.details else "${e.javaClass.simpleName}: ${e.message}", meta = meta.toString())
+        agentRun = agentRun?.copy(status = "FAILED")
+    }
+
+    /** Terminal write of one turn; always runs (NonCancellable) after success, failure or Stop. */
+    private suspend fun Turn.finish() {
+        trailing?.cancelAndJoin()
+        if (cancelled) {
+            scopeRef?.let { owner -> visualCheckpoint?.let { before ->
+                try { visual.discardCancelledTurn(owner, answer.id, before) }
+                catch (failure: Exception) {
+                    dev.flak.ai.domain.background.JobLog.event("RESOURCE_CLEANUP_FAILED", jobId,
+                        "reason=${failure.javaClass.simpleName}")
+                    android.util.Log.e("FlaK", "Cancelled image cleanup failed", failure)
+                }
+            } }
+            voiceMedia.discard(answer.audio)
+            dev.flak.ai.domain.background.JobLog.event("RESOURCE_CLEANUP", jobId,
+                "imageCheckpoint=${visualCheckpoint != null}")
+            val voiceChild = jobDao.job(jobId)?.childJobId?.takeIf { it.isNotBlank() }?.let { jobDao.job(it) }
+            val committedTranscript = if (voiceChild?.kind == GenerationJob.KIND_VOICE)
+                dao.message(answer.id)?.takeIf { it.status == GenerationState.Completed.name } else null
+            // STOP during speech cancels the paid audio call, not the text that already
+            // completed and was committed before synthesis began.
+            answer = committedTranscript?.copy(audio = "{}", diagnostics = "")
+                ?: answer.copy(status = GenerationState.Cancelled.name, images = "[]", audio = "{}", diagnostics = "")
+            agentRun = agentRun?.copy(status = "CANCELLED")
+        }
+        trace.mark(RequestTrace.FINISHED)
+        trace.state(answer.status)
+        meta.put("timings", trace.timings()).put("states", trace.statesJson())
+        trace.ttft()?.let { t ->
+            meta.put("ttft", t)
+            dev.flak.ai.domain.background.JobLog.event("TTFT", jobId, "totalMs=${t.optLong("totalMs")} bottleneck=${t.optString("bottleneck")} ${t.optLong("bottleneckMs")}ms stages=${t.optJSONObject("stages")}")
+        }
+        answer = answer.copy(meta = meta.toString())
+        if (dev.flak.ai.BuildConfig.DEBUG) runCatching { android.util.Log.d("FlaK/Timing", "job=$jobId ${trace.line()} states=${trace.stateNames()}") }
+        persistTerminalTurn(conversationId, jobId, answer, agentRun, cancelled)
+        if (jobDao.job(jobId)?.jobState == JobState.COMPLETED) scopeRef?.let { afterAnswer(it, activeProvider, activeModel) }
     }
 
     private suspend fun earlyMediaAnswer(
