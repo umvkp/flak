@@ -772,6 +772,55 @@ class NetworkFailureTest {
     }
 
     /**
+     * Race seen as a full-suite flake of the test above: Stop persists CANCEL_REQUESTED before the
+     * asynchronous stage observer writes the post-submit `imagePhase`, and the observer skips a
+     * CANCEL_REQUESTED job. The durable phase then still read "before sending", so a request that
+     * had reached the provider was classified as a safe Cancelled. Here the durable Stop mark is
+     * forced to land first, deterministically, before the image request's stage callbacks.
+     */
+    @Test
+    fun stopMarkedBeforeThePhaseWriteStillClassifiesASentImageRequestAsAmbiguous() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        val agent = Agent(id = "painter", name = "Художник", instruction = "Ти художник.", tools = "generate_image")
+        runBlocking { dao.save(agent) }
+        val c = Conversation.agent(agent).also { runBlocking { dao.save(it) } }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "намалюй лисицю")) }
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) MockResponse().setBodyDelay(30, java.util.concurrent.TimeUnit.SECONDS).setBody("{}")
+            else {
+                // The durable Stop mark lands before any image stage can be persisted.
+                runBlocking { jobs.requestCancel(c.id, System.currentTimeMillis()) }
+                TestServer.sse(
+                    JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls",
+                        JSONArray().put(JSONObject().put("index", 0).put("id", "call_1").put("function",
+                            JSONObject().put("name", "generate_image").put("arguments", """{"prompt":"a red fox"}"""))))))).toString(),
+                    Fixtures.finish("tool_calls"),
+                    "[DONE]",
+                )
+            }
+        }
+        val job = engine.generate(c, provider, model, ChatSettings())!!
+        runBlocking {
+            withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(10) }
+            withTimeout(10_000) { engine.cancelAndJoin(c.id) }
+        }
+        assertTrue(job.isCancelled)
+        assertTrue(c.id !in engine.active.value)
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Failed", answer.status)
+        assertEquals(dev.flak.ai.data.JobState.RECOVERY_REQUIRED.name, runBlocking { jobs.forMessage(answer.id) }?.state)
+
+        // The next request in the same chat still works.
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("Готово."), Fixtures.finish(), "[DONE]") }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "дякую")) }
+        runBlocking { withTimeout(10_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join() } }
+        val next = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Completed", next.status)
+        assertEquals("Готово.", next.text)
+    }
+
+    /**
      * Device report (follow-up after dev.13): "Стоп викинув з додатку... в чаті з персонажем при
      * генерації фото і тексту" (Stop threw me out during simultaneous photo+text generation in a
      * character chat) — the model writes visible text AND calls `generate_character_image` in the

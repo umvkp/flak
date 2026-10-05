@@ -379,7 +379,24 @@ constructor(
         }
         finally {
             events.close()
-            withContext(NonCancellable) { observer.join() }
+            withContext(NonCancellable) {
+                observer.join()
+                // The observer skips a CANCEL_REQUESTED job, so a Stop whose durable mark lands
+                // before the observer writes SENDING would leave a pre-submit imagePhase behind and
+                // every Stop classifier would call a possibly billed request a safe Cancelled.
+                // Persist the phase the request actually reached before any classifier reads it.
+                latestPhase.get()?.takeIf { it.name in postSubmitImagePhases }?.let { reached ->
+                    try {
+                        dao.message(messageId)?.takeIf { it.status in setOf(GenerationState.Connecting.name, GenerationState.ToolCall.name) }?.let { message ->
+                            val meta = JSONObject(message.meta.ifBlank { "{}" })
+                            if (meta.optString("mode") == "image" && meta.optString("imagePhase") !in postSubmitImagePhases)
+                                dao.save(message.copy(meta = meta.put("imagePhase", reached.name).toString()))
+                        }
+                    } catch (failure: Exception) {
+                        dev.flak.ai.domain.background.JobLog.event("IMAGE_PHASE_UPDATE_FAILED", jobId, failure.javaClass.simpleName)
+                    }
+                }
+            }
         }
     }
 
