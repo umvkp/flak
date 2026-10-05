@@ -215,7 +215,7 @@ object Fixtures {
         // Character's pending photo offer. Production classifies by meaning in the decision prompt;
         // the fixture only needs representative accept/modify/reject wording coverage.
         val offer = Regex("Live photo offer: (.+)\\. Awaiting IMAGE_OR_TEXT").find(prompt)?.groupValues?.get(1)?.takeIf { it != "none" }
-        val offerConsent = Regex("(?iu)(?<![\\p{L}])(давай|кидай|скидай|надсилай|надішли|го|ок|добре|хочу|так|авжеж|yes|send|go ahead|sure)(?![\\p{L}])").containsMatchIn(userText)
+        val offerConsent = Regex("(?iu)(?<![\\p{L}])(давай|кидай|скидай|надсилай|надішли|го|ок|добре|хочу|так|авжеж|ще раз|повтори|знову|yes|send|go ahead|sure)(?![\\p{L}])").containsMatchIn(userText)
         val offerResponse = when {
             offer == null -> null
             Regex("(?iu)(не треба|не надсилай|не надішли|не хоч|не потрібно|скасуй|не зараз|don'?t send|not now)").containsMatchIn(userText) -> "REJECT_PENDING_PHOTO"

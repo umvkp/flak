@@ -536,7 +536,8 @@ class CharacterVisualIsolationTest {
         assertTrue(job.isCancelled)
         assertTrue("no zombie active-job entry for this conversation", c.id !in engine.active.value)
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
-        assertEquals("Cancelled", answer.status)
+        // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        assertEquals("Failed", answer.status)
         assertEquals("no late image slipped in", "[]", answer.images)
     }
 }

@@ -341,7 +341,7 @@ constructor(
     private val preferences: Preferences,
 ) {
     /** Set by the owning engine; tests can shorten or disable the same bounded policy. */
-    @Volatile var networkRetryDelays: List<Long> = listOf(2_000L, 5_000L)
+    @Volatile var networkRetryDelays: List<Long> = listOf(2_000L)
 
     private fun transportFailure(e: IOException): String {
         val connected = runCatching {
@@ -423,8 +423,11 @@ constructor(
                     "delivery=${if (maySend.get()) "UNKNOWN" else "NOT_SENT"} attempt=${retry + 1}")
                 if (maySend.get() || retry >= networkRetryDelays.size) throw failure
                 val waitMs = networkRetryDelays[retry++].coerceIn(0L, 20_000L)
-                dev.flak.ai.domain.background.JobLog.event("NETWORK_RETRY", trace?.requestId.orEmpty(),
-                    "attempt=$retry waitMs=$waitMs type=${failure.javaClass.simpleName} delivery=NOT_SENT")
+                // The retry is a new local attempt: it must not reuse the failed attempt's id.
+                val previousRequestId = trace?.requestId.orEmpty()
+                trace?.requestId = dev.flak.ai.data.uid()
+                dev.flak.ai.domain.background.JobLog.event("NETWORK_RETRY", previousRequestId,
+                    "attempt=$retry waitMs=$waitMs type=${failure.javaClass.simpleName} delivery=NOT_SENT newRequestId=${trace?.requestId.orEmpty()}")
                 trace?.stage(ImageExecutionStage.WAITING_NETWORK)
                 // Observe the current Android network before resending. A DNS resolver may fail
                 // despite an active network, so connectivity alone never proves provider health.

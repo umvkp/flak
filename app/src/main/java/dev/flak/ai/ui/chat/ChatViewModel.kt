@@ -512,7 +512,15 @@ constructor(
     }
 
     fun setMode(value: ComposerMode) {
+        if (mode.value == value) return
         mode.value = value
+        clearPendingOfferOnModeExit()
+    }
+
+    /** Leaving the normal chat flow abandons a pending photo offer: mode exit clears the flag. */
+    private fun clearPendingOfferOnModeExit() {
+        if (mode.value == ComposerMode.CHAT) return
+        session.current.value?.let { launch { visual.dismissPendingImage(it) } }
     }
 
     /** Web search for this chat only. */
@@ -662,6 +670,7 @@ constructor(
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
         mode.value = ComposerMode.IMAGE
+        clearPendingOfferOnModeExit()
         notices.imageModel(entry.info.name)
     }
 
@@ -677,6 +686,7 @@ constructor(
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(videoModel = entry.ref) }.join()
         mode.value = ComposerMode.VIDEO
+        clearPendingOfferOnModeExit()
     }
 
     /** Research model for this chat only. */
@@ -684,6 +694,7 @@ constructor(
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(researchModel = entry.ref) }.join()
         mode.value = ComposerMode.RESEARCH
+        clearPendingOfferOnModeExit()
     }
 
     fun chooseImageRoutingMode(value: ImageRoutingMode?) = updateConfig { it.copy(imageRoutingMode = value?.name) }

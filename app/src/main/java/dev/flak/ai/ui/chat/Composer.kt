@@ -159,12 +159,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 }
                 IconButton({ toolsRequested = true }) { Icon(Icons.Outlined.Tune, stringResource(R.string.chat_tools_and_modes)) }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedVisibility(state.mode != ComposerMode.CHAT && state.mode != ComposerMode.VIDEO, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
-                        ActiveChip(
-                            if (state.mode == ComposerMode.IMAGE) Icons.Outlined.Image else Icons.Outlined.TravelExplore,
-                            stringResource(state.mode.labelRes),
-                        ) { actions.onMode(ComposerMode.CHAT) }
-                    }
+                    // In-input Image/Deep Research chips removed: the Tools sheet (Tune) already
+                    // selects those modes, and its radio of the active mode exits back to Normal.
                     AnimatedVisibility(state.mode == ComposerMode.CHAT && state.web, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(Icons.Outlined.Language, stringResource(R.string.chat_web)) { actions.onToggleWeb() }
                     }

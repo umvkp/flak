@@ -109,7 +109,8 @@ class ChatBranchTest {
         vm.send()
         withTimeout(8_000) { while (chat.id in engine.active.value || vm.draft.value.isNotEmpty()) kotlinx.coroutines.delay(20) }
         val history = dao.history(chat.id)
-        assertTrue(history.any { it.role == "assistant" && it.status == GenerationState.Cancelled.name })
+        // The typed cancellation lands after the image request reached the provider: AMBIGUOUS.
+        assertTrue(history.any { it.role == "assistant" && it.status == GenerationState.Failed.name })
         assertTrue(history.any { it.role == "user" && it.text == "Забудь про фото" })
         assertTrue(visualDao.snapshots(chat.id, 10).isEmpty())
         vm.updateDraft("Привіт")

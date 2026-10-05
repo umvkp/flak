@@ -173,7 +173,7 @@ enum class ImageExecutionStage(val label: String) {
     FINALIZING("Завершую зображення…"),
 }
 
-class ImageTrace(val requestId: String = dev.flak.ai.data.uid(),
+class ImageTrace(@Volatile var requestId: String = dev.flak.ai.data.uid(),
     private val onStage: ((ImageExecutionStage, Long) -> Unit)? = null) {
     val started = System.currentTimeMillis()
     @Volatile var currentStage = ImageExecutionStage.PREPARING

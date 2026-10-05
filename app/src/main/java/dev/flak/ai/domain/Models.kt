@@ -183,6 +183,13 @@ enum class ErrorKind(val title: String) {
     RecoveryRequired("Статус генерації на сервері невідомий"),
     /** The provider ended the turn with no visible text, image or tool result — never a silent success. */
     EmptyResponse("Модель не повернула жодної відповіді"),
+    /**
+     * A Character-photo policy hold reached the user's own request path (section 4 error taxonomy):
+     * FlaK's photo policy decided not to send (photo type disabled in the character's settings,
+     * conversation photo limit). A decision with a specific cause — never an empty provider
+     * response and never an internal bug; retrying cannot lift it, so the UI must not offer Retry.
+     */
+    PhotoPolicyHold("Фото обмежено політикою персонажа"),
     ReferenceTransportFailed("Не вдалося передати потрібне зображення"),
     ReferenceUnsupported("Модель не підтримує потрібний референс"),
     ReferentNotFound("Зображення не знайдено в цьому чаті"),

@@ -73,6 +73,65 @@ class ImageReferentResolverTest {
     }
 
     @Test
+    fun fieldSourceResolvesThroughScoringWhenPointerWordsAreUnrecognized() {
+        // Section 3: "одяг з фото зверху" names its source in words no pointer regex recognizes
+        // ("з" + "зверху" defeats the cue's not-letter lookahead). The field source must still
+        // resolve through the same token scoring against delivered history instead of dying with
+        // "Не можу визначити джерело" while a matching delivered image exists.
+        val overhead = listOf(
+            VisualCandidate("one", "s1", "{}", "kitchen photo кухня"),
+            VisualCandidate("two", "s2", "{}", "фото зверху з даху overhead"),
+        )
+        val selection = ImageReferentResolver.select("візьми одяг з фото зверху", null, emptyList(), overhead)
+        assertTrue(selection.explicit)
+        assertEquals("two", selection.primary?.image)
+        assertEquals("CLOTHING", selection.sources.single().field)
+        assertEquals("two", selection.sources.single().candidate.image)
+    }
+
+    @Test
+    fun fieldSourceWithNoMatchingDeliveredImageStillFailsLoudly() {
+        // A genuinely absent source stays an explicit miss (correct ReferentNotFound), never a
+        // silent fallback to the latest image.
+        assertThrows(ImageReferentMissing::class.java) { selected("візьми одяг з фото з гори") }
+    }
+
+    @Test
+    fun descriptiveMissIsAWantedPhotoNotAFailedPointer() {
+        // Device fail: «Тепер романтичне фото в білизні» (and the character's own autonomous
+        // photo retry) hard-failed with ReferentNotFound before any provider call, although
+        // successful photos existed in the chat, because the descriptive cue matched no
+        // delivered image. A wanted-new-photo description must proceed on the non-explicit
+        // latest base instead of killing the turn.
+        val fresh = selected("Тепер романтичне фото в білизні")
+        assertFalse(fresh.explicit)
+        assertEquals("five", fresh.primary?.image)
+        assertFalse(selected("Романтичне фото в білизні на подіумі").explicit)
+    }
+
+    @Test
+    fun demonstrativePointerMissStillFailsLoudly() {
+        // "те фото в білизні" names an existing artifact that is not there: keep the error,
+        // never silently edit the latest image instead.
+        assertThrows(ImageReferentMissing::class.java) { selected("те фото в білизні") }
+    }
+
+    @Test
+    fun genericSelfieWordDoesNotTieEveryCandidateIntoAmbiguity() {
+        // The selfie word appears in every delivered request, so as a scoring token it ties all
+        // candidates and produced a false AMBIGUOUS for a wanted-new-photo phrase.
+        val selfies = listOf(
+            VisualCandidate("one", "s1", "{}", "Скинь селфі у червоній сукні"),
+            VisualCandidate("two", "s2", "{}", "Скинь селфі у спідниці"),
+        )
+        assertFalse(ImageReferentResolver.select("Романтичне селфі в білизні", null, emptyList(), selfies).explicit)
+        // Real continuation matching still works without the generic word.
+        assertEquals("two", ImageReferentResolver.select("ще одне селфі з ліжка", null, emptyList(),
+            listOf(VisualCandidate("one", "s1", "{}", "Скинь селфі у червоній сукні"),
+                VisualCandidate("two", "s2", "{}", "селфі з ліжка вранці"))).primary?.image)
+    }
+
+    @Test
     fun freshPhotoDescriptionsDoNotSelectAnOlderSemanticMatch() {
         assertFalse(ImageReferentResolver.select("покажи фото на пляжі", "five", listOf("five"), history).explicit)
         assertFalse(ImageReferentResolver.select("зроби фото з телефоном", "five", listOf("five"), history).explicit)

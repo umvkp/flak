@@ -29,6 +29,13 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_CANON("Character canon (fixed facts)"),
     CHARACTER_PROFILE("Character profile"),
     CHARACTER_STATE("Current state"),
+    /**
+     * Long, situational character sections (custom instructions and profile) retrieved for THIS
+     * turn by topic relevance (section 5 context optimization). The immutable persona core stays
+     * in [CHARACTER_INSTRUCTIONS]/[CHARACTER_PROFILE]; media/photo sections never enter the chat
+     * context at all — the image pipeline reads them from the character entity.
+     */
+    CHARACTER_RELEVANT("Relevant character sections (retrieved for this turn)"),
     SHARED_WORLD("User-established current world"),
     VISUAL_STATE("Last successfully delivered visual state"),
     VISUAL_HISTORY("Successful image history in this chat"),
@@ -127,12 +134,65 @@ private fun roleGroupedContextParts(kind: PartKind, titlePrefix: String, files: 
 }
 
 class CharacterContextProvider @Inject constructor(private val characters: CharacterDao, private val visual: VisualDao) : ContextProvider {
+    companion object {
+        /**
+         * Section 5 (context optimization): media/photo instruction sections are image-pipeline
+         * configuration. [dev.flak.ai.domain.character.CharacterPhotos] reads them directly from
+         * the character entity when compiling a photo; they never belonged in every text turn's
+         * context (a visual-identity design sheet alone can outweigh the rest of the persona).
+         */
+        private val mediaSectionKeys = setOf("PHOTO_BEHAVIOR", "VISUAL_IDENTITY", "IMAGE_STYLE", "IMAGE_RULES")
+
+        /** The immutable persona core: identity, voice, behavior and limits — never dropped. */
+        private val coreSectionKeys = setOf("CORE_IDENTITY", "PERSONALITY", "BEHAVIOR", "COMMUNICATION_STYLE", "VALUES", "PREFERENCES", "DISLIKES", "BOUNDARIES")
+        private val coreProfileTitles = setOf("Identity", "Personality", "Communication style", "Values", "Likes", "Dislikes", "Behavior rules", "Boundaries")
+
+        /**
+         * A situational section at or below this size always rides along: it costs almost nothing
+         * and lexical relevance can miss a short paraphrase. Only LONG situational sections are
+         * retrieved by relevance — this is a retrieval-eligibility threshold, not a context cap.
+         */
+        private const val SITUATIONAL_ALWAYS_CHARS = 240
+
+        /** Topic relevance of [sectionText] to the current turn, same lexical match memories use.
+         * A 4-character prefix (not 5) so inflected forms ("готуєш" ↔ "готувати") still meet. */
+        fun relevant(sectionText: String, query: String): Boolean {
+            val terms = MemoryRanker.tokens(query)
+            if (terms.isEmpty()) return false
+            val sectionTokens = MemoryRanker.tokens(sectionText)
+            return terms.any { term -> sectionTokens.any { token -> token.startsWith(term.take(4)) || term.startsWith(token.take(4)) } }
+        }
+    }
+
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         if (scope !is ConversationScope.CharacterChat) return emptyList()
         val c = scope.character
         val profile = CharacterProfile.parse(c.profile)
+        // Section 5: split the character's own text into an always-present core and long
+        // situational sections retrieved by relevance to this turn. Simple mode has one freeform
+        // block — it IS the character's definition and always travels.
+        val advanced = c.instructionMode == "advanced"
+        val sectionTexts = CharacterInstructions.sections(c)
+        val coreCustom =
+            if (advanced)
+                CharacterInstructions.sectionOrder.mapNotNull { (key, title) ->
+                    sectionTexts[key]?.takeIf { it.isNotBlank() && key in coreSectionKeys }?.let { title to it }
+                } + (if (c.instructions.isNotBlank()) listOf("Custom instructions" to c.instructions) else emptyList())
+            else CharacterInstructions.compile(c)
+        val retrievedCustom =
+            if (advanced)
+                CharacterInstructions.sectionOrder.mapNotNull { (key, title) ->
+                    val text = sectionTexts[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    if (key in coreSectionKeys || key in mediaSectionKeys) return@mapNotNull null
+                    if (text.length <= SITUATIONAL_ALWAYS_CHARS || relevant(text, request.query)) title to text else null
+                }
+            else emptyList()
+        val profileSections = profile.sections()
+        val coreProfile = profileSections.filter { it.first in coreProfileTitles }
+        val retrievedProfile = profileSections.filter { it.first !in coreProfileTitles }
+            .mapNotNull { (title, text) -> if (text.length <= SITUATIONAL_ALWAYS_CHARS || relevant(text, request.query)) title to text else null }
         return buildList {
-            val custom = CharacterInstructions.compile(c)
+            val custom = coreCustom
             // Always present so the character never collapses to a default assistant persona.
             add(
                 ContextPart(
@@ -159,14 +219,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // reply itself is your own deliberation about whether/how to call a tool.
                         append("\nNever narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user.")
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
-                        // Local device time and timezone, included so the character can talk about
-                        // "now" (morning, evening, late night, weekday/weekend) without having to
-                        // guess. Purely local — no network call. The web-search tool already
-                        // brings fresh facts when the model decides it needs them; this is only
-                        // the time/date anchor.
-                        val now = java.time.ZonedDateTime.now()
-                        append("\n\nLocal time: ").append(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)))
-                            .append(" (").append(now.zone.id).append(").")
+                        // Local device time and timezone used to sit inside this first block, which
+                        // changed the leading system prefix every minute and defeated provider
+                        // automatic prefix caching; it now travels with the (already per-turn
+                        // volatile) state part below. Purely local — no network call.
                     },
                     0,
                     required = true,
@@ -175,11 +231,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                 )
             )
             if (c.canon.isNotBlank()) add(ContextPart(PartKind.CHARACTER_CANON, c.canon, 1, required = true))
-            val sections = profile.sections()
             // Same protection as custom instructions and canon: identity, values, behavior/boundary
             // rules etc. are the user's canonical definition of the character, not a droppable
             // nicety — token trimming must never silently make them disappear from a long chat.
-            if (sections.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, sections.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = sections.size))
+            if (coreProfile.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, coreProfile.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = coreProfile.size))
             val state = scope.state
             val snapshot = state.snapshot().decay(request.now - (state?.lastInteractionAt ?: request.now), profile.baselineEnergy, profile.baselineMood)
             val stateText =
@@ -190,6 +245,12 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
                         append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
                     }
+                    // Local device time and timezone, included so the character can talk about
+                    // "now" (morning, evening, late night, weekday/weekend) without having to
+                    // guess. Purely local — no network call.
+                    val now = java.time.ZonedDateTime.now()
+                    append("\nLocal time: ").append(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)))
+                        .append(" (").append(now.zone.id).append(").")
                     // Positions carried over from earlier turns: the reply starts from them, not from the persona card alone.
                     StanceBook.current(snapshot.stances, request.now).takeIf { it.isNotEmpty() }?.let {
                         append("\nWhere ").append(c.name).append(" stands now (established earlier; still current unless something in the conversation changes it):\n").append(StanceBook.render(it))
@@ -200,6 +261,19 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // are the person the user has actually been building something with — compressing a long
             // chat must not silently reset that back to a blank persona.
             add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true))
+            // Long situational sections (custom instructions and profile) retrieved for THIS turn.
+            // Never required: they are supporting detail, re-retrievable next turn, and the budget
+            // may drop them under pressure like memories.
+            val retrieved = retrievedCustom + retrievedProfile
+            if (retrieved.isNotEmpty()) add(
+                ContextPart(
+                    PartKind.CHARACTER_RELEVANT,
+                    "Sections of this character retrieved for this turn by topic relevance; the full profile stays in the character settings, and newer user turns take precedence over all of it.\n" +
+                        retrieved.joinToString("\n\n") { (t, v) -> "### $t\n$v" },
+                    3,
+                    count = retrieved.size,
+                )
+            )
             val world = CharacterWorld.parse(visual.state(scope.conversation.id)?.world)
             if (!world.isEmpty) add(ContextPart(
                 PartKind.SHARED_WORLD,
@@ -463,6 +537,16 @@ data class ContextReport(
     val memoryNamespace: String = "",
     /** MemoryRecord ids actually selected into this request's context (provenance for [memories]' count). */
     val memoryIds: List<String> = emptyList(),
+    /** Estimated tokens of the fitted conversation history plus the current turn (section 7). */
+    val historyTokens: Int = 0,
+    /**
+     * Per-category token contributions of this request's context (section 7 telemetry):
+     * coreInstructions / profile / canon / state / relevantSections / openLoops / pendingProposal /
+     * memories / retrievedHistory / summary / mediaInstructions / recentHistory. Media
+     * instructions are always 0 in a chat turn by design — the image pipeline compiles them
+     * separately from the character entity.
+     */
+    val sections: Map<String, Int> = emptyMap(),
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -489,6 +573,8 @@ data class ContextReport(
             .put("turnId", turnId)
             .put("memoryNamespace", memoryNamespace)
             .put("memoryIds", JSONArray(memoryIds))
+            .put("historyTokens", historyTokens)
+            .put("sections", JSONObject(sections))
 
     companion object {
         fun from(o: JSONObject?): ContextReport? =
@@ -517,6 +603,8 @@ data class ContextReport(
                     it.optString("turnId"),
                     it.optString("memoryNamespace"),
                     it.optJSONArray("memoryIds")?.strings() ?: emptyList(),
+                    it.optInt("historyTokens"),
+                    it.optJSONObject("sections")?.let { s -> s.keys().asSequence().associateWith { k -> s.optInt(k) } } ?: emptyMap(),
                 )
             }
     }
@@ -773,6 +861,25 @@ constructor(
                 else -> null to 0
             }
         val included = fitted.parts
+        // Section 7 telemetry: per-category token contributions of THIS request's context, plus the
+        // history share. Metadata/counts only — never prompt content.
+        val historyTokens = fitted.history.sumOf { TokenBudget.turnTokens(it) } + TokenBudget.turnTokens(current)
+        val sectionTokens = mapOf(
+            "coreInstructions" to included.filter { it.kind in setOf(PartKind.CHARACTER_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS, PartKind.DEFAULT_LANGUAGE, PartKind.CHAT_INSTRUCTIONS) }.sumOf { it.tokens },
+            "profile" to included.filter { it.kind == PartKind.CHARACTER_PROFILE }.sumOf { it.tokens },
+            "canon" to included.filter { it.kind == PartKind.CHARACTER_CANON }.sumOf { it.tokens },
+            "state" to included.filter { it.kind in setOf(PartKind.CHARACTER_STATE, PartKind.SHARED_WORLD) }.sumOf { it.tokens },
+            "relevantSections" to included.filter { it.kind == PartKind.CHARACTER_RELEVANT }.sumOf { it.tokens },
+            "openLoops" to included.filter { it.kind == PartKind.OPEN_LOOPS }.sumOf { it.tokens },
+            "pendingProposal" to included.filter { it.kind == PartKind.PENDING_PROPOSAL }.sumOf { it.tokens },
+            "memories" to included.filter { it.kind == PartKind.MEMORY }.sumOf { it.tokens },
+            "retrievedHistory" to included.filter { it.kind in setOf(PartKind.VISUAL_STATE, PartKind.VISUAL_HISTORY, PartKind.ACTIVE_EDIT, PartKind.CHARACTER_REFERENCES) }.sumOf { it.tokens },
+            "summary" to included.filter { it.kind == PartKind.SUMMARY }.sumOf { it.tokens },
+            // Media/photo instructions are compiled only inside the image pipeline (from the
+            // character entity); they are never part of a chat turn's context, so this is 0 by design.
+            "mediaInstructions" to 0,
+            "recentHistory" to historyTokens,
+        )
         val report =
             ContextReport(
                 conversationId = c.id,
@@ -798,6 +905,8 @@ constructor(
                 turnId = history[currentIndex].id,
                 memoryNamespace = included.firstOrNull { it.kind == PartKind.MEMORY }?.namespace.orEmpty(),
                 memoryIds = included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids },
+                historyTokens = historyTokens,
+                sections = sectionTokens,
             )
         mark("PROMPT_BUILD")
         return AssembledContext(scope, out, system, report, included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids }, timings)

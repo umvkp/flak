@@ -714,6 +714,9 @@ fun AssistantMessage(
                     when {
                         running -> null
                         view.category == dev.flak.ai.domain.FailureCategory.CONTENT_BLOCKED -> null
+                        // A photo-policy hold (limit / disabled photo type) is a FlaK-side decision:
+                        // repeating the same request cannot lift it, so no Retry is offered.
+                        view.category == dev.flak.ai.domain.FailureCategory.PHOTO_POLICY -> null
                         imageOnly -> actions?.let { a -> { a.retry(message) } }
                         item.last -> onRetry
                         else -> null

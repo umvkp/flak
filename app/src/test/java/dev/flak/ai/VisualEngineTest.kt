@@ -181,7 +181,7 @@ class VisualEngineTest {
 
     @Test
     fun pendingCharacterPhotoOfferAcceptsNaturalConfirmationsWithOriginalScene() {
-        for (confirmation in listOf("Давай", "Так", "Скидай")) {
+        for (confirmation in listOf("Давай", "Так", "Скидай", "Ще раз", "Повтори")) {
             val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
             pendingPhotoOffer(c)
             val before = imageBodies().size
@@ -232,6 +232,41 @@ class VisualEngineTest {
         assertTrue(prompt, prompt.contains("горах") || prompt.contains("mountain"))
         assertFalse(prompt, prompt.contains("walking by the river"))
         assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+    }
+
+    /** The same short reply with NO pending offer must never start image generation. */
+    @Test
+    fun shortConfirmationWithoutPendingOfferStaysTextOnly() {
+        for (reply in listOf("Так", "Давай", "Скидай", "Ще раз")) {
+            val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+            val before = imageBodies().size
+            val answer = send(c, reply)
+            assertEquals("$reply without a pending offer must stay text-only", 0, JSONArray(answer.images).length())
+            assertEquals("$reply without a pending offer must not call the image provider", before, imageBodies().size)
+            assertEquals("{}", runBlocking { visual.state(c.id)?.pendingProposal ?: "{}" })
+        }
+    }
+
+    /** A failed attempt must not poison the next valid photo request: no TEXT_RESPONSE forcing,
+     * no dropped generator, no reused request id, no leftover attempt state before HTTP. */
+    @Test
+    fun failedPhotoAttemptDoesNotPoisonTheNextValidPhotoRequest() = runBlocking {
+        val c = chat(Conversation.character(characters.character("A")!!))
+        pendingPhotoOffer(c)
+        failImages = true
+        val failed = send(c, "Давай")
+        assertEquals("Failed", failed.status)
+        val failedRequestId = JSONObject(failed.meta).getJSONObject("imageFailure").optString("imageRequestId")
+        assertTrue("the failed attempt keeps its own request id", failedRequestId.isNotBlank())
+        assertEquals("the offer was consumed before generation", "{}", visual.state(c.id)!!.pendingProposal)
+        failImages = false
+        val ok = send(c, "Зроби фото в горах")
+        assertEquals("Completed", ok.status)
+        assertEquals(1, JSONArray(ok.images).length())
+        val prompt = visual.snapshotFor(ok.id)!!.prompt
+        assertTrue(prompt, prompt.contains("горах") || prompt.contains("mountain"))
+        val okRequestId = JSONObject(ok.meta).getJSONObject("visual").optString("imageRequestId")
+        assertTrue("the next attempt must use a new request id", okRequestId.isNotBlank() && okRequestId != failedRequestId)
     }
 
     @Test
@@ -617,6 +652,21 @@ class VisualEngineTest {
         val lastSnapshot = visual.allSnapshots(c.id).last()
         visual.deleteSnapshotsFor(lastSnapshot.messageId)
         assertEquals(second, VisualReferenceHistory(dao, visual).resolve(c, "останнє фото", characterOnly = true).primary?.image)
+    }
+
+    @Test
+    fun descriptiveNewPhotoRequestReachesTheProviderInsteadOfDyingAtTheResolver() = runBlocking {
+        val c = chat(Conversation.character(characters.character("A")!!))
+        val first = send(c, "Зроби селфі вдома біля вікна", force = true)
+        assertEquals("Completed", first.status)
+        // Device fail: this exact phrasing died with ReferentNotFound before any provider call —
+        // the descriptive cue ("фото в білизні") matched no delivered image and the resolver
+        // treated it as a failed pointer into history. A wanted-new-photo description must
+        // compile and generate on the non-explicit latest base instead.
+        val second = send(c, "Тепер романтичне фото в білизні", force = true)
+        assertEquals("Completed", second.status)
+        visual.snapshotFor(second.id) ?: error("Image result missing: ${second.text}; ${second.meta}")
+        assertEquals(2, imageBodies().size)
     }
 
     @Test

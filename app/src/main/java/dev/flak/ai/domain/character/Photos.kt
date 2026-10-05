@@ -506,7 +506,7 @@ object CharacterImagePromptCompiler {
     }
 
     /** What each reference image is for, in the order they are sent (the model reads this). */
-    fun legend(name: String, refs: List<CharacterReference>, identity: IdentitySet, user: Int, userRoles: String, previous: Boolean): String {
+    fun legend(name: String, refs: List<CharacterReference>, identity: IdentitySet, user: Int, userRoles: String, previous: Boolean, previousOutfitOverridden: Boolean = false): String {
         if (refs.isEmpty() && user == 0 && !previous) return ""
         val who = name.ifBlank { "the character" }
         val parts = mutableListOf<String>()
@@ -531,7 +531,10 @@ object CharacterImagePromptCompiler {
         // photo that had already drifted warm kept reinforcing itself every following "ще одне".
         // Identity references above already say "never take the face from it"; this one needs the
         // equivalent disclaimer for tone, not just identity, so Natural Photo's own text wins.
-        if (previous) parts += "$n: the previous photo in this chat — scene continuity only (outfit, place, pose), not an identity source and not a colour/skin-tone/processing reference: match this prompt's own lighting and skin instructions, never this photo's tone or polish"
+        if (previous) parts += "$n: the previous photo in this chat — scene continuity only" +
+            // When the latest request names the outfit, the reference must not offer the old one.
+            (if (previousOutfitOverridden) " (place, pose only — its clothing is outdated, use the Clothing stated in this prompt)" else " (outfit, place, pose)") +
+            ", not an identity source and not a colour/skin-tone/processing reference: match this prompt's own lighting and skin instructions, never this photo's tone or polish"
         return "Reference images, in order: " + parts.joinToString("; ") + "."
     }
 
@@ -759,7 +762,11 @@ constructor(
     suspend fun handle(scope: ConversationScope.CharacterChat, call: ToolCall, latestUserText: String, userAction: Boolean = false, context: PhotoContext = PhotoContext(), imageRoute: ModelResolver.ImageResolution? = null): PhotoOutcome {
         val character = characters.character(scope.character.id) ?: error("Character missing")
         val offered = PhotoRequest.from(call.arguments)
-        val capture = PhotoCapture.resolve(latestUserText, offered.type, context.update?.heldObjects.orEmpty())
+        // Section 2: capture geometry follows the user's own words only when the user asked for
+        // this photo. An autonomous photo (the character's own tool call during ordinary text)
+        // must not have its capture flipped by an incidental "селфі"/"фото" in the conversation —
+        // the tool's own photo_type is the character's choice there.
+        val capture = PhotoCapture.resolve(if (userAction) latestUserText else "", offered.type, context.update?.heldObjects.orEmpty())
         val request = offered.copy(type = PhotoCapture.effectiveType(capture, offered.type), capture = capture)
         val recent = characters.recentPhotos(character.id, 6)
         val decision = PhotoDecisionEngine.decide(character, request, latestUserText, recent, characters.photoCount(character.id, scope.conversation.id), userAction = userAction)
@@ -894,13 +901,21 @@ constructor(
             if (previous != null && !context.edit && room < 1) previous = null
         }
         if (context.requiredPrevious && previous == null)
-            throw dev.flak.ai.domain.visual.ImageReferentMissing("Обране базове фото не можна передати цій моделі")
+            // Section 3/4 taxonomy: the explicitly selected base exists but cannot be transported
+            // to this model — a reference-transport failure, never "зображення не знайдено".
+            throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Обране базове фото не можна передати цій моделі")
         if (userRefs.size != requiredUserRefs.size)
             throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Модель не вміщує всі потрібні фото-референси; виберіть сумісну модель або менше референсів")
         if (context.sourceAssignments.any { (image, _) -> image != previous && image !in userRefs })
-            throw dev.flak.ai.domain.visual.ImageReferentMissing("Деякі обрані допоміжні фото не вміщуються в референси цієї моделі")
+            throw dev.flak.ai.domain.visual.ReferenceTransportFailed("Деякі обрані допоміжні фото не вміщуються в референси цієї моделі")
         val identityRefs = refs.filter { it in identitySet.faces || it in identitySet.body }
         val roles = context.referenceRoles
+        // What the CURRENT instruction itself supplies (lock extraction or this turn's scene brief)
+        // outranks the stored scene: the previous outfit/place/pose must not be asserted alongside it.
+        val outfitSuppliedByRequest = lock?.outfit?.isNotBlank() == true || context.update?.clothing?.isNotBlank() == true
+        val requestSuppliesScene = outfitSuppliedByRequest ||
+            lock?.scene?.isNotBlank() == true || lock?.pose?.isNotBlank() == true ||
+            context.update?.location?.isNotBlank() == true || context.update?.posture?.isNotBlank() == true
         // Every image is labelled by what it is for: the face comes only from the identity references.
         val legend =
             CharacterImagePromptCompiler.legend(
@@ -910,6 +925,7 @@ constructor(
                 userRefs.size,
                 roles.filter { it != dev.flak.ai.domain.visual.ReferenceRole.IDENTITY }.joinToString(", ") { it.label }.ifBlank { "look" } + if (dev.flak.ai.domain.visual.ReferenceRole.IDENTITY in roles) ", and the person in it" else "",
                 previous = previous != null && !context.edit,
+                previousOutfitOverridden = outfitSuppliedByRequest,
             ).let { l -> if (previous != null && context.edit) "The first image is the photo being changed. $l" else l }
         val requestedCameraStyle = if (Regex("(?iu)(medium[ -]?format|середньоформат)").containsMatchIn(latestUserText)) "medium-format camera as requested" else ""
         val (prompt, chosen) =
@@ -1005,6 +1021,7 @@ constructor(
             expressionLocked = lock != null && !lock.isEmpty,
             fidelity = context.fidelity,
             sourceGuide = sourceGuide,
+            requestSuppliesScene = requestSuppliesScene,
         )
         val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(providerPrompt, scene.clothing.isNotBlank()) else providerPrompt
         val result =
@@ -1158,6 +1175,7 @@ internal fun characterPhotoInput(
     expressionLocked: Boolean = false,
     fidelity: dev.flak.ai.domain.visual.FidelityMode = dev.flak.ai.domain.visual.FidelityMode.BALANCED,
     sourceGuide: String = "",
+    requestSuppliesScene: Boolean = false,
 ): String = buildString {
     val environment = request.type == "ENVIRONMENT"
     if (environment) {
@@ -1201,7 +1219,12 @@ internal fun characterPhotoInput(
     if (!freshScene) when (shotRelation) {
         ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment and preserve the shot properties explicitly requested by the user.\n")
         ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally.\n")
-        else -> append("Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise.\n")
+        else -> append(
+            // Transient scene state (outfit, pose, place) never outranks the latest request: when
+            // the current instruction names one, the previous photo's version must not be sent.
+            if (requestSuppliesScene) "Same moment as the previous photo in this chat; the clothing, place and pose stated in the latest request override the previous photo's.\n"
+            else "Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise.\n"
+        )
     }
     if (!environment) when (wardrobeRelation) {
         WardrobeRelation.FLEXIBLE -> append("Wardrobe may vary naturally for this new frame; do not copy the previous outfit merely for identity continuity.\n")

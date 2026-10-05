@@ -40,6 +40,9 @@ enum class FailureCategory {
     RECOVERY_REQUIRED,
     /** The provider ended the turn with no visible text, image or tool result. */
     EMPTY_RESPONSE,
+    /** FlaK's own character-photo policy held the request (limit / disabled photo type) — a
+     * decision with a specific cause, not a provider or internal failure. */
+    PHOTO_POLICY,
     UNKNOWN;
 
     val network
@@ -160,6 +163,7 @@ object FailurePresenter {
             // safety/content-policy stop, that is what must be shown, never a generic "empty response".
             isContentBlock(e) -> FailureCategory.CONTENT_BLOCKED
             e.kind == ErrorKind.EmptyResponse -> FailureCategory.EMPTY_RESPONSE
+            e.kind == ErrorKind.PhotoPolicyHold -> FailureCategory.PHOTO_POLICY
             unsupportedParameter.containsMatchIn(raw) -> FailureCategory.UNSUPPORTED_PARAMETER
             noProvider.containsMatchIn(raw) -> FailureCategory.NO_COMPATIBLE_PROVIDER
             raw.contains("UnknownHostException") || raw.contains("Unable to resolve host", true) || raw.contains("No address associated", true) -> FailureCategory.DNS
@@ -182,6 +186,28 @@ object FailurePresenter {
     fun host(e: NormalizedError): String =
         hostPattern.find(e.raw + " " + e.message)?.groupValues?.get(1)
             ?: runCatching { java.net.URI(e.endpoint).host }.getOrNull().orEmpty()
+
+    /**
+     * The user-facing explanation for a photo-policy hold, from FlaK's own internal decision
+     * reason (PhotoDecisionEngine). These are FlaK strings, not provider text, so a fixed mapping
+     * is honest. Each explanation says only what can actually change the outcome — never a bare
+     * "спробуйте ще раз" for a cause retrying cannot lift (section 4).
+     */
+    fun photoPolicyReason(message: String): String = when {
+        message.contains("photo limit", ignoreCase = true) ->
+            "Досягнуто ліміт фото для цієї розмови. Наступне фото — коли персонаж знову запропонує або ви явно попросите пізніше."
+        message.contains("disabled in character settings", ignoreCase = true) ->
+            "Цей тип фото вимкнено в налаштуваннях персонажа. Увімкніть його в профілі персонажа — повтор запиту сам по собі не допоможе."
+        message.contains("a photo was sent recently", ignoreCase = true) ->
+            "Фото надсилали зовсім нещодавно. Персонаж запропонує наступне пізніше — або попросіть явно."
+        message.contains("no new visual information", ignoreCase = true) ->
+            "Схоже фото вже надсилали. Уточніть, що саме має змінитися на новому."
+        message.contains("only on explicit user request", ignoreCase = true) ->
+            "Фото персонажа надсилається лише на явне ваше прохання."
+        message.contains("no clear reason", ignoreCase = true) ->
+            "Персонаж не побачив причини показати фото. Уточніть, що показати."
+        else -> message.lineSequence().firstOrNull().orEmpty().take(200)
+    }
 
     fun present(e: NormalizedError, operation: FailureOperation, noImageModel: Boolean = false, adaptationTried: Boolean = false): FailureView {
         val c = category(e, noImageModel)
@@ -239,6 +265,7 @@ object FailurePresenter {
                 FailureCategory.INTERRUPTED -> "Генерацію перервано" to "FlaK було закрито до завершення, результат не отримано. Повторіть запит."
                 FailureCategory.RECOVERY_REQUIRED -> "Статус фото на сервері невідомий" to "Запит міг бути прийнятий генератором. Автоматичний повтор вимкнено, щоб не створити дублікат і подвійне списання."
                 FailureCategory.EMPTY_RESPONSE -> "$who не повернув відповіді" to "Хід завершився без тексту, зображення чи дії інструменту. Спробуйте ще раз або оберіть іншу модель."
+                FailureCategory.PHOTO_POLICY -> "Фото обмежено політикою персонажа" to photoPolicyReason(e.message)
                 FailureCategory.UNKNOWN -> "Не вдалося виконати запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
             }
         val typeLabel =

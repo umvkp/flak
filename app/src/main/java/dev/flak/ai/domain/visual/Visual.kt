@@ -377,6 +377,8 @@ constructor(
                 updated = System.currentTimeMillis(),
             )
         )
+        // Offer-state telemetry (section 7): metadata only — never the offered scene text.
+        dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_STORED", detail = "conversation=$conversationId photoType=${offer.optString("photoType", "PORTRAIT")} afterUserMessageId=$afterUserMessageId")
     }
 
     /**
@@ -407,7 +409,11 @@ constructor(
     suspend fun expirePendingProposalIfWindowClosed(conversationId: String, currentUserMessageId: String?) {
         val raw = runCatching { JSONObject(visual.state(conversationId)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
         if (raw.length() == 0) return
-        if (raw.optString("afterUserMessageId").ifBlank { null } != currentUserMessageId) clearPendingProposal(conversationId)
+        if (raw.optString("afterUserMessageId").ifBlank { null } != currentUserMessageId) {
+            clearPendingProposal(conversationId)
+            // Offer-state telemetry (section 7): the window closed unused — kind + disposition only.
+            dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_EXPIRED", detail = "conversation=$conversationId kind=${raw.optString("kind")} photoType=${raw.optString("photoType")}")
+        }
     }
 
     /**
@@ -598,8 +604,15 @@ constructor(
             // A delayed/failed optional classifier must never turn ordinary Character prose into
             // a failed turn. Strong local image actions also remain executable. An ambiguous
             // image hint receives a clarification instead of a speculative paid generation.
+            // Section 1 (photo offer): with a LIVE offer, a short natural consent must still
+            // execute the offered photo even while the semantic decision is unavailable — the
+            // offer's one-turn window would otherwise close on this very clarification and the
+            // user's plain "давай" would strand. Bounded fallback (PhotoOfferConsent), never the
+            // primary mechanism; anything that modifies the offer stays with the semantic path.
             return when {
                 force -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx
+                photoOffer && PhotoOfferConsent.matches(user.text) ->
+                    RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user accepted the character's photo offer (semantic decision unavailable)", photoOfferResponse = dev.flak.ai.domain.visual.PhotoOfferResponse.ACCEPT) to ctx
                 base.intent == ImageIntent.TEXT_RESPONSE || base.confidence >= 0.8 -> base to ctx
                 else -> clarify("semantic action decision unavailable") to ctx
             }
@@ -625,7 +638,11 @@ constructor(
             "ACCEPT_PENDING_PHOTO" -> if (photoOffer) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user accepted the character's photo offer", count, style, false, ShotRelation.UNSPECIFIED, sceneContinuation = false, photoOfferResponse = dev.flak.ai.domain.visual.PhotoOfferResponse.ACCEPT) else clarify("no live photo offer to accept")
             "MODIFY_PENDING_PHOTO" -> if (photoOffer) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user modified the character's photo offer", count, style, false, ShotRelation.UNSPECIFIED, sceneContinuation = false, photoOfferResponse = dev.flak.ai.domain.visual.PhotoOfferResponse.MODIFY) else clarify("no live photo offer to modify")
             "REJECT_PENDING_PHOTO" -> {
-                if (photoOffer) clearPendingProposal(scope.conversation.id)
+                if (photoOffer) {
+                    clearPendingProposal(scope.conversation.id)
+                    // Offer-state telemetry (section 7): declined by the user's own turn.
+                    dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_REJECTED", detail = "conversation=${scope.conversation.id} photoType=${pendingState.optString("photoType")}")
+                }
                 RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "user declined the offered photo")
             }
             "RETRY_FAILED" -> if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "explicit retry of undelivered image", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no failed image operation to retry")
@@ -743,8 +760,19 @@ constructor(
         val deicticAttachment = attachedEdit && ImageReferentResolver.pointsToAttachedImage(user?.text.orEmpty())
         val priorUpload = if (!intent.isCharacter && userAttachments.isEmpty() && replay == null &&
             intent in setOf(ImageIntent.GENERATE_IMAGE, ImageIntent.EDIT_IMAGE)) conversationalUpload(scope, user, text) else null
+        // Section 2 (autonomous photo path): when the photo comes from the model's OWN tool call
+        // during an ordinary text turn (no image intent routed, user did not ask), the user's
+        // current conversational text is not an image-reference selector. Resolving it as one used
+        // to (a) hard-fail the whole autonomous turn with ReferentNotFound when the text contained
+        // a demonstrative/semantic cue that matched nothing delivered, and (b) silently promote a
+        // discussed older image into an explicit base for a photo the user never described. The
+        // autonomous photo resolves against this conversation's own delivered-image policy instead
+        // (empty query → non-explicit latest base), identity always coming from the character's
+        // canonical references downstream. Explicit user requests keep text-driven resolution.
+        val autonomousToolPhoto = intent.isCharacter && !userAction && toolArgs != null
+        val referenceQuery = if (autonomousToolPhoto) "" else user?.text.orEmpty()
         val historySelection = if (deicticAttachment) VisualSelection(null, emptyList(), false, "USER_ATTACHMENT")
-            else try { referenceHistory.resolve(scope.conversation, user?.text.orEmpty(), characterOnly = intent.isCharacter) }
+            else try { referenceHistory.resolve(scope.conversation, referenceQuery, characterOnly = intent.isCharacter) }
             catch (missing: ImageReferentMissing) {
                 if (priorUpload == null) throw missing else VisualSelection(null, emptyList(), false, "NONE")
             }
@@ -790,7 +818,11 @@ constructor(
         // authorizes it as a user-requested photo.
         val consumedOffer = if (routed.photoOfferResponse != null && replay == null && scope is ConversationScope.CharacterChat)
             pendingProposal(scope.conversation.id, user?.id)?.takeIf { it.optString("kind") == "PHOTO_OFFER" }
-                ?.also { clearPendingProposal(scope.conversation.id) } else null
+                ?.also {
+                    clearPendingProposal(scope.conversation.id)
+                    // Offer-state telemetry (section 7): consumed exactly once, with the response kind.
+                    dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_CONSUMED", detail = "conversation=${scope.conversation.id} response=${routed.photoOfferResponse} photoType=${it.optString("photoType")}")
+                } else null
         if (routed.photoOfferResponse != null && consumedOffer == null)
             throw ImageReferentMissing("Пропозиція фото вже недійсна — попросіть персонажа надіслати фото ще раз")
         val offerArgs = consumedOffer?.let { o ->
@@ -949,7 +981,7 @@ constructor(
                 intent.isFollowUp && referent != null && acceptsImages -> listOf(referent to "previous")
                 else -> emptyList()
             }
-        info.maxReferences()?.let { limit -> if (refs.size > limit) throw ImageReferentMissing("Модель приймає лише $limit референсів; виберіть менше зображень або іншу модель") }
+        info.maxReferences()?.let { limit -> if (refs.size > limit) throw ReferenceTransportFailed("Модель приймає лише $limit референсів; виберіть менше зображень або іншу модель") }
         val params = JSONObject()
         val aspect = styled.aspect.ifBlank { toolArgs?.optString("aspect_ratio").orEmpty() }
         (info.param("aspect_ratio") as? ParamSpec.Choice)?.values?.let { v -> if (aspect in v) params.put("aspect_ratio", aspect) }
@@ -1176,7 +1208,9 @@ constructor(
         }
         val rawBase = frameBase.apply(frameUpdate ?: VisualScene())
         val base = constraints.scene(rawBase)
-        type = PhotoCapture.effectiveType(PhotoCapture.resolve(userText, type ?: "PORTRAIT", base.heldObjects), type ?: "PORTRAIT")
+        // Section 2: same capture rule as CharacterPhotos.handle — the user's words set the
+        // capture only for a user-requested photo; an autonomous photo follows the tool's type.
+        type = PhotoCapture.effectiveType(PhotoCapture.resolve(if (userAction) userText else "", type ?: "PORTRAIT", base.heldObjects), type ?: "PORTRAIT")
         val lock =
             if (attached.isEmpty() && explicit.isEmpty) null
             else AttributeLock.build(explicit, referenceBrief, roles, StoredScene(rawBase.clothing, rawBase.location, rawBase.lighting, rawBase.time, rawBase.posture, rawBase.heldObjects), mood = base.emotional, strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED)
@@ -1208,8 +1242,11 @@ constructor(
             val imageTarget = models.requireImage(scope, edit = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT, frozen = imageRoute)
             val limit = repository.info(imageTarget.model).maxReferences()
             val identityCount = characters.references(character.id).count { !it.isDocument && it.role == "PRIMARY" }.coerceAtLeast(1)
+            // Section 3/4 taxonomy: the references all exist — they do not fit this model's
+            // reference capacity. That is a transport failure ("Референс не передано"), never
+            // "зображення не знайдено", which would deny the existing valid references.
             if (limit != null && 1 + supporting.size + identityCount + attached.size > limit)
-                throw ImageReferentMissing("Модель не вміщує базове фото, допоміжні зображення й референс персонажа; виберіть іншу модель або менше джерел")
+                throw ReferenceTransportFailed("Модель не вміщує базове фото, допоміжні зображення й референс персонажа; виберіть іншу модель або менше джерел")
         }
         val style = routed.style ?: VisualContext.parse(state.context).style.takeIf { it in setOf("RAW_PHONE", "CINEMATIC", "EDITORIAL") && previous != null }
         val outcome =

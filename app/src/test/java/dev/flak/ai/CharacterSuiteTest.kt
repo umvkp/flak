@@ -213,6 +213,61 @@ class CharacterSuiteTest {
     }
 
     /**
+     * Device fail (RC10 verification): two minutes after a delivered photo, the character's own
+     * next photo impulse was held by the interval policy ("a photo was sent recently",
+     * offerable=true) — a decision, not a failure — but executeToolImage threw ImageEmptyResult on
+     * the empty outcome, the engine recorded AUTONOMOUS_IMAGE_FAILED/EmptyResponse and fed the
+     * model a generic fallback, so the character told the user a false technical-failure story
+     * ("фото не дійшло, щось заглючило") instead of relaying the real outcome and inviting the
+     * stored offer's confirmation. The policy hold must reach the model as the tool result; the
+     * held request never reaches the provider; the user's next consent delivers the offered photo.
+     */
+    @Test
+    fun aPolicyHeldAutonomousPhotoIsADecisionTheModelSeesNotAFailure() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val imagesCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val toolTurns = mutableListOf<String>()
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imagesCalls.incrementAndGet()
+                    MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                }
+                body.contains("\"role\":\"tool\"") -> {
+                    synchronized(toolTurns) { toolTurns += body }
+                    // The model reacts to the REAL outcome it now sees in the tool result.
+                    if (body.contains("not_sent")) sse("Фото щойно надсилала — давай трохи згодом?)") else sse("Ось фото!)")
+                }
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"a cozy moment at home","purpose":"showing the moment"}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "P", name = "Pia", memoryMode = "OFF", photoAutonomy = dev.flak.ai.data.PhotoAutonomy.NATURAL.name))
+            Conversation.character(characters.character("P")!!).also { dao.save(it) }
+        }
+        chat(c, "Надішли селфі")
+        assertEquals(1, imagesCalls.get())
+        chat(c, "Дааай зай)")
+        val held = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("Completed", held.status)
+        assertEquals("[]", held.images)
+        assertFalse("a policy hold is not an autonomous failure", JSONObject(held.meta).has("autonomousImageFailure"))
+        assertFalse(JSONObject(held.meta).has("imageFailure"))
+        assertEquals("the held request never reaches the provider", 1, imagesCalls.get())
+        val lastToolTurn = synchronized(toolTurns) { toolTurns.last() }
+        assertTrue("the model must see the real hold, not a generic fallback", lastToolTurn.contains("\\\"status\\\":\\\"not_sent\\\""))
+        assertTrue(lastToolTurn.contains("a photo was sent recently"))
+        // The concrete offer is stored for the next user turn's confirmation.
+        assertEquals("PHOTO_OFFER", JSONObject(runBlocking { visual.state(c.id)!!.pendingProposal }).optString("kind"))
+        // The user's consent delivers the offered photo as a user-requested generation.
+        chat(c, "Давай")
+        val delivered = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("Completed", delivered.status)
+        assertEquals(1, JSONArray(delivered.images).length())
+        assertEquals(2, imagesCalls.get())
+    }
+
+    /**
      * dev.20 sections 20-21: after a real CONTENT_POLICY block, the character's own reply may offer
      * a compatible alternative; if the user's NEXT turn agrees — in their own words, never the
      * literal phrase used here — that acceptance must resolve through ordinary conversational

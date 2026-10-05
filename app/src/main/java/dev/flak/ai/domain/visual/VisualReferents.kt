@@ -41,10 +41,13 @@ object ImageReferentResolver {
     private val fieldSource = Regex("(?iu)(pose|posture|clothes|clothing|outfit|lighting|background|style|face(?:/style)?|поз[уаи]|одяг|вбрання|освітлення|фон|стиль|обличчя(?:/стиль)?)\\s+(?:from|з|із)\\s+([^,;]+)")
     private val semanticCue = Regex("(?iu)($imageWord\\s+(?:from|in|with|at|з|із|у|в|на)(?![\\p{L}])|(?:the|that|той|те|ту|це)\\s+(?:[\\p{L}]+\\s+){0,3}$imageWord|selfie\\s+(?:from|in|at)(?![\\p{L}])|селфі\\s+(?:з|із|у|в|на)(?![\\p{L}])|one\\s+(?:in|with|at|from)(?![\\p{L}])|(?:той|те|ту)\\s*,?\\s*де)")
     private val deicticImage = Regex("(?iu)(?<![\\p{L}\\p{N}])(це|цей|ця|цю|цього|цьому|цієї|цім|те|той|та|ту|того|тому|тієї|this|that|these|those)\\s+(?:(?:саме|самий|сама|саму|самого|same|exact)\\s+)?$imageWord(?![\\p{L}\\p{N}])")
+    /** A demonstrative phrase naming an existing artifact ("те фото з кухні", "the studio photo"),
+     * left-bounded so the "те" inside "романтичне" cannot fake a pointer. */
+    private val demonstrativeCue = Regex("(?iu)(?<![\\p{L}])(?:the|that|той|те|ту|це)\\s+(?:[\\p{L}]+\\s+){0,3}$imageWord")
     private val visualQualifier = Regex("(?iu)(?<![\\p{L}])(де|where|with|in|at|from|з|із|у|в|на)(?![\\p{L}])")
     private val selfie = Regex("(?iu)(selfie|селфі)")
     private val words = Regex("[\\p{L}\\p{N}]+")
-    private val noise = setOf("the", "a", "an", "one", "in", "with", "at", "from", "of", "to", "use", "make", "edit", "take", "that", "this", "photo", "image", "picture", "shot", "self", "variant", "pose", "posture", "clothes", "clothing", "outfit", "latest", "previous", "and", "for", "show", "фото", "той", "та", "те", "ту", "де", "цей", "цю", "це", "з", "із", "у", "в", "на", "від", "зроби", "поверни", "використай", "позу", "одяг", "варіант")
+    private val noise = setOf("the", "a", "an", "one", "in", "with", "at", "from", "of", "to", "use", "make", "edit", "take", "that", "this", "photo", "image", "picture", "shot", "self", "selfie", "variant", "pose", "posture", "clothes", "clothing", "outfit", "latest", "previous", "and", "for", "show", "фото", "селфі", "той", "та", "те", "ту", "де", "цей", "цю", "це", "з", "із", "у", "в", "на", "від", "зроби", "поверни", "використай", "позу", "одяг", "варіант")
 
     fun hasTargetedReference(text: String): Boolean =
         fieldSource.containsMatchIn(text) || absoluteAfter.containsMatchIn(text) || absoluteBefore.containsMatchIn(text) || latest.containsMatchIn(text) || previous.containsMatchIn(text) || penultimate.containsMatchIn(text) || ago.containsMatchIn(text) || deicticImage.containsMatchIn(text) || semanticCue.containsMatchIn(text)
@@ -71,6 +74,26 @@ object ImageReferentResolver {
         if (word.first() in 'а'..'я' && word.length >= 5) word.take(4)
         else if (word.length > 5) word.take(5) else word
     }.toSet()
+
+    /**
+     * Token-overlap scoring of [part] against delivered-image tags — the same match the main path
+     * uses for a semantic cue. Shared so a field-source reference ("одяг з …") that names its
+     * source in words no pointer regex recognizes still resolves against real history instead of
+     * dying with "Не можу визначити джерело" while valid delivered images exist (section 3).
+     * Returns null when nothing matches; throws on a genuine ambiguity.
+     */
+    private fun scoreSemantic(part: String, list: List<VisualCandidate>): Pair<VisualCandidate, String>? {
+        val wanted = tokens(part)
+        if (wanted.isEmpty()) return null
+        val scored = list.map { candidate -> candidate to wanted.intersect(tokens(candidate.tags)).size }.filter { it.second > 0 }.sortedByDescending { it.second }
+        if (scored.isEmpty()) return null
+        if (scored.size > 1 && scored[0].second == scored[1].second) throw ImageReferentMissing(
+            "За описом «${part.trim()}» підходять кілька зображень; уточніть номер або деталь",
+            ambiguous = true,
+            candidateIds = scored.filter { it.second == scored[0].second }.map { it.first.snapshotId.ifBlank { it.first.image } },
+        )
+        return scored[0].first to "SEMANTIC"
+    }
 
     /** [history] is chronological, so image 2 is absolute; "second variant" uses [lastBatch]. */
     fun select(text: String, active: String?, lastBatch: List<String>, history: List<VisualCandidate>): VisualSelection {
@@ -125,14 +148,20 @@ object ImageReferentResolver {
             if (Regex("(?iu)^\\s*(?:а\\s+)?тепер\\s+$imageWord\\s+(?:з|із|у|в|на|from|in|at)").containsMatchIn(t)) return null
             val wanted = tokens(t)
             if (wanted.isEmpty()) return null
-            val scored = list.map { candidate -> candidate to wanted.intersect(tokens(candidate.tags)).size }.filter { it.second > 0 }.sortedByDescending { it.second }
-            if (scored.isEmpty()) throw ImageReferentMissing("Не знайшла зображення за описом «$t» у цьому чаті")
-            if (scored.size > 1 && scored[0].second == scored[1].second) throw ImageReferentMissing(
-                "За описом «$t» підходять кілька зображень; уточніть номер або деталь",
-                ambiguous = true,
-                candidateIds = scored.filter { it.second == scored[0].second }.map { it.first.snapshotId.ifBlank { it.first.image } },
-            )
-            return scored[0].first to "SEMANTIC"
+            val scored = scoreSemantic(t, list)
+            if (scored == null) {
+                // A descriptive cue that matches nothing delivered ("фото в білизні", "селфі на
+                // кухні") describes the WANTED new photo; it does not point at an existing
+                // artifact. The request must proceed on the non-explicit latest base instead of
+                // dying with ReferentNotFound before any provider call (device fail: «Тепер
+                // романтичне фото в білизні» and the character's own autonomous photo retry both
+                // hard-failed here while successful photos existed in the chat). Only a
+                // demonstrative pointer ("те/це/this photo …") names an existing artifact and
+                // keeps failing loudly.
+                if (deictic == null && !demonstrativeCue.containsMatchIn(t)) return null
+                throw ImageReferentMissing("Не знайшла зображення за описом «$t» у цьому чаті")
+            }
+            return scored
         }
 
         val sources = fieldSource.findAll(text).map { match ->
@@ -145,7 +174,11 @@ object ImageReferentResolver {
                 "face/style", "обличчя/стиль" -> "FACE_STYLE"
                 else -> "STYLE"
             }
-            val found = resolve(match.groupValues[2]) ?: throw ImageReferentMissing("Не можу визначити джерело для $field")
+            // Section 3: a field source whose pointer words no regex recognizes ("одяг з фото
+            // зверху") still resolves through the same token scoring against delivered history
+            // before failing; only a genuine miss (nothing delivered matches) stays an error.
+            val part = match.groupValues[2]
+            val found = resolve(part) ?: scoreSemantic(part, history) ?: throw ImageReferentMissing("Не можу визначити джерело для $field")
             VisualSource(field, found.first)
         }.toList()
         if (sources.isNotEmpty()) {

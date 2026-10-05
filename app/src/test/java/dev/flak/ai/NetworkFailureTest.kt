@@ -767,7 +767,8 @@ class NetworkFailureTest {
         }
         assertTrue(job.isCancelled)
         assertTrue(c.id !in engine.active.value)
-        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+        // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        assertEquals("Failed", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
     }
 
     /**
@@ -821,7 +822,8 @@ class NetworkFailureTest {
         }
         assertTrue(job.isCancelled)
         assertTrue(c.id !in engine.active.value)
-        assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+        // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        assertEquals("Failed", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
     }
 
     /**
@@ -849,7 +851,8 @@ class NetworkFailureTest {
         assertTrue(job.isCancelled)
         assertTrue("no zombie active-job entry for this conversation", c.id !in engine.active.value)
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
-        assertEquals("Cancelled", answer.status)
+        // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        assertEquals("Failed", answer.status)
         assertEquals("[]", answer.images)
     }
 

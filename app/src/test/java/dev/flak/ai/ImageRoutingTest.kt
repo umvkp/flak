@@ -356,6 +356,95 @@ class ImageRoutingTest {
         assertEquals("FAILED", generationJobs.forMessage(answer.id)?.state)
     }
 
+    /** Block 5: a transport, ambiguous, or provider failure must not clear or replace the
+     * selected image generator; the next photo request resolves and uses the same id. */
+    @Test
+    fun selectedImageGeneratorSurvivesTransportAmbiguousAndProviderFailures() = runBlocking {
+        val seedream = JSONObject(grok.toString())
+            .put("id", "bytedance/seedream-5.0-pro").put("name", "ByteDance Seed: Seedream 5.0 Pro")
+        dao.saveModels(listOf(ModelEntity(provider.id, seedream.getString("id"), seedream.getString("name"), seedream.toString(), true)))
+        val c = chat(imageModel = "or|bytedance/seedream-5.0-pro")
+        // Provider failure: explicit terminal 500 — no retry, selection untouched.
+        imageAnswer = { MockResponse().setResponseCode(500).setBody("""{"error":{"message":"provider down"}}""") }
+        val providerFailure = send(c, "Скинь селфі")
+        assertEquals("Failed", providerFailure.status)
+        assertEquals("bytedance/seedream-5.0-pro", imageBodies().last().getString("model"))
+        assertEquals("or|bytedance/seedream-5.0-pro", dao.conversation(c.id)!!.config.imageModel)
+        // Ambiguous transport failure after transmission — no automatic retry, selection untouched.
+        imageAnswer = { MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+        val ambiguous = send(c, "Скинь селфі")
+        assertEquals("Failed", ambiguous.status)
+        assertEquals(ErrorKind.RecoveryRequired.name, failure(ambiguous).getString("kind"))
+        // Exactly two attempts so far (provider failure + ambiguous) — no automatic retry.
+        assertEquals(2, imageBodies().size)
+        assertEquals("or|bytedance/seedream-5.0-pro", dao.conversation(c.id)!!.config.imageModel)
+        // The next photo request resolves and uses the SAME Seedream id.
+        imageAnswer = { null }
+        val ok = send(c, "Скинь селфі")
+        assertEquals("Completed", ok.status)
+        assertEquals("bytedance/seedream-5.0-pro", imageBodies().last().getString("model"))
+        assertEquals("or|bytedance/seedream-5.0-pro", dao.conversation(c.id)!!.config.imageModel)
+    }
+
+
+
+    /** Block 7: the assembled internal image payload ("Subject: ... / Appearance: ...") must never
+     * be persisted as a chat message's text — on success or on any failure path. */
+    @Test
+    fun assembledImagePayloadIsNeverPersistedAsAChatMessage() = runBlocking {
+        val c = chat()
+        val ok = send(c, "Скинь селфі")
+        assertEquals("Completed", ok.status)
+        imageAnswer = { MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+        val ambiguous = send(c, "Скинь селфі ще раз")
+        assertEquals("Failed", ambiguous.status)
+        imageAnswer = { MockResponse().setResponseCode(500).setBody("""{"error":{"message":"provider down"}}""") }
+        val providerFailure = send(c, "Скинь селфі")
+        assertEquals("Failed", providerFailure.status)
+        imageAnswer = { null }
+        val messages = dao.history(c.id)
+        assertTrue(
+            "internal image payload leaked into a persisted message: " +
+                messages.filter { it.text.contains("Subject: ") || it.text.contains("Appearance: ") }.map { it.role to it.text.take(120) },
+            messages.none { it.text.contains("Subject: ") || it.text.contains("Appearance: ") },
+        )
+    }
+
+    /** Block 8: outfit A then an explicit outfit B — the payload asks for B and does not also
+     * require A; the previous-shot reference is not described as requiring the old outfit. */
+    @Test
+    fun explicitNewOutfitReplacesThePreviousOneInThePayload() = runBlocking {
+        val c = chat()
+        val frame = java.util.Base64.getEncoder().encodeToString(png(4))
+        val defaultImage = MockResponse().setBody(
+            JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", frame))).toString())
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += r.path!! to body
+            when {
+                r.path!!.contains("/images") -> imageAnswer(body) ?: defaultImage
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(JSONObject()
+                    .put("photo_type", "SELFIE")
+                    .put("location", "home kitchen")
+                    .put("clothing", if (body.contains("біл")) "a white tank top" else "a red dress")
+                    .toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(decisionAnswer(body).toString())
+                body.contains("REFERENCE_BRIEF") -> plain("{}")
+                body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
+                else -> TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")
+            }
+        }
+        val first = send(c, "Скинь селфі")
+        assertEquals("Completed", first.status)
+        val firstPayload = imageBodies().last().getString("prompt")
+        assertTrue("the first request establishes outfit A: $firstPayload", firstPayload.contains("red dress"))
+        val second = send(c, "ще одне селфі, але у білій футболці")
+        assertEquals("Completed", second.status)
+        val payload = imageBodies().last().getString("prompt")
+        assertTrue("the payload must ask for the requested outfit: $payload", payload.contains("white tank top"))
+        assertFalse("the previous outfit must not also be required: $payload", payload.contains("red dress"))
+    }
+
     private fun faceDataUri() = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(faceBytes)
 
     private fun references(body: JSONObject) = body.optJSONArray("input_references")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getJSONObject("image_url").getString("url") } }.orEmpty()

@@ -274,11 +274,14 @@ constructor(
         for (job in unfinished) {
             if (job.created >= bootTime || job.id in runtime.running.value) continue
             val stopRequested = job.state == JobState.CANCEL_REQUESTED.name
-            val remoteUnknown = !stopRequested && job.kind in setOf(GenerationJob.KIND_IMAGE, GenerationJob.KIND_VIDEO) && job.remoteJobId.isBlank() &&
-                job.state in setOf(JobState.SENDING.name, JobState.RUNNING.name, JobState.GENERATING.name)
+            // A stop requested after the request may have reached the provider is still AMBIGUOUS:
+            // only preparation (GENERATING) is safely cancellable.
+            val remoteUnknown = job.kind in setOf(GenerationJob.KIND_IMAGE, GenerationJob.KIND_VIDEO) && job.remoteJobId.isBlank() &&
+                job.state in setOf(JobState.SENDING.name, JobState.RUNNING.name, JobState.GENERATING.name) &&
+                (!stopRequested || job.state != JobState.GENERATING.name)
             val recoveredKind = when {
-                stopRequested -> ErrorKind.Cancelled
                 remoteUnknown -> ErrorKind.RecoveryRequired
+                stopRequested -> ErrorKind.Cancelled
                 else -> ErrorKind.Interrupted
             }
             val err = NormalizedError(recoveredKind, recoveredKind.title, job.provider)
@@ -294,15 +297,15 @@ constructor(
                     val routed = route?.let { dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.of(intent), 1.0, "recovered", it.optInt("count", 1), it.optString("style").ifBlank { null }, it.optBoolean("selfContained")) }
                     meta.put("imageFailure", failureJson(err, intent, job.requestMessageId, job.arguments, routed)
                         .put("remoteRequestState", if (remoteUnknown) "UNKNOWN" else "NOT_SENT"))
-                    dao.save(message.copy(status = if (stopRequested) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
+                    dao.save(message.copy(status = if (stopRequested && !remoteUnknown) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
                 } else {
                     meta.put("error", err.toJson())
-                    dao.save(message.copy(status = if (stopRequested) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
+                    dao.save(message.copy(status = if (stopRequested && !remoteUnknown) GenerationState.Cancelled.name else GenerationState.Failed.name, meta = meta.toString()))
                 }
             }
             val terminal = when {
-                stopRequested -> JobState.CANCELLED
                 remoteUnknown -> JobState.RECOVERY_REQUIRED
+                stopRequested -> JobState.CANCELLED
                 else -> JobState.INTERRUPTED
             }
             jobDao.save(job.copy(state = terminal.name, status = if (stopRequested) "" else "Перервано", error = err.toJson().toString(), updated = System.currentTimeMillis()))
@@ -421,9 +424,35 @@ constructor(
             "parent=${child.parentJobId} imageRequestId=${final.imageRequestId}")
     }
 
+    /** Image stages that prove the request may have reached the provider (billable acceptance unknown). */
+    private val postSubmitImagePhases = setOf("SENDING", "UPLOAD", "PROVIDER_WAIT", "RESPONSE", "DOWNLOAD", "FINALIZING")
+
+    /**
+     * A Stop after the request may have reached the provider is AMBIGUOUS, not a confirmed remote
+     * cancel: the provider may already have accepted a billable request. The durable phase record
+     * says how far this request got; preparation phases stay safely cancellable.
+     */
+    private suspend fun stoppedImageFailure(answerId: String, intent: String, requestMessageId: String,
+        routed: dev.flak.ai.domain.visual.RoutedIntent?): Pair<JSONObject, GenerationState> {
+        val phase = dao.message(answerId)?.meta?.let { m -> runCatching { JSONObject(m) }.getOrNull() }?.optString("imagePhase").orEmpty()
+        return if (phase in postSubmitImagePhases)
+            failureJson(NormalizedError(ErrorKind.RecoveryRequired, ErrorKind.RecoveryRequired.title), intent, requestMessageId, "", routed)
+                .put("remoteRequestState", "UNKNOWN") to GenerationState.Failed
+        else
+            failureJson(NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title), intent, requestMessageId, "", routed) to GenerationState.Cancelled
+    }
+
     private suspend fun cancelImageChild(child: GenerationJob) = withContext(NonCancellable) {
-        jobDao.save((jobDao.job(child.id) ?: child).copy(state = JobState.CANCELLED.name, status = "", updated = System.currentTimeMillis()))
-        dev.flak.ai.domain.background.JobLog.event("IMAGE_CHILD_CANCELLED", child.id, "parent=${child.parentJobId}")
+        // A Stop after the request may have reached the provider is AMBIGUOUS, not a confirmed
+        // remote cancel: the provider may already have accepted a billable request. The durable
+        // phase record says how far this request got; preparation phases stay safely cancellable.
+        val phase = dao.message(child.messageId)?.meta?.let { m -> runCatching { JSONObject(m) }.getOrNull() }?.optString("imagePhase").orEmpty()
+        val ambiguous = phase in postSubmitImagePhases
+        jobDao.save((jobDao.job(child.id) ?: child).copy(
+            state = if (ambiguous) JobState.RECOVERY_REQUIRED.name else JobState.CANCELLED.name,
+            status = "", updated = System.currentTimeMillis()))
+        dev.flak.ai.domain.background.JobLog.event("IMAGE_CHILD_CANCELLED", child.id,
+            "parent=${child.parentJobId} ambiguous=$ambiguous phase=${phase.ifBlank { "none" }}")
     }
 
     private fun imageTool(name: String) = name == ToolRegistry.CHARACTER_IMAGE_TOOL || name == "generate_image"
@@ -490,8 +519,23 @@ constructor(
             visual.execute(scopeNow, route, user, answerId, textTarget, toolArgs = args, userAction = userAction,
                 imageRoute = imageRoute, onStage = onStage)
         }
-        if (outcome.images.isEmpty()) throw dev.flak.ai.domain.visual.ImageEmptyResult(
-            runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrDefault("").ifBlank { "Провайдер не повернув зображення" })
+        if (outcome.images.isEmpty()) {
+            // A Character-photo policy hold (PhotoDecision.NoPhoto → status=not_sent, offer stored for
+            // the next turn's confirmation) is a decision, not a failure. Throwing here used to record
+            // AUTONOMOUS_IMAGE_FAILED/EmptyResponse and feed the model a generic fallback, so it
+            // invented a technical-failure story ("фото не дійшло / щось заглючило") instead of
+            // relaying the real outcome and inviting the stored offer's confirmation (device fail:
+            // «Дааай зай)» two minutes after a delivered photo). The model must see the real JSON.
+            val modelResult = runCatching { JSONObject(outcome.modelResult) }.getOrDefault(JSONObject())
+            val held = modelResult.optString("status") == "not_sent"
+            if (held) {
+                // Section 4/7 telemetry: the hold's own reason (limit / interval / explicitness) is
+                // recorded as a decision event — never folded into a failure kind.
+                dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_PHOTO_HELD", child.id,
+                    "reason=${modelResult.optString("reason")} offerable=${modelResult.optBoolean("offerable")}")
+            } else throw dev.flak.ai.domain.visual.ImageEmptyResult(
+                modelResult.optString("reason").ifBlank { "Провайдер не повернув зображення" })
+        }
         return outcome
     }
 
@@ -504,15 +548,28 @@ constructor(
         val target = imageRoute.target?.takeIf { imageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
         dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", jobId,
             "image provider=${target?.provider?.name.orEmpty()} model=${target?.model?.id.orEmpty()}")
-        return try {
+        val result = try {
             val outcome = withImageStages(jobId, answerId) { onStage ->
                 visual.execute(scopeNow, route, user, answerId, textTarget,
                     userAction = !route.acceptPendingProposal, imageRoute = imageRoute, onStage = onStage)
             }
-            if (outcome.images.isEmpty()) DirectImageExecution(outcome,
-                failureJson(NormalizedError(ErrorKind.EmptyResponse,
-                    runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrDefault("").ifBlank { "Зображення не створено" }),
-                    route.intent.name, user?.id, "", route))
+            if (outcome.images.isEmpty()) {
+                // Section 4 error taxonomy: a not_sent modelResult is FlaK's own photo-policy
+                // decision (disabled photo type / conversation limit), not an empty provider
+                // response. Recording it as EmptyResponse used to show "Провайдер не повернув
+                // відповіді — спробуйте ще раз", misattributing a FlaK-side decision to the
+                // provider and advising a retry that cannot lift the cause.
+                val modelResult = runCatching { JSONObject(outcome.modelResult) }.getOrDefault(JSONObject())
+                val failure = if (modelResult.optString("status") == "not_sent")
+                    failureJson(NormalizedError(ErrorKind.PhotoPolicyHold,
+                        modelResult.optString("reason").ifBlank { ErrorKind.PhotoPolicyHold.title }),
+                        route.intent.name, user?.id, "", route)
+                else
+                    failureJson(NormalizedError(ErrorKind.EmptyResponse,
+                        modelResult.optString("reason").ifBlank { "Зображення не створено" }),
+                        route.intent.name, user?.id, "", route)
+                DirectImageExecution(outcome, failure)
+            }
             else DirectImageExecution(outcome)
         } catch (e: TimeoutCancellationException) {
             throw e
@@ -527,6 +584,11 @@ constructor(
                 visual.proposeRetry(scopeNow.conversation.id, answerId, failure.optString("imageRequestId"), failure.optJSONObject("request"), user?.id)
             DirectImageExecution(failure = failure)
         }
+        // This turn returns before the ordinary end-of-turn continuity call, so the one-turn
+        // photo-offer window must close here: an image turn that did not consume the offer
+        // (an unrelated generator request) may not leave it standing.
+        visual.expirePendingProposalIfWindowClosed(scopeNow.conversation.id, user?.id)
+        return result
     }
 
     private suspend fun assembleTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
@@ -598,10 +660,12 @@ constructor(
         val imageTrace = imageFailure?.optJSONObject("trace") ?: visualResult?.optJSONObject("trace")
         val state =
             when {
-                cancelled || job.jobState == JobState.CANCEL_REQUESTED || message?.status == GenerationState.Cancelled.name -> JobState.CANCELLED
-                error != null -> JobState.FAILED
+                // Ambiguous delivery outranks a requested stop: a Stop after the request may have
+                // reached the provider is not a confirmed remote cancel.
                 imageFailure?.optString("remoteRequestState") in setOf("UNKNOWN", "COMPLETED") &&
                     imageFailure?.optString("kind") in setOf(ErrorKind.NetworkError.name, ErrorKind.Timeout.name, ErrorKind.Interrupted.name, ErrorKind.RecoveryRequired.name) -> JobState.RECOVERY_REQUIRED
+                cancelled || job.jobState == JobState.CANCEL_REQUESTED || message?.status == GenerationState.Cancelled.name -> JobState.CANCELLED
+                error != null -> JobState.FAILED
                 imageFailure != null -> JobState.FAILED
                 message?.status != GenerationState.Completed.name -> JobState.FAILED
                 else -> JobState.COMPLETED
@@ -639,10 +703,28 @@ constructor(
             val stopRequested = currentJob?.jobState == JobState.CANCEL_REQUESTED
             val terminalAnswer = if (stopRequested) {
                 val stoppedMeta = runCatching { JSONObject(answer.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-                if (stoppedMeta.optString("mode") == "image" && !stoppedMeta.has("imageFailure"))
-                    stoppedMeta.put("imageFailure", failureJson(NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title),
-                        stoppedMeta.optJSONObject("route")?.optString("intent").orEmpty().ifBlank { "GENERATE_IMAGE" }, "", "", null))
-                answer.copy(status = GenerationState.Cancelled.name, images = "[]", audio = "{}", diagnostics = "", meta = stoppedMeta.toString())
+                var stoppedStatus = GenerationState.Cancelled
+                if (stoppedMeta.optString("mode") == "image") {
+                    val existing = stoppedMeta.optJSONObject("imageFailure")
+                    if (existing == null) {
+                        // Backstop classification: the durable phase record says how far this
+                        // request got, and a child already classified as ambiguous keeps that verdict.
+                        val phase = dao.message(answer.id)?.meta?.let { m -> runCatching { JSONObject(m) }.getOrNull() }?.optString("imagePhase").orEmpty()
+                        val child = currentJob?.childJobId?.takeIf { it.isNotBlank() }?.let { jobDao.job(it) }
+                        val intent = stoppedMeta.optJSONObject("route")?.optString("intent").orEmpty().ifBlank { "GENERATE_IMAGE" }
+                        if (phase in postSubmitImagePhases || child?.state == JobState.RECOVERY_REQUIRED.name) {
+                            stoppedMeta.put("imageFailure", failureJson(NormalizedError(ErrorKind.RecoveryRequired, ErrorKind.RecoveryRequired.title), intent, "", "", null)
+                                .put("remoteRequestState", "UNKNOWN").put("imageRequestId", child?.imageRequestId.orEmpty()))
+                            stoppedStatus = GenerationState.Failed
+                        } else {
+                            stoppedMeta.put("imageFailure", failureJson(NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title), intent, "", "", null))
+                        }
+                    } else if (existing.optString("kind") == ErrorKind.RecoveryRequired.name) {
+                        // An early writer already classified this stop as ambiguous — keep Failed.
+                        stoppedStatus = GenerationState.Failed
+                    }
+                }
+                answer.copy(status = stoppedStatus.name, images = "[]", audio = "{}", diagnostics = "", meta = stoppedMeta.toString())
             } else answer
             if (dao.conversation(conversationId) != null) {
                 dao.save(terminalAnswer)
@@ -1241,8 +1323,9 @@ constructor(
                 val direct = executeDirectImage(jobId, scopeNow, routed, lastUser, answer.id, provider to model, turnImageRoute)
                 if (direct.cancelled) {
                     cancelled = true
-                    meta.put("imageFailure", failureJson(NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title), routed.intent.name, lastUser?.id, "", routed))
-                    answer = answer.copy(status = GenerationState.Cancelled.name, meta = meta.toString())
+                    val (stoppedFailure, stoppedStatus) = stoppedImageFailure(answer.id, routed.intent.name, lastUser?.id.orEmpty(), routed)
+                    meta.put("imageFailure", stoppedFailure)
+                    answer = answer.copy(status = stoppedStatus.name, meta = meta.toString())
                     return
                 }
                 answer = answer.copy(diagnostics = "")
@@ -1638,17 +1721,17 @@ constructor(
         } catch (e: CancellationException) {
             cancelled = true
             if (raw.isNotEmpty()) applyRaw(complete = true)
+            var stoppedStatus = GenerationState.Cancelled
             if (meta.optString("mode") == "image" && !meta.has("imageFailure")) {
                 val requestMessageId = withContext(NonCancellable) { jobDao.job(jobId)?.requestMessageId.orEmpty() }
-                meta.put("imageFailure", failureJson(
-                    NormalizedError(ErrorKind.Cancelled, ErrorKind.Cancelled.title),
-                    meta.optJSONObject("route")?.optString("intent").orEmpty().ifBlank { "GENERATE_IMAGE" },
-                    requestMessageId, "", null,
-                ))
+                val (stoppedFailure, status) = stoppedImageFailure(answer.id,
+                    meta.optJSONObject("route")?.optString("intent").orEmpty().ifBlank { "GENERATE_IMAGE" }, requestMessageId, null)
+                meta.put("imageFailure", stoppedFailure)
+                stoppedStatus = status
             }
             meta.put("latencyMs", System.currentTimeMillis() - start).put("ttftMs", firstToken)
             if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
-            answer = answer.copy(status = GenerationState.Cancelled.name, meta = meta.toString())
+            answer = answer.copy(status = stoppedStatus.name, meta = meta.toString())
             run = run?.copy(status = "CANCELLED")
             throw e
         } catch (e: Throwable) {

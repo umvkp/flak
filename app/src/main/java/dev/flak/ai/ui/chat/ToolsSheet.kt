@@ -115,7 +115,11 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                        RadioButton(state.mode == ComposerMode.IMAGE, null, modifier = Modifier.size(32.dp).testTag("tool-radio-image"))
+                        // The radio of the ACTIVE mode exits back to Normal chat — the in-input
+                        // mode chip is gone, so this existing control is the way back.
+                        RadioButton(state.mode == ComposerMode.IMAGE,
+                            if (state.mode == ComposerMode.IMAGE) ({ actions.onMode(ComposerMode.CHAT) }) else null,
+                            modifier = Modifier.size(32.dp).testTag("tool-radio-image"))
                     }
                 },
                 onClick = {
@@ -184,7 +188,11 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                 title = stringResource(R.string.tools_deep_research),
                 subtitle = state.researchModel?.let { stringResource(R.string.tools_generator_model, it.info.name) }
                     ?: stringResource(R.string.tools_choose_research_model),
-                trailing = { RadioButton(state.mode == ComposerMode.RESEARCH, null, modifier = Modifier.size(32.dp).testTag("tool-radio-research")) },
+                trailing = {
+                    RadioButton(state.mode == ComposerMode.RESEARCH,
+                        if (state.mode == ComposerMode.RESEARCH) ({ actions.onMode(ComposerMode.CHAT) }) else null,
+                        modifier = Modifier.size(32.dp).testTag("tool-radio-research"))
+                },
                 onClick = {
                     // Open the per-chat research model picker. chooseResearchModel then
                     // switches the composer to research mode.

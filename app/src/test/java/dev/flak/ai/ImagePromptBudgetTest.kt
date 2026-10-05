@@ -13,6 +13,42 @@ import org.robolectric.RobolectricTestRunner
 class ImagePromptBudgetTest {
     private fun grok() = ModelInfo.parse(JSONObject().put("id", "x-ai/grok-imagine-image-2.0"))
 
+    /** Block 8: the previous-shot reference must not offer the old outfit once the latest
+     * request names one — the reference stays attached for identity, not as a wardrobe source. */
+    @Test fun previousShotLegendDropsTheOutfitOfferWhenTheRequestNamesOne() {
+        val identity = dev.flak.ai.domain.character.IdentitySet(null, emptyList(), emptyList())
+        val withOffer = dev.flak.ai.domain.character.CharacterImagePromptCompiler.legend(
+            "Mira", emptyList(), identity, 0, "", previous = true)
+        assertTrue(withOffer, withOffer.contains("(outfit, place, pose)"))
+        val overridden = dev.flak.ai.domain.character.CharacterImagePromptCompiler.legend(
+            "Mira", emptyList(), identity, 0, "", previous = true, previousOutfitOverridden = true)
+        assertTrue(overridden, overridden.contains("its clothing is outdated"))
+        assertFalse(overridden, overridden.contains("(outfit, place, pose)"))
+    }
+
+    /** Block 8: transient scene state never outranks the latest request — when the current
+     * instruction names clothing/place/pose, the continuity line must not assert the old ones. */
+    @Test fun sceneContinuityLineDefersToTheRequestWhenItNamesSceneAttributes() {
+        fun input(supplies: Boolean) = dev.flak.ai.domain.character.characterPhotoInput(
+            name = "Mira",
+            identity = dev.flak.ai.domain.character.VisualIdentity(),
+            scene = dev.flak.ai.domain.character.VisualScene(clothing = "a white tank top"),
+            request = dev.flak.ai.domain.character.PhotoRequest("PORTRAIT", "", "selfie", null, null, true),
+            currentRequest = "ще одне селфі, але у білій футболці",
+            referenceLabels = listOf("IDENTITY_PRIMARY_FACE"),
+            freshScene = false,
+            shotRelation = dev.flak.ai.domain.visual.ShotRelation.EDIT,
+            wardrobeRelation = dev.flak.ai.domain.visual.WardrobeRelation.KEEP,
+            style = "", natural = false, avoid = emptyList(),
+            requestSuppliesScene = supplies,
+        )
+        val overridden = input(true)
+        assertTrue(overridden, overridden.contains("the clothing, place and pose stated in the latest request override"))
+        assertFalse(overridden, overridden.contains("keep the outfit, hair, room and objects"))
+        val kept = input(false)
+        assertTrue(kept, kept.contains("keep the outfit, hair, room and objects"))
+    }
+
     @Test fun compactionPreservesCurrentAdultIntentAndIdentity() {
         val user = "Роздягнися; збережи позу та обличчя"
         val prompt = "Subject: Юлія, та сама людина з референсу. Appearance: канонічне обличчя. " +

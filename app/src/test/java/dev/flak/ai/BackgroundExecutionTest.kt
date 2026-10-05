@@ -349,7 +349,8 @@ class BackgroundExecutionTest {
         assertTrue("no progress notification while running", manager().allNotifications.none { it.channelId == Notifications.TASKS })
         engine.cancel(c.id)
         finish(job)
-        assertEquals("Cancelled", answer(c).status)
+        // The Stop landed after the request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        assertEquals("Failed", answer(c).status)
         assertTrue(results().isEmpty())
     }
 
@@ -371,21 +372,26 @@ class BackgroundExecutionTest {
         val job = generate(c, "намалюй кота на даху")
         runBlocking { withTimeout(10_000) { while (TestServer.requests.none { it.path!!.contains("/images") }) kotlinx.coroutines.delay(20) } }
         val started = System.currentTimeMillis()
+        // Wait until the durable phase record proves the request reached the provider.
+        runBlocking { withTimeout(10_000) { while (JSONObject(answer(c).meta).optString("imagePhase") != "PROVIDER_WAIT") kotlinx.coroutines.delay(10) } }
         GenerationActionReceiver().onReceive(app, Intent(GenerationActionReceiver.ACTION_CANCEL).putExtra(Notifications.EXTRA_CONVERSATION, c.id))
         finish(job)
         assertTrue("cancel does not wait for the provider", System.currentTimeMillis() - started < 5_000)
         val stopped = answer(c)
-        assertEquals("Cancelled", stopped.status)
+        // The Stop landed after the request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        assertEquals("Failed", stopped.status)
         assertEquals("[]", stopped.images)
-        assertEquals("Cancelled: ${stopped.meta}", "Cancelled", JSONObject(stopped.meta).getJSONObject("imageFailure").getString("kind"))
-        assertEquals("CANCELLED", runBlocking { jobs.forConversation(c.id) }.single().state)
+        val stoppedFailure = JSONObject(stopped.meta).getJSONObject("imageFailure")
+        assertEquals("Cancelled: ${stopped.meta}", "RecoveryRequired", stoppedFailure.getString("kind"))
+        assertEquals("UNKNOWN", stoppedFailure.getString("remoteRequestState"))
+        assertEquals("RECOVERY_REQUIRED", runBlocking { jobs.forConversation(c.id) }.single().state)
         assertTrue(results().isEmpty())
         assertTrue(runtime.running.value.isEmpty())
         assertTrue(c.id !in engine.active.value)
         // Later nothing arrives in that message.
         Thread.sleep(300)
         assertEquals("[]", answer(c).images)
-        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") })
+        assertEquals(1, JobLog.events.count { it.startsWith("JOB_FAILED ") && it.contains("RECOVERY_REQUIRED") })
         assertTrue(JobLog.events.any { it.startsWith("PROVIDER_REQUEST_CANCELLED ") })
         assertTrue(JobLog.events.any { it.startsWith("RESOURCE_CLEANUP ") })
     }
@@ -429,6 +435,61 @@ class BackgroundExecutionTest {
         assertTrue(c.id !in engine.active.value)
     }
 
+    /** PRE-SUBMIT transport failure: automatic retry exactly once, same model, new attempt id. */
+    @Test
+    fun preSubmitTransportFailureRetriesExactlyOnceAndCanSucceed() {
+        engine.networkRetryDelays = listOf(100L)
+        JobLog.events.clear()
+        TestServer.networkDown = true
+        val c = chat()
+        val job = generate(c, "намалюй кота")
+        runBlocking { withTimeout(15_000) { while (JobLog.events.none { it.startsWith("NETWORK_RETRY ") }) kotlinx.coroutines.delay(10) } }
+        TestServer.networkDown = false
+        finish(job)
+        assertEquals("Completed", answer(c).status)
+        assertEquals(1, JSONArray(answer(c).images).length())
+        assertEquals(1, JobLog.events.count { it.startsWith("NETWORK_RETRY ") })
+    }
+
+    /** PRE-SUBMIT transport failure that stays down: exactly one retry, then a plain NetworkError
+     * (delivery NOT_SENT, so this is not an ambiguous RecoveryRequired). */
+    @Test
+    fun preSubmitTransportFailureRetriesExactlyOnceThenFailsAsNetworkError() {
+        engine.networkRetryDelays = listOf(100L)
+        JobLog.events.clear()
+        TestServer.networkDown = true
+        val c = chat()
+        val job = generate(c, "намалюй кота на даху")
+        finish(job)
+        assertEquals("Failed", answer(c).status)
+        assertEquals("[]", answer(c).images)
+        val failure = JSONObject(answer(c).meta).getJSONObject("imageFailure")
+        assertEquals("NetworkError", failure.getString("kind"))
+        assertEquals("NOT_SENT", failure.getString("remoteRequestState"))
+        assertEquals("FAILED", runBlocking { jobs.forConversation(c.id) }.single().state)
+        assertEquals(1, JobLog.events.count { it.startsWith("NETWORK_RETRY ") })
+    }
+
+    /** Post-submit transport failure: AMBIGUOUS, never automatically retried. */
+    @Test
+    fun postSubmitTransportFailureIsAmbiguousAndNeverAutomaticallyRetried() {
+        val c = chat()
+        TestServer.handler = { request ->
+            if (request.path!!.contains("/images")) MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            else TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
+        }
+        val job = generate(c, "намалюй кота")
+        finish(job)
+        assertEquals("Failed", answer(c).status)
+        assertEquals("[]", answer(c).images)
+        val failure = JSONObject(answer(c).meta).getJSONObject("imageFailure")
+        assertEquals("RecoveryRequired", failure.getString("kind"))
+        assertEquals("UNKNOWN", failure.getString("remoteRequestState"))
+        assertEquals("RECOVERY_REQUIRED", runBlocking { jobs.forConversation(c.id) }.single().state)
+        // The failed post-submit attempt was never resent: exactly one image POST reached the wire.
+        assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
+    }
+
     @Test
     fun cancelImmediatelyAfterJobStartedStillFinishesOnce() {
         TestServer.handler = { _ -> TestServer.sse(Fixtures.chunk("late"), Fixtures.finish(), "[DONE]")
@@ -457,10 +518,12 @@ class BackgroundExecutionTest {
         engine.cancel(c.id)
         finish(job)
         val saved = runBlocking { jobs.forConversation(c.id) }.single()
-        assertTrue(saved.state in setOf(JobState.CANCELLED.name, JobState.COMPLETED.name))
-        assertEquals(if (saved.state == JobState.CANCELLED.name) "Cancelled" else "Completed", answer(c).status)
-        if (saved.state == JobState.CANCELLED.name) assertEquals("[]", answer(c).images)
-        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") || it.startsWith("JOB_COMPLETED ") })
+        // The cancel is waited against the request already being on the wire, so a lost race is
+        // AMBIGUOUS (RECOVERY_REQUIRED), never a confirmed remote cancel.
+        assertTrue(saved.state in setOf(JobState.RECOVERY_REQUIRED.name, JobState.COMPLETED.name))
+        assertEquals(if (saved.state == JobState.COMPLETED.name) "Completed" else "Failed", answer(c).status)
+        if (saved.state != JobState.COMPLETED.name) assertEquals("[]", answer(c).images)
+        assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") || it.startsWith("JOB_COMPLETED ") || it.startsWith("JOB_FAILED ") })
         assertTrue(runtime.running.value.isEmpty())
         assertTrue(c.id !in engine.active.value)
     }
@@ -480,8 +543,10 @@ class BackgroundExecutionTest {
         engine.cancel(c.id)
         finish(job)
         val saved = runBlocking { jobs.forConversation(c.id) }.single()
-        assertTrue(saved.state in setOf(JobState.CANCELLED.name, JobState.FAILED.name))
-        assertEquals(if (saved.state == JobState.CANCELLED.name) "Cancelled" else "Failed", answer(c).status)
+        // A cancel that lands before the provider's 500 arrives is AMBIGUOUS; if the explicit
+        // provider response wins the race it stays a confirmed FAILED.
+        assertTrue(saved.state in setOf(JobState.RECOVERY_REQUIRED.name, JobState.FAILED.name))
+        assertEquals("Failed", answer(c).status)
         assertEquals("[]", answer(c).images)
         assertEquals(1, JobLog.events.count { it.startsWith("JOB_CANCELLED ") || it.startsWith("JOB_FAILED ") })
         assertTrue(runtime.running.value.isEmpty())
@@ -525,8 +590,9 @@ class BackgroundExecutionTest {
         GenerationActionReceiver().onReceive(app, intent)
         finish(job1)
         finish(job2)
-        assertEquals("Cancelled", answer(c1).status)
-        assertEquals("Cancelled", answer(c2).status)
+        // Both Stops landed after their requests reached the provider: AMBIGUOUS.
+        assertEquals("Failed", answer(c1).status)
+        assertEquals("Failed", answer(c2).status)
         assertTrue(runtime.running.value.isEmpty())
         assertTrue(c1.id !in engine.active.value)
         assertTrue(c2.id !in engine.active.value)
@@ -558,7 +624,7 @@ class BackgroundExecutionTest {
         finish(job1)
         finish(job2!!)
         val assistants = runBlocking { dao.history(c.id).filter { it.role == "assistant" } }
-        assertEquals("Cancelled", assistants.first().status)
+        assertEquals("Failed", assistants.first().status)
         assertEquals("Completed", assistants.last().status)
         assertTrue(JobLog.events.any { it.startsWith("CANCEL_REQUESTED") && it.contains("conversation=${c.id}") })
         assertTrue(c.id !in engine.active.value)

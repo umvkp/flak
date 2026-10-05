@@ -58,6 +58,8 @@ class AppUiTest {
     @Inject lateinit var engine: dev.flak.ai.domain.ChatEngine
     @Inject lateinit var jobDao: GenerationJobDao
     @Inject lateinit var referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore
+    @Inject lateinit var visualEngine: dev.flak.ai.domain.visual.VisualEngine
+    @Inject lateinit var visual: VisualDao
     private val posted = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val noticeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
@@ -881,6 +883,70 @@ class AppUiTest {
     }
 
     @Test
+    fun modeSwitchKeepsDraftAndRendersNoInInputChip() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("imageModel", "or|openai/gpt-image-2.5-flare")
+            Conversation(title = "Mode chips").also { dao.save(it); session.open(it.id) }
+        }
+        launch()
+        val input = compose.onNodeWithContentDescription("Повідомлення")
+        input.performClick().performTextInput("Чернетка режиму")
+        // Normal → Image through the outside control (Tools sheet → generator picker).
+        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        compose.onAllNodesWithText("Створити зображення").onLast().performClick()
+        compose.waitForIdle()
+        waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasTestTag("model-row") and hasAnyDescendant(hasText("openai/gpt-image-2.5-flare")), useUnmergedTree = true).onFirst().performScrollTo().performClick()
+        // Image mode active (the Tools radio shows it); no in-input chip remains; draft survives.
+        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        compose.onNodeWithTag("tool-radio-image").assertIsSelected()
+        compose.onNodeWithContentDescription("Вимкнути Зображення").assertDoesNotExist()
+        input.assertTextEquals("Чернетка режиму")
+        // Image → Normal through the Tools sheet radio of the active mode.
+        compose.onNodeWithTag("tool-radio-image").assertHasClickAction()
+        compose.onNodeWithTag("tool-radio-image").performClick()
+        // The ChatUiState emission is async (waitForIdle settles only Compose's own work).
+        // On exit the radio loses its selectable modifier (onClick becomes null), so the
+        // Selected property disappears from its semantics — accept absent as "not selected".
+        waitFor {
+            try {
+                val radio = compose.onNodeWithTag("tool-radio-image", useUnmergedTree = true).fetchSemanticsNode()
+                !radio.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Selected) ||
+                    !radio.config[androidx.compose.ui.semantics.SemanticsProperties.Selected]
+            } catch (e: AssertionError) { false }
+        }
+        input.assertTextEquals("Чернетка режиму")
+    }
+
+    @Test
+    fun composerModeExitClearsPendingCharacterPhotoOffer() {
+        var chatId = ""
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("imageModel", "or|openai/gpt-image-2.5-flare")
+            val character = dev.flak.ai.data.Character(id = "offer-char", name = "Міра", memoryMode = "OFF")
+            characters.save(character)
+            val c = Conversation.character(character).also { dao.save(it) }
+            chatId = c.id
+            val trigger = Message(conversationId = c.id, role = "user", text = "Як справи?")
+            dao.save(trigger)
+            visualEngine.proposePhotoOffer(c.id, trigger.id, JSONObject()
+                .put("photoType", "PORTRAIT").put("scene", "walking by the river")
+                .put("outfit", "blue jacket").put("location", "riverside"))
+            session.open(c.id)
+        }
+        launch()
+        // Entering IMAGE mode through the Tools sheet is a mode exit: the pending offer is abandoned.
+        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        compose.onAllNodesWithText("Створити зображення").onLast().performClick()
+        compose.waitForIdle()
+        waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasTestTag("model-row") and hasAnyDescendant(hasText("openai/gpt-image-2.5-flare")), useUnmergedTree = true).onFirst().performScrollTo().performClick()
+        waitFor { runBlocking { JSONObject(visual.state(chatId)!!.pendingProposal).length() == 0 } }
+    }
+
+    @Test
     fun focusedComposerFirstTapSendsOnceAndRapidSecondTapDoesNotDuplicate() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Відповідь"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
@@ -968,7 +1034,10 @@ class AppUiTest {
         sendImage("Фото синього автомобіля", 1)
         assertTrue(runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset!!.contains("RAW_PHONE") })
         compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        shot("b2_tools_open")
         compose.onAllNodesWithText("Створити зображення").onLast().performClick()
+        compose.waitForIdle()
+        shot("b2_after_card_click")
         waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasTestTag("model-row") and hasAnyDescendant(hasText("openai/gpt-image-2.5-flare")), useUnmergedTree = true).onFirst().performScrollTo().performClick()
         sendImage("Фото зеленого автомобіля", 2)
@@ -1068,7 +1137,8 @@ class AppUiTest {
         repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
-        waitFor { lastAssistant()?.status == "Cancelled" }
+        // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        waitFor { lastAssistant()?.status == "Failed" }
         compose.waitForIdle()
         waitFor { compose.onAllNodesWithContentDescription("Надіслати", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(c.id !in engine.active.value)
@@ -1121,7 +1191,8 @@ class AppUiTest {
         repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
-        waitFor { lastAssistant()?.status == "Cancelled" }
+        // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        waitFor { lastAssistant()?.status == "Failed" }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Надіслати").assertExists()
         assertTrue(c.id !in engine.active.value)
@@ -1246,7 +1317,8 @@ class AppUiTest {
         repeat(6) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
-        waitFor { lastAssistant()?.status == "Cancelled" }
+        // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        waitFor { lastAssistant()?.status == "Failed" }
         waitFor { compose.onAllNodesWithContentDescription("Зупинити генерацію").fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
         val firstAnswerId = lastAssistant()!!.id
@@ -1257,7 +1329,7 @@ class AppUiTest {
         compose.waitForIdle()
         repeat(4) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         compose.waitForIdle()
-        assertEquals("Cancelled", runBlocking { dao.message(firstAnswerId) }!!.status)
+        assertEquals("Failed", runBlocking { dao.message(firstAnswerId) }!!.status)
         assertTrue(compose.onAllNodesWithText("Міркую…").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("Працюю з інструментами…").fetchSemanticsNodes().isEmpty())
         shot("42_agent_tool_call_no_zombie_thinking")
@@ -1410,7 +1482,7 @@ class AppUiTest {
     }
 
     @Test
-    fun stoppingImageGenerationFoldsTheCanvasIntoOneCompactCancelledState() {
+    fun stoppingImageGenerationFoldsTheCanvasIntoOneCompactAmbiguousState() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         val release = java.util.concurrent.CountDownLatch(1)
         TestServer.handler = { r ->
@@ -1424,13 +1496,14 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { compose.onAllNodesWithTag("generation-canvas").fetchSemanticsNodes().isNotEmpty() && TestServer.requests.any { it.path!!.endsWith("/images") } }
         compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
-        waitFor { lastAssistant()?.status == "Cancelled" }
+        // The Stop landed after the request reached the provider: AMBIGUOUS, not a confirmed cancel.
+        waitFor { lastAssistant()?.status == "Failed" }
         waitFor { compose.onAllNodesWithTag("generation-canvas").fetchSemanticsNodes().isEmpty() }
-        seen("Створення зображення зупинено")
+        seen("Статус фото на сервері невідомий")
         assertEquals(1, compose.onAllNodesWithTag("failure-card").fetchSemanticsNodes().size)
         assertTrue("no second 'stopped' row", compose.onAllNodesWithText("Генерацію зупинено").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithContentDescription("Надіслати").assertExists()
-        shot("37_image_cancelled")
+        shot("37_image_stopped_ambiguous")
         release.countDown()
     }
 
