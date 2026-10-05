@@ -210,7 +210,9 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
 
 /**
  * Incremental SSE event parser. Feed each `data:` payload to [accept]; call [finish] at EOF.
- * Private reasoning text is measured, never retained.
+ * Private reasoning text is measured, never emitted. It is held only inside this parser, only
+ * until the stream ends, so [finish] can recover an answer a provider's reasoning parser filed
+ * under `reasoning` together with the model's own think-wrapper (see [recoveredAnswer]).
  */
 class StreamParser(private val dialect: Dialect) {
     var finished = false
@@ -221,6 +223,9 @@ class StreamParser(private val dialect: Dialect) {
     private val anthropicBlocks = sortedMapOf<Int, JSONObject>()
     private val reasoningDetails = sortedMapOf<Int, JSONObject>()
     private val seenCitations = mutableSetOf<String>()
+    // Whether any visible answer text (content/refusal) arrived; reasoning is never answer text.
+    private var sawText = false
+    private val reasoningText = StringBuilder()
 
     fun accept(raw: String): List<StreamEvent> {
         if (raw == "[DONE]") {
@@ -282,9 +287,11 @@ class StreamParser(private val dialect: Dialect) {
         if (delta != null) {
             val reasoning = delta.optString("reasoning").takeIf { it.isNotEmpty() && it != "null" }
                 ?: delta.optString("reasoning_content").takeIf { it.isNotEmpty() && it != "null" }
+            reasoning?.let(::keepReasoning)
             delta.optJSONArray("reasoning_details")?.let { details ->
                 for (i in 0 until details.length()) {
                     val d = details.optJSONObject(i) ?: continue
+                    if (reasoning == null && d.optString("type") == "reasoning.text") keepReasoning(d.optString("text"))
                     val index = d.optInt("index", reasoningDetails.size)
                     val existing = reasoningDetails[index]
                     if (existing == null) reasoningDetails[index] = JSONObject(d.toString())
@@ -300,11 +307,13 @@ class StreamParser(private val dialect: Dialect) {
             }
             if (reasoning != null) out += StreamEvent.Reasoning(reasoning.length)
             delta.optString("refusal").takeIf { it.isNotBlank() && it != "null" }?.let {
-                out += StreamEvent.Text(it)
+                text(it, out)
             }
-            delta.optString("content").takeIf { it.isNotEmpty() && it != "null" }?.let {
-                out += StreamEvent.Text(it)
-            }
+            text(contentText(delta.opt("content")), out)
+            // Some OpenAI-compatible servers put a full `message` next to an empty final `delta`;
+            // its content counts only when no delta carried text (never the same answer twice).
+            if (!sawText && delta !== choice.optJSONObject("message"))
+                choice.optJSONObject("message")?.let { text(contentText(it.opt("content")), out) }
             delta.optJSONArray("annotations")?.let { annotations ->
                 for (i in 0 until annotations.length()) {
                     val a = annotations.optJSONObject(i) ?: continue
@@ -399,9 +408,34 @@ class StreamParser(private val dialect: Dialect) {
         return out
     }
 
+    private fun text(value: String, out: MutableList<StreamEvent>) {
+        if (value.isEmpty()) return
+        if (value.isNotBlank()) sawText = true
+        out += StreamEvent.Text(value)
+    }
+
+    private fun keepReasoning(value: String) {
+        if (value != "null" && reasoningText.length < MAX_REASONING_KEPT) reasoningText.append(value)
+    }
+
+    /**
+     * The answer a provider misfiled as reasoning: the model wrapped its thinking in a
+     * `<think>`-style block, the provider's reasoning parser missed the closing tag and reported the
+     * whole output — thinking, closing tag and answer — as `reasoning` with empty `content`. Only
+     * what follows the last closing tag is the answer; reasoning without such a tag stays private,
+     * so a real reasoning-only turn is still reported as an empty response.
+     */
+    private fun recoveredAnswer(): String? {
+        if (sawText || calls.isNotEmpty() || reasoningText.isEmpty()) return null
+        val close = THINK_CLOSE.findAll(reasoningText).lastOrNull() ?: return null
+        return reasoningText.substring(close.range.last + 1).trim().takeIf { it.isNotEmpty() }
+    }
+
     /** Events emitted once the stream completed: echo blocks, tool calls, Done. */
     fun finish(): List<StreamEvent> {
         val out = mutableListOf<StreamEvent>()
+        recoveredAnswer()?.let { out += StreamEvent.Text(it) }
+        reasoningText.setLength(0)
         anthropicBlocks.values.forEach { out += StreamEvent.Opaque(it) }
         if (reasoningDetails.isNotEmpty() && calls.isNotEmpty())
             out += StreamEvent.Opaque(JSONObject().put("reasoning_details", JSONArray(reasoningDetails.values.toList())))
@@ -412,6 +446,32 @@ class StreamParser(private val dialect: Dialect) {
         return out
     }
 }
+
+private const val MAX_REASONING_KEPT = 400_000
+private val THINK_CLOSE = Regex("</\\s*(think|thinking|reasoning)\\s*>", RegexOption.IGNORE_CASE)
+
+/**
+ * Text of an OpenAI-compatible `content` value in any shape providers send: a plain string, an
+ * array of parts (`text` / `output_text`, with `text` as a string or `{value}`), or a single part
+ * object. Non-text parts (images, audio, refusals handled elsewhere) contribute nothing.
+ */
+internal fun contentText(content: Any?): String =
+    when (content) {
+        null, JSONObject.NULL -> ""
+        is String -> if (content == "null") "" else content
+        is JSONArray -> (0 until content.length()).joinToString("") { contentText(content.opt(it)) }
+        is JSONObject ->
+            when (content.optString("type")) {
+                "", "text", "output_text" ->
+                    when (val t = content.opt("text")) {
+                        is String -> t
+                        is JSONObject -> t.optString("value")
+                        else -> ""
+                    }
+                else -> ""
+            }
+        else -> ""
+    }
 
 /** Assistant turn that requested tools, in the dialect's wire format (for the next loop step). */
 fun assistantToolTurn(dialect: Dialect, text: String, calls: List<ToolCall>, opaque: List<JSONObject>): JSONObject =

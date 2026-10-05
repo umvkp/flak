@@ -1239,7 +1239,9 @@ constructor(
             run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         if (empty) {
             val error = NormalizedError(ErrorKind.EmptyResponse, ErrorKind.EmptyResponse.title, provider.name, provider.baseUrl,
-                raw = "finishReason=${finishReason.ifBlank { "(none)" }}")
+                // Reasoning-only output (no answer in content, none recoverable after a think
+                // close tag) is the common reasoning-model case; say so for diagnosis.
+                raw = "finishReason=${finishReason.ifBlank { "(none)" }} reasoning=${meta.optBoolean("reasoning")}")
             meta.put("error", error.toJson())
             return answer.copy(status = GenerationState.Failed.name,
                 diagnostics = "Провайдер завершив хід без тексту, зображення чи дії інструменту (finishReason=${finishReason.ifBlank { "—" }}).",
