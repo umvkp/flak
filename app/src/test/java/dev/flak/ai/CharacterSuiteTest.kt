@@ -259,13 +259,12 @@ class CharacterSuiteTest {
         assertTrue("the model must see the real hold, not a generic fallback", lastToolTurn.contains("\\\"status\\\":\\\"not_sent\\\""))
         assertTrue(lastToolTurn.contains("a photo was sent recently"))
         // The concrete offer is stored for the next user turn's confirmation.
-        assertEquals("PHOTO_OFFER", JSONObject(runBlocking { visual.state(c.id)!!.pendingProposal }).optString("kind"))
-        // The user's consent delivers the offered photo as a user-requested generation.
+        assertFalse("a held autonomous photo is never stored as a pending offer", JSONObject(runBlocking { visual.state(c.id)?.pendingProposal ?: "{}" }).optString("kind") == "PHOTO_OFFER")
+        // A bare consent to the Character's offer is conversation, never a user-requested generation.
         chat(c, "Давай")
-        val delivered = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
-        assertEquals("Completed", delivered.status)
-        assertEquals(1, JSONArray(delivered.images).length())
-        assertEquals(2, imagesCalls.get())
+        val reply = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("Completed", reply.status)
+        assertEquals("TEXT_RESPONSE", JSONObject(reply.meta).optJSONObject("route")?.optString("intent"))
     }
 
     /**

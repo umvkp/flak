@@ -929,9 +929,10 @@ constructor(
         }
         if (mode.value != ComposerMode.RESEARCH) offerNotifications()
         val videoAsked = mode.value == ComposerMode.CHAT && files.isEmpty() && CharacterIntentDecisionPolicy.requestsVideoGeneration(text)
-        // A character with video off answers a video request in words instead.
-        val videoOff = videoAsked && characterVideoOff()
-        if (videoOff) notices.post(str(R.string.char_video_disabled_for_character))
+        // In a Character chat an unavailable video (the Video module off, or this character's own
+        // video off) is answered in role by the text model: no notice, no system message.
+        val characterChat = owner.first().type == ConversationType.CHARACTER
+        val videoOff = videoAsked && (characterVideoOff() || characterChat && !MediaModule.VIDEO.enabled(prefs.values.first()))
         val requestedMode = if (videoAsked && !videoOff) ComposerMode.VIDEO else mode.value
         when (requestedMode) {
             ComposerMode.CHAT -> sendChat(text, files)

@@ -23,6 +23,27 @@ object CharacterIntentDecisionPolicy {
      */
     enum class MediaIntent { PHOTO, VIDEO, VOICE, TEXT }
 
+    /** The text itself asks about a photo or a video (not merely a consent word). */
+    fun namesMedia(text: String): Boolean = photoCue.containsMatchIn(text) || videoCue.containsMatchIn(text)
+
+    /** Acknowledgements, consents and terms of endearment that carry no request of their own. */
+    private val acknowledgement = setOf(
+        "так", "ага", "угу", "ок", "окей", "ok", "okay", "давай", "давайте", "добре", "гаразд", "звісно", "авжеж", "згода",
+        "скидай", "скинь", "надсилай", "надішли", "кидай", "го", "yes", "yeah", "yep", "sure", "da", "да", "хорошо", "ладно",
+        "зай", "зая", "зайка", "зайчик", "сонце", "сонечко", "кохана", "коханий", "люба", "любий", "мила", "милий", "мась", "ну", "і", "а",
+    )
+
+    /**
+     * A bare follow-up: a reply made only of acknowledgements, consents or endearments ("так",
+     * "давай", "ок", "добре", "зай", "скидай"). It names no media and asks for nothing new, so on
+     * its own it can only CONFIRM a media request the user explicitly made immediately before and
+     * that is still awaiting confirmation; the Character's own words or offers never make it one.
+     */
+    fun isBareFollowUp(text: String): Boolean {
+        val words = Regex("[\\p{L}\\p{N}]+").findAll(text.lowercase()).map { it.value }.toList()
+        return words.isNotEmpty() && words.size <= 4 && words.all { it in acknowledgement }
+    }
+
     fun detectMedia(text: String): MediaIntent = when {
         videoCue.containsMatchIn(text) -> MediaIntent.VIDEO
         photoCue.containsMatchIn(text) -> MediaIntent.PHOTO

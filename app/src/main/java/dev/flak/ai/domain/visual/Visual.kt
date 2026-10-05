@@ -540,8 +540,23 @@ constructor(
         if (scope !is ConversationScope.CharacterChat || user == null || user.text.isBlank()) return base to ctx
         val earlyState = visual.state(scope.conversation.id)
         val earlyPending = runCatching { JSONObject(earlyState?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        val photoOffer = pendingProposal(scope.conversation.id, user.id)?.optString("kind") == "PHOTO_OFFER"
+        // The Character's own offer or prose never creates a pending media intent (an older build
+        // stored one; it is dropped here). Only the user's own explicit request can be confirmed.
+        if (earlyPending.optString("kind") == "PHOTO_OFFER") clearPendingProposal(scope.conversation.id)
+        val photoOffer = false
         val clarification = pendingProposal(scope.conversation.id, user.id)?.takeIf { it.optString("kind") == "IMAGE_OR_TEXT" }
+        // "Давай" / "так" / "ок" / "зай" after Character prose ("…Ти готовий?") is conversation.
+        // It may confirm media only when the user's own previous turn explicitly asked for a
+        // photo or video that is still awaiting confirmation (a blocked request the user can
+        // accept, a rejected photo to redo, or the user's undelivered request).
+        if (CharacterIntentDecisionPolicy.isBareFollowUp(user.text) && !ctx.forceImage && ctx.attachedImages == 0) {
+            val previousUser = dao.recentHistory(scope.conversation.id, 10)
+                .lastOrNull { it.role == "user" && it.id != user.id && it.created <= user.created }
+            val userAskedMedia = previousUser != null && CharacterIntentDecisionPolicy.namesMedia(previousUser.text)
+            val awaitingUserMedia = earlyPending.length() > 0 && earlyPending.optString("kind") !in setOf("IMAGE_OR_TEXT", "PHOTO_OFFER") ||
+                ctx.pendingImageCorrection || ctx.pendingCharacterPhoto && userAskedMedia
+            if (!awaitingUserMedia) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "bare follow-up continues the conversation") to ctx
+        }
         val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
         val locallyFinal = base.intent == ImageIntent.IMAGE_LOOKUP || base.reason == "edits the attached image" ||
             base.reason == "explicit successful-image reference" ||
@@ -1283,12 +1298,8 @@ constructor(
                     ),
             )
         if (outcome.images.isEmpty()) {
-            // A policy-held Character offer is stored for the next user turn's semantic resolution
-            // (accept/modify/reject); the user's own request path never stores one.
-            val result = runCatching { JSONObject(outcome.result) }.getOrDefault(JSONObject())
-            val offer = result.optJSONObject("offer")
-            if (!userAction && result.optBoolean("offerable") && offer != null)
-                proposePhotoOffer(scope.conversation.id, user?.id, offer)
+            // A held Character offer is not stored: the Character's own offer never becomes a
+            // pending media intent that a later "давай" could execute.
             return VisualOutcome(emptyList(), routed.toJson().put("status", "not_sent").put("result", outcome.result), outcome.result)
         }
         requireCurrentArtifacts(outcome.imageIds, outcome.images, trace)

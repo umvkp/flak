@@ -130,7 +130,9 @@ constructor(
     private suspend fun existingMediaAnswer(scope: ConversationScope, user: Message, answer: Message): Message =
         try {
             val image = visual.lookup(scope, user.text)
-            answer.copy(text = ui(dev.flak.ai.R.string.engine_existing_image), images = JSONArray().put(image).toString(), status = GenerationState.Completed.name)
+            // In a Character chat the found picture speaks for itself; no FlaK status line as speech.
+            answer.copy(text = if (scope is ConversationScope.CharacterChat) "" else ui(dev.flak.ai.R.string.engine_existing_image),
+                images = JSONArray().put(image).toString(), status = GenerationState.Completed.name)
         } catch (missing: dev.flak.ai.domain.visual.ImageReferentMissing) {
             answer.copy(text = missing.message.orEmpty(), status = GenerationState.Completed.name)
         }
@@ -664,7 +666,11 @@ constructor(
                 emptyList()
             }
         unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: ${span.take(160)}") }
-        return if (unsupported.isEmpty()) prose to false else dev.flak.ai.domain.visual.RuntimeClaimGuard.suppress(visible, unsupported, ui(dev.flak.ai.R.string.engine_unconfirmed_photo_action)) to true
+        if (unsupported.isEmpty()) return prose to false
+        // The Character's words are cut, never replaced by a FlaK status line in its mouth.
+        val kept = dev.flak.ai.domain.visual.RuntimeClaimGuard.suppress(visible, unsupported, "")
+            .replace(Regex("[ \\t]{2,}"), " ").replace(Regex("\\n{3,}"), "\n\n").trim()
+        return kept.ifBlank { ui(dev.flak.ai.R.string.engine_fallback_tell_more) } to true
     }
 
     private suspend fun promoteExplicitCharacterIdentity(scope: ConversationScope, lastUser: Message?) {
@@ -1380,7 +1386,11 @@ constructor(
         try {
             t.begin(provider, model)
             val route = t.route(provider, model, settings) ?: return
-            if (route.imageRequested && ToolRegistry.imageAllowed(route.scopeNow)) {
+            // A Character with no usable generator answers in role instead of showing a
+            // provider/model card; other chats keep their actionable failure card.
+            val characterImageUnavailable = route.scopeNow is ConversationScope.CharacterChat &&
+                route.turnImageRoute.availability != ModelResolver.ImageAvailability.AVAILABLE
+            if (route.imageRequested && ToolRegistry.imageAllowed(route.scopeNow) && !characterImageUnavailable) {
                 t.runDirectImage(route, provider, model)
                 // This branch returns before the ordinary end-of-function continuity call below, so a
                 // direct image turn must trigger it here — otherwise a character's state/memory/last-
@@ -2014,11 +2024,13 @@ constructor(
         answer: Message,
         meta: JSONObject,
     ): Message? {
-        if (routed?.clarify == true)
+        // A Character never steps out of the conversation to ask "photo or text?": an ambiguous
+        // turn is answered in role by the text model, which gets no media tool for it.
+        if (routed?.clarify == true && scope !is ConversationScope.CharacterChat)
             return clarifiedAnswer(scope.conversation.id, user?.id, routed, answer, meta)
         if (routed?.action == dev.flak.ai.domain.visual.MediaAction.FIND_EXISTING_MEDIA && user != null)
             return existingMediaAnswer(scope, user, answer).copy(meta = meta.toString())
-        return if (imageRequested && route.availability == ModelResolver.ImageAvailability.DISABLED &&
+        return if (imageRequested && scope !is ConversationScope.CharacterChat && route.availability == ModelResolver.ImageAvailability.DISABLED &&
             !MediaModule.PHOTO.enabled(preferences.values.first())) answer.copy(
             text = "Модуль Фото вимкнено. Увімкніть його в Налаштуваннях → Модулі, щоб створювати зображення.",
             status = GenerationState.Completed.name,
@@ -2031,6 +2043,10 @@ constructor(
         Pair<dev.flak.ai.domain.visual.RoutedIntent, dev.flak.ai.domain.visual.RouterContext> {
         if (!MediaModule.PHOTO.enabled(preferences.values.first())) {
             val context = visual.routerContext(scope, user, forceImage)
+            // Photo module off: a Character chat has no media routing at all. The turn goes to the
+            // text model as ordinary conversation, before any image model or provider is resolved.
+            if (scope is ConversationScope.CharacterChat)
+                return dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE, 1.0, "photo module disabled") to context
             return dev.flak.ai.domain.visual.MultimodalIntentRouter.route(user.text, context) to context
         }
         return visual.route(scope, user, forceImage, textTarget, imageRoute)

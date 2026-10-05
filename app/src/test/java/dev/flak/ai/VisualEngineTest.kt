@@ -150,7 +150,7 @@ class VisualEngineTest {
     }
 
     @Test
-    fun characterToolHeldBySpontaneousPolicyStoresConcretePendingOfferWithoutImageCall() = runBlocking {
+    fun characterToolHeldBySpontaneousPolicyStoresNoPendingOfferAndMakesNoImageCall() = runBlocking {
         val c = chat(Conversation.character(characters.character("A")!!))
         val user = Message(conversationId = c.id, role = "user", text = "Як справи?")
         dao.save(user)
@@ -164,9 +164,8 @@ class VisualEngineTest {
                 .put("location", "riverside").put("purpose", "character offered a photo"), userAction = false)
         assertTrue(outcome.images.isEmpty())
         assertEquals(before, imageBodies().size)
-        val pending = JSONObject(visual.state(c.id)!!.pendingProposal)
-        assertEquals("PHOTO_OFFER", pending.getString("kind"))
-        assertEquals("walking by the river", pending.getString("scene"))
+        // The Character's own offer is never stored as a pending media intent.
+        assertFalse(visual.state(c.id)?.pendingProposal.orEmpty().contains("PHOTO_OFFER"))
     }
 
     @Test
@@ -179,34 +178,29 @@ class VisualEngineTest {
         assertFalse(system.contains("earlier blocked photo"))
     }
 
+    /** The Character's own offer never creates a pending media intent: a confirmation stays conversation. */
     @Test
-    fun pendingCharacterPhotoOfferAcceptsNaturalConfirmationsWithOriginalScene() {
-        for (confirmation in listOf("Давай", "Так", "Скидай", "Ще раз", "Повтори")) {
+    fun aCharacterPhotoOfferIsNeverExecutedByAConfirmation() {
+        for (confirmation in listOf("Давай", "Так", "Скидай", "Ок", "Добре")) {
             val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
             pendingPhotoOffer(c)
             val before = imageBodies().size
             val answer = send(c, confirmation)
-            assertEquals("$confirmation should deliver one photo", 1, JSONArray(answer.images).length())
-            assertEquals("$confirmation should make exactly one image request", before + 1, imageBodies().size)
-            assertTrue(runBlocking { visual.snapshotFor(answer.id)!!.prompt }.contains("walking by the river"))
-            assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+            assertEquals("$confirmation stays text", 0, JSONArray(answer.images).length())
+            assertEquals("$confirmation makes no image request", before, imageBodies().size)
+            assertFalse(runBlocking { visual.state(c.id)!!.pendingProposal }.contains("PHOTO_OFFER"))
         }
     }
 
     @Test
-    fun pendingCharacterPhotoOfferModificationKeepsOfferAndAppliesLatestRequest() {
+    fun aReplyToACharacterPhotoOfferIsNotAMediaRequestByItself() {
         val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         pendingPhotoOffer(c)
-        sceneBrief = JSONObject().put("clothing", "red jacket")
+        val before = imageBodies().size
         val answer = send(c, "Давай, але в червоній куртці")
-        assertEquals(1, JSONArray(answer.images).length())
-        val prompt = runBlocking { visual.snapshotFor(answer.id)!!.prompt }
-        assertTrue(prompt, prompt.contains("walking by the river"))
-        assertTrue(prompt, prompt.contains("червон") || prompt.contains("red jacket"))
-        val resultingScene = runBlocking { visual.snapshotFor(answer.id)!!.context }
-        assertTrue("The modified outfit must reach the actual generation scene: $resultingScene",
-            resultingScene.contains("червон") || resultingScene.contains("red jacket"))
-        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+        assertEquals(0, JSONArray(answer.images).length())
+        assertEquals(before, imageBodies().size)
+        assertFalse(runBlocking { visual.state(c.id)!!.pendingProposal }.contains("PHOTO_OFFER"))
     }
 
     @Test
@@ -252,13 +246,11 @@ class VisualEngineTest {
     @Test
     fun failedPhotoAttemptDoesNotPoisonTheNextValidPhotoRequest() = runBlocking {
         val c = chat(Conversation.character(characters.character("A")!!))
-        pendingPhotoOffer(c)
         failImages = true
-        val failed = send(c, "Давай")
+        val failed = send(c, "Зроби фото біля річки")
         assertEquals("Failed", failed.status)
         val failedRequestId = JSONObject(failed.meta).getJSONObject("imageFailure").optString("imageRequestId")
         assertTrue("the failed attempt keeps its own request id", failedRequestId.isNotBlank())
-        assertEquals("the offer was consumed before generation", "{}", visual.state(c.id)!!.pendingProposal)
         failImages = false
         val ok = send(c, "Зроби фото в горах")
         assertEquals("Completed", ok.status)
@@ -323,8 +315,9 @@ class VisualEngineTest {
         val chat = chat(Conversation.character(characters.character("A")!!))
         assertEquals("Completed", send(chat, "Привіт").status)
         val unavailable = send(chat, "Зроби портрет")
-        assertEquals("Failed", unavailable.status)
-        assertTrue(JSONObject(unavailable.meta).getJSONObject("imageFailure").getString("message").contains("вимкнено"))
+        assertEquals("Completed", unavailable.status)
+        assertFalse(unavailable.text.contains("вимкнено"))
+        assertFalse(JSONObject(unavailable.meta).has("imageFailure"))
         assertTrue(imageBodies().isEmpty())
     }
 
@@ -335,7 +328,8 @@ class VisualEngineTest {
             val chat = chat(Conversation.character(characters.character("A")!!))
             val result = send(chat, "Зроби портрет")
             assertEquals("Completed", result.status)
-            assertTrue(result.text.contains("Модуль Фото вимкнено"))
+            assertFalse("the Character answers in role, never with a module message", result.text.contains("Модуль Фото вимкнено"))
+            assertEquals("Добре.", result.text)
             assertTrue(imageBodies().isEmpty())
             assertTrue("disabled photo must not buy semantic routing", bodies.none { it.second.contains("CHARACTER_TURN_DECISION") })
         } finally { prefs.set(MediaModule.PHOTO.key, "true") }
@@ -351,7 +345,8 @@ class VisualEngineTest {
         val blocked = send(chat, "Гарний кадр")
         // RC-8 corrects only the unsupported claim and preserves a terminal reply.
         assertEquals("Completed", blocked.status)
-        assertTrue(blocked.text.contains("Цю дію з фото не підтверджено"))
+        assertFalse("no FlaK status line in the Character's mouth", blocked.text.contains("не підтверджено"))
+        assertTrue("an in-role line remains", blocked.text.isNotBlank())
         assertFalse(blocked.text.contains("скільки б"))
         assertFalse(assembler.assemble(chat.id, ContextAssembler.Options(model = model.id)).turns.toString().contains("скільки б"))
         characterReply = "Дякую."
@@ -930,19 +925,17 @@ class VisualEngineTest {
     }
 
     @Test
-    fun uncertainCharacterFollowUpClarifiesLocallyWithoutInventedFailureOrTextProviderTurn() {
+    fun uncertainCharacterFollowUpIsAnsweredInRoleWithoutATechnicalClarification() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         send(a, "зроби селфі")
         continuationDecision = JSONObject().put("action", "CLARIFY")
         val beforeImages = imageBodies().size
-        val beforeRequests = bodies.size
         val answer = send(a, "Інакше")
         assertEquals(beforeImages, imageBodies().size)
         assertEquals("Completed", answer.status)
-        assertTrue(answer.text.contains("Уточни"))
+        assertFalse("the Character never asks «photo or text?»", answer.text.contains("Уточни"))
         assertFalse(answer.text.contains("не проходить"))
-        assertEquals("one structured decision, no Character prose call", beforeRequests + 1, bodies.size)
-        assertTrue(meta(answer).getJSONObject("route").getBoolean("clarify"))
+        assertEquals("the text model answers in role", "Добре.", answer.text)
     }
 
     @Test
@@ -1211,9 +1204,10 @@ class VisualEngineTest {
         val before = imageBodies().size
         val answer = send(a, "Іще зроби")
         assertEquals(before, imageBodies().size)
-        assertEquals("Failed", answer.status)
-        assertEquals("", answer.text)
-        assertTrue(meta(answer).getJSONObject("imageFailure").getBoolean("noImageModel"))
+        // No usable generator in a Character chat: an in-role text reply, never a provider/model card.
+        assertEquals("Completed", answer.status)
+        assertEquals("Добре.", answer.text)
+        assertFalse(meta(answer).has("imageFailure"))
     }
 
     @Test

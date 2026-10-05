@@ -198,9 +198,9 @@ class CharacterPipelineStabilizationTest {
 
     // ---------------------------------------------------------------- section 1: photo offer
 
-    /** Natural consents accept the live offer without re-describing the photo — semantic path. */
+    /** Natural consents to a Character's own offer stay conversation: the offer is never a pending media intent. */
     @Test
-    fun photoOfferIsAcceptedByNaturalConsentsWithoutRedescribingThePhoto() {
+    fun naturalConsentsToACharacterOfferStayConversation() {
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         var imageCalls = 0
         serve { r, body ->
@@ -219,11 +219,11 @@ class CharacterPipelineStabilizationTest {
             storeOffer(c, scene = "scene number $index")
             chat(c, consent)
             val answer = lastAssistant(c)
-            assertEquals("consent «$consent» must deliver the offered photo", 1, JSONArray(answer.images).length())
+            assertEquals("consent «$consent» stays text", "[]", answer.images)
             assertEquals("Completed", answer.status)
-            assertEquals("the offer is consumed exactly once", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+            assertFalse(runBlocking { visual.state(c.id)!!.pendingProposal }.contains("PHOTO_OFFER"))
         }
-        assertEquals("one provider request per consent, none extra", 3, imageCalls)
+        assertEquals("no image request for any consent", 0, imageCalls)
     }
 
     /** Rejection and an unrelated reply never generate; both close the one-turn window. */
@@ -278,9 +278,9 @@ class CharacterPipelineStabilizationTest {
         assertEquals("the unused offer expires with the turn", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
     }
 
-    /** When the semantic decision model is unavailable, a bare consent still executes the live offer (bounded fallback). */
+    /** A bare consent never executes a Character offer, even when the semantic decision is unavailable. */
     @Test
-    fun consentFallbackExecutesTheOfferWhenTheSemanticDecisionIsUnavailable() {
+    fun aConsentNeverExecutesACharacterOfferEvenWithoutTheSemanticDecision() {
         TestServer.semanticFixture = false
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         var imageCalls = 0
@@ -298,10 +298,11 @@ class CharacterPipelineStabilizationTest {
         storeOffer(c)
         chat(c, "давай")
         val answer = lastAssistant(c)
-        assertEquals("the fallback consent delivers the offered photo", 1, JSONArray(answer.images).length())
+        assertEquals("«давай» continues the conversation", "[]", answer.images)
         assertEquals("Completed", answer.status)
-        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
-        assertEquals(1, imageCalls)
+        assertEquals("Ось!)", answer.text)
+        assertFalse(runBlocking { visual.state(c.id)!!.pendingProposal }.contains("PHOTO_OFFER"))
+        assertEquals(0, imageCalls)
     }
 
     // ---------------------------------------------------------------- section 2: autonomous path
@@ -438,7 +439,7 @@ class CharacterPipelineStabilizationTest {
         val lastTool = synchronized(toolTurns) { toolTurns.last() }
         assertTrue("the model sees the real limit reason", lastTool.contains("photo limit for this conversation reached"))
         assertTrue("the hold is telemetried with its own reason", JobLog.events.any { it.startsWith("AUTONOMOUS_PHOTO_HELD") && it.contains("photo limit") })
-        assertEquals("PHOTO_OFFER", JSONObject(runBlocking { visual.state(c.id)!!.pendingProposal }).optString("kind"))
+        assertFalse("a held autonomous photo is not stored as a pending offer", JSONObject(runBlocking { visual.state(c.id)?.pendingProposal ?: "{}" }).optString("kind") == "PHOTO_OFFER")
         assertEquals(1, imageCalls)
     }
 

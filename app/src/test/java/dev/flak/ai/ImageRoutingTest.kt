@@ -185,8 +185,9 @@ class ImageRoutingTest {
         decisionAnswer = { JSONObject().put("action", "CLARIFY") }
         val question = send(c, "Може щось інакше?")
         assertEquals("Completed", question.status)
-        assertTrue(JSONObject(question.meta).getJSONObject("route").getBoolean("clarify"))
-        assertEquals("IMAGE_OR_TEXT", JSONObject(visual.state(c.id)!!.pendingProposal).getString("kind"))
+        // A Character chat never shows "photo or text?": the ambiguous turn is answered in role.
+        assertFalse(question.text.contains("Уточни"))
+        assertFalse(visual.state(c.id)?.pendingProposal.orEmpty().contains("IMAGE_OR_TEXT"))
         decisionAnswer = { JSONObject().put("action", "IMAGE_LOOKUP") }
         val photo = send(c, "Нове фото звісно!")
         assertEquals("Completed", photo.status)
