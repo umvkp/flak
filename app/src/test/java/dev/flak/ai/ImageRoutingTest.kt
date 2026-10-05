@@ -897,4 +897,96 @@ class ImageRoutingTest {
         listOf("оце твоє фото", "це твоє фото", "ось як ти виглядаєш", "запам'ятай свою зовнішність", "оце таоє фото. люблю його").forEach { assertTrue(it, ReferenceModes.explicitIdentity(it)) }
         listOf("ось фото мого кота", "зроби фото", "це фото кухні").forEach { assertFalse(it, ReferenceModes.explicitIdentity(it)) }
     }
+
+    // ---- Retry after the generator/model/provider changed (device: "Збережений генератор цього запиту відрізняється від поточного маршруту") ----
+
+    private val alternateId = "x-ai/alternate-image-model"
+
+    /** A kitchen photo on Grok fails once; its failure is then shaped like one that never left the device. */
+    private fun failedKitchenPhoto(c: Conversation, legacy: Boolean = false): Message = runBlocking {
+        var failNext = true
+        imageAnswer = { if (failNext) { failNext = false; MockResponse().setResponseCode(500).setBody("""{"error":{"message":"upstream error"}}""") } else null }
+        val failed = send(c, "фото на кухні")
+        val meta = JSONObject(failed.meta)
+        val f = meta.getJSONObject("imageFailure")
+        val payload = f.getJSONObject("request").getJSONObject("providerPayload")
+        assertEquals("x-ai/grok-imagine-image-quality", payload.getString("modelId"))
+        // A pre-send failure keeps its frozen wire payload for an exact replay.
+        f.put("remoteRequestState", "NOT_SENT")
+        if (legacy) { f.remove("imageModel"); f.remove("imageProviderId") }
+        dao.save(failed.copy(meta = meta.toString()))
+        dao.saveModels(listOf(ModelEntity(provider.id, alternateId, "Alternate", JSONObject(grok.toString()).put("id", alternateId).toString(), true)))
+        dao.save(dao.conversation(c.id)!!.let { it.copy(chatConfig = it.config.copy(imageModel = "${provider.id}|$alternateId").toJson()) })
+        dao.message(failed.id)!!
+    }
+
+    @Test
+    fun retryOfAnOldMessageUsesItsOwnStillAvailableGeneratorAfterTheChatSwitched() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c, legacy = true)
+        val before = imageBodies().size
+        val notices = mutableListOf<String>()
+        assertNull(engine.retryImage(failed.id, onNotice = { notices += it }))
+        val sent = imageBodies().drop(before).single()
+        assertEquals("the original generator, not a route mismatch", "x-ai/grok-imagine-image-quality", sent.getString("model"))
+        assertTrue(sent.getString("prompt").contains("kitchen"))
+        assertTrue("no substitution happened", notices.isEmpty())
+        assertEquals(1, JSONArray(dao.message(failed.id)!!.images).length())
+    }
+
+    @Test
+    fun retryAfterTheOriginalGeneratorWasRemovedUsesTheCurrentCompatibleOneAndSaysSo() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c)
+        dao.replaceCatalog(provider.id, dao.catalog(provider.id).filter { it.id != "x-ai/grok-imagine-image-quality" })
+        val before = imageBodies().size
+        val assistants = dao.history(c.id).count { it.role == "assistant" }
+        val notices = mutableListOf<String>()
+        assertNull(engine.retryImage(failed.id, onNotice = { notices += it }))
+        val sent = imageBodies().drop(before).single()
+        assertEquals(alternateId, sent.getString("model"))
+        assertTrue("the original scene is kept", sent.getString("prompt").contains("kitchen"))
+        val originalRefs = references(imageBodies()[before - 1])
+        assertTrue("the original request carried the face", faceDataUri() in originalRefs)
+        assertTrue("the character's face reference goes with it", faceDataUri() in references(sent))
+        assertEquals(1, notices.size)
+        assertTrue(notices.single(), notices.single().contains("Alternate"))
+        val done = dao.message(failed.id)!!
+        assertEquals(1, JSONArray(done.images).length())
+        assertFalse(JSONObject(done.meta).has("imageFailure"))
+        assertEquals("the same card, no duplicate message", assistants, dao.history(c.id).count { it.role == "assistant" })
+    }
+
+    @Test
+    fun changeGeneratorRetriesTheSameRequestThroughTheExplicitlyChosenOne() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c)
+        val chosen = dao.catalog(provider.id).first { it.id == alternateId }
+        val before = imageBodies().size
+        val notices = mutableListOf<String>()
+        withTimeout(20_000) { engine.retryImageAsync(failed.id, c.id, provider to chosen, onNotice = { notices += it }) {}!!.join() }
+        val sent = imageBodies().drop(before).single()
+        assertEquals("the explicit choice wins over the still-available original", alternateId, sent.getString("model"))
+        assertTrue(sent.getString("prompt").contains("kitchen"))
+        assertTrue(notices.isEmpty())
+        assertEquals(1, JSONArray(dao.message(failed.id)!!.images).length())
+    }
+
+    // ---- A delivered photo's runtime fact never becomes a visible or stored assistant message ----
+
+    @Test
+    fun aRepeatedRuntimeFactAfterAPhotoIsNeverShownOrStored() = runBlocking {
+        val c = chat()
+        val photo = send(c, "Скинь селфі")
+        assertEquals(1, JSONArray(photo.images).length())
+        val echoed = "<runtime>[FlaK delivered a successful photo in this turn. This artifact does not establish the Character's physical surroundings or biography.]</runtime>Подобається?"
+        chatAnswer = { TestServer.sse(Fixtures.chunk(echoed), Fixtures.finish(), "[DONE]") }
+        val before = bodies.size
+        val reply = send(c, "як тобі вдалось?")
+        assertTrue("the model still gets the delivery fact, in the runtime channel",
+            bodies.drop(before).any { it.first.endsWith("/chat/completions") && it.second.contains("як тобі вдалось?") && it.second.contains("<runtime>[FlaK delivered a successful photo") })
+        assertEquals("Подобається?", reply.text)
+        assertTrue("no assistant message shows or stores the internal fact",
+            dao.history(c.id).filter { it.role == "assistant" }.none { it.text.contains("FlaK") || it.text.contains("runtime") })
+    }
 }

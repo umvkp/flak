@@ -42,6 +42,7 @@
     <string name="video_duration_max">Модель поддерживает максимум %1$d с. Видео будет создано на %2$d с.</string>
     <string name="video_duration_min">Модель поддерживает минимум %1$d с. Видео будет создано на %2$d с.</string>
     <string name="video_duration_nearest">Модель не поддерживает %1$d с. Видео будет создано на %2$d с.</string>
+    <string name="retry_generator_substituted">Генератор %1$s недоступен. Повторяю через %2$s.</string>
     <string name="video_acceptance_unknown">Предыдущий запрос мог быть принят. Автоматический повтор запрещён; отправьте новый запрос лишь при согласии на возможное повторное списание.</string>
     <string name="video_generating">Генерирую видео…</string>
     <string name="video_stopped_remote">Ожидание остановлено. Провайдер может продолжить генерацию и списать средства.</string>

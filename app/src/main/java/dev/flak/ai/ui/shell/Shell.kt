@@ -715,8 +715,9 @@ private fun Shell(shell: ShellViewModel) {
     if (chatImagePicker)
         ModelPickerSheet(modelsVm, ModelSlot.IMAGE, onPicked = { chatVm.chooseImageModel(it) }, onManageProviders = {
             chatImagePicker = false
+            chatVm.cancelGeneratorChange()
             go("settings/providers")
-        }) { chatImagePicker = false }
+        }) { chatImagePicker = false; chatVm.cancelGeneratorChange() }
     if (chatVideoPicker)
         ModelPickerSheet(modelsVm, ModelSlot.VIDEO, onPicked = { chatVm.chooseVideoModel(it) }, onManageProviders = {
             chatVideoPicker = false

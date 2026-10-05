@@ -248,7 +248,8 @@ val LocalSaveImage = staticCompositionLocalOf<((String) -> Unit)?> { null }
 class PhotoActions(
     val retry: (Message) -> Unit,
     val regenerate: (Message) -> Unit,
-    val changeModel: () -> Unit,
+    /** "Змінити генератор": pick another compatible generator and retry this failed [Message]. */
+    val changeModel: (Message) -> Unit,
     val changeTextModel: () -> Unit = {},
     /** Makes the suggested compatible image model this chat's image model and retries [Message]. */
     val useModel: (String, Message) -> Unit = { _, _ -> },
@@ -721,7 +722,7 @@ fun AssistantMessage(
                         item.last -> onRetry
                         else -> null
                     },
-                onChangeModel = if (meta.imageFailure != null) actions?.changeModel else actions?.changeTextModel,
+                onChangeModel = if (meta.imageFailure != null) actions?.let { a -> { a.changeModel(message) } } else actions?.changeTextModel,
                 suggested =
                     runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull()
                         ?.takeIf { !running && it.optString("suggestedModel").isNotBlank() }

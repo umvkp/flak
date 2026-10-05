@@ -975,7 +975,12 @@ constructor(
      * Re-runs a failed image turn for [messageId] with the same intent/arguments and the currently
      * resolved image model. No new text is generated. Returns an error message or null.
      */
-    suspend fun retryImage(messageId: String): String? {
+    /**
+     * Repeats a failed image request. [generator] is a generator the user explicitly chose for this
+     * retry ("Змінити генератор"); [onNotice] reports a substituted generator.
+     */
+    suspend fun retryImage(messageId: String, generator: Pair<ProviderEntity, ModelEntity>? = null,
+        onNotice: (String) -> Unit = {}): String? {
         val message = dao.message(messageId) ?: return "Повідомлення не знайдено"
         val meta = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
         val failure = meta.optJSONObject("imageFailure") ?: return "Немає невдалого зображення"
@@ -991,17 +996,34 @@ constructor(
         if (previous?.jobState == JobState.RECOVERY_REQUIRED ||
             failure.optString("remoteRequestState") in setOf("UNKNOWN", "COMPLETED"))
             return "Попередній запит міг бути прийнятий генератором. Повтор може створити друге фото й списання; автоматичний повтор заблоковано."
-        val failedModel = failure.optString("imageModel")
-        val failedProviderId = failure.optString("imageProviderId").ifBlank {
+        // Older failure records lack imageModel/imageProviderId; the frozen wire payload of the
+        // failed attempt still names the generator it was built for.
+        val frozenPayload = failure.optJSONObject("request")?.optJSONObject("providerPayload")
+        val failedModel = failure.optString("imageModel").ifBlank { frozenPayload?.optString("modelId").orEmpty() }
+        val failedProviderId = failure.optString("imageProviderId").ifBlank { frozenPayload?.optString("providerId").orEmpty() }.ifBlank {
             previous?.takeIf { it.kind == GenerationJob.KIND_IMAGE && it.model == failedModel }?.providerId.orEmpty()
         }
         val currentRoute = models.imageResolution(scope)
-        val imageRoute = if (failedProviderId.isNotBlank() && failedModel.isNotBlank()) {
-            val original = modelRepository.resolve("$failedProviderId|$failedModel")
-                ?: return "Модель попередньої спроби більше недоступна. Оберіть модель явно."
-            currentRoute.copy(target = ModelResolver.Resolved(original.first, original.second, "retry original"),
-                availability = ModelResolver.imageCapability(modelRepository.info(original.second), currentRoute.mode))
-        } else currentRoute
+        suspend fun routeTo(target: Pair<ProviderEntity, ModelEntity>, reason: String) =
+            currentRoute.copy(target = ModelResolver.Resolved(target.first, target.second, reason),
+                availability = ModelResolver.imageCapability(modelRepository.info(target.second), currentRoute.mode))
+        val originalRoute = if (failedProviderId.isNotBlank() && failedModel.isNotBlank())
+            modelRepository.resolve("$failedProviderId|$failedModel")?.let { routeTo(it, "retry original") } else null
+        val currentUsable = currentRoute.target != null && currentRoute.availability == ModelResolver.ImageAvailability.AVAILABLE
+        // An explicitly chosen generator wins; otherwise the original one while it is still usable;
+        // otherwise the chat's current compatible generator, and the user is told about the swap.
+        val imageRoute = when {
+            generator != null -> routeTo(generator, "retry chosen").takeIf { it.availability == ModelResolver.ImageAvailability.AVAILABLE }
+                ?: return "Обраний генератор не підтримує цей запит. Оберіть інший."
+            originalRoute?.availability == ModelResolver.ImageAvailability.AVAILABLE -> originalRoute
+            currentUsable && failedModel.isNotBlank() -> currentRoute.also { route ->
+                onNotice(ui(dev.flak.ai.R.string.retry_generator_substituted, failedModel.substringAfterLast('/'),
+                    route.target!!.model.name.ifBlank { route.target.model.id }))
+            }
+            currentUsable || originalRoute == null && failedModel.isBlank() -> currentRoute
+            originalRoute != null -> originalRoute
+            else -> return "Модель попередньої спроби більше недоступна. Оберіть модель явно."
+        }
         // A retry is a new provider execution. Preserve the failed attempt as an immutable
         // terminal job; reusing its id previously made a CHAT job restart as IMAGE in device logs.
         val target = imageRoute.target?.takeIf { imageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE }
@@ -1029,6 +1051,12 @@ constructor(
             // existing parameter correction path on explicit Retry.
             val replayRequest = failure.optJSONObject("request")?.let { JSONObject(it.toString()) }
             if (failure.optString("remoteRequestState") != "NOT_SENT") replayRequest?.remove("providerPayload")
+            // A frozen wire payload belongs to the generator it was built for. Another generator
+            // rebuilds the request from the same snapshot (prompt, references, character context).
+            replayRequest?.optJSONObject("providerPayload")?.let { payload ->
+                if (payload.optString("providerId") != target?.provider?.id || payload.optString("modelId") != target?.model?.id)
+                    replayRequest.remove("providerPayload")
+            }
             val outcome = withImageStages(job.id, messageId) { onStage ->
                     visual.execute(scope, routed, user, messageId, text, toolArgs = args, userAction = true,
                         replay = replayRequest, retryOf = failure.optString("imageRequestId").ifBlank { messageId },
@@ -1081,10 +1109,11 @@ constructor(
 
     /** Retry as a cancellable job of this conversation (Stop works; a second tap is ignored). */
     @Synchronized
-    fun retryImageAsync(messageId: String, conversationId: String, onError: (String) -> Unit): Job? {
+    fun retryImageAsync(messageId: String, conversationId: String, generator: Pair<ProviderEntity, ModelEntity>? = null,
+        onNotice: (String) -> Unit = {}, onError: (String) -> Unit): Job? {
         // See generate(): a still-cancelling job must keep owning the conversation slot.
         if (jobs[conversationId] != null) return null
-        val job = scope.launch(start = CoroutineStart.LAZY) { retryImage(messageId)?.let(onError) }
+        val job = scope.launch(start = CoroutineStart.LAZY) { retryImage(messageId, generator, onNotice)?.let(onError) }
         register(conversationId, job)
         job.start()
         return job

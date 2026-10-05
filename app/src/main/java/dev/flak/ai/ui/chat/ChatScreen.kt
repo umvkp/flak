@@ -143,7 +143,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         )
     val rememberAction: ((Message) -> Unit)? =
         if (state.ownerType == ConversationType.AGENT || state.ownerType == ConversationType.CHARACTER) vm::remember else null
-    val photoActions = remember(vm, callbacks) { PhotoActions(vm::retryPhoto, regenerate = vm::regeneratePhoto, changeModel = { callbacks.pickModel("photo") }, changeTextModel = { callbacks.pickModel("text") }, useModel = vm::useSuggestedImageModel) }
+    val photoActions = remember(vm, callbacks) { PhotoActions(vm::retryPhoto, regenerate = vm::regeneratePhoto, changeModel = { m -> vm.beginGeneratorChange(m); callbacks.pickModel("photo") }, changeTextModel = { callbacks.pickModel("text") }, useModel = vm::useSuggestedImageModel) }
     val saveImage = remember(vm) { { value: String -> vm.saveImage(value); Unit } }
     val researchCard: @Composable (String) -> Unit = { id -> dev.flak.ai.ui.research.ResearchCard(id, openReport = { callbacks.navigate("research/$it") }) }
     val useAsReference = remember(vm) { { value: String -> vm.useAsReference(value); Unit } }

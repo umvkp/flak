@@ -666,9 +666,23 @@ constructor(
 
     /** Image model for this chat only. Selecting a generator also routes the next request
      * through it — the composer mode follows the model choice, not the other way around. */
-    fun chooseImageModel(entry: CatalogEntry) = launch {
+    fun chooseImageModel(entry: CatalogEntry): Job {
+        // Taken now: the picker dismisses (and clears the pending retry) right after this call.
+        val retry = generatorRetry.also { generatorRetry = null }
+        return launch { chooseImageModel(entry, retry) }
+    }
+
+    private suspend fun chooseImageModel(entry: CatalogEntry, retry: Message?) {
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
+        if (retry != null) {
+            // The explicitly chosen generator repeats the failed request in place; the composer
+            // stays in its current mode.
+            notices.imageModel(entry.info.name)
+            val provider = dao.provider(entry.entity.providerId) ?: return notices.post(str(R.string.chat_vm_model_unavailable))
+            engine.retryImageAsync(retry.id, retry.conversationId, provider to entry.entity, onNotice = { notices.post(it) }) { notices.post(it) }
+            return
+        }
         mode.value = ComposerMode.IMAGE
         clearPendingOfferOnModeExit()
         notices.imageModel(entry.info.name)
@@ -748,8 +762,15 @@ constructor(
      * Runs as the conversation's job, so Stop cancels it and a double tap is ignored.
      */
     fun retryPhoto(message: Message) {
-        engine.retryImageAsync(message.id, message.conversationId) {}
+        engine.retryImageAsync(message.id, message.conversationId, onNotice = { notices.post(it) }) {}
     }
+
+    /** The failed image whose "Змінити генератор" opened the picker; the next pick retries it. */
+    private var generatorRetry: Message? = null
+
+    fun beginGeneratorChange(message: Message) { generatorRetry = message }
+
+    fun cancelGeneratorChange() { generatorRetry = null }
 
     /** Starts one new image turn from the selected successful result, including older images. */
     fun regeneratePhoto(message: Message) = launch { sendMutex.withLock {
@@ -769,7 +790,8 @@ constructor(
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
         notices.imageModel(entry.info.name.ifBlank { entry.entity.id })
-        engine.retryImageAsync(message.id, message.conversationId) {}
+        val provider = dao.provider(entry.entity.providerId) ?: return@launch notices.post(str(R.string.chat_vm_model_unavailable))
+        engine.retryImageAsync(message.id, message.conversationId, provider to entry.entity, onNotice = { notices.post(it) }) {}
     }
 
     /** "Use as reference": follow-ups in this chat ("зроби ще таке", "зміни фон") now refer to this image. */
