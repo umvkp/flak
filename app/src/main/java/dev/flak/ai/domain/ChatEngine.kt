@@ -887,9 +887,17 @@ constructor(
                     val currentReferences = JSONArray(user.images).let { refs ->
                         (0 until refs.length()).map { refs.getString(it) }
                     }
+                    val videoSettings = (owner as? ConversationScope.CharacterChat)?.let { dev.flak.ai.domain.character.CharacterVideoSettings.of(it.character) }
+                    // Final boundary for every character video path (direct request, composer, the
+                    // character's own initiative): a character with video off never reaches the provider.
+                    if (videoSettings?.enabled == false)
+                        throw ApiFailure("UnsupportedFeature", ui(dev.flak.ai.R.string.char_video_disabled_for_character), provider = provider.name)
                     val characterInput = (owner as? ConversationScope.CharacterChat)?.let { owned ->
+                        // Minimal character context: identity/appearance, the current visual scene and
+                        // the selected references — never the conversation itself.
                         dev.flak.ai.domain.character.characterVideoInput(owned.character, rawPrompt,
-                            dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("PORTRAIT",
+                            if (videoSettings?.useReferences == false) emptyList()
+                            else dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("PORTRAIT",
                                 dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(owned.character.id), conversation.config)),
                             info, photos.scene(owned.character, conversation.id), currentReferences)
                     }
@@ -902,7 +910,8 @@ constructor(
                         ?: dev.flak.ai.domain.character.videoReferenceTransport(info, references.size)
                     // The length the user asked for travels as the API's own `duration` parameter.
                     val prepared = client.prepareVideoBody(provider, model.id, prompt, info, references,
-                        transport, VideoDuration.requested(rawPrompt))
+                        transport, VideoDuration.requested(rawPrompt),
+                        ProviderClient.VideoPreferences(videoSettings?.defaultDuration, videoSettings?.resolution, videoSettings?.aspectRatio))
                     meta.put("videoPrompt", prompt).put("videoRequest", rawPrompt).put("videoReferenceCount", references.size)
                         .put("videoTransport", transport)
                     answer = answer.copy(meta = meta.toString())
@@ -1323,6 +1332,7 @@ constructor(
         val params: String,
         val webLocal: Boolean,
         val imageAvailable: Boolean,
+        val videoAvailable: Boolean,
         val characterAutonomy: Boolean,
         val toolsAllowed: Boolean,
         val agentConfig: JSONObject,
@@ -1344,6 +1354,8 @@ constructor(
         // guaranteed next step to react to (and correct any false claim about) the real outcome.
         var imageRefused = false
         var finishReason = ""
+        // The character's own video is started at most once per reply.
+        var videoStarted = false
         val usage = JSONObject()
         // A provider can emit an image tool call even when no image tool was offered. Leave
         // one text-only step to recover without creating an image job or showing a failure.
@@ -1517,7 +1529,10 @@ constructor(
         // photo during an ordinary text turn, subject to PhotoDecisionEngine at execution.
         val characterAutonomy = scopeNow is ConversationScope.CharacterChat && PhotoPolicy.of(scopeNow.character).let { it.allowSpontaneous && !it.requireExplicit }
         val imageAvailable = r.turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE && (scopeNow !is ConversationScope.CharacterChat || r.routed?.intent?.isImage == true || characterAutonomy)
-        val selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable)
+        // The character may start a video itself only when its own video settings allow it.
+        val videoAvailable = scopeNow is ConversationScope.CharacterChat &&
+            dev.flak.ai.domain.character.CharacterVideoSettings.of(scopeNow.character).autonomous && characterVideoTarget(scopeNow) != null
+        val selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable, videoAvailable)
         val agentConfig = selection.agentConfig
         val options =
             settings.options.copy(
@@ -1532,7 +1547,7 @@ constructor(
         // "Інструменти" off in this chat's settings: the model gets no tools at all.
         val toolsAllowed = dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false
         val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
-        val x = TextTurn(r, assembled, agent, params, webLocal, imageAvailable, characterAutonomy, toolsAllowed, agentConfig,
+        val x = TextTurn(r, assembled, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
             dialect, messages, selection, tools, options, info)
         if (agent != null || tools.isNotEmpty()) {
             agentRun = AgentRun(agentId = agent?.id, conversationId = conversationId, messageId = answer.id, model = model.id)
@@ -1644,7 +1659,7 @@ constructor(
                 activeInfo = ModelInfo.parse(nextModel.raw, nextModel.image)
                 dialect = dialect(nextProvider)
                 messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
-                selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable)
+                selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable, videoAvailable)
                 tools = if (toolsAllowed) selection.tools else emptyList()
                 answer = answer.copy(model = nextModel.id, provider = nextProvider.name)
                 dao.save(Message(conversationId = conversationId, role = "tool", text = toolRecord("fallback", "${nextProvider.name} / ${nextModel.id}", n.kind.title, "done")))
@@ -1761,6 +1776,7 @@ constructor(
                     "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
                 else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
                     "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
+                else if (call.name == ToolRegistry.CHARACTER_VIDEO_TOOL) startCharacterVideo(x, call)
                 else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
                     if (visualCheckpoint == null) visualCheckpoint = visual.checkpoint(scopeNow, answer.id)
                     // One execution state in place: this message shows "Створюю зображення…".
@@ -1825,6 +1841,41 @@ constructor(
         else dao.save(record.copy(text = toolRecord(call.name, call.arguments, result, if (failed) "failed" else "done")))
         toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
         result
+    }
+
+    /** The character's usable video generator, or null when its video is off or nothing can run it. */
+    private suspend fun characterVideoTarget(scope: ConversationScope): Pair<ProviderEntity, ModelEntity>? {
+        val character = (scope as? ConversationScope.CharacterChat)?.character ?: return null
+        if (!dev.flak.ai.domain.character.CharacterVideoSettings.of(character).enabled) return null
+        if (!MediaModule.VIDEO.enabled(preferences.values.first())) return null
+        val target = models.video(scope) ?: return null
+        if (dialect(target.provider) != Dialect.OPENROUTER || !modelRepository.info(target.model).executableVideo) return null
+        return target.provider to target.model
+    }
+
+    /**
+     * The character's own video: it runs as this conversation's next job, after this reply has been
+     * committed, and arrives as its own message. A Stop of this reply also drops the video.
+     */
+    private suspend fun Turn.startCharacterVideo(x: TextTurn, call: ToolCall): String {
+        if (x.videoStarted) return "Tool failed: a video was already started in this reply. Do not call the video tool again in this reply."
+        val target = characterVideoTarget(x.route.scopeNow) ?: return "Tool failed: video is not available for this character right now."
+        val scene = runCatching { JSONObject(call.arguments).optString("scene_intent") }.getOrNull().orEmpty().trim()
+        if (scene.isBlank()) return "Tool failed: scene_intent is required."
+        x.videoStarted = true
+        // Transient request text for the video job only; it is never stored as a user message.
+        val request = Message(conversationId = conversationId, role = "user", text = scene)
+        val reply = currentCoroutineContext()[Job]
+        dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SCHEDULED", jobId, "model=${target.second.id}")
+        scope.launch {
+            reply?.join()
+            if (reply?.isCancelled == true) return@launch
+            val conversation = dao.conversation(conversationId) ?: return@launch
+            // The reply's registry entry is released by its own completion handler.
+            repeat(50) { if (generateVideo(conversation, target.first, target.second, request) != null) return@launch; delay(100) }
+            dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SKIPPED", jobId, "reason=conversation_busy")
+        }
+        return "A video is being generated and will arrive as a separate message in a few minutes. Do not say it was already sent or recorded; you may say it is on its way."
     }
 
     private suspend fun Turn.finishTextTurn(x: TextTurn) = with(x) {

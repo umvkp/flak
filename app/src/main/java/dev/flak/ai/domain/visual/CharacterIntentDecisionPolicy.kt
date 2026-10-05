@@ -31,8 +31,11 @@ object CharacterIntentDecisionPolicy {
     }
 
     /** Explicit generation command, not a general mention such as “what is video?”. */
-    private val videoRequest = Regex("(?iu)(?<![\\p{L}])(зніми|зняти|зроби|створи|згенеруй|запиши|скинь|зніміть|зробіть|create|make|generate|record|shoot)\\s+(?:мені\\s+|a\\s+|me\\s+)?(?:коротке\\s+|short\\s+)?(відео|відеоролик|ролик|кліп|video|clip)(?![\\p{L}])")
-    fun requestsVideoGeneration(text: String): Boolean = text.trim().matches(Regex("(?iu)(відео|video|кліп|clip)[!. ]*")) || videoRequest.containsMatchIn(text)
+    private val videoRequest = Regex("(?iu)(?<![\\p{L}])(зніми|зняти|зроби|створи|згенеруй|запиши|скинь|надішли|покажи|зніміть|зробіть|сделай|сними|пришли|create|make|generate|record|shoot|send|show)\\s+(?:(?:мені|мне|a|me)\\s+){0,2}(?:коротке\\s+|short\\s+)?(відео|відеоролик|ролик|кліп|видео|video|clip)(?![\\p{L}])")
+    private val videoNoun = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|видео|video|clip)(?![\\p{L}])")
+    // "відео на 20 секунд" / "20-секундне відео": an explicit length makes the noun a request.
+    fun requestsVideoGeneration(text: String): Boolean = text.trim().matches(Regex("(?iu)(відео|video|кліп|clip)[!. ]*")) ||
+        videoRequest.containsMatchIn(text) || videoNoun.containsMatchIn(text) && dev.flak.ai.domain.VideoDuration.requested(text) != null
 
     fun needsModel(base: RoutedIntent, context: RouterContext, text: String, pendingClarification: Boolean,
         unresolvedFailedModification: Boolean, pendingPhotoOffer: Boolean = false): Boolean {

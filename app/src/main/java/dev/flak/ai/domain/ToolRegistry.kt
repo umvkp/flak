@@ -32,6 +32,20 @@ object ToolRegistry {
         }
 
     const val CHARACTER_IMAGE_TOOL = "generate_character_image"
+    const val CHARACTER_VIDEO_TOOL = "send_character_video"
+
+    /** Offered only to a character whose own video settings allow it to start a video itself. */
+    val characterVideoSpec =
+        ToolSpec(
+            CHARACTER_VIDEO_TOOL,
+            "Start a short real video of THIS character, when a moving clip is clearly more natural than words or a photo right now and fits this conversation. Describe what the character is doing and where, continuing the current scene. The app keeps the character's identity from their reference photos and delivers the video as a separate message a few minutes later. Do not write that you sent or recorded a video: you only start it, and you do not know yet whether it will succeed. Use it rarely, at most once per reply.",
+            JSONObject(
+                """{"type":"object","properties":{
+                  "scene_intent":{"type":"string","description":"what happens in the clip: the character's action and place right now in this conversation"},
+                  "purpose":{"type":"string","description":"why a video now"}},
+                  "required":["scene_intent"]}"""
+            ),
+        )
 
     fun select(
         scope: ConversationScope,
@@ -39,6 +53,7 @@ object ToolRegistry {
         local: LocalTools,
         webLocal: Boolean,
         imageAvailable: Boolean,
+        videoAvailable: Boolean = false,
     ): Selection {
         if (!info.capabilities.tools) return Selection(emptyList(), JSONObject())
         return when (scope) {
@@ -55,6 +70,7 @@ object ToolRegistry {
                 if (imageAvailable) tools += characterImageSpec
                 // Images that are not of the character ("a logo for my shop") use the generic tool.
                 if (imageAvailable) tools += local.specs(null).filter { it.name == "generate_image" }
+                if (videoAvailable) tools += characterVideoSpec
                 if (webLocal) tools += local.specs(null).filter { it.name in setOf("web_search", "url_reader") }
                 tools += local.specs(null).filter { it.name in dev.flak.ai.domain.connectors.GoogleSheetsTools.names }
                 Selection(tools, JSONObject())

@@ -30,6 +30,23 @@ class MigrationTest {
         }
     }
 
+    @Test fun migrateFrom21KeepsCharactersAndGivesThemDefaultVideoSettings() {
+        helper.createDatabase("m21video", 21).apply {
+            execSQL("INSERT INTO `Character`(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,videoModel,webSearch,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,voiceConfig,voiceEnabled,autonomousVoice,photoQuality,naturalPhoto,visualIdentity,quality,fictionMode,created,updated) VALUES('old','Стара','','',NULL,'','{}','',0,0,'','{}','','','or|alibaba/wan-3.0',1,'',1,'','{}','','{}','{}',0,0,'',1,'{}','{}','',0,0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m21video", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT name, videoModel, videoConfig FROM `Character` WHERE id='old'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Стара", it.getString(0))
+            assertEquals("or|alibaba/wan-3.0", it.getString(1))
+            assertEquals("{}", it.getString(2))
+        }
+        val settings = dev.flak.ai.domain.character.CharacterVideoSettings.parse("{}")
+        assertTrue("video stays available on request", settings.enabled)
+        assertFalse("and never starts on its own", settings.autonomous)
+    }
+
     @Test
     fun migrateFrom18PreservesMessagesAndDefaultsVoiceOff() {
         helper.createDatabase("m18voice", 18).apply {

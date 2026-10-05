@@ -1,5 +1,17 @@
 # FlaK — Master Task Ledger
 
+## Stop/Cancel, відео персонажів і стабілізація — 2026-10-05 (гілка `claude/laughing-mendel-j7bwnn`)
+
+- [x] `imagePhase` race у Stop/Cancel і однакова класифікація Stop для retry.
+- [x] `ChatEngine.run` розбито на фази (65 430 → 2 628 байт).
+- [x] Тривалість відео як API-параметр `duration` + повідомлення про заміну.
+- [x] Retry медіа після зміни generator/model/provider; «Змінити генератор» повторює запит.
+- [x] Службові факти FlaK про медіа — лише в каналі `runtime`.
+- [x] Відео для персонажів: профіль «Відео», прямі запити, автономне відео, Room v22.
+- [ ] Новий підписаний RC з цього source (ключ GriM v2 лише на машині розробника) і Pixel 10 перевірка всього вище.
+- [ ] Native SIGSEGV RC10: потрібні tombstone/`libart.so` і повтор на новій збірці зі збереженим `mapping.txt`.
+- [ ] Live: реальна генерація відео персонажа (платно — лише з дозволу).
+
 ## Стабілізація photo pipeline й оптимізація контексту — 2026-10-05 (HEAD `1be333d`)
 
 - [x] 10-блоковий defect pass виконано локально; статус блоків — [CHAT_IMAGE_DEFECTS_HANDOFF.md](CHAT_IMAGE_DEFECTS_HANDOFF.md).

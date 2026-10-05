@@ -924,8 +924,11 @@ constructor(
             return@withLock
         }
         if (mode.value != ComposerMode.RESEARCH) offerNotifications()
-        val requestedMode = if (mode.value == ComposerMode.CHAT && files.isEmpty() &&
-            CharacterIntentDecisionPolicy.requestsVideoGeneration(text)) ComposerMode.VIDEO else mode.value
+        val videoAsked = mode.value == ComposerMode.CHAT && files.isEmpty() && CharacterIntentDecisionPolicy.requestsVideoGeneration(text)
+        // A character with video off answers a video request in words instead.
+        val videoOff = videoAsked && characterVideoOff()
+        if (videoOff) notices.post(str(R.string.char_video_disabled_for_character))
+        val requestedMode = if (videoAsked && !videoOff) ComposerMode.VIDEO else mode.value
         when (requestedMode) {
             ComposerMode.CHAT -> sendChat(text, files)
             ComposerMode.IMAGE -> sendImage(text, files)
@@ -934,11 +937,20 @@ constructor(
         }
     } }
 
+    /** True when this chat belongs to a character whose own video settings turn video off. */
+    private suspend fun characterVideoOff(): Boolean {
+        val info = owner.first()
+        if (info.type != ConversationType.CHARACTER) return false
+        val character = info.id?.let { characters.character(it) } ?: return false
+        return !dev.flak.ai.domain.character.CharacterVideoSettings.of(character).enabled
+    }
+
     /** Explicit text-to-video; never silently drop attachments or use a text fallback. */
     private suspend fun sendVideo(text: String, files: List<Attachment>) {
         if (!MediaModule.VIDEO.enabled(prefs.values.first())) {
             notices.post(str(R.string.tools_video_unavailable)); return
         }
+        if (characterVideoOff()) { notices.post(str(R.string.char_video_disabled_for_character)); return }
         val video = state.value.videoModel
         if (video == null) {
             notices.post(str(R.string.chat_vm_no_video_model), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }

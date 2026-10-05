@@ -2,7 +2,11 @@
 
 Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Гілка `codex/ui-refactor-rc18`, HEAD `1be333d` («Stabilize character photo pipeline and optimize context»). `version.properties`: `1.0.0-rc.10` / code 58 — **не змінено**; нового підписаного APK ще немає. Встановлений на Pixel 10 підписаний RC10/code58 **передує всій поточній source-роботі** (порожній тап, 10-блоковий defect pass, стабілізація photo pipeline, оптимізація контексту). Докази RC10 — `docs/RC10_VERIFICATION.md`; поточний source-стан — `docs/CURRENT_AUDIT.md`.
 
-## Перевірений source-стан (локально, без device/live)
+## Новіший source-стан — umvkp/flak (2026-10-05)
+
+гілка `claude/laughing-mendel-j7bwnn` у `umvkp/flak` ([PR #1](https://github.com/umvkp/flak/pull/1)) поверх `origin/main` `509f555`: виправлено `imagePhase` race у Stop/Cancel (і для retry), `ChatEngine.run` розбито на фази (65 430 → 2 628 байт), тривалість відео йде параметром `duration`, retry медіа працює після зміни генератора, службові факти FlaK про медіа не потрапляють у мову персонажа, додано відео для персонажів (профіль «Відео», Room v22). Повний JVM/Robolectric прогін: 880 тестів, 877 PASS (1 таймінговий бенчмарк контейнера, 2 нестабільні UI-тести, що проходять окремо). `version.properties` — `1.0.0-rc.10`/code 58; нового підписаного APK немає. Деталі — `docs/CURRENT_AUDIT.md`.
+
+## Перевірений source-стан на `1be333d` (локально, без device/live)
 
 - Повний JVM/Robolectric прогін: **857 тестів, 0 failures/errors/skips**; `:app:assembleDebug` PASS. Коміт `1be333d` містить усі зміни; робоче дерево чисте.
 - Порожній тап у чаті не скидає фокус композера (`Shell.kt`, `AppUiTest.emptyChatTapKeepsComposerFocusAndDraft`).

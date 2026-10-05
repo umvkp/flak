@@ -324,9 +324,13 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         return jsonBody(execute(p, req, ""), p, path)
     }
 
+    /** Owner-level video defaults; each is used only when the model's catalog entry lists it. */
+    data class VideoPreferences(val duration: Int? = null, val resolution: String? = null, val aspectRatio: String? = null)
+
     /** Dedicated OpenRouter async API, not an assumed OpenAI-compatible contract. */
     fun prepareVideoBody(p: ProviderEntity, model: String, prompt: String, info: ModelInfo,
-        references: List<String> = emptyList(), transport: String = "TEXT", requestedDuration: Int? = null): JSONObject {
+        references: List<String> = emptyList(), transport: String = "TEXT", requestedDuration: Int? = null,
+        preferences: VideoPreferences = VideoPreferences()): JSONObject {
         require(dialect(p) == Dialect.OPENROUTER)
         require(transport != "FIRST_FRAME" || references.size == 1) { "First-frame video requires exactly one reference" }
         val body = JSONObject().put("model", model).put("prompt", prompt)
@@ -341,14 +345,15 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             }
         }
         val durations = info.raw.optJSONArray("supported_durations") ?: error("Text-to-video durations are unavailable")
-        val duration = VideoDuration.pick((0 until durations.length()).map { durations.getInt(it) }, requestedDuration)
+        // The length the user asked for wins over the owner's default length.
+        val duration = VideoDuration.pick((0 until durations.length()).map { durations.getInt(it) }, requestedDuration ?: preferences.duration)
             ?: error("Text-to-video durations are unavailable")
         body.put("duration", duration)
         info.raw.optJSONArray("supported_resolutions")?.strings()?.let { resolutions ->
-            (resolutions.find { it == "720p" } ?: resolutions.firstOrNull())?.let { body.put("resolution", it) }
+            (preferences.resolution?.takeIf { it in resolutions } ?: resolutions.find { it == "720p" } ?: resolutions.firstOrNull())?.let { body.put("resolution", it) }
         }
         info.raw.optJSONArray("supported_aspect_ratios")?.strings()?.let { ratios ->
-            (ratios.find { it == "16:9" } ?: ratios.firstOrNull())?.let { body.put("aspect_ratio", it) }
+            (preferences.aspectRatio?.takeIf { it in ratios } ?: ratios.find { it == "16:9" } ?: ratios.firstOrNull())?.let { body.put("aspect_ratio", it) }
         }
         return body
     }

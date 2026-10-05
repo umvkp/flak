@@ -319,6 +319,11 @@ constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val voiceModuleEnabled = preferences.values.map { MediaModule.AUDIO.enabled(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    /** Video models the app can actually run (catalog-declared videos API and lengths). */
+    val videoModels = models.catalog.map { catalog -> catalog.filter { ModelSlot.VIDEO.accepts(it.info) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val videoModuleEnabled = preferences.values.map { MediaModule.VIDEO.enabled(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val voicePreviewBusy = MutableStateFlow(false)
     val voicePreviewPlaying = MutableStateFlow(false)
     val voicePreviewReady = MutableStateFlow(false)
@@ -569,7 +574,7 @@ constructor(
     fun delete(deleteChats: Boolean, done: () -> Unit) = viewModelScope.launch { owners.deleteCharacter(id, deleteChats); done() }
 }
 
-private val tabs = listOf("Профіль", "Інструкції", "Канон", "Пам’ять", "Зовнішність", "Фото", "Стан", "Чати", "Голос")
+private val tabs = listOf("Профіль", "Інструкції", "Канон", "Пам’ять", "Зовнішність", "Фото", "Відео", "Стан", "Чати", "Голос")
 
 @Composable
 private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
@@ -751,8 +756,9 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                 3 -> MemoryTab(vm, edit) { edit = it }
                 4 -> VisualTab(edit, vm) { edit = it }
                 5 -> PhotoTab(edit, vm) { edit = it }
-                6 -> StateTab(vm)
-                7 -> ChatsTab(vm, openChat) { newChat(c0.id) }
+                6 -> VideoTab(edit, vm) { edit = it }
+                7 -> StateTab(vm)
+                8 -> ChatsTab(vm, openChat) { newChat(c0.id) }
                 else -> VoiceTab(edit, vm) { edit = it }
             }
         }
@@ -1290,6 +1296,65 @@ private fun PhotoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 TextButton({ vm.markAsCanon(ph) }) { Text("Як канон") }
             }
         }
+    }
+}
+
+/** Per-character video: on/off, model, and only the parameters the selected model declares. */
+@Composable
+private fun VideoTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
+    val available by vm.videoModels.collectAsStateWithLifecycle()
+    val moduleEnabled by vm.videoModuleEnabled.collectAsStateWithLifecycle()
+    val settings = remember(c.videoConfig) { CharacterVideoSettings.parse(c.videoConfig) }
+    fun set(next: CharacterVideoSettings) = update(c.copy(videoConfig = next.toJson()))
+    val selected = available.firstOrNull { it.ref == c.videoModel }
+    fun options(key: String) = selected?.info?.raw?.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.opt(it).toString() } }.orEmpty()
+    val durations = options("supported_durations").mapNotNull { it.toIntOrNull() }.filter { it > 0 }.distinct().sorted()
+    val resolutions = options("supported_resolutions")
+    val ratios = options("supported_aspect_ratios")
+    var modelMenu by remember { mutableStateOf(false) }
+    val auto = stringResource(R.string.char_video_auto)
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text(stringResource(R.string.char_video_description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (!moduleEnabled) item { Text(stringResource(R.string.char_video_module_disabled), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_enabled)) },
+            trailingContent = { Switch(settings.enabled, { set(settings.copy(enabled = it)) }) }) }
+        item { SectionLabel(stringResource(R.string.char_video_model), Modifier.padding(0.dp)) }
+        item {
+            Box {
+                OutlinedButton({ modelMenu = true }, Modifier.fillMaxWidth()) {
+                    Text(selected?.let { it.info.name.ifBlank { it.entity.id } } ?: stringResource(R.string.char_video_model_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                DropdownMenu(modelMenu, { modelMenu = false }) {
+                    DropdownMenuItem({ Text(stringResource(R.string.char_video_model_default)) }, { modelMenu = false; update(c.copy(videoModel = "")) })
+                    available.forEach { e ->
+                        DropdownMenuItem({ Text("${e.info.name.ifBlank { e.entity.id }} · ${e.providerName}") }, { modelMenu = false; update(c.copy(videoModel = e.ref)) })
+                    }
+                }
+            }
+        }
+        if (available.isEmpty()) item { Text(stringResource(R.string.char_video_no_models), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else if (selected == null) item { Text(stringResource(R.string.char_video_model_pick_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (durations.isNotEmpty()) {
+            item { SectionLabel(stringResource(R.string.char_video_duration), Modifier.padding(0.dp)) }
+            item {
+                Chips(listOf("" to stringResource(R.string.char_video_duration_shortest)) + durations.map { it.toString() to stringResource(R.string.char_video_seconds, it) },
+                    settings.defaultDuration?.takeIf { it in durations }?.toString().orEmpty()) { v -> set(settings.copy(defaultDuration = v.toIntOrNull())) }
+            }
+        }
+        if (resolutions.isNotEmpty()) {
+            item { SectionLabel(stringResource(R.string.char_video_resolution), Modifier.padding(0.dp)) }
+            item { Chips(listOf("" to auto) + resolutions.map { it to it }, settings.resolution?.takeIf { it in resolutions }.orEmpty()) { v -> set(settings.copy(resolution = v.ifBlank { null })) } }
+        }
+        if (ratios.isNotEmpty()) {
+            item { SectionLabel(stringResource(R.string.char_video_aspect), Modifier.padding(0.dp)) }
+            item { Chips(listOf("" to auto) + ratios.map { it to it }, settings.aspectRatio?.takeIf { it in ratios }.orEmpty()) { v -> set(settings.copy(aspectRatio = v.ifBlank { null })) } }
+        }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_use_references)) },
+            supportingContent = { Text(stringResource(R.string.char_video_use_references_hint)) },
+            trailingContent = { Switch(settings.useReferences, { set(settings.copy(useReferences = it)) }) }) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_autonomous)) },
+            supportingContent = { Text(stringResource(R.string.char_video_autonomous_hint)) },
+            trailingContent = { Switch(settings.autonomous, { set(settings.copy(autonomous = it)) }, enabled = settings.enabled) }) }
     }
 }
 

@@ -74,6 +74,8 @@ data class Character(
     val textModel: String = "",
     val imageModel: String = "",
     val videoModel: String = "",
+    /** Per-character video settings JSON ([dev.flak.ai.domain.character.CharacterVideoSettings]). */
+    @androidx.room.ColumnInfo(defaultValue = "'{}'") val videoConfig: String = "{}",
     /** When true, the character may use the provider's web search tool when answering. The chat
      * also has to opt in (chat.config.web == true) and the model has to support it. The default
      * is true so a new character behaves like the global default; the user can disable web access

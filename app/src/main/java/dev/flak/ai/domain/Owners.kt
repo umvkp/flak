@@ -111,6 +111,8 @@ constructor(
                 .put("profile", JSONObject(c.profile.ifBlank { "{}" }))
                 .put("textModel", c.textModel.substringAfter('|'))
                 .put("imageModel", c.imageModel.substringAfter('|'))
+                .put("videoModel", c.videoModel.substringAfter('|'))
+                .put("videoConfig", JSONObject(c.videoConfig.ifBlank { "{}" }))
                 .put("memoryMode", c.memoryMode)
                 .put("relationshipEnabled", c.relationshipEnabled)
                 .put("autonomy", c.autonomy)
@@ -157,6 +159,9 @@ constructor(
                 profile = o.optJSONObject("profile")?.toString() ?: "{}",
                 textModel = localModel(o.optString("textModel")),
                 imageModel = localModel(o.optString("imageModel")),
+                videoModel = localModel(o.optString("videoModel")),
+                // Absent in a file exported before video settings existed: the same defaults as a migrated character.
+                videoConfig = o.optJSONObject("videoConfig")?.toString() ?: "{}",
                 memoryMode = MemoryMode.of(o.optString("memoryMode", "AUTOMATIC")).name,
                 relationshipEnabled = o.optBoolean("relationshipEnabled", true),
                 autonomy = Autonomy.of(o.optString("autonomy")).name,

@@ -1,4 +1,15 @@
-# Поточна передача — source після стабілізації photo pipeline (2026-10-05)
+# Поточна передача — Stop/Cancel, відео персонажів, umvkp/flak (2026-10-05)
+
+**Починати тут:** репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` у `umvkp/flak` ([PR #1](https://github.com/umvkp/flak/pull/1)) поверх `origin/main` `509f555`: виправлено `imagePhase` race у Stop/Cancel (і для retry), `ChatEngine.run` розбито на фази (65 430 → 2 628 байт), тривалість відео йде параметром `duration`, retry медіа працює після зміни генератора, службові факти FlaK про медіа не потрапляють у мову персонажа, додано відео для персонажів (профіль «Відео», Room v22). Повний JVM/Robolectric прогін: 880 тестів, 877 PASS (1 таймінговий бенчмарк контейнера, 2 нестабільні UI-тести, що проходять окремо). `version.properties` — `1.0.0-rc.10`/code 58; нового підписаного APK немає.
+
+## Наступна робота, чітко по черзі
+
+1. На машині розробника: зібрати підписаний RC11 (code 59) з цієї гілки зовнішнім ключем GriM v2, зберегти `mapping.txt` разом з APK, перевірити `apksigner`/`aapt`/SHA-256, встановити `adb install -r` без очищення даних.
+2. Pixel 10: Stop під час фото/відео (без крашу, правильний статус), retry після зміни генератора, відсутність `[FlaK …]` у репліках, відео персонажа (пряме, тривалість, вимкнене, власна ініціатива), вкладка «Відео».
+3. Якщо native SIGSEGV повториться — tombstone (`dumpsys dropbox --print data_app_native_crash` / `adb bugreport`) + `mapping.txt` цієї збірки.
+4. Live (платно, лише з дозволу): реальне відео персонажа.
+
+# Попередня передача — source після стабілізації photo pipeline (2026-10-05)
 
 **Починати тут:** гілка `codex/ui-refactor-rc18`, HEAD `1be333d` («Stabilize character photo pipeline and optimize context»), робоче дерево чисте. Перевірити `git status`, HEAD, `DEVELOPMENT_PLAN.md`, `plan.md`, `docs/CURRENT_AUDIT.md`, `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md`. Історію чатів, персонажів і дані Pixel 10 не очищати. Підписувач зберігається поза репозиторієм (`/Users/grim/.config/flak/signing/`). Платний live image call — лише з окремого дозволу.
 

@@ -16,7 +16,10 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
-### Current handoff (2026-10-05)
+### Current handoff (2026-10-05, umvkp/flak)
+- Repository is now `umvkp/flak`; work branch гілка `claude/laughing-mendel-j7bwnn` у `umvkp/flak` ([PR #1](https://github.com/umvkp/flak/pull/1)) поверх `origin/main` `509f555`: виправлено `imagePhase` race у Stop/Cancel (і для retry), `ChatEngine.run` розбито на фази (65 430 → 2 628 байт), тривалість відео йде параметром `duration`, retry медіа працює після зміни генератора, службові факти FlaK про медіа не потрапляють у мову персонажа, додано відео для персонажів (профіль «Відео», Room v22). Повний JVM/Robolectric прогін: 880 тестів, 877 PASS (1 таймінговий бенчмарк контейнера, 2 нестабільні UI-тести, що проходять окремо). `version.properties` — `1.0.0-rc.10`/code 58; нового підписаного APK немає. Character video settings live in `Character.videoConfig` (`CharacterVideoSettings`); model-dependent options come only from the model's catalog entry. FlaK runtime facts for the model use `HiddenBlocks.runtime`, never assistant speech. A distributable APK still needs the external GriM v2 key on the developer machine.
+
+### Earlier handoff (2026-10-05)
 - HEAD `1be333d` on `codex/ui-refactor-rc18`: the ten-block chat/image defect pass, character photo pipeline stabilization and character context optimization are complete locally — **857/857** JVM/Robolectric tests, `assembleDebug` PASS. `version.properties` stays `1.0.0-rc.10`/code 58; the installed signed RC10 APK predates ALL of this work, so no device claim may be made for it. Read `HANDOFF.md`, `docs/CURRENT_AUDIT.md`, `docs/RC10_VERIFICATION.md` and `docs/CHAT_IMAGE_DEFECTS_HANDOFF.md` before work. Next: device verification on Pixel 10, then a new signed RC from this source. Do not make a paid live image call without separate authorization. Older notes below are historical snapshots.
 
 ### RC8 source handoff (2026-10-04)
