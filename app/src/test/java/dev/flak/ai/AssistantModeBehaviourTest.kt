@@ -190,7 +190,7 @@ class AssistantModeBehaviourTest {
         assertEquals(off.turns.map { it.size }, on.turns.map { it.size })
         on.turns.flatten().zip(off.turns.flatten()).forEachIndexed { step, (a, b) ->
             assertEquals("step $step: only the abilities block differs", persona(b), persona(a))
-            assertTrue("step $step: abilities stay offered while tools run", system(a).contains("You also have real abilities"))
+            assertTrue("step $step: abilities stay offered while tools run", system(a).contains("Also available: calculator"))
         }
         val all = on.turns.flatten().map(::system)
         for (s in all) {

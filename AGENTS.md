@@ -16,6 +16,17 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### 2.0.0-rc.7 (VERSION_CODE=67), 2026-10-06
+- Capabilities and knowledge augment a Character and never steer it. `CharacterCapabilities.render` states only facts:
+  - what this request offers;
+  - when to use it;
+  - that outbound actions need the user's confirmation;
+  - plus one line on doing a task properly.
+- Never put tone, manner, personality, feelings, closeness or «stay yourself» there: that was a second persona layer, and characters sounded like an assistant. `CharacterWebTest` asserts ON = OFF + facts on three model types.
+- A model without tool calling on OpenRouter searches only on a turn that asks for it (`WebAccess.asksForWeb`).
+- Judge voice changes on the device on several models, waiting for each turn to commit. Compare with an all-off control on the same model; some models (Trinity) are generic even with everything off.
+- Evidence: `docs/RC7_VOICE_VERIFICATION.md`.
+
 ### 2.0.0-rc.4 → rc.6 (VERSION_CODE=64–66), 2026-10-06
 - RC4 is built from `9b6b77d` (Assistant mode, privacy boundary, Web learning). RC5 and RC6 fix two defects found with real OpenRouter calls on Pixel 10; evidence is in `docs/RC4_VERIFICATION.md`. Tests 989/989; RC6 APK SHA-256 `6e09f4423ba9e222204bf05d7274e689e45f1f6561d77d80e663d87d8c2f56b7`.
 - **Web search in a Character chat.** A model with tool calling gets `openrouter:web_search` (`GenerationOptions.webAsTool`) and decides itself whether to search. Never send the `web` plugin there: it searches on every message, and its «cite the results» note pulls the character out of its role. A model without tool calling gets the plugin with `CHARACTER_WEB_PROMPT`. Plain chats keep the plugin.

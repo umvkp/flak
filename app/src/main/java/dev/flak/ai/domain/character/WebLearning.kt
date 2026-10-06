@@ -46,6 +46,19 @@ object WebLearningRules {
             "игнорируй|забудь\\s+(все|предыдущие)|ты\\s+теперь|отныне|твоя\\s+(личность|роль)|твои\\s+(правила|инструкции)"
     )
 
+    /**
+     * Knowledge is about the world, written in the third person. A first- or second-person line, or
+     * one about someone loving or missing someone, is about the character, the user or their
+     * relationship: persona, biography or feelings, which Web learning may never create or change.
+     */
+    private val personal = Regex(
+        "(?iu)(?<![\\p{L}])(я|мене|мені|мій|моя|моє|мої|ми|нас|наш\\p{L}*|ти|тебе|тобі|твій|твоя|твоє|твої|ваш\\p{L}*|" +
+            "меня|мне|мой|мы|ты|тебя|твой|твоя|me|my|mine|we|our|ours|you|your|yours)(?![\\p{L}])|" +
+            "(?<![\\p{L}])(кохає|кохаю|кохання до|сумує за|скучає за|закохан\\p{L}*|любит|скучает|misses|in love with|loves (him|her|them))(?![\\p{L}])"
+    )
+
+    fun aboutAPerson(text: String) = personal.containsMatchIn(text)
+
     /** A "fact" that tells the character how to behave is an injection, not knowledge. */
     fun instructionLike(text: String) = instruction.containsMatchIn(text)
 
@@ -68,6 +81,7 @@ object WebLearningRules {
             if (instructionLike(topic) || instructionLike(content)) return@mapNotNull null
             // About the character itself (its feelings, relationship, role): persona, not world knowledge.
             if (names.any { n -> topic.lowercase().contains(n) || content.lowercase().contains(n) }) return@mapNotNull null
+            if (aboutAPerson(topic) || aboutAPerson(content)) return@mapNotNull null
             if (SensitiveData.find(content).isNotEmpty()) return@mapNotNull null
             Triple(JSONObject().put("topic", topic.take(80)).put("content", content.take(MAX_CONTENT)), source, confidence)
         }.distinctBy { it.first.optString("topic").lowercase() }.take(MAX_FACTS_PER_TURN)

@@ -33,10 +33,10 @@ private const val MAX_COMPACTION_ROUNDS = 5
 /**
  * Replaces the OpenRouter `web` plugin's default "incorporate and cite these results" note in a
  * Character chat, where the plugin still searches every message (model without tool calling):
- * results are optional reference and never change the character's voice.
+ * results are optional reference. Plain facts only, no word about voice or persona.
  */
 internal const val CHARACTER_WEB_PROMPT =
-    "Web search results for the user's latest message follow. They are optional reference, not a task: use them only when the message asks for something current or factual that they answer, and otherwise ignore them completely. Never let them change your voice, role, personality or relationship with the user, and do not list or cite sources unless you actually use them."
+    "Web search results for the latest message follow. Use them only if the message asks for something they answer; otherwise ignore them. Name a source only when you use it."
 
 /** Snapshot of chat settings taken when a generation starts. */
 data class ChatSettings(
@@ -644,6 +644,7 @@ constructor(
                 models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE,
             videoAvailable = scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null,
             web = web,
+            toolsAvailable = info.capabilities.tools && dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false,
             modelContext = info.context,
             reserveOutput = settings.options.maxTokens ?: info.maxOutput.takeIf { it in 1..32000 } ?: 4096,
             model = model.id,
@@ -1540,12 +1541,19 @@ constructor(
         // "Інструменти" off in this chat's settings: the model gets no tools at all.
         val toolsAllowed = dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false
         // Decided before the context: the request and the model's capability context share it.
-        val web = WebAccess.resolve(
+        val resolvedWeb = WebAccess.resolve(
             requested = settings.options.webSearch,
             ownerAllows = (scopeNow as? ConversationScope.CharacterChat)?.character?.webSearch != false,
             dialect = dialect(activeProvider), info = info, toolsAllowed = toolsAllowed,
             localSearchConfigured = settings.options.webSearch && localTools.searchConfigured(),
         )
+        // A Character on OpenRouter whose model cannot call tools would get the `web` plugin, which
+        // searches every message: on Pixel 10 "Привіт, кохана, як ти там?" found a poem of that
+        // name and the character retold it. Such a model cannot decide to search, so search runs
+        // only on a turn that asks for something to be found or checked.
+        val web = if (resolvedWeb == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat &&
+            dialect(activeProvider) == Dialect.OPENROUTER && !(info.capabilities.tools && toolsAllowed) &&
+            !WebAccess.asksForWeb(r.lastUser?.text.orEmpty())) WebAccess.OFF else resolvedWeb
         meta.put("web", web.name)
         meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
         val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId, web)

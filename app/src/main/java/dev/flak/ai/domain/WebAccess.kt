@@ -16,6 +16,15 @@ enum class WebAccess {
     val available get() = this != OFF
 
     companion object {
+        private val webCue = Regex(
+            "(?iu)(?<![\\p{L}])(знайд\\p{L}*|пошука\\p{L}*|пошукай|загугл\\p{L}*|перевір\\p{L}*|глянь|дізнай\\p{L}*|порівня\\p{L}*|скільки (коштує|коштують|стоїть|їхати)|цін[аиі]|курс\\p{L}*|погод\\p{L}*|прогноз\\p{L}*|новин\\p{L}*|розклад\\p{L}*|афіш\\p{L}*|що (йде|показують)|актуальн\\p{L}*|в інтернеті|" +
+                "найди|поищи|проверь|узнай|сравни|сколько стоит|цена|погода|новост\\p{L}*|расписани\\p{L}*|" +
+                "find|search|look up|google|check|compare|price|cost|weather|forecast|news|schedule|showtimes|latest|current)(?![\\p{L}])"
+        )
+
+        /** The user asks for something to be found, checked or looked up (for models that cannot decide to search). */
+        fun asksForWeb(text: String) = webCue.containsMatchIn(text)
+
         /**
          * [requested]: the chat/global Web switch (already limited to models that can search).
          * [ownerAllows]: the owner's own switch (a Character's "web search"); permissions come

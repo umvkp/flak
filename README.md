@@ -4,11 +4,12 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 
 ## Current candidate and handoff — 2026-10-06
 
-**Current release (signed, installed on Pixel 10):** FlaK **2.0.0-rc.6** (`version.properties` `2.0.0-rc.6` / code 66, 2026-10-06). APK SHA-256 `6e09f4423ba9e222204bf05d7274e689e45f1f6561d77d80e663d87d8c2f56b7`, GriM v2, in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.6/`. Full JVM/Robolectric suite 989/989. Device check of character Web, Assistant mode and Web learning: `docs/RC4_VERIFICATION.md`.
+**Current release (signed, installed on Pixel 10):** FlaK **2.0.0-rc.7** (`version.properties` `2.0.0-rc.7` / code 67, 2026-10-06). APK SHA-256 `1b56aa7f2d767bd9bee12ba991a2f55961263a0fcfacffd5fe36a87ca7e804b3`, GriM v2, in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.7/`. Full JVM/Robolectric suite 992/992. Character voice with capabilities on: `docs/RC7_VOICE_VERIFICATION.md`.
 - RC1 (code 61) contains the 2.0 work plan A1–C2.
 - RC2 (code 62) fixes the alarm verification found by the C3 device-action check (`docs/RC2_0_1_VERIFICATION.md`).
 - RC3 (code 63) is the visual consistency pass (`docs/VISUAL_AUDIT_2_0.md`).
 - RC4–RC6 (codes 64–66): character Web, Assistant mode, privacy boundary and Web learning, with two fixes from the Pixel 10 check (`docs/RC4_VERIFICATION.md`).
+- RC7 (code 67): Assistant mode and Web learning only add capabilities and knowledge; the character's voice is unchanged (`docs/RC7_VOICE_VERIFICATION.md`).
 - Open: D1 functional device audit (`docs/DEVICE_AUDIT_2_0.md`), D3 PR #1 title/description, E1 final reconciliation. See `plan.md` and `HANDOFF.md`.
 
 **2.0 work plan (now in RC1–RC3):** A1–A3 персонаж завжди в ролі, медіа-маршрутизація детермінована й блокується вимкненими модулями, короткі «так/давай» підтверджують медіа лише після власного запиту користувача (`0da99a5`, `1fc3407`); A4 нормалізація відповідей reasoning-моделей OpenRouter (`91699d0`); A5 confirmation pipeline device actions (`af4f132`); B1 «Модель чату» першим пунктом в «Інструментах» (`948d286`); C1–C2 єдина дизайн-система меню `FlakMenus.kt` (`2baf645`); retrieval для follow-up і budget-aware контекст (`2c9fe2b`). Повний хмарний прогін на цьому коді (`b49d1aa`): 941 тест, 936 PASS у загальному прогоні; чотири тести пройшли окремо, таймінговий бенчмарк падає в 4-ядерному контейнері. Пізніше на Mac: 941/941 (RC1), 943/943 (RC2), 945/945 (RC3).
@@ -19,7 +20,7 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 
 **Earlier source note (now in RC11):** гілка `claude/laughing-mendel-j7bwnn` у `umvkp/flak` ([PR #1](https://github.com/umvkp/flak/pull/1)) поверх `origin/main` `509f555`: виправлено `imagePhase` race у Stop/Cancel (і для retry), `ChatEngine.run` розбито на фази (65 430 → 2 628 байт), тривалість відео йде параметром `duration`, retry медіа працює після зміни генератора, службові факти FlaK про медіа не потрапляють у мову персонажа, додано відео для персонажів (профіль «Відео», Room v22). Повний JVM/Robolectric прогін: 880 тестів, 877 PASS (1 таймінговий бенчмарк контейнера, 2 нестабільні UI-тести, що проходять окремо). `version.properties` — `1.0.0-rc.10`/code 58; нового підписаного APK немає. Details: [current audit](docs/CURRENT_AUDIT.md), [changelog](CHANGELOG.md). The installed RC10 crashed with a native SIGSEGV in ART while resuming `ChatEngine.run` (DEX analysis of the installed APK); the installed APK's SHA-256 is `3de775542f6223c8c365305fd65cd4ea0b91a45699babc1d08f959a6260be0ba`, not the hash recorded below.
 
-Historical RC10 source notes are retained in [current audit](docs/CURRENT_AUDIT.md). The latest signed APK is 2.0.0-rc.6.
+Historical RC10 source notes are retained in [current audit](docs/CURRENT_AUDIT.md). The latest signed APK is 2.0.0-rc.7.
 
 The [canonical roadmap](DEVELOPMENT_PLAN.md) governs project priorities. [Release checklist](plan.md) and [handoff](HANDOFF.md) record verified state and next actions. Historic RC9/RC8 results remain in their verification notes. Broad localization, external-provider behavior and whole-app privacy review remain open.
 

@@ -146,8 +146,10 @@ class CharacterWebTest {
     private fun serverTools(body: JSONObject) = body.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).optString("type") }.filter { it != "function" } }.orEmpty()
     private fun answer(c: Conversation) = runBlocking { dao.recentHistory(c.id, 10).last { it.role == "assistant" } }
 
-    private fun character(id: String, web: Boolean = true, assistant: Boolean = false): Conversation {
-        val ch = Character(id = id, name = "Lia", webSearch = web, assistantMode = assistant)
+    private fun character(id: String, web: Boolean = true, assistant: Boolean = false, learning: Boolean = false): Conversation {
+        val ch = Character(id = id, name = "Lia", webSearch = web, assistantMode = assistant, webLearning = learning,
+            instructions = "Ти Ліа, тиха й іронічна. Відповідаєш коротко, як у месенджері; не пояснюєш очевидного.",
+            relationshipEnabled = true)
         val c = Conversation.character(ch)
         runBlocking { characters.save(ch); dao.save(c) }
         return c
@@ -168,8 +170,7 @@ class CharacterWebTest {
         }
         assertEquals("one real search per chat", 2, searches.size)
         val characterSystem = system(bodies.first { JSONObject(it).getJSONArray("messages").toString().contains("You are Lia") }.let(::JSONObject))
-        assertTrue("the character is told search is on", characterSystem.contains("Web search is on in this chat"))
-        assertTrue(characterSystem.contains("web_search and url_reader"))
+        assertTrue("the character is told search is on", characterSystem.contains("Web search is available in this chat (web_search, url_reader)."))
         assertFalse("Assistant mode stays off unless enabled", characterSystem.contains("Assistant mode"))
     }
 
@@ -181,7 +182,7 @@ class CharacterWebTest {
         val request = send(chat, "Hi, how was your day?", webOn).first()
         assertFalse("no forced search on every message", request.has("plugins"))
         assertEquals(listOf(WEB_SERVER_TOOL), serverTools(request))
-        assertTrue(system(request).contains("this request can search the web"))
+        assertTrue(system(request).contains("Web search is available in this chat."))
         assertFalse("provider search, not a duplicate local tool", "web_search" in tools(request))
     }
 
@@ -194,6 +195,24 @@ class CharacterWebTest {
         val plugin = send(character("web-or-notools"), "Any news about the Kyiv metro today?", webOn).first().getJSONArray("plugins").getJSONObject(0)
         assertEquals("web", plugin.getString("id"))
         assertEquals(dev.flak.ai.domain.CHARACTER_WEB_PROMPT, plugin.getString("search_prompt"))
+    }
+
+    @Test
+    fun aCharacterModelWithoutToolCallingSearchesOnlyWhenAskedTo() {
+        runBlocking {
+            useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+            model = dao.catalog(provider.id).first { it.id == "meta-llama/llama-guard-4-12b" }
+        }
+        val chat = character("web-or-cue")
+        // Pixel 10: the plugin searched "Привіт, кохана 🙂 Як ти там?", found a poem and the character retold it.
+        for (talk in listOf("Привіт, кохана 🙂 Як ти там?", "Та нормально, просто трохи втомився сьогодні", "Дякую, ти в мене найкраща ❤️")) {
+            val request = send(chat, talk, webOn).first()
+            assertFalse("no search on: $talk", request.has("plugins"))
+            assertFalse("nothing claims search: $talk", system(request).contains("Web search"))
+        }
+        val task = send(chat, "Юль, знайди, які фільми йдуть у кінотеатрах Києва цими вихідними", webOn).first()
+        assertEquals("web", task.getJSONArray("plugins").getJSONObject(0).getString("id"))
+        assertTrue(system(task).contains("Web search is available in this chat."))
     }
 
     @Test
@@ -232,12 +251,10 @@ class CharacterWebTest {
         assertTrue(tools(request).containsAll(listOf("web_search", "url_reader", "current_datetime", "calculator")))
         assertFalse("no project shared: no project file tools", tools(request).any { it == "project_search" || it == "file_reader" })
         val system = system(request)
-        assertTrue(system.contains("You also have real abilities to get things done for the user"))
-        assertTrue(system.contains("Stay entirely yourself"))
-        assertTrue(system.contains("never the facts"))
-        assertTrue(system.contains("goes through the app's own confirmation"))
+        assertTrue(system.contains("Also available: calculator, current date and time."))
+        assertTrue(system.contains("after the user confirms it in the app"))
         assertFalse("abilities, not a second personality", Regex("(?i)assistant mode|you are an? (ai )?assistant").containsMatchIn(system))
-        assertTrue("Web search is part of the capability block", system.contains("Web search is on in this chat"))
+        assertTrue("Web search is part of the capability block", system.contains("Web search is available in this chat"))
     }
 
     @Test
@@ -260,8 +277,8 @@ class CharacterWebTest {
         assertEquals(1, selections.distinct().size)
         // The capability text and the confirmation policy take the character's settings only;
         // there is no parameter through which a state could reach them.
-        assertEquals(CharacterCapabilities.render(ch, WebAccess.LOCAL_TOOL, files = false, memory = true),
-            CharacterCapabilities.render(ch.copy(), WebAccess.LOCAL_TOOL, files = false, memory = true))
+        assertEquals(CharacterCapabilities.render(ch, WebAccess.LOCAL_TOOL, files = false, tools = true),
+            CharacterCapabilities.render(ch.copy(), WebAccess.LOCAL_TOOL, files = false, tools = true))
     }
 
     @Test
@@ -380,5 +397,74 @@ class CharacterWebTest {
         assertTrue(added.single().startsWith("## Capabilities"))
         assertTrue("every OFF section is still there, unchanged", sections(helper).containsAll(sections(classic).filterNot { it.startsWith("## Capabilities") }))
         for (kept in listOf("Ти Юлія, тепла й грайлива", "closeness", "поїздку до Львова")) assertTrue(kept, helper.contains(kept))
+    }
+
+    // ── ON = the same character + facts. Regression for the "sounds like an AI assistant" drift:
+    // the capability block used to tell the character how to help, how eager to be and how closeness
+    // shapes its manner, a second persona layer over its own instructions. ──
+
+    /** Words that would steer voice, persona, feelings or relationship. None may appear in what ON adds. */
+    private val styleSteering = Regex("(?iu)voice|tone|personalit|yourself|feel|relationship|clos(e|eness)|warm|eager|natural|manner|style|in role|in character|assistant|motivat|caring|as you would|the way you|голос|тон|характер|стосунк|почутт")
+
+    /** The system context split into its sections, the clock line removed (it moves every minute). */
+    private fun sections(body: JSONObject) = system(body).replace(Regex("Local time: [^\n]*"), "").split(Regex("\n(?=## )")).map { it.trim() }
+
+    @Test
+    fun onIsTheSameCharacterPlusCapabilitiesAndKnowledgeOnEveryModelType() {
+        // Three model types the user can pick: an OpenAI-compatible provider with FlaK's own search
+        // tool, an OpenRouter model with tool calling (server search tool) and an OpenRouter model
+        // without tool calling (web plugin).
+        val setups = listOf(
+            Triple("local-tools", TestServer.baseUrl(), "anthropic/claude-opus-5.5"),
+            Triple("or-tools", TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST), "deepseek/deepseek-v4.1-flash"),
+            Triple("or-no-tools", TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST), "meta-llama/llama-guard-4-12b"),
+        )
+        for ((name, url, modelId) in setups) {
+            runBlocking { useProvider(url); model = dao.catalog(provider.id).first { it.id == modelId } }
+            val off = character("$name-off", web = false)
+            val on = character("$name-on", web = true, assistant = true, learning = true)
+            runBlocking {
+                for (id in listOf("$name-off", "$name-on")) {
+                    characters.save(CharacterState(id, relationship = """{"label":"partner","trust":0.8,"closeness":0.9}"""))
+                    memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, content = "User is planning a trip to Chernivtsi", importance = 4))
+                }
+                characters.save(CharacterKnowledge(characterId = "$name-on", topic = "Chernivtsi Residence tours", content = "Tours of the Chernivtsi Residence start hourly from 10:00; the last one starts at 16:00.",
+                    sourceUrl = "https://www.chnu.edu.ua/tours", sourceTitle = "Tours", confidence = 0.9, retrievedAt = 1_791_000_000_000))
+            }
+            for ((ask, relevant) in listOf("Привіт, як ти?" to false, "When does the last tour of the Chernivtsi Residence start?" to true)) {
+                val offBody = send(off, ask, webOff).first()
+                val onBody = send(on, ask, webOn).first()
+                val added = sections(onBody) - sections(offBody).toSet()
+                val removed = sections(offBody) - sections(onBody).toSet()
+                assertTrue("$name/$ask: ON removes or rewrites nothing of the character: $removed", removed.isEmpty())
+                // A model without tool calling has nothing to add unless the turn asks to search:
+                // there ON is exactly OFF (+ relevant knowledge).
+                val capabilities = name != "or-no-tools"
+                assertEquals("$name/$ask: capability block", capabilities, added.any { it.startsWith("## Capabilities") })
+                for (part in added) assertFalse("$name/$ask: ON adds only facts, no steering: $part", styleSteering.containsMatchIn(part.substringAfter('\n')))
+                val knowledge = added.filter { it.startsWith("## Knowledge learned from the web") }
+                if (relevant) {
+                    assertEquals("$name: relevant knowledge is mixed in", 1, knowledge.size)
+                    assertTrue("$name: with provenance", knowledge.single().contains("source: chnu.edu.ua") && knowledge.single().contains("confidence 0.9"))
+                } else assertTrue("$name: small talk gets no web knowledge", knowledge.isEmpty())
+                assertEquals("$name/$ask: only capabilities and relevant knowledge are added", (if (capabilities) 1 else 0) + (if (relevant) 1 else 0), added.size)
+            }
+        }
+    }
+
+    @Test
+    fun webLearningNeverCreatesFactsAboutThePersonaFeelingsOrRelationship() {
+        val evidence = listOf(dev.flak.ai.domain.character.WebEvidence("https://example.org/a", "t", "x", 1))
+        fun fact(topic: String, content: String) = JSONObject().put("topic", topic).put("content", content).put("source_url", "https://example.org/a").put("confidence", 0.9)
+        val raw = JSONArray()
+            .put(fact("Lia's longing", "Lia deeply misses Max when he is away."))
+            .put(fact("Max", "Max is in love with Lia."))
+            .put(fact("Твій день", "Ти сьогодні дуже втомився."))
+            .put(fact("Our plans", "We are going to Lviv on Saturday."))
+            .put(fact("Сум", "Юля сумує за Максом."))
+            .put(fact("Residence tours", "The last tour of the Chernivtsi Residence starts at 16:00."))
+            .put(fact("Потяг 749", "Інтерсіті 749 Київ — Ужгород відправляється о 13:01."))
+        val kept = dev.flak.ai.domain.character.WebLearningRules.validate(raw, evidence, listOf("Lia")).map { it.first.getString("topic") }
+        assertEquals(listOf("Residence tours", "Потяг 749"), kept)
     }
 }

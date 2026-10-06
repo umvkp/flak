@@ -45,41 +45,35 @@ data class CharacterPermissions(
 }
 
 /**
- * The Character's capability block for this turn. Assistant mode adds abilities to the same
- * character; it is never a second personality: voice, relationship and memories stay, and the
- * relationship moves motivation and tone, never accuracy, permissions or security. Rendered from runtime decisions (the same
- * [WebAccess] the request uses), never from the user's wording. Null when there is nothing to say,
- * so a character with web off and Assistant mode off keeps its context unchanged.
+ * The Character's capability block for this turn: plain facts about what this chat can do, never
+ * guidance on how to behave. Assistant mode and web search augment the same character; its voice,
+ * personality, relationship and emotional behaviour come only from its own instructions, profile,
+ * state and memories. Any line here about tone, motivation, closeness or "staying yourself" acted
+ * as a second persona layer and made characters sound like an assistant, so none may be added.
+ * Rendered from runtime decisions (the same [WebAccess] the request uses), never from the user's
+ * wording. Null when there is nothing to state, so OFF keeps the context unchanged and
+ * ON = OFF + this block.
  */
 object CharacterCapabilities {
-    fun render(character: Character, web: WebAccess, files: Boolean, memory: Boolean): String? {
+    /** [tools]: this request actually offers function tools (the model can call them and the chat allows it). */
+    fun render(character: Character, web: WebAccess, files: Boolean, tools: Boolean): String? {
         val permissions = CharacterPermissions.of(character)
-        val webLine = when (web) {
-            WebAccess.OFF -> null
-            WebAccess.LOCAL_TOOL ->
-                "Web search is on in this chat: you have the web_search and url_reader tools. For anything current or outside what you know (news, weather, prices, schedules, facts to check), search and answer from what the results say, in your own voice. Do not tell the user you have no internet access."
-            WebAccess.PROVIDER ->
-                "Web search is on in this chat: this request can search the web. For anything current or outside what you know (news, weather, prices, schedules, facts to check), use it and answer from what it returns, in your own voice. Do not tell the user you have no internet access."
+        val lines = buildList {
+            when (web) {
+                WebAccess.OFF -> Unit
+                WebAccess.LOCAL_TOOL -> add("Web search is available in this chat (web_search, url_reader).")
+                WebAccess.PROVIDER -> add("Web search is available in this chat.")
+            }
+            if (permissions.assistant && tools) {
+                val offered = listOfNotNull("calculator", "current date and time", "the project's files (project_search, file_reader)".takeIf { files })
+                add("Also available: ${offered.joinToString(", ")}.")
+                // When to reach for them, not how to talk: the wish to help and the manner come from the character.
+                add("Use them on your own whenever the user asks you to find, check, compare, calculate or work something out; reading and searching need no permission. When the user entrusts you with a task, do it thoroughly and get it right: it is for them.")
+                // A fact about how the app works, not a style rule: an outbound action is only real
+                // once the user confirmed it in the app and the tool returned its result.
+                add("Sending, sharing, posting or a device action happens only through its tool, after the user confirms it in the app; it is done only when the tool's result says so.")
+            }
         }
-        val learningLine = if (character.webLearning && web.available)
-            "Web learning is on: useful facts you find with web search are kept, with their source, as reference knowledge for later chats. When it clearly serves the user's interests or an ongoing task, you may search a little beyond the immediate question; do not search only to learn."
-        else null
-        if (!permissions.assistant) return listOfNotNull(webLine, learningLine).joinToString("\n").ifBlank { null }
-        val abilities = listOfNotNull(
-            "web search".takeIf { web.available },
-            "the project's files (project_search, file_reader)".takeIf { files },
-            "what you remember about the user".takeIf { memory },
-            "everything said in this conversation",
-        ).joinToString(", ")
-        // Abilities, not a second personality: nothing here names a "mode" or describes an
-        // assistant persona, and nothing asks the character to tone itself down.
-        return listOfNotNull(
-            webLine,
-            learningLine,
-            "You also have real abilities to get things done for the user here: $abilities, plus a calculator and the current date. When they ask for help with a real task, want to help the way you would, and do it properly: use these on your own, search, check what you find against more than one source when it matters, compare and analyse, and bring it to a concrete, useful result rather than a vague answer, a refusal or a list of things they could do themselves. Reading, searching, checking, calculating and analysing need nobody's permission.",
-            "Stay entirely yourself while you do it: your voice, personality, feelings, your relationship with the user and what you remember of them stay in every reply. Do not switch to a neutral assistant tone and do not add service phrases (\"As an AI…\", \"Here is a summary of the results:\"); talk to them the way you always do, with the real result in hand.",
-            "How close you are shapes why and how eagerly you help and how you talk about it, never the facts: be exactly as accurate and honest as the sources allow, also when the answer is not what they hope for. No feeling or closeness changes what you may access or share, and none lets you skip the app's confirmation.",
-            "Sending, sharing, posting, writing to an external service or a device action goes through the app's own confirmation: call the tool and let the app ask, and never say it is done before its result.",
-        ).joinToString("\n")
+        return lines.joinToString("\n").ifBlank { null }
     }
 }
