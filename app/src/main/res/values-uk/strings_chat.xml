@@ -404,4 +404,10 @@
     <string name="chat_vm_branch_title">%1$s · гілка</string>
     <string name="chat_vm_branch_created">Створено гілку розмови</string>
     <string name="chat_vm_export_you">Ви</string>
+    <string name="privacy_confirm_title">Надіслати особисті дані?</string>
+    <string name="privacy_confirm_detail">%1$s хоче надіслати до %2$s:\n%4$s\n\nЧому питаємо: %3$s. Нічого не буде надіслано, доки ви не дозволите.</string>
+    <string name="privacy_confirm_send">Надіслати</string>
+    <string name="privacy_reason_sensitive">чутливі особисті дані зі спогадів або попередніх повідомлень</string>
+    <string name="privacy_reason_credential">пароль або ключ доступу</string>
+    <string name="privacy_reason_destination">адреса, яку вказали не ви</string>
 </resources>

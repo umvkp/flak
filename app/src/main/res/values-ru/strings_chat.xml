@@ -404,4 +404,10 @@
     <string name="chat_vm_branch_title">%1$s · ветка</string>
     <string name="chat_vm_branch_created">Создана ветка разговора</string>
     <string name="chat_vm_export_you">Вы</string>
+    <string name="privacy_confirm_title">Отправить личные данные?</string>
+    <string name="privacy_confirm_detail">%1$s хочет отправить в %2$s:\n%4$s\n\nПочему спрашиваем: %3$s. Ничего не будет отправлено, пока вы не разрешите.</string>
+    <string name="privacy_confirm_send">Отправить</string>
+    <string name="privacy_reason_sensitive">чувствительные личные данные из воспоминаний или прошлых сообщений</string>
+    <string name="privacy_reason_credential">пароль или ключ доступа</string>
+    <string name="privacy_reason_destination">адрес, который указали не вы</string>
 </resources>

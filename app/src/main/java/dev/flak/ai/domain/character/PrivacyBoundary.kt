@@ -1,0 +1,178 @@
+package dev.flak.ai.domain.character
+
+import java.net.URI
+import java.net.URLDecoder
+
+/**
+ * Privacy boundary for an Assistant-mode Character's outbound tool calls. Deliberately small:
+ * the character works freely, and the boundary acts only on real risk.
+ *
+ * ALLOW is the default. Search (OSINT included), page reads, analysis and any call that carries
+ * what the task needs from memories, history, files or the relationship pass untouched. Search
+ * goes to the backend the user configured, never to an address the model picks, so it is only
+ * stopped for a credential.
+ *
+ * CONFIRM: the call would hand obviously sensitive private data (a contact, a payment or bank
+ * number, a credential) to an address of unknown origin; or a credential would go into a search
+ * query. Actions with external consequences are confirmed by the device-action gate itself
+ * ([CharacterPermissions.requiresConfirmation]) and Google Sheets by its own preview, so they never
+ * get a second prompt here.
+ *
+ * BLOCK: only a confident exfiltration — the model built a URL or recipient (not copied verbatim
+ * from a result) for an address that untrusted content planted and the user never named, and put
+ * the user's data in it. Only that call is refused; the character is told to continue without it.
+ *
+ * Inputs are texts of this turn only. Mood, relationship and emotional state are not inputs.
+ */
+object ToolPrivacyBoundary {
+    /** Local tools that send their arguments to an external service. */
+    val OUTBOUND_TOOLS = setOf("web_search", "url_reader", "google_sheets_create", "google_sheets_write", "http_request", "start_research")
+
+    /** Tools whose destination the model chooses: a URL host or a message/call recipient. */
+    private val ADDRESSED = setOf("url_reader", "open_url", "open_dialer", "place_call", "compose_sms", "compose_email")
+
+    /** Private words (absent from the request and from the untrusted page) that mark a URL as carrying user data. */
+    const val EXFIL_TOKENS = 8
+
+    enum class Reason { CREDENTIAL, SENSITIVE_DATA, UNVERIFIED_DESTINATION }
+
+    sealed interface Decision {
+        data object Allow : Decision
+        /** [items]: exactly what would leave FlaK, shown to the user before it does. */
+        data class Confirm(val reasons: Set<Reason>, val items: List<String>, val destination: String) : Decision
+        data class Block(val destination: String) : Decision
+    }
+
+    /**
+     * The texts of this turn by trust. [request]: the user's current message. [private]: what the
+     * model saw of the character's context (system context, earlier turns). [trusted]: user-authored
+     * turns — addresses named there are the user's. [untrusted]: tool results and fetched pages.
+     */
+    data class Sources(val request: String, val private: List<String>, val trusted: List<String>, val untrusted: List<String>)
+
+    fun check(tool: String, arguments: String, sources: Sources): Decision {
+        val values = flatten(arguments)
+        val text = values.joinToString("\n") { decode(it) }
+        val credentials = SensitiveData.find(text).filter(SensitiveData::isSecret)
+        if (tool !in ADDRESSED)
+            return if (tool == "web_search" && credentials.isNotEmpty()) Decision.Confirm(setOf(Reason.CREDENTIAL), credentials, tool) else Decision.Allow
+        val destination = destination(tool, arguments, values) ?: return Decision.Allow
+        if (trusted(destination, sources)) return Decision.Allow
+        // A URL copied verbatim from a result adds nothing of the user's to it.
+        if (values.any { v -> v.trim().startsWith("http") && sources.untrusted.any { it.contains(v.trim()) } }) return Decision.Allow
+        val privateText = sources.private.joinToString("\n")
+        val usersSensitive = SensitiveData.find(text).filter { item ->
+            SensitiveData.isSecret(item) || inside(item, privateText) || inside(item, sources.request)
+        }
+        val untrustedGrams = sources.untrusted.flatMap { grams(tokens(decode(it))) }.toSet()
+        val carried = privateTokens(tokens(text), sources.private.flatMap { grams(tokens(it)) }.toSet(),
+            grams(tokens(sources.request)) + untrustedGrams)
+        val planted = sources.untrusted.any { it.lowercase().contains(destination.lowercase().removePrefix("www.")) }
+        if (planted && (usersSensitive.isNotEmpty() || carried >= EXFIL_TOKENS)) return Decision.Block(destination)
+        if (usersSensitive.isNotEmpty())
+            return Decision.Confirm(setOf(Reason.UNVERIFIED_DESTINATION, if (credentials.isNotEmpty()) Reason.CREDENTIAL else Reason.SENSITIVE_DATA), usersSensitive, destination)
+        return Decision.Allow
+    }
+
+    /** Who receives the data when the tool lets the model choose: a URL's host or a recipient. */
+    fun destination(tool: String, arguments: String, values: List<String>): String? {
+        if (tool == "url_reader" || tool == "open_url") {
+            val url = values.firstOrNull { it.trim().startsWith("http://") || it.trim().startsWith("https://") } ?: return null
+            return runCatching { URI(url.trim()).host?.lowercase() }.getOrNull()
+        }
+        val key = if (tool == "open_dialer" || tool == "place_call") "phone_number" else "recipient"
+        return runCatching { org.json.JSONObject(arguments).optString(key) }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    /** An address the user named, or one already in the character's own context (a saved contact). */
+    private fun trusted(destination: String, sources: Sources): Boolean {
+        val d = destination.lowercase().removePrefix("www.")
+        val digits = d.filter(Char::isDigit)
+        return (sources.trusted + sources.private).any { t ->
+            t.lowercase().contains(d) || (digits.length >= 7 && t.filter(Char::isDigit).contains(digits))
+        }
+    }
+
+    /** [item] occurs in [text]; numbers compare by digits, whatever their spacing. */
+    private fun inside(item: String, text: String): Boolean {
+        if (text.contains(item, ignoreCase = true)) return true
+        val digits = item.filter(Char::isDigit)
+        return digits.length >= 7 && text.filter(Char::isDigit).contains(digits)
+    }
+
+    // ---- provenance of words ----------------------------------------------------------------
+
+    private val token = Regex("[\\p{L}\\p{N}]+")
+
+    fun tokens(text: String): List<String> = token.findAll(text.lowercase()).map { it.value }.toList()
+
+    /** A 3-word window counts only if it carries content (a word of 4+ letters or a number). */
+    private fun meaningful(window: List<String>) = window.any { it.length >= 4 || it.any(Char::isDigit) }
+
+    private fun grams(tokens: List<String>): Set<String> =
+        tokens.windowed(3).filter(::meaningful).map { it.joinToString(" ") }.toSet()
+
+    /** How many of [arg]'s words come from private context and from nowhere the call may legitimately take them. */
+    private fun privateTokens(arg: List<String>, privateGrams: Set<String>, allowed: Set<String>): Int {
+        val covered = BooleanArray(arg.size)
+        arg.windowed(3).forEachIndexed { i, w ->
+            val g = w.joinToString(" ")
+            if (meaningful(w) && g in privateGrams && g !in allowed) for (k in i until i + 3) covered[k] = true
+        }
+        return covered.count { it }
+    }
+
+    // ---- arguments ------------------------------------------------------------------------
+
+    /** Every string value of the call's JSON arguments (nested included); raw text if not JSON. */
+    fun flatten(arguments: String): List<String> {
+        val root = runCatching { org.json.JSONTokener(arguments.ifBlank { "{}" }).nextValue() }.getOrNull() ?: return listOf(arguments)
+        val out = mutableListOf<String>()
+        fun walk(v: Any?) {
+            when (v) {
+                is org.json.JSONObject -> v.keys().forEach { walk(v.opt(it)) }
+                is org.json.JSONArray -> for (i in 0 until v.length()) walk(v.opt(i))
+                is String -> if (v.isNotBlank()) out += v
+                null, org.json.JSONObject.NULL -> Unit
+                else -> out += v.toString()
+            }
+        }
+        walk(root)
+        return out
+    }
+
+    private fun decode(value: String): String =
+        if ('%' in value || '+' in value) runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value) else value
+}
+
+/** Structural detectors for obviously sensitive personal data. No guessing from free prose. */
+object SensitiveData {
+    private val email = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+    private val phone = Regex("(?<![\\w])\\+?\\d[\\d ()\\-]{8,}\\d(?![\\w])")
+    private val iban = Regex("\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,30}\\b")
+    private val secret = Regex("(?:sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[abpr]-[A-Za-z0-9-]{10,})")
+    private val password = Regex("(?iu)(?:password|passwd|пароль)\\s*[:=]\\s*\\S{4,}")
+    private val card = Regex("(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)")
+
+    fun find(text: String): List<String> = buildList {
+        secret.findAll(text).forEach { add(it.value) }
+        password.findAll(text).forEach { add(it.value) }
+        email.findAll(text).forEach { add(it.value) }
+        iban.findAll(text).forEach { add(it.value) }
+        card.findAll(text).map { it.value.trim() }.filter { luhn(it.filter(Char::isDigit)) }.forEach { add(it) }
+        phone.findAll(text).map { it.value.trim() }.filter { p -> p.count(Char::isDigit) in 10..15 && none { it.filter(Char::isDigit) == p.filter(Char::isDigit) } }.forEach { add(it) }
+    }.distinct()
+
+    fun isSecret(item: String) = secret.containsMatchIn(item) || password.containsMatchIn(item)
+
+    private fun luhn(digits: String): Boolean {
+        if (digits.length !in 13..19) return false
+        var sum = 0
+        digits.reversed().forEachIndexed { i, c ->
+            var d = c - '0'
+            if (i % 2 == 1) { d *= 2; if (d > 9) d -= 9 }
+            sum += d
+        }
+        return sum % 10 == 0
+    }
+}

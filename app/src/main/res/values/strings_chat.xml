@@ -404,4 +404,10 @@
     <string name="chat_vm_branch_title">%1$s · branch</string>
     <string name="chat_vm_branch_created">Conversation branch created</string>
     <string name="chat_vm_export_you">You</string>
+    <string name="privacy_confirm_title">Send personal data?</string>
+    <string name="privacy_confirm_detail">%1$s wants to send to %2$s:\n%4$s\n\nWhy you are asked: %3$s. Nothing is sent until you allow it.</string>
+    <string name="privacy_confirm_send">Send</string>
+    <string name="privacy_reason_sensitive">sensitive personal data from your memories or earlier messages</string>
+    <string name="privacy_reason_credential">a password or access key</string>
+    <string name="privacy_reason_destination">an address that did not come from you</string>
 </resources>
