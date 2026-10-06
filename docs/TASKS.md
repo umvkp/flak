@@ -1,5 +1,15 @@
 # FlaK — Master Task Ledger
 
+## Робочий план 2.0 — 2026-10-06 (деталі в `plan.md`)
+
+- [x] A1–A5, B1–B2, C1–C2 (у коді; A2–A5 перевірено на Pixel 10 проміжними збірками).
+- [x] Повний прогін на `b49d1aa`: 941 тест, кодових дефектів немає.
+- [ ] C3 — device actions на Pixel 10 для звичайного чату, Персонажа й Агента.
+- [ ] D1 — повний device-аудит (`docs/DEVICE_AUDIT_2_0.md`).
+- [ ] D2 — FlaK `2.0.0-rc.1`, підпис GriM v2.
+- [ ] D3 — оновити назву й опис [PR #1](https://github.com/umvkp/flak/pull/1).
+- [ ] E1 — фінальна звірка.
+
 ## Аудит контексту — 2026-10-05 (RC12)
 
 - [x] Простежено final request: system/instructions, поточний запит, історія й ролі, вікно/бюджет, summary, пам'ять, media/tools, ізоляція, retry/edit/branch, зміна моделі, runtime-блоки — [CONTEXT_ARCHITECTURE.md](CONTEXT_ARCHITECTURE.md).

@@ -1,6 +1,6 @@
 # FlaK — поточна черга та перевірений стан (2026-10-05)
 
-Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Гілка `codex/ui-refactor-rc18`, HEAD `1be333d` («Stabilize character photo pipeline and optimize context»). `version.properties`: `1.0.0-rc.10` / code 58 — **не змінено**; нового підписаного APK ще немає. Встановлений на Pixel 10 підписаний RC10/code58 **передує всій поточній source-роботі** (порожній тап, 10-блоковий defect pass, стабілізація photo pipeline, оптимізація контексту). Докази RC10 — `docs/RC10_VERIFICATION.md`; поточний source-стан — `docs/CURRENT_AUDIT.md`.
+Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), source `b49d1aa` (2026-10-06). `version.properties`: `1.0.0-rc.12` / code 60 — останній підписаний APK (RC12 з `5234984`); уся робота плану 2.0 нижче — лише source. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
 
 ## Робочий план (2026-10-05) — усі поточні вимоги користувача
 
