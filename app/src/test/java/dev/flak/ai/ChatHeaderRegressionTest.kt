@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], qualifiers = "w411dp-h923dp")
 class ChatHeaderRegressionTest {
     @get:Rule val compose = createComposeRule()
-    private val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+    private val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
     private val callbacks = ChatCallbacks({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
 
     @Test fun headerIsCompactAndMessagesAndComposerRemainVisibleAfterSwitch() {

@@ -31,7 +31,7 @@ class ChatSurfaceRc6Test {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         var draft by mutableStateOf("hello")
         var generation by mutableIntStateOf(0)
-        val actions = ComposerActions({ draft = it }, { draft = ""; generation++ }, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+        val actions = ComposerActions({ draft = it }, { draft = ""; generation++ }, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
         compose.setContent { FlakTheme { Composer(ChatUiState(), draft, generation, actions) } }
         val field = compose.onNodeWithContentDescription(app.getString(R.string.chat_message_field))
         field.performClick().assertIsFocused()
@@ -43,6 +43,15 @@ class ChatSurfaceRc6Test {
             assertEquals(fieldId, field.fetchSemanticsNode().id)
             if (index < 9) field.performTextInput("next $index")
         }
+    }
+    /** Web is switched in the chat settings sheet only; the composer shows no "Web ×" chip in any chat type. */
+    @Test fun composerHasNoWebChipWhileWebIsOn() {
+        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+        compose.setContent { FlakTheme { Box(Modifier.width(411.dp)) { Composer(ChatUiState(web = true, canWeb = true, reasoning = "high"), "", 0, actions) } } }
+        compose.onAllNodesWithText("Web", substring = false).assertCountEquals(0)
+        compose.onAllNodesWithText("Веб", substring = false).assertCountEquals(0)
+        compose.onNodeWithText("high", substring = true, ignoreCase = true).assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/composer-no-web-chip.png")
     }
     @Test fun unchangedPromptStillDisplaysAndCopiesFinalText() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
@@ -113,7 +122,7 @@ class ChatSurfaceRc6Test {
     @Test fun toolsSelectSlotsWithoutInsertingToolNames() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         var chosen = ""; var inserted = ""; var dismissed = false
-        val actions = ComposerActions({ inserted = it }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, { chosen = it })
+        val actions = ComposerActions({ inserted = it }, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, { chosen = it })
         compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { ToolsSheet(ChatUiState(), actions, { dismissed = true }) } } }
         val image = app.getString(R.string.tools_create_image)
         val video = app.getString(R.string.tools_create_video)
@@ -128,7 +137,7 @@ class ChatSurfaceRc6Test {
     @Test fun chatModelIsTheFirstToolAndOpensTheTextModelPicker() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         var chosen = ""; var dismissed = false
-        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, { chosen = it })
+        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, { chosen = it })
         compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { ToolsSheet(ChatUiState(), actions, { dismissed = true }) } } }
         val chatModel = compose.onNodeWithText(app.getString(R.string.tools_chat_model)).assertIsDisplayed()
         val modelTop = compose.onNodeWithText(app.getString(R.string.tools_chat_model)).fetchSemanticsNode().boundsInRoot.top
@@ -143,7 +152,7 @@ class ChatSurfaceRc6Test {
     /** Menu design system: the active tool is marked selected; the others are not. */
     @Test fun theActiveToolRowIsVisiblySelected() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
         compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { ToolsSheet(ChatUiState(mode = ComposerMode.RESEARCH), actions, {}) } } }
         compose.onNodeWithTag("tool-card-${app.getString(R.string.tools_deep_research)}").assertIsSelected()
         compose.onNodeWithTag("tool-card-${app.getString(R.string.tools_create_image)}").assertIsNotSelected()
@@ -168,7 +177,7 @@ class ChatSurfaceRc6Test {
     }
     @Test fun expandingPresetsKeepsToolsSheetHeightStable() {
         compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) {
-            ToolsSheet(ChatUiState(), ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}), {})
+            ToolsSheet(ChatUiState(), ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}), {})
         } } }
         val before = compose.onNodeWithTag("tools-scroll").fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag("image-tool-config").performClick()

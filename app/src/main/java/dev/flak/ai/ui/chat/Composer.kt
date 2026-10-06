@@ -70,7 +70,6 @@ data class ComposerActions(
     val onPaste: () -> Unit,
     val onRemoveAttachment: (Attachment) -> Unit,
     val onMode: (ComposerMode) -> Unit,
-    val onToggleWeb: () -> Unit,
     val onReasoning: (String?) -> Unit,
     val onVoice: (() -> Unit)?,
     val onPickModel: (String) -> Unit,
@@ -160,11 +159,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 }
                 IconButton({ toolsRequested = true }) { Icon(Icons.Outlined.Tune, stringResource(R.string.chat_tools_and_modes)) }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // In-input Image/Deep Research chips removed: the Tools sheet (Tune) already
-                    // selects those modes, and its radio of the active mode exits back to Normal.
-                    AnimatedVisibility(state.mode == ComposerMode.CHAT && state.web, enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
-                        ActiveChip(Icons.Outlined.Language, stringResource(R.string.chat_web)) { actions.onToggleWeb() }
-                    }
+                    // In-input Image/Deep Research/Web chips removed: the Tools sheet (Tune) selects
+                    // those modes, and web search is switched in the chat settings sheet.
                     AnimatedVisibility(state.mode == ComposerMode.CHAT && state.reasoning != null && state.reasoning != "none", enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(Icons.Outlined.Psychology, stringResource(R.string.chat_reasoning_chip, effortLabel(state.reasoning))) { actions.onReasoning(null) }
                     }

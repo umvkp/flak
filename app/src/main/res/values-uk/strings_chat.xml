@@ -62,7 +62,6 @@
     <string name="chat_message_field">Повідомлення</string>
     <string name="chat_attach_description">Додати файл, фото або вміст буфера</string>
     <string name="chat_tools_and_modes">Інструменти і режими</string>
-    <string name="chat_web">Веб</string>
     <string name="chat_reasoning_chip">Міркування · %1$s</string>
     <string name="chat_voice_input">Голосовий ввід</string>
     <string name="chat_effort_minimal">мінімум</string>

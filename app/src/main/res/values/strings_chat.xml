@@ -60,7 +60,6 @@
     <string name="chat_message_field">Message</string>
     <string name="chat_attach_description">Add a file, photo or clipboard content</string>
     <string name="chat_tools_and_modes">Tools and modes</string>
-    <string name="chat_web">Web</string>
     <string name="chat_reasoning_chip">Reasoning · %1$s</string>
     <string name="chat_voice_input">Voice input</string>
     <string name="chat_effort_minimal">minimal</string>

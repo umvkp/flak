@@ -135,7 +135,6 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             },
             onRemoveAttachment = vm::removeAttachment,
             onMode = vm::setMode,
-            onToggleWeb = vm::toggleWeb,
             onReasoning = vm::setReasoning,
             onVoice = if (voiceAvailable) ({ runCatching { voice.launch(voiceIntent) } }) else null,
             onPickModel = callbacks.pickModel,

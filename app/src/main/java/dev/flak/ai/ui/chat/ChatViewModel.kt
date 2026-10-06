@@ -530,7 +530,6 @@ constructor(
     }
 
     /** Web search for this chat only. */
-    fun toggleWeb() = updateConfig { it.copy(web = !state.value.web) }
 
     /** Reasoning for this chat only. */
     fun setReasoning(effort: String?) = updateConfig { it.copy(reasoning = effort.orEmpty()) }

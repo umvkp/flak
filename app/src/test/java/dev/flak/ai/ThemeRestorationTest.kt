@@ -59,7 +59,7 @@ class ThemeRestorationTest {
         var stops = 0
         var files = 0
         var state by mutableStateOf(ChatUiState())
-        val actions = ComposerActions({}, { sends++ }, { stops++ }, {}, {}, { files++ }, {}, {}, {}, {}, {}, null, {})
+        val actions = ComposerActions({}, { sends++ }, { stops++ }, {}, {}, { files++ }, {}, {}, {}, {}, null, {})
         compose.setContent {
             FlakTheme(mode = "Dark", palette = imported.id, imported = imported) {
                 Composer(state, if (state.running) "" else "hello", if (state.running) 1 else 0, actions)
@@ -77,7 +77,7 @@ class ThemeRestorationTest {
 
     @Test fun importedGlyphsKeepImageAndCharacterComposerSendAction() {
         var sends = 0
-        val actions = ComposerActions({}, { sends++ }, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+        val actions = ComposerActions({}, { sends++ }, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
         compose.setContent {
             FlakTheme(mode = "Dark", palette = imported.id, imported = imported) {
                 Composer(ChatUiState(mode = ComposerMode.IMAGE, ownerType = dev.flak.ai.data.ConversationType.CHARACTER), "portrait", 0, actions)
