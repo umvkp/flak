@@ -1,6 +1,6 @@
 # FlaK — архітектура
 
-Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (поточна схема v21), DataStore, WorkManager, OkHttp. Версія джерела — `1.0.0-rc.10`/code 58 (HEAD `1be333d`); встановлений підписаний RC10 APK передує пізнішій source-роботі (defect pass, стабілізація photo pipeline, оптимізація контексту).
+Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (поточна схема v22), DataStore, WorkManager, OkHttp. Версія — `2.0.0-rc.3`/code 63 (`e203f9e`), підписаний APK встановлено на Pixel 10. Архітектуру контексту описано в `docs/CONTEXT_ARCHITECTURE.md`. Спільні UI-правила: меню й панелі — `ui/components/FlakMenus.kt` і `FlakBottomSheet`; лівий край екранів-списків — `ListTextInset`, `SectionLabel`, `FlakSwitchRow` (`ui/components/Components.kt`); геометрія чату — `ChatSurfaceTokens`.
 
 ## Шари
 

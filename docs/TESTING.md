@@ -1,5 +1,9 @@
 # Тестування
 
+**Поточний стан (2026-10-06, `2.0.0-rc.3`, `e203f9e`):** повний JVM/Robolectric suite — **945/945**, плюс `WhatsNewDialogTest`, доданий після збірки. Команда: `export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home && ./gradlew --no-daemon :app:testDebugUnitTest --continue`. Robolectric `sdk=36` потребує JDK 21. Нові набори 2.0: `CharacterInRoleRoutingTest`, `ReasoningModelResponseTest`, `DeviceActionConfirmationTest`, `ContextFittingTest`, `AuditUiTest`, `LibraryOpenTest`, `WhatsNewDialogTest`; розширено `ContextPipelineTest`, `AndroidActionsTest` і `MessageContentTest`.
+
+Історичний стан нижче.
+
 **Стан передачі 2026-10-05 (HEAD `1be333d`):** повний JVM/Robolectric suite — **857/857 PASS**, 0 failures/errors/skips; `:app:assembleDebug` PASS. Нові набори: `CharacterPipelineStabilizationTest` (12 сценаріїв photo-offer/автономного шляху/таксономії/ізоляції/оптимізації контексту), fieldSource-тести в `ImageReferentResolverTest`, оновлені stop/retry-тести в `BackgroundExecutionTest`/`AppUiTest`. Встановлений підписаний RC10 APK передує цій роботі; device- і live-перевірки відкриті. Див. `HANDOFF.md`, `plan.md`, `docs/CURRENT_AUDIT.md`.
 
 Запускайте Gradle з JDK 21: Robolectric для API 36 не запускається на JDK 17. Ціль Java/Kotlin застосунку залишається 17.

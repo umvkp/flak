@@ -1,6 +1,20 @@
 # Device audit (in progress, 2026-10-05) — Pixel 10, build from HEAD
 
-Status: INCOMPLETE — usage limit reached. Not yet audited: character tabs (Зовнішність/Фото/Відео/Стан/Чати/Голос), new character/import, Agents, Deep Research, Settings (all sections), Usage, Connectors, chat menus/tools/attachments/voice, notifications, app lock. 2.0 RC1 NOT built.
+Status (updated 2026-10-06): functional audit **INCOMPLETE**. RC1, RC2 and RC3 are built; RC3 is on the device.
+- Done since this was written:
+  - device actions in an ordinary chat, a character chat and an agent chat (C3; `docs/RC2_0_1_VERIFICATION.md`);
+  - creating a new character and a new agent;
+  - a visual pass over every Settings section, every character tab, the agent editor, Usage, menus and sheets (`docs/VISUAL_AUDIT_2_0.md`). That pass checked appearance and layout, not every function behind each control.
+- Still to audit functionally:
+  - character import;
+  - Deep Research (run);
+  - Connectors (Google);
+  - attachments and voice in chat;
+  - notifications;
+  - app lock;
+  - backup export and import;
+  - cleanup actions;
+  - each Settings control's effect.
 
 - Cold start / restore last chat: PASS
 - Drawer (sections, recents, bottom row): PASS

@@ -14,7 +14,7 @@
 
 **Стан на `2baf64590a4d183b0e0b7ee9460b881007a48a9c`:**
 - Виконано: A1–A5, B1–B2, C1–C2 (коміти й деталі — `HANDOFF.md`).
-- Відкрито: C3, D1, D2, D3, E1.
+- Відкрито на той момент: C3, D1, D2, D3, E1 (C3 і D2 виконано пізніше — див. вище).
 - Тести: 940/940 до останнього нового тесту; `ChatSurfaceRc6Test` 12/12.
 - **E1-частково виконано (хмарне середовище, JDK 21, `532d13a` = код `2baf645`):** повний прогін — **941 тест**, 936 PASS у загальному прогоні. `ChatBranchTest.aTypedCancellationStopsTheActiveImageBeforeItCanRevealAndAllowsTheNextTurn` і три `AppUiTest` (`stoppingACharacterWhileItWritesTextAndAPhotoTogetherNeverCrashesTheUi`, `clearCommandResetsTheChatContextWithoutSendingIt`, `libraryTabsFollowHorizontalSwipeAndKeepSelectedTabInSync`) окремо проходять: це таймінгова нестабільність під навантаженням 4-ядерного контейнера, вона траплялася й раніше. `ImageSpeedBenchmarkTest.preparationCallsRunTogetherBeforeTheImageRequest` стабільно падає лише в цьому контейнері (таймінговий бенчмарк; на Mac 940/940). Кодових дефектів не знайдено.
 - Порядок за вимогою користувача: спершу весь код, потім один фінальний APK і один наскрізний device-аудит (C3 + D1), далі виправлення, D2, D3.
@@ -46,8 +46,9 @@ Device (Pixel 10, 2026-10-05): чат персонажа з Trinity Large Thinki
 
 ### Етап D — device-аудит і FlaK 2.0 RC1
 - [ ] **D1. Завершити повний device-аудит** (`docs/DEVICE_AUDIT_2_0.md`): кожен екран, вкладка, меню, налаштування, кнопка, перемикач, поле, діалог; статус кожного пункту PASS / FIXED / BLOCKED / NOT APPLICABLE; список генераторів фото з «18+» за metadata.
-- [x] **D2. FlaK 2.0 RC1** — зібрано й встановлено 2026-10-06 (`docs/RC2_0_1_VERIFICATION.md`): 941/941, підпис GriM v2, code 61, SHA-256 `d745443a…6841`. За вимогою користувача зібрано до C3/D1; критичні знахідки аудиту → 2.0.0-rc.2. (`2.0.0-rc.1`, новий versionCode): повний набір тестів, release build, перевірка підпису, versionName/versionCode і SHA-256; оновити всю документацію; синхронізувати код, документацію, version files, release notes і APK. *Лише якщо після D1 немає критичних проблем.*
-- [ ] **D3. Git/PR.** Закомітити й запушити все. PR у `main` уже створений: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1) з `claude/laughing-mendel-j7bwnn`; віддалена `claude/rc11-release-device-check-4db31f` лишається на `2baf645`. Після D2 — оновити назву й опис PR під 2.0 RC1.
+- [x] **D2. FlaK 2.0 RC1** — зібрано й встановлено 2026-10-06 (`docs/RC2_0_1_VERIFICATION.md`): 941/941, підпис GriM v2, code 61, SHA-256 `d745443a…6841`. За вимогою користувача зібрано до C3/D1. Потім вийшли RC2 (code 62, 943/943, виправлено перевірку будильника після C3) і RC3 (code 63, 945/945, візуальний аудит, `docs/VISUAL_AUDIT_2_0.md`). Зараз на телефоні RC3.
+- [x] **V. Візуальний аудит 2.0** (окремий запит, 2026-10-06): темна й світла теми, Налаштування, меню, нижні панелі, редактори, форматування чату й анімації на Pixel 10. Знайдено й виправлено 10 проблем через спільні правила. Неперевірене перелічено в `docs/VISUAL_AUDIT_2_0.md`. Функціональний аудит D1 цей етап не закриває. (`2.0.0-rc.1`, новий versionCode): повний набір тестів, release build, перевірка підпису, versionName/versionCode і SHA-256; оновити всю документацію; синхронізувати код, документацію, version files, release notes і APK. *Лише якщо після D1 немає критичних проблем.*
+- [ ] **D3. Git/PR.** Усе закомічено й запушено. Обидві гілки, `claude/laughing-mendel-j7bwnn` і `claude/rc11-release-device-check-4db31f`, вказують на той самий HEAD. PR у `main`: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1). Лишилося оновити його назву й опис під 2.0 (RC3).
 
 ### Етап E — фінальна перевірка
 - [ ] **E1.** Повні тести й release build. Звірити цей план: не повинно лишитися невиконаних пунктів, окрім реальних блокерів з причиною.
