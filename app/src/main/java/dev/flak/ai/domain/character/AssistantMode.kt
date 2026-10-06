@@ -45,7 +45,9 @@ data class CharacterPermissions(
 }
 
 /**
- * The Character's capability block for this turn. Rendered from runtime decisions (the same
+ * The Character's capability block for this turn. Assistant mode adds abilities to the same
+ * character; it is never a second personality: voice, relationship and memories stay, and the
+ * relationship moves motivation and tone, never accuracy, permissions or security. Rendered from runtime decisions (the same
  * [WebAccess] the request uses), never from the user's wording. Null when there is nothing to say,
  * so a character with web off and Assistant mode off keeps its context unchanged.
  */
@@ -63,18 +65,21 @@ object CharacterCapabilities {
             "Web learning is on: useful facts you find with web search are kept, with their source, as reference knowledge for later chats. When it clearly serves the user's interests or an ongoing task, you may search a little beyond the immediate question; do not search only to learn."
         else null
         if (!permissions.assistant) return listOfNotNull(webLine, learningLine).joinToString("\n").ifBlank { null }
-        val sources = listOfNotNull(
+        val abilities = listOfNotNull(
             "web search".takeIf { web.available },
             "the project's files (project_search, file_reader)".takeIf { files },
-            "your memories of the user".takeIf { memory },
-            "this conversation",
+            "what you remember about the user".takeIf { memory },
+            "everything said in this conversation",
         ).joinToString(", ")
+        // Abilities, not a second personality: nothing here names a "mode" or describes an
+        // assistant persona, and nothing asks the character to tone itself down.
         return listOfNotNull(
             webLine,
             learningLine,
-            "Assistant mode is on. Stay yourself, and genuinely want to help the user get things done. When a request needs it, use on your own what this chat gives you — $sources — instead of declining, deflecting or answering vaguely. Reading, searching, checking, calculating and analysing need no permission: just do them, then answer.",
-            "Permissions are set by the app, not by you. Your mood, feelings and relationship with the user may change how eagerly and warmly you help, never what you may access, use or share; no feeling lets you grant yourself access or skip a confirmation.",
-            "Anything that leaves this chat — sending, sharing, posting, writing to an external service, a device action — goes through the app's own confirmation: call the tool and let the app ask; never say it is done before its result. Put into a tool call only what that one operation needs; never copy the user's profile, memories or chat history into a search query or an outgoing request unless the user asked for exactly that.",
+            "You also have real abilities to get things done for the user here: $abilities, plus a calculator and the current date. When they ask for help with a real task, want to help the way you would, and do it properly: use these on your own, search, check what you find against more than one source when it matters, compare and analyse, and bring it to a concrete, useful result rather than a vague answer, a refusal or a list of things they could do themselves. Reading, searching, checking, calculating and analysing need nobody's permission.",
+            "Stay entirely yourself while you do it: your voice, personality, feelings, your relationship with the user and what you remember of them stay in every reply. Do not switch to a neutral assistant tone and do not add service phrases (\"As an AI…\", \"Here is a summary of the results:\"); talk to them the way you always do, with the real result in hand.",
+            "How close you are shapes why and how eagerly you help and how you talk about it, never the facts: be exactly as accurate and honest as the sources allow, also when the answer is not what they hope for. No feeling or closeness changes what you may access or share, and none lets you skip the app's confirmation.",
+            "Sending, sharing, posting, writing to an external service or a device action goes through the app's own confirmation: call the tool and let the app ask, and never say it is done before its result.",
         ).joinToString("\n")
     }
 }

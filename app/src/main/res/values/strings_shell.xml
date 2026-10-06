@@ -1198,7 +1198,7 @@
     <string name="char_web_search_hint">The character can use the model\'s web search tool when answering. Off hides search results and citations from this character.</string>
     <string name="char_assistant_section">Assistant mode</string>
     <string name="char_assistant_label">Help with tasks</string>
-    <string name="char_assistant_hint">The character actively helps: it uses web search, memories, project files and the conversation on its own when a task needs them. Sending, sharing or other outbound actions always ask you first. Mood and relationship never change what it may access or share. Off keeps the classic character.</string>
+    <string name="char_assistant_hint">The same character, with real abilities: it searches the web, checks and analyses what it finds, and uses its memories, project files and your conversation to bring a task to a useful result. Its personality, voice and your relationship stay as they are. Sending, sharing or other outbound actions always ask you first. Off keeps the classic character.</string>
     <string name="char_learning_section">Web learning</string>
     <string name="char_learning_label">Learn from the web</string>
     <string name="char_learning_hint">Useful facts the character finds while searching are kept with their source, date and confidence and used in later chats. It only learns from searches it already runs for you: no background browsing. Learned facts never change its personality, relationship or rules.</string>

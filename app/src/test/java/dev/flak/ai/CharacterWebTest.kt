@@ -62,6 +62,7 @@ class CharacterWebTest {
     @Inject lateinit var localTools: LocalTools
     @Inject lateinit var memory: MemoryDao
     @Inject lateinit var gate: dev.flak.ai.domain.android.ConfirmationGate
+    @Inject lateinit var assembler: dev.flak.ai.domain.context.ContextAssembler
 
     private val bodies = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val searches = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -207,9 +208,11 @@ class CharacterWebTest {
         assertTrue(tools(request).containsAll(listOf("web_search", "url_reader", "current_datetime", "calculator")))
         assertFalse("no project shared: no project file tools", tools(request).any { it == "project_search" || it == "file_reader" })
         val system = system(request)
-        assertTrue(system.contains("Assistant mode is on"))
-        assertTrue(system.contains("Permissions are set by the app, not by you"))
+        assertTrue(system.contains("You also have real abilities to get things done for the user"))
+        assertTrue(system.contains("Stay entirely yourself"))
+        assertTrue(system.contains("never the facts"))
         assertTrue(system.contains("goes through the app's own confirmation"))
+        assertFalse("abilities, not a second personality", Regex("(?i)assistant mode|you are an? (ai )?assistant").containsMatchIn(system))
         assertTrue("Web search is part of the capability block", system.contains("Web search is on in this chat"))
     }
 
@@ -323,5 +326,35 @@ class CharacterWebTest {
         val c = character("classic-web")
         send(c, "What is the weather in Kyiv today?", webOn)
         assertFalse(JSONObject(answer(c).meta).has("privacy"))
+    }
+
+    /**
+     * Assistant mode is the same character with more abilities: for a close, romantic relationship
+     * with memories, the ON context is the OFF context plus only the abilities block. Nothing of
+     * the persona, relationship state or memories is removed or toned down.
+     */
+    @Test
+    fun assistantModeAddsAbilitiesWithoutChangingThePersonaRelationshipOrMemories() = runBlocking {
+        val off = Character(id = "yulia", name = "Юлія", instructions = "Ти Юлія, тепла й грайлива, звертаєшся до нього «коханий».",
+            profile = """{"personality":"warm, playful, caring","relationshipLabel":"partner"}""")
+        characters.save(off)
+        characters.save(CharacterState(off.id, state = """{"mood":"happy"}""", relationship = """{"label":"partner","closeness":0.95,"trust":0.9,"familiarity":0.9}"""))
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = off.id, content = "Він планує поїздку до Львова з нею в листопаді", importance = 5))
+        val c = Conversation.character(off)
+        dao.save(c)
+        dao.save(Message(conversationId = c.id, role = "user", text = "Допоможи знайти готель у Львові на листопад для нас двох"))
+        val state = characters.state(off.id)
+        fun system(ch: Character) = runBlocking {
+            assembler.assemble(dev.flak.ai.domain.context.ConversationScope.CharacterChat(c, ch, state, null),
+                dev.flak.ai.domain.context.ContextAssembler.Options(web = WebAccess.LOCAL_TOOL, now = 1_790_000_000_000)).system
+        }
+        val classic = system(off)
+        val helper = system(off.copy(assistantMode = true))
+        fun sections(text: String) = text.split(Regex("\n(?=## )")).map { it.trim() }
+        val added = sections(helper) - sections(classic).toSet()
+        assertEquals("only the abilities block differs", 1, added.size)
+        assertTrue(added.single().startsWith("## Capabilities"))
+        assertTrue("every OFF section is still there, unchanged", sections(helper).containsAll(sections(classic).filterNot { it.startsWith("## Capabilities") }))
+        for (kept in listOf("Ти Юлія, тепла й грайлива", "closeness", "поїздку до Львова")) assertTrue(kept, helper.contains(kept))
     }
 }
