@@ -261,4 +261,58 @@ class ReferenceFidelityTest {
         assertTrue(prompt.contains("Match the selected reference: light grey sleeveless tank top, short denim shorts; bright home kitchen"))
         assertTrue(prompt.contains("white mug"))
     }
+
+    /** A chat whose last Character line is [lastLine]; no stored scene. */
+    private fun chatSaying(lastLine: String): Conversation = runBlocking {
+        val c = Conversation.character(characters.character("mira")!!)
+        dao.save(c)
+        dao.save(Message(conversationId = c.id, role = "assistant", text = lastLine, created = System.currentTimeMillis() - 5000))
+        c
+    }
+
+    /** Device case a46793a8bb0734f1-WAW, end to end: undefined action, moderation block, one correction. */
+    @Test
+    fun undefinedShowerActionBecomesConcreteAndABlockGetsExactlyOneCorrection() {
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "shower").put("action", "unknown_activity_in_shower").put("clothing", "unknown_outfit").put("change", "")
+        blockImages = 1
+        val answer = send(chatSaying("Щойно вийшла з душу, сушу волосся рушником 🙂"), "покажи себе зараз", attach = false)
+        val prompts = imageBodies()
+        assertEquals("the block gets one corrective attempt", 2, prompts.size)
+        for (p in prompts) {
+            assertFalse(p, Regex("(?i)unknown|unspecified").containsMatchIn(p))
+            assertTrue("same place", p.contains("shower"))
+            assertTrue("her own words as the action", p.contains("сушу волосся рушником"))
+        }
+        assertTrue(prompts[1].contains("non-explicit everyday photo"))
+        assertEquals(1, JSONArray(answer.images).length())
+    }
+
+    @Test
+    fun aSecondBlockAfterTheCorrectionFailsHonestlyWithTheCorrectionRecorded() {
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "shower").put("action", "unknown_activity_in_shower").put("change", "")
+        blockImages = 5
+        val answer = send(chatSaying("Щойно з душу."), "покажи себе зараз", attach = false)
+        assertEquals("one correction, never more", 2, imageBodies().size)
+        val f = JSONObject(answer.meta).getJSONObject("imageFailure")
+        assertTrue("«Коригувальна спроба: так»", f.getBoolean("adaptationTried"))
+        assertEquals(2, f.getInt("providerAttempts"))
+    }
+
+    @Test
+    fun aComplimentAloneNeverSendsTheCharacterToAShower() {
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "shower").put("action", "unknown_activity_in_shower").put("change", "")
+        send(chatSaying("Я на кухні, варю каву."), "ти сьогодні така гаряча, скинь фото", attach = false)
+        val prompt = imageBodies().single()
+        assertFalse(prompt, Regex("(?i)shower|душ|towel|bathrobe").containsMatchIn(prompt))
+        assertFalse(prompt, Regex("(?i)unknown").containsMatchIn(prompt))
+    }
+
+    @Test
+    fun analogousUndefinedFieldsNeverReachTheGenerator() {
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "kitchen").put("action", "generic_activity").put("clothing", "unspecified_outfit").put("posture", "unknown_pose").put("change", "")
+        send(chatSaying("Я вдома."), "скинь фото", attach = false)
+        val prompt = imageBodies().single()
+        assertFalse(prompt, Regex("(?i)unknown|unspecified|generic_activity").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("action: making coffee at the counter", ignoreCase = true))
+    }
 }

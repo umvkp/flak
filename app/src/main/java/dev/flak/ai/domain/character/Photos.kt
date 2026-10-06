@@ -132,7 +132,8 @@ data class VisualScene(
         fun parse(raw: String): VisualScene = from(runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject()))
 
         fun from(o: JSONObject): VisualScene {
-            fun s(vararg keys: String) = keys.firstNotNullOfOrNull { k -> o.optString(k).trim().takeIf { it.isNotBlank() && it != "null" } }.orEmpty()
+            // An undefined planner token ("unknown_activity_in_shower") is no scene: it is never stored or carried.
+            fun s(vararg keys: String) = keys.firstNotNullOfOrNull { k -> o.optString(k).trim().takeIf { it.isNotBlank() && it != "null" && !ScenePlaceholders.isUndefined(it) } }.orEmpty()
             return VisualScene(
                 s("location"),
                 s("clothing", "outfit"),
@@ -688,6 +689,7 @@ constructor(
     private val repository: ModelRepository,
     private val visual: VisualDao,
     private val referenceStore: CharacterReferenceStore,
+    private val dao: dev.flak.ai.data.LumaDao,
 ) {
     /**
      * The user attached a photo and stated, in words, that it is [character]'s identity ("це ти" /
@@ -842,6 +844,18 @@ constructor(
                 )
             if (fromLock("scene") || fromLock("pose")) photoRequest = request.copy(scene = scene.action)
         }
+        // No undefined field ever reaches the generator: it becomes the conversation's own action,
+        // or an everyday one that fits the place; a private place nobody talked about is dropped.
+        val dialogue = dao.recentHistory(scope.conversation.id, 8).filter { it.role == "user" || it.role == "assistant" }
+        val (resolvedScene, resolvedAction) = ScenePlaceholders.resolve(scene, photoRequest.scene,
+            (dialogue.map { it.text } + latestUserText).joinToString("\n"),
+            dialogue.filter { it.role == "assistant" }.map { dev.flak.ai.domain.HiddenBlocks.visible(it.text) },
+            freshScene = context.freshScene)
+        if (resolvedScene != scene || resolvedAction != photoRequest.scene)
+            dev.flak.ai.domain.background.JobLog.event("PHOTO_SCENE_RESOLVED", context.trace?.requestId.orEmpty(),
+                "place=${scene.location.take(60)}->${resolvedScene.location.take(60)} action=${photoRequest.scene.take(60)}->${resolvedAction.take(80)}")
+        scene = resolvedScene
+        photoRequest = photoRequest.copy(scene = resolvedAction)
         val custom = CharacterInstructions.sections(character).let { s ->
             if (context.freshScene) identityOnlyLines(s["VISUAL_IDENTITY"].orEmpty())
             else listOfNotNull(s["VISUAL_IDENTITY"], s["IMAGE_STYLE"], s["IMAGE_RULES"], s["PHOTO_BEHAVIOR"]).filter { it.isNotBlank() }.joinToString(" ")
@@ -1039,6 +1053,9 @@ constructor(
                 ephemeral = scope.conversation.incognito,
                 trace = context.trace,
                 autonomousPhoto = initiatedBy == "character",
+                // Root cause of "Коригувальна спроба: ні": only autonomous photos were corrected, so a
+                // requested Character photo failed on the first moderation block.
+                correctiveAttempt = true,
                 preset = context.preset,
                 modelInfo = info,
                 edit = context.edit,

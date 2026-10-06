@@ -283,7 +283,8 @@ class CharacterSuiteTest {
             when {
                 r.path!!.contains("/images") -> {
                     imagesCalls++
-                    if (imagesCalls == 1) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
+                    // The request and its one automatic correction are both blocked; the proposal follows.
+                    if (imagesCalls <= 2) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 }
                 body.contains("\"role\":\"tool\"") -> sse("Ось!")
@@ -314,7 +315,7 @@ class CharacterSuiteTest {
 
         // Paraphrased acceptance — not the literal wording anywhere in production routing.
         chat(c, "ну добре, спробуй ще раз")
-        assertEquals("exactly one NEW request reaches the image provider on consent", 2, imagesCalls)
+        assertEquals("exactly one NEW request reaches the image provider on consent", 3, imagesCalls)
         val retried = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
         assertEquals(1, JSONArray(retried.images).length())
         val outcome = JSONObject(retried.meta).getJSONObject("visual")
@@ -355,12 +356,12 @@ class CharacterSuiteTest {
             Conversation.character(characters.character("decl")!!).also { dao.save(it) }
         }
         chat(c, "Покажи фото на пляжі")
-        assertEquals(1, imagesCalls)
+        assertEquals("the request and its one correction", 2, imagesCalls)
         assertTrue(runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
 
         chat(c, "ну добре, не треба, іншим разом")
         assertTrue("the decline turn must actually have been reached", sawSecondToolCall)
-        assertEquals("declining must never spend another provider request", 1, imagesCalls)
+        assertEquals("declining must never spend another provider request", 2, imagesCalls)
         assertEquals("the window closes whether or not the proposal was used", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
     }
 
@@ -392,12 +393,12 @@ class CharacterSuiteTest {
             Conversation.character(characters.character("stale")!!).also { dao.save(it) }
         }
         chat(c, "Покажи фото на пляжі")
-        assertEquals(1, imagesCalls)
+        assertEquals("the request and its one correction", 2, imagesCalls)
         assertTrue("sanity: the proposal is live right after the block", runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
 
         // Turn 2: unrelated small talk — never accepts, never declines; the window closes anyway.
         chat(c, "Як пройшов твій день?")
-        assertEquals("an unrelated turn must never itself spend a provider request", 1, imagesCalls)
+        assertEquals("an unrelated turn must never itself spend a provider request", 2, imagesCalls)
         assertEquals("moving on to something unrelated closes the window even without an explicit decline", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
 
         // Turn 3: a bare, ambiguous "давай" — on its own exactly the kind of word real consent could

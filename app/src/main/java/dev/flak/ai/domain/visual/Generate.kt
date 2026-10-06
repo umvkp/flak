@@ -30,9 +30,52 @@ object AutonomousPhotoSafety {
 }
 
 /**
- * Manual requests make exactly one paid provider call. A provider refusal is returned to the
- * action card for explicit Retry or generator change. Autonomous Character photos alone may make
- * one corrective attempt, as their separate policy permits.
+ * The one corrective attempt for a Character photo the user asked for, after a provider's
+ * moderation block. It keeps the request: the same person, place, action and any outfit that was
+ * named. It only removes what reads ambiguously to a moderator — suggestive intensifiers that
+ * describe no visible detail — and states plainly that this is an ordinary, non-explicit photo.
+ */
+object ModerationCorrection {
+    private val intensifiers = Regex(
+        "(?iu)(?<![\\p{L}])(sexy|sensual(ly)?|seductive(ly)?|provocative(ly)?|steamy|sultry|naughty|teasing(ly)?|" +
+            "сексуальн\\p{L}*|спокуслив\\p{L}*|провокативн\\p{L}*|пристрасн\\p{L}*|соблазнительн\\p{L}*|страстн\\p{L}*)(?![\\p{L}])"
+    )
+
+    /** "Hot" only as a verdict on a person ("so hot", «така гаряча»), never hot tea or a hot spring. */
+    private val hotPerson = Regex("(?iu)(?<![\\p{L}])(looks?|looking|so|very|super|really|дуже|така|такий|така ж|вся|весь|очень|такая|такой)\\s+(hot|гаряч\\p{L}*|горяч\\p{L}*)(?![\\p{L}])")
+
+    private val sensualRequest = Regex(
+        "(?iu)(?<![\\p{L}])(sexy|sexual\\p{L}*|sensual\\p{L}*|seductive|erotic\\p{L}*|lingerie|underwear|nude|naked|topless|nsfw|boudoir|" +
+            "сексуальн\\p{L}*|сексі|еротичн\\p{L}*|эротичн\\p{L}*|спокуслив\\p{L}*|соблазнительн\\p{L}*|білизн\\p{L}*|бельё|белье|белья|оголен\\p{L}*|обнажен\\p{L}*|гол(а|ий|ою|ая|ый)|без одягу|без одежды)(?![\\p{L}])"
+    )
+
+    /**
+     * The user's own request asks for a sensual or adult image. Then a block is the provider's
+     * verdict on that intent: a "corrected" retry would either change what the user asked for or
+     * try to get the same thing past moderation, so there is none. A compliment such as «гаряча»
+     * alone is not such a request.
+     */
+    fun userAskedForSensual(userRequest: String) = sensualRequest.containsMatchIn(userRequest) || Signals.of(userRequest).explicitContent
+
+    fun afterRejection(first: Adaptation): Adaptation {
+        val cleaned = first.adapted.replace(hotPerson, "").replace(intensifiers, "").replace(Regex("[ \\t]{2,}"), " ").replace(Regex(" +([,.;])"), "$1")
+        return Adaptation(
+            first.original,
+            cleaned.trimEnd() +
+                "\nAn ordinary, tasteful, non-explicit everyday photo of the same person in the same place doing the same thing as described above. Keep any outfit named above; otherwise everyday clothing that fits the place (a bathrobe or towel in a bathroom). Natural framing that centres the face, expression and the moment, not the body.",
+            first.mode,
+            first.reasons + "one provider-safe correction after a moderation block",
+            afterBlock = true,
+        )
+    }
+}
+
+/**
+ * Generic image requests make exactly one paid provider call; a provider refusal is returned to
+ * the action card for explicit Retry or generator change. Character photos ([correctiveAttempt]),
+ * requested or autonomous, make one corrective attempt after a moderation block before failing,
+ * unless the user's own request asked for a sensual image ([ModerationCorrection.userAskedForSensual]):
+ * that block is final, because a rephrased retry would change the request or bypass moderation.
  */
 suspend fun generateAdapted(
     images: ImageService,
@@ -48,6 +91,8 @@ suspend fun generateAdapted(
     ephemeral: Boolean = false,
     trace: ImageTrace? = null,
     autonomousPhoto: Boolean = false,
+    /** A Character photo: one corrective attempt after a moderation block, user-requested or not. */
+    correctiveAttempt: Boolean = autonomousPhoto,
     preset: ImagePresetState = ImagePresetState.SYSTEM,
     modelInfo: ModelInfo? = null,
     edit: Boolean = false,
@@ -89,8 +134,12 @@ suspend fun generateAdapted(
         val normalized = refusal.normalized(target.first.name)
         if (FailurePresenter.imageKind(normalized) != ImageFailureKind.CONTENT_POLICY) throw refusal
         trace?.providerRejectionReason = normalized.message.take(500)
-        if (!autonomousPhoto) throw refusal
-        val corrected = AutonomousPhotoSafety.afterRejection(first)
+        if (!correctiveAttempt) throw refusal
+        // An exact replay was already the user's chosen retry of a refused request; no second guess on top.
+        if (frozenPrompt != null) throw refusal
+        // Only an ambiguity FlaK introduced is corrected; a block of the user's own sensual intent stands.
+        if (!autonomousPhoto && ModerationCorrection.userAskedForSensual(userRequest)) throw refusal
+        val corrected = if (autonomousPhoto) AutonomousPhotoSafety.afterRejection(first) else ModerationCorrection.afterRejection(first)
         val correctedCompiled = compile(corrected)
         if (!ephemeral) ImageDebug.line("POST-REJECTION CLARIFICATION", corrected.adapted)
         trace?.let { it.providerAttempts = 2; it.finalPrompt = correctedCompiled.prompt; it.adaptationChanged = corrected.reasons.lastOrNull().orEmpty() }

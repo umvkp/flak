@@ -84,7 +84,9 @@ data class VisualContext(
         fun parse(raw: String): VisualContext = from(runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject()))
 
         fun from(o: JSONObject): VisualContext {
-            fun s(vararg k: String) = k.firstNotNullOfOrNull { key -> o.optString(key).trim().takeIf { it.isNotBlank() && it != "null" } }.orEmpty()
+            // Undefined planner tokens ("unknown_activity") say nothing to a generator; readable tokens become words.
+            fun s(vararg k: String) = k.firstNotNullOfOrNull { key -> o.optString(key).trim().takeIf { it.isNotBlank() && it != "null" && !dev.flak.ai.domain.character.ScenePlaceholders.isUndefined(it) } }
+                ?.let(dev.flak.ai.domain.character.ScenePlaceholders::humanize).orEmpty()
             return VisualContext(
                 s("subject"),
                 s("environment", "scene", "setting"),
@@ -97,7 +99,8 @@ data class VisualContext(
                 s("style"),
                 s("lighting"),
                 s("time"),
-                s("text", "text_in_image"),
+                // Text to render in the image is literal: never humanized.
+                listOf("text", "text_in_image").firstNotNullOfOrNull { key -> o.optString(key).trim().takeIf { it.isNotBlank() && it != "null" } }.orEmpty(),
                 s("avoid", "negative"),
                 s("aspect", "aspect_ratio"),
                 s("edit_target"),
