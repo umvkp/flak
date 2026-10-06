@@ -30,6 +30,14 @@ val DEFAULT_CONTEXT_STRATEGY = ContextStrategy.SUMMARY_PLUS_RECENT
 /** Summary batches one background compaction may send while catching up a long chat. */
 private const val MAX_COMPACTION_ROUNDS = 5
 
+/**
+ * Replaces the OpenRouter `web` plugin's default "incorporate and cite these results" note in a
+ * Character chat, where the plugin still searches every message (model without tool calling):
+ * results are optional reference and never change the character's voice.
+ */
+internal const val CHARACTER_WEB_PROMPT =
+    "Web search results for the user's latest message follow. They are optional reference, not a task: use them only when the message asks for something current or factual that they answer, and otherwise ignore them completely. Never let them change your voice, role, personality or relationship with the user, and do not list or cite sources unless you actually use them."
+
 /** Snapshot of chat settings taken when a generation starts. */
 data class ChatSettings(
     /**
@@ -1575,6 +1583,11 @@ constructor(
         val options =
             settings.options.copy(
                 webSearch = web == WebAccess.PROVIDER,
+                // A Character searches only when the model decides to: the `web` plugin searched on
+                // every message, small talk included, and its "cite these results" note pulled the
+                // character out of its role. Plain chats keep the plugin.
+                webAsTool = web == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat && info.capabilities.tools && toolsAllowed,
+                webPrompt = CHARACTER_WEB_PROMPT.takeIf { web == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat },
                 reasoningEffort = agentConfig.optString("reasoning").ifBlank { null } ?: settings.options.reasoningEffort,
                 structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
             )
@@ -1583,6 +1596,8 @@ constructor(
         // Deep Research tools only for agents that have them enabled.
         val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
         val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
+        // The plugin searched without the model asking; Web learning keeps only what the answer used.
+        if (options.webSearch && !options.webAsTool && dialect == Dialect.OPENROUTER) meta.put("webForced", true)
         val x = TextTurn(r, assembled, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
             dialect, messages, selection, tools, options, info)
         if (agent != null || tools.isNotEmpty()) {

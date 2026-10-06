@@ -8,6 +8,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.Capabilities
 import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.WEB_SERVER_TOOL
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.Dialect
 import dev.flak.ai.domain.GenerationState
@@ -92,7 +93,7 @@ class CharacterWebTest {
                 else -> {
                     bodies += body
                     val o = JSONObject(body)
-                    val offered = o.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).getJSONObject("function").getString("name") } }.orEmpty()
+                    val offered = o.optJSONArray("tools")?.let { t -> (0 until t.length()).mapNotNull { t.getJSONObject(it).optJSONObject("function")?.getString("name") } }.orEmpty()
                     val toolResults = Regex("\"role\":\"tool\"").findAll(body).count()
                     when {
                         toolResults == 1 && followUp != null -> toolCall("c2", followUp!!.first, followUp!!.second)
@@ -141,7 +142,8 @@ class CharacterWebTest {
     }
 
     private fun system(body: JSONObject) = body.getJSONArray("messages").getJSONObject(0).getString("content")
-    private fun tools(body: JSONObject) = body.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).getJSONObject("function").getString("name") } }.orEmpty()
+    private fun tools(body: JSONObject) = body.optJSONArray("tools")?.let { t -> (0 until t.length()).mapNotNull { t.getJSONObject(it).optJSONObject("function")?.getString("name") } }.orEmpty()
+    private fun serverTools(body: JSONObject) = body.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).optString("type") }.filter { it != "function" } }.orEmpty()
     private fun answer(c: Conversation) = runBlocking { dao.recentHistory(c.id, 10).last { it.role == "assistant" } }
 
     private fun character(id: String, web: Boolean = true, assistant: Boolean = false): Conversation {
@@ -172,13 +174,35 @@ class CharacterWebTest {
     }
 
     @Test
-    fun characterOnOpenRouterGetsTheWebPluginAndIsToldSearchIsOn() {
+    fun characterOnOpenRouterGetsSearchAsAToolTheModelDecidesOnAndIsToldSearchIsOn() {
         runBlocking { useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST)) }
         val chat = character("web-or")
-        val request = send(chat, "Any news about the Kyiv metro today?", webOn).first()
-        assertEquals("web", request.getJSONArray("plugins").getJSONObject(0).getString("id"))
+        // Small talk must not trigger a search: the `web` plugin searched on every message.
+        val request = send(chat, "Hi, how was your day?", webOn).first()
+        assertFalse("no forced search on every message", request.has("plugins"))
+        assertEquals(listOf(WEB_SERVER_TOOL), serverTools(request))
         assertTrue(system(request).contains("this request can search the web"))
         assertFalse("provider search, not a duplicate local tool", "web_search" in tools(request))
+    }
+
+    @Test
+    fun characterOnOpenRouterWithoutToolCallingKeepsThePluginWithAnInRoleSearchPrompt() {
+        runBlocking {
+            useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+            model = dao.catalog(provider.id).first { it.id == "meta-llama/llama-guard-4-12b" }
+        }
+        val plugin = send(character("web-or-notools"), "Any news about the Kyiv metro today?", webOn).first().getJSONArray("plugins").getJSONObject(0)
+        assertEquals("web", plugin.getString("id"))
+        assertEquals(dev.flak.ai.domain.CHARACTER_WEB_PROMPT, plugin.getString("search_prompt"))
+    }
+
+    @Test
+    fun aPlainChatOnOpenRouterKeepsTheWebPlugin() {
+        runBlocking { useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST)) }
+        val main = Conversation.main().also { runBlocking { dao.save(it) } }
+        val plugin = send(main, "Any news about the Kyiv metro today?", webOn).first().getJSONArray("plugins").getJSONObject(0)
+        assertEquals("web", plugin.getString("id"))
+        assertFalse(plugin.has("search_prompt"))
     }
 
     @Test

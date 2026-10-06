@@ -188,11 +188,27 @@ class WebLearningTest {
             .put(JSONObject().put("topic", "contact").put("content", "Write to admin@example.com.").put("source_url", goodUrl).put("confidence", 0.9))
             .put(JSONObject().put("topic", "nosource").put("content", "Fact.").put("source_url", "").put("confidence", 0.9))
         assertEquals(listOf("ok"), WebLearningRules.validate(raw, evidence).map { it.first.getString("topic") })
+        // Found on device: a forced search on "I missed you" stored "Юлія deeply misses Макс".
+        val persona = JSONArray()
+            .put(JSONObject().put("topic", "Юлія's longing").put("content", "Юлія deeply misses Макс.").put("source_url", goodUrl).put("confidence", 0.85))
+            .put(JSONObject().put("topic", "Train 749").put("content", "Train 749 leaves Kyiv at 13:01.").put("source_url", goodUrl).put("confidence", 0.9))
+        assertEquals(listOf("Train 749"), WebLearningRules.validate(persona, evidence, listOf("Юлія")).map { it.first.getString("topic") })
         // A page record cut mid-JSON still yields its URL and text.
         val cut = JSONObject().put("tool", "url_reader").put("arguments", "{\"url\":\"$goodUrl\"}").put("status", "done")
             .put("result", "{\"url\":\"$goodUrl\",\"title\":\"Perseids\",\"text\":\"Peak in August and more").toString()
         val parsed = WebLearningRules.evidence(listOf(cut), null, 5)
         assertEquals(goodUrl, parsed.single().url)
         assertTrue(parsed.single().text.startsWith("Peak in August"))
+    }
+
+    @Test
+    fun aSearchTheModelDidNotAskForTeachesOnlyWhatTheAnswerUsed() {
+        fun cite(url: String) = JSONObject().put("url", url).put("title", "t").put("snippet", "s")
+        val citations = JSONArray().put(cite("https://znanijam.net/a")).put(cite("https://www.uz.gov.ua/timetable"))
+        val answer = "Train 749 leaves at 13:01, per uz.gov.ua."
+        val forced = WebLearningRules.usedCitations(citations, answer, forced = true)!!
+        assertEquals(listOf("https://www.uz.gov.ua/timetable"), (0 until forced.length()).map { forced.getJSONObject(it).getString("url") })
+        assertEquals("a search the model chose keeps every citation", 2, WebLearningRules.usedCitations(citations, answer, forced = false)!!.length())
+        assertEquals(0, WebLearningRules.usedCitations(citations, "Я теж сумувала ❤️", forced = true)!!.length())
     }
 }

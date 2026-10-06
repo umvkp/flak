@@ -32,6 +32,14 @@ data class GenerationOptions(
     val reasoningEffort: String? = null,
     val webSearch: Boolean = false,
     val webMaxResults: Int = 5,
+    /**
+     * OpenRouter only: offer search as the `openrouter:web_search` server tool, so the model
+     * decides whether and how often to search, instead of the `web` plugin, which searches on
+     * every request. Needs a model with tool calling.
+     */
+    val webAsTool: Boolean = false,
+    /** OpenRouter `web` plugin only: replaces the plugin's default "incorporate and cite" instruction. */
+    val webPrompt: String? = null,
     val structuredSchema: JSONObject? = null,
 ) {
     fun toJson(): JSONObject =
@@ -89,6 +97,9 @@ data class ChatRequest(
 )
 
 /** Pure request construction, shared by chat, agents, research and tests. */
+/** OpenRouter's web search server tool: the model decides whether and how often to search. */
+const val WEB_SERVER_TOOL = "openrouter:web_search"
+
 fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
     val info = request.info
     if (!request.imageOutput && info != null && !info.capabilities.text && !info.capabilities.images &&
@@ -164,11 +175,14 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
             } else if (effort != "none" && (info == null || !info.parametersKnown || info.supports("reasoning_effort")))
                 body.put("reasoning_effort", effort)
         }
-        if (o.webSearch) {
+        if (o.webSearch && !(dialect == Dialect.OPENROUTER && o.webAsTool)) {
             if (dialect == Dialect.OPENROUTER)
                 body.put(
                     "plugins",
-                    JSONArray().put(JSONObject().put("id", "web").put("max_results", o.webMaxResults.coerceIn(1, 25))),
+                    JSONArray().put(
+                        JSONObject().put("id", "web").put("max_results", o.webMaxResults.coerceIn(1, 25))
+                            .apply { o.webPrompt?.let { put("search_prompt", it) } }
+                    ),
                 )
             else if (info?.capabilities?.webSearch == true) body.put("web_search_options", JSONObject())
         }
@@ -187,23 +201,26 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
             body.put("modalities", JSONArray(listOf("image", "text")))
             request.imageConfig?.takeIf { it.length() > 0 }?.let { body.put("image_config", it) }
         }
-        if (request.tools.isNotEmpty())
-            body.put(
-                "tools",
-                JSONArray(
-                    request.tools.map { t ->
+        val tools = JSONArray(
+            request.tools.map { t ->
+                JSONObject()
+                    .put("type", "function")
+                    .put(
+                        "function",
                         JSONObject()
-                            .put("type", "function")
-                            .put(
-                                "function",
-                                JSONObject()
-                                    .put("name", t.name)
-                                    .put("description", t.description)
-                                    .put("parameters", t.schema),
-                            )
-                    }
-                ),
+                            .put("name", t.name)
+                            .put("description", t.description)
+                            .put("parameters", t.schema),
+                    )
+            }
+        )
+        // Executed by OpenRouter itself; results come back as url_citation annotations.
+        if (o.webSearch && o.webAsTool && dialect == Dialect.OPENROUTER)
+            tools.put(
+                JSONObject().put("type", WEB_SERVER_TOOL)
+                    .put("parameters", JSONObject().put("max_results", o.webMaxResults.coerceIn(1, 25)))
             )
+        if (tools.length() > 0) body.put("tools", tools)
     }
     return mergeParameters(body, request.rawParameters)
 }
@@ -439,7 +456,8 @@ class StreamParser(private val dialect: Dialect) {
         anthropicBlocks.values.forEach { out += StreamEvent.Opaque(it) }
         if (reasoningDetails.isNotEmpty() && calls.isNotEmpty())
             out += StreamEvent.Opaque(JSONObject().put("reasoning_details", JSONArray(reasoningDetails.values.toList())))
-        calls.values.forEach { (id, name, args) ->
+        // A server tool already ran at the provider; FlaK has nothing to execute for it.
+        calls.values.filterNot { it.second.startsWith("openrouter:") }.forEach { (id, name, args) ->
             out += StreamEvent.Tool(ToolCall(id, name, args.toString().ifBlank { "{}" }))
         }
         out += StreamEvent.Done

@@ -72,6 +72,45 @@ class ChatProtocolTest {
     }
 
     @Test
+    fun openRouterWebAsToolOffersTheServerToolInsteadOfThePlugin() {
+        val tool = ToolSpec("calculator", "calc", JSONObject().put("type", "object"))
+        val body = buildChatBody(
+            Dialect.OPENROUTER,
+            ChatRequest("anthropic/claude", messages(), tools = listOf(tool), options = GenerationOptions(webSearch = true, webMaxResults = 4, webAsTool = true), info = claude),
+        )
+        assertFalse("no search on every request", body.has("plugins"))
+        val tools = body.getJSONArray("tools")
+        assertEquals("calculator", tools.getJSONObject(0).getJSONObject("function").getString("name"))
+        assertEquals(WEB_SERVER_TOOL, tools.getJSONObject(1).getString("type"))
+        assertEquals(4, tools.getJSONObject(1).getJSONObject("parameters").getInt("max_results"))
+        val alone = buildChatBody(Dialect.OPENROUTER, ChatRequest("anthropic/claude", messages(), options = GenerationOptions(webSearch = true, webAsTool = true), info = claude))
+        assertEquals(WEB_SERVER_TOOL, alone.getJSONArray("tools").getJSONObject(0).getString("type"))
+    }
+
+    @Test
+    fun openRouterWebPluginCarriesACustomSearchPrompt() {
+        val body = buildChatBody(Dialect.OPENROUTER, ChatRequest("anthropic/claude", messages(), options = GenerationOptions(webSearch = true, webPrompt = "optional reference"), info = claude))
+        assertEquals("optional reference", body.getJSONArray("plugins").getJSONObject(0).getString("search_prompt"))
+        val plain = buildChatBody(Dialect.OPENROUTER, ChatRequest("anthropic/claude", messages(), options = GenerationOptions(webSearch = true), info = claude))
+        assertFalse(plain.getJSONArray("plugins").getJSONObject(0).has("search_prompt"))
+    }
+
+    @Test
+    fun aServerToolCallIsNeverHandedToFlaKToExecute() {
+        val p = StreamParser(Dialect.OPENROUTER)
+        val events = mutableListOf<StreamEvent>()
+        listOf(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"s1","function":{"name":"openrouter:web_search","arguments":"{\"query\":\"kyiv\"}"}}]}}]}""",
+            """{"choices":[{"delta":{"content":"Answer"}}]}""",
+            """{"choices":[{"delta":{},"finish_reason":"stop"}]}""",
+            "[DONE]",
+        ).forEach { events += p.accept(it) }
+        events += p.finish()
+        assertTrue(events.none { it is StreamEvent.Tool })
+        assertEquals("Answer", events.filterIsInstance<StreamEvent.Text>().joinToString("") { it.value })
+    }
+
+    @Test
     fun openAiStreamParsesTextReasoningCitationsToolCallsAndFinish() {
         val p = StreamParser(Dialect.OPENROUTER)
         val events = mutableListOf<StreamEvent>()

@@ -16,6 +16,11 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### 2.0.0-rc.4 → rc.6 (VERSION_CODE=64–66), 2026-10-06
+- RC4 is built from `9b6b77d` (Assistant mode, privacy boundary, Web learning). RC5 and RC6 fix two defects found with real OpenRouter calls on Pixel 10; evidence is in `docs/RC4_VERIFICATION.md`. Tests 989/989; RC6 APK SHA-256 `6e09f4423ba9e222204bf05d7274e689e45f1f6561d77d80e663d87d8c2f56b7`.
+- **Web search in a Character chat.** A model with tool calling gets `openrouter:web_search` (`GenerationOptions.webAsTool`) and decides itself whether to search. Never send the `web` plugin there: it searches on every message, and its «cite the results» note pulls the character out of its role. A model without tool calling gets the plugin with `CHARACTER_WEB_PROMPT`. Plain chats keep the plugin.
+- **Web learning** uses only sources the answer actually used (`webForced` → `usedCitations`) and never stores a fact that names the character. The scripted-model tests (`AssistantModeBehaviourTest`) cannot see provider-side search behaviour, so check web and persona changes with a live model on the device.
+
 ### 2.0.0-rc.3 (VERSION_CODE=63), 2026-10-06
 - Visual consistency pass from the Pixel 10 audit (`docs/VISUAL_AUDIT_2_0.md`), from `e203f9e`, 945/945. APK SHA-256 `6b5ba64548ba7409ea9cab7a7df91f65a849fadaa7c9c4dfd9374c0770458499`.
 - In list-style screens, text and compact controls start at `ListTextInset` and full-width surfaces stay at the list edge. Group labels use `SectionLabel`; switch rows use `FlakSwitchRow`.
