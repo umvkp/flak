@@ -16,6 +16,9 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### 2.0.0-rc.2 (VERSION_CODE=62), 2026-10-06
+- From `3b540a0`, 943/943. APK SHA-256 `9e15f29181b2f82b1fb7ab472313df2b3ffc510bd2392e0437f5b99da5c12a12`. `set_alarm` verifies the result through `AlarmManager.nextAlarmClock` (SUCCESS when it rings at the requested time). The Tools model subtitle uses `ModelIdentity.title`. C3 and the animation audit are in `docs/RC2_0_1_VERIFICATION.md`. On the device, test alarms only at 10:00; never start timers (they wake people).
+
 ### 2.0.0-rc.1 (VERSION_CODE=61), 2026-10-06
 - Built from code `2baf645` with 941/941 tests on a Mac. Signed APK SHA-256 `d745443aaa876f54dbdcf1bc970709dc096382bcc06a7faf333131167a156841`; mapping in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.1/`. Installed on Pixel 10 with `adb install -r`, data preserved. The C3/D1 device audit runs on this APK; evidence in `docs/RC2_0_1_VERIFICATION.md`.
 
