@@ -86,6 +86,7 @@ data class ContextRequest(
 
 private val followUpCue = Regex("(?iu)(?<![\\p{L}])(так само|те саме|ще раз|ще одн\\p{L}*|про це|про нього|про неї|про них|а потім|а чому|чому так|а далі|і що|як і раніше|the same|same way|again|one more|about (it|that|this)|and then|why so)(?![\\p{L}])")
 private const val FOLLOW_UP_MAX_TERMS = 3
+private const val OPEN_LOOP_MIN_SHARED_TERMS = 2
 private const val RETRIEVAL_TURN_CHARS = 400
 
 /**
@@ -279,7 +280,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         .append(" (").append(now.zone.id).append(").")
                     // Positions carried over from earlier turns: the reply starts from them, not from the persona card alone.
                     StanceBook.current(snapshot.stances, request.now).takeIf { it.isNotEmpty() }?.let {
-                        append("\nWhere ").append(c.name).append(" stands now (established earlier; still current unless something in the conversation changes it):\n").append(StanceBook.render(it))
+                        append("\nWhere ").append(c.name).append(" stands now (established earlier; still current unless something in the conversation changes it):\n").append(StanceBook.render(it, request.now))
                     }
                     append("\nLet this state shape tone and length; do not announce it.")
                 }
@@ -310,11 +311,16 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // unresolved loop into every unrelated turn made a closed topic look like a current
             // system-level agenda (for example a previous call during a later film request).
             // Retrieve one only when this turn actually refers to its topic.
+            // One shared everyday word is not the same topic: on Pixel 10 "Трохи втомився сьогодні"
+            // matched an old "did you eat today?" question on "сьогодні" alone, and the character
+            // asked it again. A loop comes back when the turn shares at least two words with it, or
+            // half of a short loop ("Discuss a call" ← "What about the call?").
             val queryTerms = MemoryRanker.tokens(request.query)
             val loops = if (queryTerms.isEmpty()) emptyList() else characters.openLoops(c.id, 30)
                 .filter { loop ->
                     val topicTerms = MemoryRanker.tokens(loop.summary)
-                    queryTerms.any { query -> topicTerms.any { topic -> topic.startsWith(query.take(5)) || query.startsWith(topic.take(5)) } }
+                    val shared = topicTerms.count { topic -> queryTerms.any { query -> topic.startsWith(query.take(5)) || query.startsWith(topic.take(5)) } }
+                    shared >= OPEN_LOOP_MIN_SHARED_TERMS || (shared > 0 && shared * 2 >= topicTerms.size)
                 }.take(5)
             if (loops.isNotEmpty())
                 add(

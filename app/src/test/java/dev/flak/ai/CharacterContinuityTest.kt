@@ -99,6 +99,50 @@ class CharacterContinuityTest {
 
     private fun stance(kind: StanceKind, topic: String, position: String, cause: String = "", updated: Long = System.currentTimeMillis()) = Stance(kind, topic, position, cause, updated = updated)
 
+    // Regression (Pixel 10, 2026-10-06): extraction rewords a topic every time, so the same limit
+    // piled up as several boundaries and travelled in every request with its whole history; the
+    // character repeated one thought in other words and answers grew. No length rule is added.
+    @Test
+    fun aRewordedPositionTravelsOnceAndAnOldChangeIsNotRetold() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
+        val c = character(Character(id = "mira", name = "Mira", memoryMode = "OFF"))
+        val now = System.currentTimeMillis()
+        val hour = 3_600_000L
+        val stances = listOf(
+            stance(StanceKind.BOUNDARY, "lending money, even to help the user", "OLD-LEND will not lend money", updated = now - 9 * hour),
+            stance(StanceKind.BOUNDARY, "lending money / giving loans to his friends, even to help him", "NEW-LEND lends to nobody, not even for him", updated = now - 8 * hour),
+            stance(StanceKind.BOUNDARY, "privacy of her personal diary", "OLD-DIARY the diary is private", updated = now - 7 * hour),
+            stance(StanceKind.BOUNDARY, "her personal diary that the user read", "NEW-DIARY nobody else may read it", updated = now - 6 * hour),
+            stance(StanceKind.BOUNDARY, "physical violence from the user", "NEW-HIT no hitting, ever", updated = now - 5 * hour),
+            stance(StanceKind.BOUNDARY, "physical violence between them", "OLD-HIT hitting has no place", updated = now - 10 * hour),
+            stance(StanceKind.BOUNDARY, "playful teasing from the user", "TEASE only gently and only from him", updated = now - 4 * hour),
+            Stance(StanceKind.OPINION, "the new library building", "LIB now finds it cosy", cause = "she went inside", previous = "thought it looked cold", updated = now - 2 * 24 * hour),
+            Stance(StanceKind.PREFERENCE, "night trains", "TRAIN now likes night trains", cause = "the trip was calm", previous = "hated night trains", updated = now - hour),
+        )
+        runBlocking { characters.save(CharacterState(characterId = "mira", state = StateSnapshot(mood = "calm", stances = stances).toJson().toString(), lastInteractionAt = now)) }
+        val text = system(chat(c, "Hi!"))
+        for (kept in listOf("NEW-LEND", "NEW-DIARY", "NEW-HIT", "TEASE", "LIB", "TRAIN")) assertTrue("$kept is current", text.contains(kept))
+        for (gone in listOf("OLD-LEND", "OLD-DIARY", "OLD-HIT")) assertFalse("$gone: the same subject reworded travels once", text.contains(gone))
+        assertEquals("one line per subject", 6, Regex("(?m)^- \\[").findAll(text.substringAfter("Where Mira stands now").substringBefore("Kinds:")).count())
+        assertFalse("a change from two days ago is just the current position", text.contains("thought it looked cold"))
+        assertTrue("a change from this session still reads as a transition", text.contains("changed from: hated night trains; because: the trip was calm"))
+        assertFalse("no reply-length rule", Regex("(?i)\\b(sentences?|word limit|tokens?|keep (it|replies) short|be brief)\\b").containsMatchIn(text.substringAfter("Earlier inferred character state")))
+    }
+
+    @Test
+    fun aRewordedTopicUpdatesTheSamePositionButUnrelatedOnesStaySeparate() {
+        val now = System.currentTimeMillis()
+        val book = listOf(stance(StanceKind.BOUNDARY, "physical violence from the user", "no hitting", updated = now - 3_600_000))
+        val reworded = StanceBook.merge(book, listOf(stance(StanceKind.BOUNDARY, "physical violence between them", "hitting has no place", cause = "he asked again")), now)
+        assertEquals(1, reworded.size)
+        assertEquals("hitting has no place", reworded.single().position)
+        val other = StanceBook.merge(book, listOf(stance(StanceKind.BOUNDARY, "playful teasing from the user", "only gently")), now)
+        assertEquals("shared filler words (from the user) do not make it the same subject", 2, other.size)
+        assertTrue(StanceBook.sameTopic("intimate photos of her that the user keeps", "privacy of her intimate photos"))
+        assertFalse(StanceBook.sameTopic("night trains", "the new library building"))
+        assertFalse("one shared word is not the same subject", StanceBook.sameTopic("night trains", "night shifts"))
+    }
+
     // A, B, D, E: what the character established is in the next request, as its current state.
     @Test
     fun establishedPositionsReachTheNextTurnAsCurrentState() {

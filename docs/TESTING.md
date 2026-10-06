@@ -1,6 +1,6 @@
 # Тестування
 
-**Поточний стан (2026-10-06, `2.0.0-rc.7`):** повний JVM/Robolectric suite — **992/992** (JDK 21). Нові набори 2.0:
+**Поточний стан (2026-10-06, `2.0.0-rc.8`):** повний JVM/Robolectric suite — **995/995** (RC8: `CharacterContinuityTest` +2 про перефразовані позиції, `ContextIsolationTest.anOpenLoopDoesNotComeBackOnOneEverydayWord`) (JDK 21). Нові набори 2.0:
 - `CharacterWebTest`: ON = OFF + факти на трьох типах моделей, Web тільки на запит для моделі без tool calling, серверний `openrouter:web_search`;
 - `AssistantModeBehaviourTest`;
 - `PrivacyBoundaryTest`;

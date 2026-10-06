@@ -1,6 +1,6 @@
 # Device audit (in progress, 2026-10-05) — Pixel 10, build from HEAD
 
-Status (updated 2026-10-06): functional audit **INCOMPLETE**. RC1–RC7 are built; RC7 is on the device. Character Web, Assistant mode, Web learning and character voice were checked in `docs/RC4_VERIFICATION.md` and `docs/RC7_VOICE_VERIFICATION.md`; the privacy boundary still needs a device scenario with outbound data.
+Status (updated 2026-10-06): functional audit **INCOMPLETE**. RC1–RC8 are built; RC8 is on the device. Character Web, Assistant mode, Web learning and character voice were checked in `docs/RC4_VERIFICATION.md` and `docs/RC7_VOICE_VERIFICATION.md`; the privacy boundary still needs a device scenario with outbound data.
 - Done since this was written:
   - device actions in an ordinary chat, a character chat and an agent chat (C3; `docs/RC2_0_1_VERIFICATION.md`);
   - creating a new character and a new agent;

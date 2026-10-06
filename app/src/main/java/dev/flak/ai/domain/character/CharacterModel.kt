@@ -302,16 +302,48 @@ data class Stance(
 object StanceBook {
     const val MAX = 12
 
+    /** A changed position is shown with what it replaced only within the session it changed in. */
+    const val TRANSITION_HOURS = 6L
+
+    /** Function words that say nothing about what a position is about. */
+    private val filler = setOf(
+        "her", "him", "his", "hers", "she", "they", "them", "their", "user", "user's", "users", "the", "and", "with", "from", "into", "over", "via",
+        "about", "being", "even", "any", "anyone", "other", "than", "that", "this", "for", "between", "who", "what", "when", "how", "its",
+    )
+
+    /** Word stems of a topic: the extraction writes topics freely, so "selling her body" and "selling her body / working…" must meet. */
+    private fun stems(text: String) = Regex("[\\p{L}\\p{N}]{3,}").findAll(text.lowercase()).map { it.value }
+        .filter { it !in filler && it !in MemoryRanker.stopWords }.map { it.take(5) }.toSet()
+
+    /**
+     * Same subject in other words. Extraction phrases topics anew every time, so exact or
+     * near-exact matching let paraphrases pile up as separate positions, and the character got
+     * one thought several times in every request (Pixel 10, 2026-10-06: ~12 boundaries, several of
+     * them the same limit reworded, ~1.5k tokens each turn).
+     */
     fun sameTopic(a: String, b: String): Boolean {
         val x = a.trim().lowercase()
         val y = b.trim().lowercase()
         if (x.isEmpty() || y.isEmpty()) return false
-        return x == y || (MemoryRanker.tokens(x).isNotEmpty() && MemoryRanker.tokens(y).isNotEmpty() && isDuplicateMemory(x, listOf(y), 0.6))
+        if (x == y) return true
+        val sx = stems(x)
+        val sy = stems(y)
+        if (sx.isEmpty() || sy.isEmpty()) return false
+        val shared = sx.intersect(sy).size
+        val smaller = minOf(sx.size, sy.size)
+        return shared == smaller || (shared >= 2 && shared * 2 >= smaller)
     }
+
+    /** One entry per subject: the newest position of each, so a reworded duplicate never travels twice. */
+    fun distinct(stances: List<Stance>): List<Stance> =
+        stances.sortedByDescending { it.updated }.fold(mutableListOf<Stance>()) { kept, s ->
+            if (kept.none { sameTopic(it.topic, s.topic) }) kept += s
+            kept
+        }
 
     /** Momentary positions (a wish, unease, being undecided) fade; preferences, opinions and boundaries do not. */
     fun current(stances: List<Stance>, now: Long): List<Stance> =
-        stances.filter { s -> s.kind.lifetimeHours?.let { h -> s.updated <= 0 || now - s.updated <= h * 3_600_000 } ?: true }
+        distinct(stances.filter { s -> s.kind.lifetimeHours?.let { h -> s.updated <= 0 || now - s.updated <= h * 3_600_000 } ?: true })
 
     /**
      * Applies what one exchange established, confirmed, changed or resolved. A change keeps the
@@ -343,11 +375,13 @@ object StanceBook {
     }
 
     /** Prompt text: one line per position, then what each kind present means. */
-    fun render(stances: List<Stance>): String =
+    fun render(stances: List<Stance>, now: Long = System.currentTimeMillis()): String =
         buildString {
             stances.forEach { s ->
                 append("- [").append(s.kind.label).append("] ").append(s.topic).append(": ").append(s.position)
-                if (s.previous.isNotBlank()) {
+                // An old change is simply the current position; repeating its history every turn
+                // only gives the model the same thought twice.
+                if (s.previous.isNotBlank() && (s.updated <= 0 || now - s.updated <= TRANSITION_HOURS * 3_600_000)) {
                     append(" (changed from: ").append(s.previous)
                     if (s.cause.isNotBlank()) append("; because: ").append(s.cause)
                     append(")")
@@ -470,6 +504,8 @@ object MemoryRanker {
 
     fun tokens(text: String): List<String> =
         Regex("[\\p{L}\\p{N}]{3,}").findAll(text.lowercase()).map { it.value }.filter { it !in stop }.distinct().toList()
+
+    val stopWords get() = stop
 
     private val stop =
         setOf("the", "and", "for", "that", "this", "with", "you", "are", "was", "що", "як", "але", "мені", "тобі", "його", "вона", "він", "так", "ще", "там", "тут", "для", "про", "это", "что", "как")

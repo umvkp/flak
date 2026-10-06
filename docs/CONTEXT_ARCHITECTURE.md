@@ -22,7 +22,7 @@ This page describes how FlaK builds the request a text model receives. It is bas
 | Character capabilities (`## Capabilities`, since 2.0.0-rc.4; facts only since rc.7) | `CharacterCapabilities.render` from this turn's `WebAccess`, Assistant mode and whether the request offers tools. It states what is available, when to use it and that outbound actions need confirmation; never voice, tone, personality, feelings or relationship. Absent when nothing is available, so ON = OFF | Never |
 | Relevant character sections | Long situational sections chosen by how well they match this turn | Yes |
 | Visual state / image history / active edit | Successful images only; resolved only for an explicit reference | Partly (a resolved referent is required) |
-| Open loops, pending photo proposal | Character runtime, only when relevant to this turn | Yes |
+| Open loops, pending photo proposal | Character runtime, only when relevant to this turn (since rc.8: two shared words, or half of a short topic) | Yes |
 | Project memory, memories, project knowledge | `MemoryContextProvider` (owner namespace), `KnowledgeContextProvider` (own project only) | Yes |
 | Knowledge learned from the web (since 2.0.0-rc.4) | `CharacterKnowledgeContextProvider`: only with Web learning on, only facts matching this turn, with date, source and confidence, at most 8 | Yes, first |
 | Earlier conversation summary | Compaction | Yes, but it outranks memory and knowledge |

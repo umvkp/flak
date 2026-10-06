@@ -1,6 +1,6 @@
 # Перевірка FlaK 0.3.0 (історичний знімок)
 
-Поточна перевірка source `2.0.0-rc.7`/code 67 наведена в `docs/RC7_VOICE_VERIFICATION.md`, `docs/RC4_VERIFICATION.md`, `docs/VISUAL_AUDIT_2_0.md` і `docs/RC2_0_1_VERIFICATION.md`. Нижчі 16/20 тестів і debug APK належать виключно версії 0.3.0.
+Поточна перевірка source `2.0.0-rc.8`/code 68 наведена в `docs/RC8_LENGTH_VERIFICATION.md`, `docs/RC7_VOICE_VERIFICATION.md`, `docs/RC4_VERIFICATION.md`, `docs/VISUAL_AUDIT_2_0.md` і `docs/RC2_0_1_VERIFICATION.md`. Нижчі 16/20 тестів і debug APK належать виключно версії 0.3.0.
 
 Фактично виконано Gradle-команду:
 

@@ -1,6 +1,6 @@
 # QA checklist (manual, on device)
 
-> **2026-10-06:** актуальні device-результати для 2.0 зібрано в `docs/RC2_0_1_VERIFICATION.md` (C3, анімації), `docs/VISUAL_AUDIT_2_0.md` (візуальний аудит) і `docs/DEVICE_AUDIT_2_0.md` (функціональний аудит D1, ще не завершений). Матриця нижче історична (RC10). Web, режим асистента й веб-навчання персонажа: `docs/RC4_VERIFICATION.md`; голос персонажа з можливостями на кількох моделях: `docs/RC7_VOICE_VERIFICATION.md` (2.0.0-rc.7).
+> **2026-10-06:** актуальні device-результати для 2.0 зібрано в `docs/RC2_0_1_VERIFICATION.md` (C3, анімації), `docs/VISUAL_AUDIT_2_0.md` (візуальний аудит) і `docs/DEVICE_AUDIT_2_0.md` (функціональний аудит D1, ще не завершений). Матриця нижче історична (RC10). Web, режим асистента й веб-навчання персонажа: `docs/RC4_VERIFICATION.md`; голос персонажа з можливостями на кількох моделях: `docs/RC7_VOICE_VERIFICATION.md` (2.0.0-rc.7); природна довжина відповідей: `docs/RC8_LENGTH_VERIFICATION.md` (2.0.0-rc.8).
 
 ## Поточний source після RC10 APK — відкрита матриця (2026-10-05)
 

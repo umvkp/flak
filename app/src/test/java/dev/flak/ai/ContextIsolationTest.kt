@@ -284,6 +284,26 @@ class ContextIsolationTest {
         assertTrue(staleSummary.system.contains("User cannot call and closed that topic"))
     }
 
+    // Regression (Pixel 10, 2026-10-06): "Трохи втомився сьогодні" brought back an old
+    // "did you eat today?" question on the single word "сьогодні", and the character asked again.
+    @Test
+    fun anOpenLoopDoesNotComeBackOnOneEverydayWord() {
+        val character = Character(id = "loop-words", name = "Юлія", memoryMode = "OFF")
+        val c = Conversation.character(character)
+        runBlocking {
+            characters.save(character)
+            dao.save(c)
+            characters.save(OpenLoop(characterId = character.id, conversationId = c.id, type = "QUESTION",
+                summary = "Юлія asked the user whether he ate properly today ('ти сьогодні нормально їв взагалі?'); he did not answer"))
+        }
+        fun systemFor(text: String): String {
+            runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = text, created = System.currentTimeMillis() + 1_000)) }
+            return runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options()) }.system
+        }
+        assertFalse(systemFor("Трохи втомився сьогодні").contains("ate properly"))
+        assertTrue("the user returning to the topic brings it back", systemFor("Так, я сьогодні нормально поїв, не хвилюйся").contains("ate properly"))
+    }
+
     @Test
     fun thirtyTurnCharacterRequestStillUsesItsSavedInstructionsAndOwnHistory() = runBlocking {
         val character = Character(id = "long-owner", name = "Owner", memoryMode = "OFF",

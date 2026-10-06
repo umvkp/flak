@@ -1,6 +1,6 @@
 # FlaK — архітектура
 
-Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (поточна схема v24), DataStore, WorkManager, OkHttp. Версія — `2.0.0-rc.7`/code 67, підписаний APK встановлено на Pixel 10. Можливості персонажа (`CharacterCapabilities`, `WebAccess`, `ToolPrivacyBoundary`) і веб-знання (`CharacterKnowledge`, `CharacterWebLearning`) лише доповнюють персонажа: блок можливостей містить тільки факти, а не вказівки щодо голосу чи стосунків (`docs/RC7_VOICE_VERIFICATION.md`). Архітектуру контексту описано в `docs/CONTEXT_ARCHITECTURE.md`. Спільні UI-правила: меню й панелі — `ui/components/FlakMenus.kt` і `FlakBottomSheet`; лівий край екранів-списків — `ListTextInset`, `SectionLabel`, `FlakSwitchRow` (`ui/components/Components.kt`); геометрія чату — `ChatSurfaceTokens`.
+Один Gradle-модуль `app`, Kotlin + Jetpack Compose, Hilt, Room (поточна схема v24), DataStore, WorkManager, OkHttp. Версія — `2.0.0-rc.8`/code 68, підписаний APK встановлено на Pixel 10. Можливості персонажа (`CharacterCapabilities`, `WebAccess`, `ToolPrivacyBoundary`) і веб-знання (`CharacterKnowledge`, `CharacterWebLearning`) лише доповнюють персонажа: блок можливостей містить тільки факти, а не вказівки щодо голосу чи стосунків (`docs/RC7_VOICE_VERIFICATION.md`). Архітектуру контексту описано в `docs/CONTEXT_ARCHITECTURE.md`. Спільні UI-правила: меню й панелі — `ui/components/FlakMenus.kt` і `FlakBottomSheet`; лівий край екранів-списків — `ListTextInset`, `SectionLabel`, `FlakSwitchRow` (`ui/components/Components.kt`); геометрія чату — `ChatSurfaceTokens`.
 
 ## Шари
 

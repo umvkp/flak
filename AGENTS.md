@@ -16,6 +16,13 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### 2.0.0-rc.8 (VERSION_CODE=68), 2026-10-06
+- Reply length and repetition come from what travels in every request, not from missing length rules. Never add a sentence or token limit or a style rule for this.
+- Stances: one per subject (`StanceBook.sameTopic` by word stems, `distinct` keeps the newest); a change's history is shown for `TRANSITION_HOURS` only.
+- Open topics need two shared words, or half of a short topic.
+- Read the real request through Профіль → Стан → «Переглянути ефективний контекст» before changing prompt code.
+- Evidence: `docs/RC8_LENGTH_VERIFICATION.md`.
+
 ### 2.0.0-rc.7 (VERSION_CODE=67), 2026-10-06
 - Capabilities and knowledge augment a Character and never steer it. `CharacterCapabilities.render` states only facts:
   - what this request offers;
