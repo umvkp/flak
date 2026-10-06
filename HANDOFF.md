@@ -1,6 +1,6 @@
 # Поточна передача — робочий план 2.0 (код `2baf645`, документація до `b49d1aa`, 2026-10-06)
 
-> **Оновлення 2026-10-06 (хмарне середовище):** E1-частково виконано — повний прогін на `532d13a` (код `2baf645`): 941 тест, кодових дефектів немає (`ChatBranchTest.aTypedCancellation…` і три `AppUiTest` нестабільні під навантаженням 4-ядерного контейнера й окремо проходять; `ImageSpeedBenchmarkTest` падає лише там). D3 більше не блокується відсутністю `gh`: [PR #1](https://github.com/umvkp/flak/pull/1) `claude/laughing-mendel-j7bwnn` → `main` уже відкритий; після D2 оновити його назву й опис. Гілка `claude/rc11-release-device-check-4db31f` лишилась на `2baf645` (без документаційних комітів `532d13a`, `b49d1aa` і пізніших) — робоча гілка `claude/laughing-mendel-j7bwnn`. Наступне — C3, D1, D2 на Mac з Pixel 10 і ключем GriM v2.
+> **Оновлення 2026-10-06 (хмарне середовище):** E1-частково виконано — повний прогін на `532d13a` (код `2baf645`): 941 тест, 936 PASS у загальному прогоні (`ChatBranchTest.aTypedCancellation…` і три `AppUiTest` нестабільні під навантаженням 4-ядерного контейнера й окремо проходять; `ImageSpeedBenchmarkTest` падає лише там). Повністю зелений прогін ще потрібен. D3 більше не блокується відсутністю `gh`: [PR #1](https://github.com/umvkp/flak/pull/1) `claude/laughing-mendel-j7bwnn` → `main` уже відкритий; після D2 оновити його назву й опис. Гілка `claude/rc11-release-device-check-4db31f` лишилась на `2baf645` (без документаційних комітів `532d13a`, `b49d1aa` і пізніших) — робоча гілка `claude/laughing-mendel-j7bwnn`. Наступне — C3, D1, D2 на Mac з Pixel 10 і ключем GriM v2.
 
 **Починати тут.**
 - Репозиторій `umvkp/flak`, робоча гілка **`claude/laughing-mendel-j7bwnn`**. Гілка `claude/rc11-release-device-check-4db31f` вказує на `2baf645` (той самий код, без пізніших документаційних комітів).
@@ -24,7 +24,7 @@
 
 ## Тести та збірки
 
-- Повний JVM/Robolectric набір на `1fc3407`: **939/939**. Після C1–C2 (до останнього нового тесту): **940/940**. `ChatSurfaceRc6Test` на `2baf645`: 12/12. Очікувано 941; повний прогін на `2baf645` ще не зроблено — це E1.
+- Повний JVM/Robolectric набір на `1fc3407`: **939/939**. Після C1–C2 (до останнього нового тесту): **940/940**. `ChatSurfaceRc6Test` на `2baf645`: 12/12. На `532d13a` (той самий код) повний хмарний прогін виявив 941 тест: 936 PASS у загальному прогоні, чотири нестабільні тести пройшли окремо, таймінговий бенчмарк у 4-ядерному контейнері падає. Це часткова перевірка E1, не повністю зелений прогін; деталі в `plan.md`.
 - Команда: `export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home && ./gradlew --no-daemon :app:testDebugUnitTest --continue`. Robolectric `sdk=36` потребує **JDK 21**; `local.properties`: `sdk.dir=/Users/grim/Library/Android/sdk`.
 - Release: `source ~/.config/flak/signing/signing.env && ./gradlew --no-daemon :app:assembleRelease` (ключ GriM v2, cert `ca144524…f8a4`). Перевірка: `build-tools/37.0.0/apksigner verify --print-certs` (потрібен JDK у PATH), `aapt dump badging`.
 - `version.properties`: досі `1.0.0-rc.12` / 60. Останній розповсюджуваний APK — RC12 з `5234984` (SHA-256 `20476295…b81d3`). На Pixel 10 зараз стоять проміжні audit-збірки з HEAD із тим самим versionCode 60; вони не для розповсюдження.

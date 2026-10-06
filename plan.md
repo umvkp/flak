@@ -12,7 +12,7 @@
 - Тести: 940/940 до останнього нового тесту; `ChatSurfaceRc6Test` 12/12.
 - **E1-частково виконано (хмарне середовище, JDK 21, `532d13a` = код `2baf645`):** повний прогін — **941 тест**, 936 PASS у загальному прогоні. `ChatBranchTest.aTypedCancellationStopsTheActiveImageBeforeItCanRevealAndAllowsTheNextTurn` і три `AppUiTest` (`stoppingACharacterWhileItWritesTextAndAPhotoTogetherNeverCrashesTheUi`, `clearCommandResetsTheChatContextWithoutSendingIt`, `libraryTabsFollowHorizontalSwipeAndKeepSelectedTabInSync`) окремо проходять: це таймінгова нестабільність під навантаженням 4-ядерного контейнера, вона траплялася й раніше. `ImageSpeedBenchmarkTest.preparationCallsRunTogetherBeforeTheImageRequest` стабільно падає лише в цьому контейнері (таймінговий бенчмарк; на Mac 940/940). Кодових дефектів не знайдено.
 - Порядок за вимогою користувача: спершу весь код, потім один фінальний APK і один наскрізний device-аудит (C3 + D1), далі виправлення, D2, D3.
-- D3: PR уже існує й відкритий — [umvkp/flak#1](https://github.com/umvkp/flak/pull/1), `claude/laughing-mendel-j7bwnn` → `main`, head `532d13a` (перевірено через GitHub з хмарного середовища). Блокер «немає `gh`» знято; лишається оновити його опис після D2.
+- D3: PR уже існує — [umvkp/flak#1](https://github.com/umvkp/flak/pull/1), `claude/laughing-mendel-j7bwnn` → `main`; його GitHub head рухається разом із гілкою (на час цієї перевірки `9adf4be`). Блокер «немає `gh`» знято; лишається оновити його опис після D2.
 - C3, D1, D2 потребують Pixel 10 і ключа GriM v2 на Mac; у хмарному середовищі не виконуються.
 
 ### Етап A — критичні баги та архітектура
@@ -41,7 +41,7 @@ Device (Pixel 10, 2026-10-05): чат персонажа з Trinity Large Thinki
 ### Етап D — device-аудит і FlaK 2.0 RC1
 - [ ] **D1. Завершити повний device-аудит** (`docs/DEVICE_AUDIT_2_0.md`): кожен екран, вкладка, меню, налаштування, кнопка, перемикач, поле, діалог; статус кожного пункту PASS / FIXED / BLOCKED / NOT APPLICABLE; список генераторів фото з «18+» за metadata.
 - [ ] **D2. FlaK 2.0 RC1** (`2.0.0-rc.1`, новий versionCode): повний набір тестів, release build, перевірка підпису, versionName/versionCode і SHA-256; оновити всю документацію; синхронізувати код, документацію, version files, release notes і APK. *Лише якщо після D1 немає критичних проблем.*
-- [ ] **D3. Git/PR.** Закомітити й запушити все. PR у `main` уже відкритий: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1) з `claude/laughing-mendel-j7bwnn` (та сама точка, що й `claude/rc11-release-device-check-4db31f`). Після D2 — оновити назву й опис PR під 2.0 RC1.
+- [ ] **D3. Git/PR.** Закомітити й запушити все. PR у `main` уже створений: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1) з `claude/laughing-mendel-j7bwnn`; віддалена `claude/rc11-release-device-check-4db31f` лишається на `2baf645`. Після D2 — оновити назву й опис PR під 2.0 RC1.
 
 ### Етап E — фінальна перевірка
 - [ ] **E1.** Повні тести й release build. Звірити цей план: не повинно лишитися невиконаних пунктів, окрім реальних блокерів з причиною.
