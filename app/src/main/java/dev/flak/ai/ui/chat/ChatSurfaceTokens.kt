@@ -1,7 +1,9 @@
 package dev.flak.ai.ui.chat
 
-import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
  * Shared geometry for the chat's message document, floating controls and composer.
@@ -50,4 +52,12 @@ internal object ChatSurfaceTokens {
     val codeHeaderHeight = 42.dp
     val codeBodyHorizontalPadding = 16.dp
     val codeBodyVerticalPadding = 14.dp
+
+    /**
+     * A surface nested inside a message bubble (a fenced code block). It sits one step below the
+     * bubble, on the page tone, so it reads as one container in every theme. It used to share
+     * surfaceContainerHigh with the bubble and disappeared into it.
+     */
+    @Composable
+    fun nestedSurface(): Color = MaterialTheme.colorScheme.surfaceContainerLowest
 }

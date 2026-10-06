@@ -70,6 +70,27 @@ val value = 1
         assertEquals(ProseKind.ORDERED_LIST, (parsed.blocks.first() as MessageBlock.Prose).kind)
     }
 
+    /**
+     * Pixel 10 (2026-10-06): models often write a heading, its paragraph and lists without blank
+     * lines. Inside one block Markwon puts a full empty line between them, so the heading sat
+     * farther from its own text than from the section above. Each part is its own block now, and
+     * every gap comes from ChatSurfaceTokens.
+     */
+    @Test fun headingsParagraphsAndListTypeChangesSplitWithoutBlankLines() {
+        val source = "# Аналіз системи\nЗвичайний абзац.\n## Списки\n- Перший\n- Другий\n  - вкладений\n1. Крок перший\n2. Крок другий\n> Цитата"
+        val blocks = proseBlocks(source)
+        assertEquals(listOf("# Аналіз системи", "Звичайний абзац.", "## Списки", "- Перший\n- Другий\n  - вкладений", "1. Крок перший\n2. Крок другий", "> Цитата"), blocks)
+        assertEquals(listOf("Intro paragraph", "- a\n- b"), proseBlocks("Intro paragraph\n- a\n- b"))
+    }
+
+    @Test fun nestedItemsAndContinuationLinesNeverBreakAListOrItsNumbering() {
+        val source = "1. First\n   - nested bullet\n   wrapped line\n2. Second\n3. Third"
+        assertEquals(listOf(source), proseBlocks(source))
+        // A loose list of one kind stays one document; a different kind after a blank line does not merge.
+        assertEquals(listOf("- a\n\n- b"), proseBlocks("- a\n\n- b"))
+        assertEquals(listOf("- a", "1. b"), proseBlocks("- a\n\n1. b"))
+    }
+
     @Test fun allSixHeadingLevelsStaySeparateFromFollowingParagraphs() {
         val source = (1..6).joinToString("\n\n") { "${"#".repeat(it)} Heading $it" }
         val parsed = MessageContent.parse("$source\n\nPlain text.")

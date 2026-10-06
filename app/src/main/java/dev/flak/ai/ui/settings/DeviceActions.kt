@@ -1,5 +1,6 @@
 package dev.flak.ai.ui.settings
 
+import dev.flak.ai.ui.components.listTextInset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -42,8 +43,8 @@ internal fun LazyListScope.deviceActions(settings: Map<String, String>, vm: Sett
         )
     }
     item {
-        Text("Підтвердження", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        dev.flak.ai.ui.components.SectionLabel("Підтвердження")
+        Row(Modifier.listTextInset().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val mode = settings["androidConfirm"] ?: "always"
             FilterChip(mode == "always", { vm.set("androidConfirm", "always") }, { Text("Завжди підтверджувати") })
             FilterChip(mode == "sensitive", { vm.set("androidConfirm", "sensitive") }, { Text("Лише чутливі") })
@@ -52,10 +53,10 @@ internal fun LazyListScope.deviceActions(settings: Map<String, String>, vm: Sett
             "Системні дозволи й згода Android (наприклад, на запис екрана) запитуються окремо й не обходяться.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.listTextInset(),
         )
     }
-    item { Text("Доступні у звичайних чатах і проєктах", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 16.dp)) }
+    item { dev.flak.ai.ui.components.SectionLabel("Доступні у звичайних чатах і проєктах") }
     item {
         val selected = settings["androidTools"]?.let { ActionGroup.parse(it.split(',')) } ?: ActionGroup.MAIN_DEFAULT
         ActionGroupsEditor(selected, vm.deviceTools) { vm.set("androidTools", it.joinToString(",") { g -> g.name }) }
@@ -65,7 +66,7 @@ internal fun LazyListScope.deviceActions(settings: Map<String, String>, vm: Sett
             "Агенти й персонажі мають власні списки (типово порожні) — у їхніх налаштуваннях.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.listTextInset().padding(vertical = 16.dp),
         )
     }
 }

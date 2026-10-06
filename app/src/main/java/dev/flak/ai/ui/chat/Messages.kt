@@ -582,13 +582,16 @@ fun AssistantMessage(
             // Keep this surface tied to the message itself. Markdown and the writing indicator
             // share its measured bounds, so switching state does not create a second card.
             Box(Modifier.fillMaxWidth().testTag("assistant-content")) {
+                // Same rules as the user bubble: content-sized up to the token fraction, the theme's
+                // message radius and the theme's assistant colour (imported themes set both).
+                val assistantBubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
                 Surface(
-                    modifier = Modifier.fillMaxWidth(0.9f).wrapContentHeight().testTag("assistant-bubble"),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.assistantBubbleWidth().wrapContentHeight().testTag("assistant-bubble"),
+                    shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble),
+                    color = assistantBubble.background,
+                    contentColor = assistantBubble.content,
                 ) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Column(Modifier.padding(horizontal = ChatSurfaceTokens.assistantBubbleHorizontalPadding, vertical = ChatSurfaceTokens.assistantBubbleVerticalPadding)) {
                         if (active && shown.isEmpty()) {
                             val statusLabel = when (status) {
                                 GenerationState.Connecting -> message.diagnostics.ifBlank { stringResource(R.string.chat_phase_connecting) }

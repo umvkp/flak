@@ -73,11 +73,34 @@ fun ShimmerText(text: String, style: TextStyle = MaterialTheme.typography.bodyMe
     Text(text, modifier, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/**
+ * Where text and compact controls (chips, buttons, radio buttons, sliders) start in a list-style
+ * screen: the same 16dp as a ListItem's text. Full-width surfaces (cards, text fields, segmented
+ * rows) keep the list edge; their own padding puts their text on this line too, so every row,
+ * label, hint and control of a screen shares one left edge.
+ */
+val ListTextInset = 16.dp
+
+fun Modifier.listTextInset(): Modifier = padding(horizontal = ListTextInset)
+
+/** The one on/off row of list-style screens: title, optional description, switch at the end. */
+@Composable
+fun FlakSwitchRow(title: String, subtitle: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    androidx.compose.material3.ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        trailingContent = { androidx.compose.material3.Switch(checked, onChange, enabled = enabled) },
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) },
+    )
+}
+
+/** The one group label of list-style screens. */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        modifier.padding(start = ListTextInset, end = ListTextInset, top = 20.dp, bottom = 8.dp),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
     )

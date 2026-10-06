@@ -124,6 +124,35 @@ fun SettingsIconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.
     }
 }
 
+/**
+ * A settings row with a coloured icon tile. Unlike ListItem, which pins the tile and the chevron to
+ * the top as soon as the description wraps to a second line, the tile, text and chevron stay
+ * vertically centred in every row, so one- and two-line rows share the same rhythm.
+ */
+@Composable
+private fun SettingsTileRow(title: String, subtitle: String, icon: ImageVector, accent: Color, chevron: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
+            .clickable(enabled = enabled, onClick = onClick)
+            .heightIn(min = 72.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIconTile(icon, accent)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (chevron) {
+            Spacer(Modifier.width(16.dp))
+            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @Composable
 fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
     // Group sections by their localized group title. The grouping key here is the StringRes id
@@ -189,17 +218,7 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
                         ) {
                             Column(Modifier.padding(vertical = 4.dp)) {
                                 list.forEach { s ->
-                                    ListItem(
-                                        headlineContent = { Text(stringResource(s.titleRes), style = MaterialTheme.typography.titleMedium) },
-                                        supportingContent = { Text(stringResource(s.subtitleRes), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                        leadingContent = { SettingsIconTile(s.icon, sectionAccent(s.accent)) },
-                                        trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier
-                                            .padding(horizontal = 4.dp)
-                                            .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
-                                            .clickable { open(s.id) },
-                                    )
+                                    SettingsTileRow(stringResource(s.titleRes), stringResource(s.subtitleRes), s.icon, sectionAccent(s.accent), chevron = true) { open(s.id) }
                                 }
                             }
                         }
@@ -257,7 +276,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                             imageRouting.name,
                         ) { vm.set(dev.flak.ai.data.ImageRoutingMode.KEY, it) }
                     }
-                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }) { Text(stringResource(R.string.settings_image_default_params)) } }
+                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }, Modifier.listTextInset()) { Text(stringResource(R.string.settings_image_default_params)) } }
                     item { Hint("Параметри будуються зі схеми, яку публікує провайдер для вибраної моделі; непідтримувані не показуються. Ці ж значення використовує режим «Зображення» в чаті.") }
                     item {
                         ChoiceGroup(
@@ -332,18 +351,11 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = subtitle?.let { { Text(it) } },
-        trailingContent = { Switch(checked, onChange) },
-        modifier = Modifier.clickable { onChange(!checked) },
-    )
-}
+private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) = FlakSwitchRow(title, subtitle, checked, onChange = onChange)
 
 @Composable
 fun SettingText(label: String, key: String, settings: Map<String, String>, vm: SettingsViewModel, default: String = "", number: Boolean = false, json: Boolean = false, hint: String? = null) {
@@ -378,7 +390,7 @@ private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsVie
     item {
         val context = LocalContext.current
         var selected by remember { mutableStateOf(AppLanguageSettings.selected(context)) }
-        Text(stringResource(R.string.setting_language), style = MaterialTheme.typography.labelLarge)
+        SectionLabel(stringResource(R.string.setting_language))
         Column(Modifier.selectableGroup().testTag("app-language-setting")) {
             AppLanguage.entries.forEach { language ->
                 val label = stringResource(when (language) {
@@ -408,8 +420,8 @@ private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsVie
 
 private fun LazyListScope.appearance(settings: Map<String, String>, vm: SettingsViewModel) {
     item {
-        Text(stringResource(R.string.settings_theme_label), style = MaterialTheme.typography.labelLarge)
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.settings_theme_label))
+        Row(Modifier.listTextInset().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("System" to "Системна", "Light" to "Світла", "Dark" to "Темна").forEach { (v, l) ->
                 FilterChip((settings["theme"] ?: "System") == v, { vm.set("theme", v) }, { Text(l) })
             }
@@ -430,7 +442,7 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importTheme(uri) { result -> if (result is ThemeImportResult.Duplicate) duplicate = uri to result }
     }
-    Text(stringResource(R.string.settings_themes_label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+    SectionLabel(stringResource(R.string.settings_themes_label))
     Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("theme-list")) {
         Column(Modifier.padding(vertical = 4.dp)) {
             ThemeListRow("Default", "Типова FlaK", "Вбудована", Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
@@ -445,7 +457,7 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
         }
     }
     Spacer(Modifier.height(metrics.sectionSpacing))
-    OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.testTag("theme-import")) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.settings_theme_import)) }
+    OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.listTextInset().testTag("theme-import")) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.settings_theme_import)) }
     if (selected == "Mint") Hint("FlaK Mint має лише темну палітру; у світлій темі або з динамічними кольорами діє типова палітра.")
     duplicate?.let { (uri, result) ->
         AlertDialog(
@@ -530,7 +542,7 @@ private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsView
     ModelSlot.entries.filter { it != ModelSlot.EMBEDDING && it.enabled(settings) }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
     item { Hint("Embeddings необов’язкові: без них пошук у файлах проєктів працює повнотекстово (FTS).") }
     item { SwitchRow("Автооновлення каталогів", "Раз на добу через Wi-Fi; каталог кешується на пристрої", settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
-    item { OutlinedButton(onManual) { Text("Додати модель вручну / задати можливості") } }
+    item { OutlinedButton(onManual, Modifier.listTextInset()) { Text("Додати модель вручну / задати можливості") } }
     item { Hint("Для API без метаданих (власні endpoint-и) можливості моделі можна вказати за документацією провайдера. Інтерфейс адаптується до них.") }
 }
 
@@ -544,8 +556,8 @@ private fun LazyListScope.chat(settings: Map<String, String>, vm: SettingsViewMo
         ) { vm.set("ordinaryChatMemory", it.toString()) }
     }
     item {
-        Text("Стратегія контексту", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionLabel("Стратегія контексту")
+        FlowRow(Modifier.listTextInset().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("FULL" to "Уся історія", "LAST_N_MESSAGES" to "Останні N", "TOKEN_WINDOW" to "Вікно токенів", "SUMMARY_PLUS_RECENT" to "Підсумок + останні").forEach { (v, l) ->
                 FilterChip((settings["context"] ?: dev.flak.ai.domain.DEFAULT_CONTEXT_STRATEGY.name) == v, { vm.set("context", v) }, { Text(l) })
             }
@@ -596,8 +608,8 @@ private fun GenerationEditor(settings: Map<String, String>, vm: SettingsViewMode
         })
     }
     if (info?.reasoning?.supported == true) {
-        Text("Міркування (за замовчуванням)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionLabel("Міркування (за замовчуванням)")
+        Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (listOf("") + (if (info.reasoning.mandatory) emptyList() else listOf("none")) + info.reasoning.efforts).distinct().forEach { e ->
                 FilterChip((settings["reasoning"] ?: "") == e, { vm.set("reasoning", e) }, { Text(dev.flak.ai.ui.chat.effortLabel(e.ifBlank { null })) })
             }
@@ -609,7 +621,7 @@ private fun GenerationEditor(settings: Map<String, String>, vm: SettingsViewMode
 @Composable
 private fun SliderSetting(label: String, value: Double?, range: ClosedFloatingPointRange<Float>, onChange: (Double?) -> Unit) {
     var local by remember(value) { mutableStateOf(value?.toFloat()) }
-    Column {
+    Column(Modifier.listTextInset()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f))
             Text(local?.let { "%.2f".format(it) } ?: "типово", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -731,7 +743,7 @@ private fun ProvidersList(vm: SettingsViewModel, edit: (ProviderEntity) -> Unit)
                             Text(p.baseUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (p.id in testing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        else OutlinedButton({ vm.test(p) }) { Text("Test connection") }
+                        else OutlinedButton({ vm.test(p) }) { Text(stringResource(R.string.settings_provider_test)) }
                     }
                     result?.let { r ->
                         Spacer(Modifier.height(8.dp))
@@ -887,14 +899,14 @@ private fun StorageSection(vm: SettingsViewModel) {
     fun mb(bytes: Long) = "%.1f MB".format(bytes / 1024.0 / 1024.0)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         stats?.let {
-            Text("База даних: ${mb(it.database)} · ${it.messages} повідомлень", style = MaterialTheme.typography.bodyMedium)
-            Text("Медіа (вкладення, зображення): ${mb(it.media)}", style = MaterialTheme.typography.bodyMedium)
-            Text("Кеш: ${mb(it.cache)}", style = MaterialTheme.typography.bodyMedium)
+            Text("База даних: ${mb(it.database)} · ${it.messages} повідомлень", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+            Text("Медіа (вкладення, зображення): ${mb(it.media)}", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+            Text("Кеш: ${mb(it.cache)}", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
         }
-        OutlinedButton(vm::clearCache) { Text("Очистити кеш") }
+        OutlinedButton(vm::clearCache, Modifier.listTextInset()) { Text("Очистити кеш") }
         SectionLabel("Резервна копія")
-        Button({ backup.launch("FlaK-backup.zip") }) { Text("Експортувати резервну копію") }
-        OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Імпортувати резервну копію") }
+        Button({ backup.launch("FlaK-backup.zip") }, Modifier.listTextInset()) { Text("Експортувати резервну копію") }
+        OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.listTextInset()) { Text("Імпортувати резервну копію") }
         Hint("Чати, проєкти, агенти, дослідження, налаштування та медіафайли. API-ключі не включаються. Імпорт додає копії й не замінює наявні дані.")
     }
 }
@@ -947,13 +959,7 @@ private fun CleanupSection(vm: SettingsViewModel) {
         Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 cleanupItems.forEach { item ->
-                    ListItem(
-                        headlineContent = { Text(item.title, style = MaterialTheme.typography.titleMedium) },
-                        supportingContent = { Text(cleanupSubtitle(item.action, counts)) },
-                        leadingContent = { SettingsIconTile(item.icon, MaterialTheme.colorScheme.error) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable(enabled = !busy) { pending = item },
-                    )
+                    SettingsTileRow(item.title, cleanupSubtitle(item.action, counts), item.icon, MaterialTheme.colorScheme.error, enabled = !busy) { pending = item }
                 }
             }
         }
@@ -1005,11 +1011,11 @@ private fun PrivacySection(vm: SettingsViewModel) {
             stringResource(if (hasDeviceLock) R.string.app_lock_setting_hint else R.string.app_lock_requires_device_lock),
             settings["appLockEnabled"] == "true",
         ) { enabled -> if (!enabled || hasDeviceLock) vm.set("appLockEnabled", enabled.toString()) }
-        Text("Без аналітики, реклами й прихованої телеметрії.", style = MaterialTheme.typography.titleMedium)
+        Text("Без аналітики, реклами й прихованої телеметрії.", Modifier.listTextInset(), style = MaterialTheme.typography.titleMedium)
         Hint("Дані покидають пристрій лише на endpoint-и, які ви налаштували:")
-        providers.forEach { Text("• ${it.name}: ${it.baseUrl}", style = MaterialTheme.typography.bodyMedium) }
-        Text("• Пошук: ${settings["searchEndpoint"] ?: "https://api.tavily.com/search"} (лише якщо задано ключ)", style = MaterialTheme.typography.bodyMedium)
-        Text("• Сторінки-джерела: читаються напряму за HTTPS під час Deep Research і інструмента url_reader", style = MaterialTheme.typography.bodyMedium)
+        providers.forEach { Text("• ${it.name}: ${it.baseUrl}", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium) }
+        Text("• Пошук: ${settings["searchEndpoint"] ?: "https://api.tavily.com/search"} (лише якщо задано ключ)", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+        Text("• Сторінки-джерела: читаються напряму за HTTPS під час Deep Research і інструмента url_reader", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
         Hint("Застосунок не додає модерації, класифікаторів чи прихованих системних промптів. Текст повідомлення надсилається вибраній моделі без змін. Кожен запит видно в Network Inspector (недоступно лише в STABLE-релізі) із замаскованими ключами.")
         Hint("Android backup застосунку вимкнено: ключі та історія не копіюються в хмару системою.")
     }
@@ -1022,7 +1028,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.about_diagnostics), style = MaterialTheme.typography.titleMedium)
+        SectionLabel(stringResource(R.string.about_diagnostics))
         DiagnosticsSection(vm)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         if (diagnosticsAllowed) {
@@ -1043,7 +1049,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
         // A plain Row let a narrow window or a large font scale squeeze "Скинути каталоги" until its
         // own label wrapped and the button collapsed vertically; FlowRow wraps whole buttons onto a
         // second line instead, so no single button is ever narrower than its label needs.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(vm.client::clearInspections) { Text("Очистити журнал") }
             OutlinedButton(vm::clearCache) { Text("Очистити кеш") }
             OutlinedButton(vm::clearCatalogs) { Text("Скинути каталоги") }
@@ -1057,7 +1063,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
         }
         if (!diagnosticsAllowed) Hint("Network Inspector недоступний у цій збірці (лише в STABLE-релізі).")
         else {
-            Text("Network Inspector", style = MaterialTheme.typography.titleMedium)
+            SectionLabel("Network Inspector")
             Hint("Останні ${inspections.size} запитів у пам’яті процесу. Секрети завжди замасковано.")
             inspections.forEach { i ->
                 Surface(onClick = { open = i }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
@@ -1128,14 +1134,14 @@ private suspend fun devLogExport(vm: SettingsViewModel, inspections: List<dev.fl
 private fun ChoiceGroup(title: String, info: String, options: List<Triple<String, String, String>>, selected: String, onSelect: (String) -> Unit) {
     var explain by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("choice-$title")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = ListTextInset), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             IconButton({ explain = true }) { Icon(Icons.Outlined.Info, "Що це: $title", Modifier.size(20.dp)) }
         }
         Column(Modifier.selectableGroup()) {
             options.forEach { (key, label, hint) ->
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = key == selected, onClick = { onSelect(key) }, role = androidx.compose.ui.semantics.Role.RadioButton).padding(vertical = 4.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = key == selected, onClick = { onSelect(key) }, role = androidx.compose.ui.semantics.Role.RadioButton).padding(horizontal = ListTextInset, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = key == selected, onClick = null)

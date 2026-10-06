@@ -603,7 +603,7 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Налаштування").performClick()
         shot("15_settings")
         compose.onNodeWithText("Провайдери").performClick()
-        seen("Test connection")
+        seen("Перевірити з’єднання")
         shot("16_providers")
     }
 

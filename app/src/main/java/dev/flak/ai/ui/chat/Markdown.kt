@@ -52,7 +52,6 @@ import dev.flak.ai.domain.Citation
 import dev.flak.ai.ui.MarkdownGrammar
 import dev.flak.ai.ui.components.copyToClipboard
 import dev.flak.ai.ui.theme.LocalDarkTheme
-import dev.flak.ai.ui.theme.LocalReferenceChatPalette
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.LinkResolverDef
 import io.noties.markwon.Markwon
@@ -136,6 +135,14 @@ sealed interface Segment {
 
 private val FENCE_LINE = Regex("^\\s*(```+|~~~+)\\s*([\\w#+.-]*)\\s*$")
 private val LIST_LINE = Regex("^\\s*([-*+]|\\d{1,9}[.)])\\s")
+private val TOP_HEADING = Regex("^ {0,3}#{1,6}(\\s.*)?$")
+
+/** "bullet" or "number" for an unindented list item; indented (nested) items belong to their parent. */
+private fun topListKind(line: String): String? = when {
+    Regex("^[-*+]\\s").containsMatchIn(line) -> "bullet"
+    Regex("^\\d{1,9}[.)]\\s").containsMatchIn(line) -> "number"
+    else -> null
+}
 private val TABLE_DELIMITER = Regex(":?-{3,}:?")
 
 /** Splits fenced code out of Markdown; an unterminated fence (while streaming) is still code. */
@@ -179,23 +186,43 @@ fun segments(text: String): List<Segment> {
 }
 
 /**
- * Splits prose at blank lines into independently renderable blocks. Display-math blocks ($$ … $$)
- * and list items separated by blank lines stay intact enough to render identically.
+ * Splits prose into independently renderable blocks: at blank lines, and also where Markdown
+ * starts a new block without one — a heading line, a paragraph followed by a list, a switch
+ * between bulleted and numbered lists, or the start of a quote. Inside one block Markwon separates such parts with a full
+ * empty line, which made a heading sit farther from its own text than from the previous section.
+ * Every gap between blocks now comes from [ChatSurfaceTokens]. Display-math blocks ($$ … $$) and
+ * list items separated by blank lines stay intact enough to render identically.
  */
 fun proseBlocks(text: String): List<String> {
     val blocks = mutableListOf<String>()
     val current = StringBuilder()
     var math = false
+    fun flush() {
+        if (current.isNotBlank()) blocks += current.toString().trimEnd('\n')
+        current.clear()
+    }
     for (line in text.split('\n')) {
         val t = line.trim()
         // "$$ x $$" on one line is self-contained; a bare "$$" opens or closes a block.
         if (t.startsWith("$$") && !(t.length > 4 && t.endsWith("$$"))) math = !math
         if (line.isBlank() && !math) {
-            if (current.isNotBlank()) blocks += current.toString().trimEnd('\n')
-            current.clear()
-        } else current.append(line).append('\n')
+            flush()
+            continue
+        }
+        if (!math && current.isNotBlank()) {
+            val previous = current.lineSequence().last { it.isNotBlank() }
+            val heading = TOP_HEADING.matches(line)
+            val listKind = topListKind(line)
+            val currentKind = current.lineSequence().mapNotNull(::topListKind).lastOrNull()
+            // A top-level item after a paragraph, or a bulleted list after a numbered one.
+            val newList = listKind != null && listKind != currentKind
+            // A quote that starts right after other text; lazy continuation lines stay in the quote.
+            val newQuote = line.trimStart().startsWith('>') && !previous.trimStart().startsWith('>')
+            if (heading || TOP_HEADING.matches(previous) || newList || newQuote) flush()
+        }
+        current.append(line).append('\n')
     }
-    if (current.isNotBlank()) blocks += current.toString().trimEnd('\n')
+    flush()
     // Keep loose list items and their indented continuation paragraphs in one Markdown document.
     // Looking only at the previous *last* line splits a multiline item from the next item,
     // which resets ordered numbering and loses nested-list indentation while streaming.
@@ -203,8 +230,10 @@ fun proseBlocks(text: String): List<String> {
     for (b in blocks) {
         val prev = merged.lastOrNull()
         val first = b.lineSequence().firstOrNull().orEmpty()
+        val prevKind = prev?.lineSequence()?.mapNotNull(::topListKind)?.lastOrNull()
         val continuesList = prev?.lineSequence()?.any { LIST_LINE.containsMatchIn(it) } == true &&
-            (LIST_LINE.containsMatchIn(first) || first.startsWith("  ") || first.startsWith("\t"))
+            ((LIST_LINE.containsMatchIn(first) && (topListKind(first) == null || topListKind(first) == prevKind)) ||
+                first.startsWith("  ") || first.startsWith("\t"))
         val continuesQuote = prev?.lineSequence()?.lastOrNull()?.trimStart()?.startsWith('>') == true &&
             first.trimStart().startsWith('>')
         if (continuesList || continuesQuote) merged[merged.lastIndex] = prev + "\n\n" + b
@@ -462,7 +491,7 @@ fun CodeBlock(language: String, code: String) {
         }
     val color = MaterialTheme.colorScheme.onSurface
     val visibleCode = remember(highlighted, code) { foregroundOnlyAnnotatedCode(highlighted, code) }
-    val codeBackground = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh
+    val codeBackground = ChatSurfaceTokens.nestedSurface()
     Surface(
         shape = RoundedCornerShape(ChatSurfaceTokens.codeRadius),
         color = codeBackground,

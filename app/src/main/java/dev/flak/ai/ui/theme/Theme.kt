@@ -223,6 +223,20 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         }
     val active = imported?.takeIf { it.id == palette } ?: if (palette == "Mint") BuiltinMint else null
     val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
+    // MainActivity's edge-to-edge bar style follows the system night mode. FlaK's own theme can
+    // differ (light FlaK on a dark phone), which left white status-bar icons on a white screen, so
+    // the bar icon colour follows the theme actually drawn.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        var context = view.context
+        while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
+        (context as? android.app.Activity)?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     val context = LocalContext.current
     val useDynamic = active == null && dynamic && Build.VERSION.SDK_INT >= 31
     val baseColors =
@@ -234,7 +248,8 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         active?.colors?.containsKey("userMessage") == true -> active.colors.getValue("userMessage").asThemeColor().let { ChatBubbleColors(it, readableOn(it)) }
         else -> ChatBubbleColors(colors.surfaceContainerHigh, colors.onSurface)
     }
-    val assistantBubble = (active?.colors?.get("assistantMessage")?.asThemeColor() ?: colors.surfaceContainerLow)
+    // Built-in palettes keep the assistant bubble on surfaceContainerHigh, as it has always been drawn.
+    val assistantBubble = (active?.colors?.get("assistantMessage")?.asThemeColor() ?: colors.surfaceContainerHigh)
         .let { ChatBubbleColors(it, readableOn(it)) }
     val typography = active?.let(::importedTypography) ?: FlakTypography
     val semanticShapes = active?.let { spec -> ThemeShapes(

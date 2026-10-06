@@ -1,5 +1,6 @@
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.models.displayName
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -683,14 +684,14 @@ constructor(
         if (retry != null) {
             // The explicitly chosen generator repeats the failed request in place; the composer
             // stays in its current mode.
-            notices.imageModel(entry.info.name)
+            notices.imageModel(entry.displayName)
             val provider = dao.provider(entry.entity.providerId) ?: return notices.post(str(R.string.chat_vm_model_unavailable))
             engine.retryImageAsync(retry.id, retry.conversationId, provider to entry.entity, onNotice = { notices.post(it) }) { notices.post(it) }
             return
         }
         mode.value = ComposerMode.IMAGE
         clearPendingOfferOnModeExit()
-        notices.imageModel(entry.info.name)
+        notices.imageModel(entry.displayName)
     }
 
     /** Clear the per-chat image generator. Composer falls back to CHAT mode. */
@@ -798,7 +799,7 @@ constructor(
         val entry = models.catalog.first().find { it.ref == ref } ?: return@launch notices.post(str(R.string.chat_vm_model_unavailable))
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
-        notices.imageModel(entry.info.name.ifBlank { entry.entity.id })
+        notices.imageModel(entry.displayName)
         val provider = dao.provider(entry.entity.providerId) ?: return@launch notices.post(str(R.string.chat_vm_model_unavailable))
         engine.retryImageAsync(message.id, message.conversationId, provider to entry.entity, onNotice = { notices.post(it) }) {}
     }

@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.characters
 
+import dev.flak.ai.ui.models.displayName
 import dev.flak.ai.domain.readBounded
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
@@ -601,10 +602,10 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
     fun setConfig(key: String, value: String) = update(c.copy(voiceConfig = JSONObject(c.voiceConfig).put(key, value).toString()))
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text(stringResource(R.string.char_voice_label), style = MaterialTheme.typography.titleMedium) }
-        item { Text(stringResource(R.string.char_voice_description),
+        item { SectionLabel(stringResource(R.string.char_voice_label), Modifier.padding(0.dp)) }
+        item { Text(stringResource(R.string.char_voice_description), Modifier.listTextInset(),
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!moduleEnabled) item { Text(stringResource(R.string.char_audio_module_disabled), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (!moduleEnabled) item { Text(stringResource(R.string.char_audio_module_disabled), Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { ListItem(headlineContent = { Text(stringResource(R.string.char_enable_voice_messages)) },
             trailingContent = { Switch(global, vm::setVoiceGlobal) }) }
         item { ListItem(headlineContent = { Text(stringResource(R.string.char_voice_for_character)) },
@@ -613,7 +614,7 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             supportingContent = { Text(stringResource(R.string.char_direct_voice_request_hint)) },
             trailingContent = { Switch(c.autonomousVoice, { update(c.copy(autonomousVoice = it)) }) }) }
         item {
-            Box {
+            Box(Modifier.listTextInset()) {
                 OutlinedButton({ providerMenu = true }) {
                     Text(selectedProvider?.name ?: "Вибрати провайдера голосу")
                 }
@@ -627,7 +628,7 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             }
         }
         item {
-            Box {
+            Box(Modifier.listTextInset()) {
                 OutlinedButton({ modelMenu = true }, enabled = selectedProvider != null) {
                     Text(selected?.second?.name ?: "Вибрати голосову модель")
                 }
@@ -643,17 +644,17 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 }
             }
         }
-        item { OutlinedButton(vm::refreshVoiceCatalog, enabled = !refreshing) {
+        item { OutlinedButton(vm::refreshVoiceCatalog, Modifier.listTextInset(), enabled = !refreshing) {
             Text(if (refreshing) "Оновлюю каталог…" else "Оновити голосові моделі")
         } }
-        if (available.isEmpty()) item { Text(stringResource(R.string.char_no_voice_models),
+        if (available.isEmpty()) item { Text(stringResource(R.string.char_no_voice_models), Modifier.listTextInset(),
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (selected != null && !valid) item { Text(stringResource(R.string.char_select_available_voice),
+        if (selected != null && !valid) item { Text(stringResource(R.string.char_select_available_voice), Modifier.listTextInset(),
             color = MaterialTheme.colorScheme.error) }
         if (selected != null) {
-            item { Text(stringResource(R.string.char_available_voices), style = MaterialTheme.typography.titleSmall) }
+            item { SectionLabel(stringResource(R.string.char_available_voices)) }
             items(voices, key = { it.id }) { option ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().listTextInset(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(valid && voiceId == option.id, { setConfig("voice", option.id) })
                     Text(option.label, Modifier.weight(1f).clickable { setConfig("voice", option.id) })
                     TextButton(onClick = { vm.previewVoice(selected.first, selected.second, option, config) },
@@ -661,7 +662,7 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 }
             }
             if (busy) item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.listTextInset(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.char_sample_format, CharacterVoiceSupport.label(previewVoice)), Modifier.weight(1f))
                     TextButton(vm::pauseOrResumePreview, enabled = ready) { Text(if (playing) "Пауза" else "Грати") }
                     TextButton(vm::stopPreview) { Text(stringResource(R.string.char_stop)) }
@@ -677,8 +678,8 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
                 supportingText = { Text(stringResource(R.string.char_voice_instructions_hint)) }) }
             if ("speed" in vm.voiceInfo(selected.second).capabilities.parameters) item {
                 val speed = config.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f)
-                Text(stringResource(R.string.char_speed_format, speed))
-                Slider(speed, { setConfig("speed", "%.2f".format(java.util.Locale.US, it)) }, valueRange = 0.5f..2f)
+                Text(stringResource(R.string.char_speed_format, speed), Modifier.listTextInset())
+                Slider(speed, { setConfig("speed", "%.2f".format(java.util.Locale.US, it)) }, Modifier.listTextInset(), valueRange = 0.5f..2f)
             }
         }
     }
@@ -775,7 +776,7 @@ private fun Field(label: String, value: String, minLines: Int = 1, hint: String?
 
 @Composable
 private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (v, l) -> FilterChip(selected == v, { onSelect(v) }, { Text(l) }) }
     }
 }
@@ -824,7 +825,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
             }
         }
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.char_photo)) }
                 OutlinedButton({ filePicker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.char_file)) }
                 OutlinedButton({ choosingReference = true }, enabled = references.any { !it.isDocument }) { Text(stringResource(R.string.char_from_reference)) }
@@ -849,10 +850,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         item { Field("Поведінка залежно від стану", p.stateBehavior, 2) { profile(p.copy(stateBehavior = it)) } }
         item { SectionLabel("Стосунки") }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Відстежувати стосунки", Modifier.weight(1f))
-                Switch(c.relationshipEnabled, { update(c.copy(relationshipEnabled = it)) })
-            }
+            FlakSwitchRow("Відстежувати стосунки", null, c.relationshipEnabled) { update(c.copy(relationshipEnabled = it)) }
         }
         item { Chips(listOf("acquaintance" to "Знайомий", "friend" to "Друг", "colleague" to "Колега", "mentor" to "Наставник", "rival" to "Суперник"), p.relationshipLabel) { profile(p.copy(relationshipLabel = it)) } }
         item { Field("Правила стосунків", p.relationshipRules, 2) { profile(p.copy(relationshipRules = it)) } }
@@ -865,6 +863,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
             val groups = autonomy.optJSONArray("androidTools")?.let { arr -> dev.flak.ai.domain.android.ActionGroup.parse((0 until arr.length()).map { arr.getString(it) }) } ?: emptySet()
             Text(
                 "Вигадані дії в розмові лишаються вигадкою. Реальну дію (будильник, карта…) персонаж може запустити лише через інструмент із цього списку й після підтвердження. Типово — нічого.",
+                Modifier.listTextInset(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -878,41 +877,23 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         if (c.textModel.isNotBlank() || c.imageModel.isNotBlank()) item { TextButton({ update(c.copy(textModel = "", imageModel = "")) }) { Text("Скинути моделі персонажа") } }
         item { SectionLabel("Доступ до інтернету") }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.char_web_search_label))
-                    Text(stringResource(R.string.char_web_search_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(c.webSearch, { update(c.copy(webSearch = it)) })
-            }
+            FlakSwitchRow(stringResource(R.string.char_web_search_label), stringResource(R.string.char_web_search_hint), c.webSearch) { update(c.copy(webSearch = it)) }
         }
         item { SectionLabel("Проєкт") }
         item {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(c.projectId == null, { update(c.copy(projectId = null)) }, { Text("Без проєкту") })
                 projects.forEach { pr -> FilterChip(c.projectId == pr.id, { update(c.copy(projectId = pr.id)) }, { Text(pr.name) }) }
             }
         }
         if (c.projectId != null)
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Використовувати контекст проєкту")
-                        Text("Інструкції й файли проєкту в чатах персонажа", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(p.useProjectContext, { profile(p.copy(useProjectContext = it)) })
-                }
+                FlakSwitchRow("Використовувати контекст проєкту", "Інструкції й файли проєкту в чатах персонажа", p.useProjectContext) { profile(p.copy(useProjectContext = it)) }
             }
         item { SectionLabel("Перевірки якості") }
         item {
             val q = runCatching { JSONObject(c.quality.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Позначати відхилення від персонажа")
-                    Text("Лише позначка в інспекторі; відповідь не переписується", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(q.optBoolean("enabled", true), { update(c.copy(quality = q.put("enabled", it).toString())) })
-            }
+            FlakSwitchRow("Позначати відхилення від персонажа", "Лише позначка в інспекторі; відповідь не переписується", q.optBoolean("enabled", true)) { update(c.copy(quality = q.put("enabled", it).toString())) }
         }
     }
     picking?.let { slot ->
@@ -931,6 +912,7 @@ private fun InstructionsTab(c: Character, vm: CharacterDetailViewModel, update: 
         item {
             Text(
                 "Власні інструкції мають найвищий пріоритет у контексті персонажа й надсилаються дослівно, без переписування. Застосунок не додає прихованих правил.",
+                Modifier.listTextInset(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -984,7 +966,7 @@ private fun InstructionsTab(c: Character, vm: CharacterDetailViewModel, update: 
                     )
             }
         }
-        item { Text("Остання зміна: ${DateFormat.getDateTimeInstance().format(Date(c.instructionsUpdated))} · версія ${c.instructionVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Остання зміна: ${DateFormat.getDateTimeInstance().format(Date(c.instructionsUpdated))} · версія ${c.instructionVersion}", Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -994,6 +976,7 @@ private fun CanonTab(c: Character, update: (Character) -> Unit) {
         item {
             Text(
                 "Канон — стабільні факти про персонажа (біографія, світ, незмінні деталі). Лише ви змінюєте канон; модель його не переписує. Він відокремлений від пам’яті та поточного стану.",
+                Modifier.listTextInset(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1026,7 +1009,7 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
                     MemoryMode.MANUAL -> "Зберігається лише те, що ви додаєте або позначаєте «Запам’ятати» — спільно для усіх чатів саме з цим персонажем, і лише з ним."
                     MemoryMode.OFF -> "Пам’ять між чатами не використовується й не поповнюється. Кожен чат з цим персонажем лишається незалежним. Профіль, канон та інструкції персонажа при цьому нікуди не зникають."
                 },
-                Modifier.padding(top = 6.dp),
+                Modifier.listTextInset().padding(top = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1035,7 +1018,7 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Пошук у пам’яті") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton({ adding = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Додати") }
                 if (memories.count { it.status == "ACTIVE" } > 1) TextButton({ vm.consolidate() }) { Text("Об’єднати схожі") }
                 if (memories.isNotEmpty()) TextButton({ clearing = true }) { Text("Очистити все") }
@@ -1117,7 +1100,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { SectionLabel("Референси й файли", Modifier.padding(0.dp)) }
         item {
-            Text("Фото (JPG, PNG, WEBP) задають зовнішність — вони надсилаються моделям зображень і vision-моделям як зображення. Теги кажуть, що саме показує фото; обличчя, волосся й фігура мають пріоритет над одягом, позою, стилем і сценою. Порядок — вищі першими. Вимкнене фото не надсилається. Текстові файли (TXT, MD, PDF) — кілька окремих джерел контексту для чату (інструкції, канон/пам'ять, довідкові знання); роль файлу задає його пріоритет, коли розмова не вміщується в бюджет; вимкнений файл не надсилається.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(modifier = Modifier.listTextInset(), text = "Фото (JPG, PNG, WEBP) задають зовнішність — вони надсилаються моделям зображень і vision-моделям як зображення. Теги кажуть, що саме показує фото; обличчя, волосся й фігура мають пріоритет над одягом, позою, стилем і сценою. Порядок — вищі першими. Вимкнене фото не надсилається. Текстові файли (TXT, MD, PDF) — кілька окремих джерел контексту для чату (інструкції, канон/пам'ять, довідкові знання); роль файлу задає його пріоритет, коли розмова не вміщується в бюджет; вимкнений файл не надсилається.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(refs, key = { it.id }) { r ->
             var menu by remember { mutableStateOf(false) }
@@ -1249,46 +1232,39 @@ private fun PhotoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
     fun config(key: String, value: Any) = update(c.copy(photoConfig = JSONObject(cfg.toString()).put(key, value).toString()))
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Text("Персонаж може надсилати фото, коли ви просите, або з власної ініціативи — у межах цих лімітів (вони захищають від спаму й витрат, а не обмежують зміст).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(modifier = Modifier.listTextInset(), text = "Персонаж може надсилати фото, коли ви просите, або з власної ініціативи — у межах цих лімітів (вони захищають від спаму й витрат, а не обмежують зміст).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             Chips(listOf("OFF" to "Лише на прохання", "RARE" to "Рідко", "NATURAL" to "Природно", "FREQUENT" to "Часто", "CUSTOM" to "Власні"), c.photoAutonomy) { update(c.copy(photoAutonomy = it)) }
         }
         val policy = PhotoPolicy.of(c)
-        item { Text("Інтервал ≥ ${policy.minIntervalMinutes} хв · до ${policy.maxPerConversation} фото за чат · ${if (policy.allowSpontaneous) "може ініціювати" else "лише за запитом"}", style = MaterialTheme.typography.bodySmall) }
+        item { Text(modifier = Modifier.listTextInset(), text = "Інтервал ≥ ${policy.minIntervalMinutes} хв · до ${policy.maxPerConversation} фото за чат · ${if (policy.allowSpontaneous) "може ініціювати" else "лише за запитом"}", style = MaterialTheme.typography.bodySmall) }
         if (PhotoAutonomy.of(c.photoAutonomy) == PhotoAutonomy.CUSTOM) {
             item {
-                Text("Мінімальний інтервал: ${cfg.optInt("minimumPhotoInterval", 30)} хв")
-                Slider(cfg.optInt("minimumPhotoInterval", 30).toFloat(), { config("minimumPhotoInterval", it.toInt()) }, valueRange = 0f..240f)
-                Text("Максимум за чат: ${cfg.optInt("maximumPhotosPerConversation", 5)}")
-                Slider(cfg.optInt("maximumPhotosPerConversation", 5).toFloat(), { config("maximumPhotosPerConversation", it.toInt()) }, valueRange = 1f..50f)
+                Column(Modifier.listTextInset()) {
+                    Text("Мінімальний інтервал: ${cfg.optInt("minimumPhotoInterval", 30)} хв")
+                    Slider(cfg.optInt("minimumPhotoInterval", 30).toFloat(), { config("minimumPhotoInterval", it.toInt()) }, valueRange = 0f..240f)
+                    Text("Максимум за чат: ${cfg.optInt("maximumPhotosPerConversation", 5)}")
+                    Slider(cfg.optInt("maximumPhotosPerConversation", 5).toFloat(), { config("maximumPhotosPerConversation", it.toInt()) }, valueRange = 1f..50f)
+                }
             }
             listOf("allowSpontaneousPhotos" to "Власна ініціатива", "requireExplicitUserRequest" to "Лише за явним проханням", "allowSelfies" to "Селфі", "allowFullBodyPhotos" to "На повний зріст", "allowEnvironmentPhotos" to "Фото оточення", "allowOutfitPhotos" to "Фото образу").forEach { (k, l) ->
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(l, Modifier.weight(1f))
-                        Switch(cfg.optBoolean(k, k != "requireExplicitUserRequest"), { config(k, it) })
-                    }
+                    FlakSwitchRow(l, null, cfg.optBoolean(k, k != "requireExplicitUserRequest")) { config(k, it) }
                 }
             }
         }
         item { SectionLabel("Якість", Modifier.padding(0.dp)) }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Природні фото")
-                    Text("Фото виглядають як звичайні реальні знімки, а не постановочна AI-фотосесія.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(c.naturalPhoto, { update(c.copy(naturalPhoto = it)) })
-            }
+            FlakSwitchRow("Природні фото", "Фото виглядають як звичайні реальні знімки, а не постановочна AI-фотосесія.", c.naturalPhoto) { update(c.copy(naturalPhoto = it)) }
         }
         item { Chips(listOf("FAST" to "Швидко", "BALANCED" to "Збалансовано", "HIGH" to "Висока", "MAX" to "Максимум"), c.photoQuality) { update(c.copy(photoQuality = it)) } }
         item { SectionLabel("Історія фото", Modifier.padding(0.dp)) }
-        if (photos.isEmpty()) item { Text("Фото ще не було", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (photos.isEmpty()) item { Text("Фото ще не було", Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(photos, key = { it.imageId }) { ph ->
             var path by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(ph.imageId) { vm.imagePath(ph) { path = it } }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.listTextInset(), verticalAlignment = Alignment.CenterVertically) {
                 path?.let { AsyncImage(File(it), ph.scene, contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail))) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -1317,26 +1293,26 @@ private fun VideoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
     var modelMenu by remember { mutableStateOf(false) }
     val auto = stringResource(R.string.char_video_auto)
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text(stringResource(R.string.char_video_description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!moduleEnabled) item { Text(stringResource(R.string.char_video_module_disabled), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text(stringResource(R.string.char_video_description), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (!moduleEnabled) item { Text(stringResource(R.string.char_video_module_disabled), Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_enabled)) },
             trailingContent = { Switch(settings.enabled, { set(settings.copy(enabled = it)) }) }) }
         item { SectionLabel(stringResource(R.string.char_video_model), Modifier.padding(0.dp)) }
         item {
-            Box {
+            Box(Modifier.listTextInset()) {
                 OutlinedButton({ modelMenu = true }, Modifier.fillMaxWidth()) {
-                    Text(selected?.let { it.info.name.ifBlank { it.entity.id } } ?: stringResource(R.string.char_video_model_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(selected?.displayName ?: stringResource(R.string.char_video_model_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 dev.flak.ai.ui.components.FlakDropdownMenu(modelMenu, { modelMenu = false }) {
                     DropdownMenuItem({ Text(stringResource(R.string.char_video_model_default)) }, { modelMenu = false; update(c.copy(videoModel = "")) })
                     available.forEach { e ->
-                        DropdownMenuItem({ Text("${e.info.name.ifBlank { e.entity.id }} · ${e.providerName}") }, { modelMenu = false; update(c.copy(videoModel = e.ref)) })
+                        DropdownMenuItem({ Text("${e.displayName} · ${e.providerName}") }, { modelMenu = false; update(c.copy(videoModel = e.ref)) })
                     }
                 }
             }
         }
-        if (available.isEmpty()) item { Text(stringResource(R.string.char_video_no_models), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        else if (selected == null) item { Text(stringResource(R.string.char_video_model_pick_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (available.isEmpty()) item { Text(stringResource(R.string.char_video_no_models), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else if (selected == null) item { Text(stringResource(R.string.char_video_model_pick_hint), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (durations.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.char_video_duration), Modifier.padding(0.dp)) }
             item {
@@ -1373,7 +1349,7 @@ private fun StateTab(vm: CharacterDetailViewModel) {
     val scene = VisualScene.parse(state?.visualScene ?: "{}")
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Text("Стан змінюється поступово через події розмови й повертається до базового з часом. Він окремий від канону і пам’яті.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Стан змінюється поступово через події розмови й повертається до базового з часом. Він окремий від канону і пам’яті.", Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             InfoCard(
@@ -1407,11 +1383,11 @@ private fun StateTab(vm: CharacterDetailViewModel) {
             InfoCard(
                 "Час",
                 if (s == null || s.lastInteractionAt == 0L) "Ще не спілкувалися"
-                else "Остання взаємодія: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastInteractionAt))}" + (describeGap(System.currentTimeMillis() - s.lastInteractionAt)?.let { "\n$it" } ?: ""),
+                else "Остання взаємодія: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastInteractionAt))}" + "\n" + android.text.format.DateUtils.getRelativeTimeSpanString(s.lastInteractionAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS),
             )
         }
         item { SectionLabel("Відкриті теми", Modifier.padding(0.dp)) }
-        if (loops.isEmpty()) item { Text("Немає незавершених тем", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (loops.isEmpty()) item { Text("Немає незавершених тем", Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(loops, key = { it.id }) { l ->
             ListItem(
                 headlineContent = { Text(l.summary) },
@@ -1422,7 +1398,7 @@ private fun StateTab(vm: CharacterDetailViewModel) {
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ resetting = true }) { Text("Скинути стан") }
                 TextButton({ raw = !raw }) { Text(if (raw) "Сховати інспектор" else "Інспектор (JSON)") }
             }

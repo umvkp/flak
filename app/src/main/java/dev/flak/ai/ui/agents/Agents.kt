@@ -339,14 +339,14 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
         LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Editor), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (vm.isNew)
                 item {
-                    Text(stringResource(R.string.agent_start_template), style = MaterialTheme.typography.labelLarge)
+                    SectionLabel(stringResource(R.string.agent_start_template), Modifier.padding(0.dp))
                     // DEVICE FAIL: no horizontal padding at all on this scrollable Row meant the very
                     // first chip started flush against the screen's own edge (only `contentPadding` on
                     // the outer LazyColumn applied, and this Row's horizontalScroll measures/starts
                     // independently of that) — it read as partially off-screen/cut off at rest. Same
                     // padding-before-horizontalScroll idiom already used for the Tools sheet's
                     // reasoning-effort chips (Composer.kt), so the leading chip always has a real gutter.
-                    Row(Modifier.padding(horizontal = 4.dp).horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Templates.agents.forEach { t -> AssistChip({ vm.applyTemplate(t) }, { Text("${t.avatar} ${t.name}") }) }
                     }
                 }
@@ -378,6 +378,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
                 item {
                     Text(
                         "Кілька окремих джерел контексту (базові інструкції, біографія/канон, пам'ять, довідкові знання) — на додачу до інструкції вище, не замість неї. Роль файлу задає його пріоритет, коли розмова не вміщується в бюджет; вимкнений файл не надсилається.",
+                        Modifier.listTextInset(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -386,7 +387,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
                 item {
                     var replacing by remember { mutableStateOf<AgentReference?>(null) }
                     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.addReference(it, replacing) }; replacing = null }
-                    OutlinedButton({ replacing = null; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }) {
+                    OutlinedButton({ replacing = null; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, Modifier.listTextInset()) {
                         Icon(Icons.Outlined.NoteAdd, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Додати файл")
@@ -397,16 +398,16 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
             item { PickRow("Основна модель", dev.flak.ai.ui.models.modelRefLabel(model, "Поточна глобальна")) { picking = "model" } }
             item { PickRow("Резервна модель", dev.flak.ai.ui.models.modelRefLabel(fallback, "Немає"), "Використовується при мережевій, серверній помилці або rate limit на першому кроці") { picking = "fallback" } }
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.listTextInset(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Температура", Modifier.weight(1f))
                     Text(temperature?.let { "%.2f".format(it) } ?: "типово провайдера", color = MaterialTheme.colorScheme.primary)
                     Switch(temperature != null, { temperature = if (it) 0.7f else null }, Modifier.padding(start = 8.dp))
                 }
-                temperature?.let { t -> Slider(t, { temperature = it }, valueRange = 0f..2f) }
+                temperature?.let { t -> Slider(t, { temperature = it }, Modifier.listTextInset(), valueRange = 0f..2f) }
             }
             item {
-                Text("Міркування", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SectionLabel("Міркування", Modifier.padding(0.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("" to "Глобально", "none" to "Вимк.", "low" to "Низьке", "medium" to "Середнє", "high" to "Високе").forEach { (v, l) ->
                         FilterChip(reasoning == v, { reasoning = v }, { Text(l) })
                     }
@@ -417,7 +418,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
             }
             item { SectionLabel("Інструменти") }
             item {
-                Text("Надсилаються лише моделям із підтримкою tool calling. Кожен виклик показується в чаті.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Надсилаються лише моделям із підтримкою tool calling. Кожен виклик показується в чаті.", Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(ToolCatalog.all, key = { it.name }) { t ->
                 val warning =
@@ -436,28 +437,29 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
             }
             item { SectionLabel("Дії на пристрої") }
             item {
-                Text("Кожен агент має власний список; типово — жодних дій. Дії виконуються лише після підтвердження згідно з налаштуваннями.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Кожен агент має власний список; типово — жодних дій. Дії виконуються лише після підтвердження згідно з налаштуваннями.", Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 dev.flak.ai.ui.settings.ActionGroupsEditor(deviceGroups, vm.deviceTools) { deviceGroups = it }
             }
             item { SectionLabel("Проєкт і пам’ять") }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(project == null, { project = null }, { Text("Без проєкту") })
                     projects.forEach { p -> FilterChip(project == p.id, { project = p.id }, { Text(p.name) }) }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("conversation" to "Історія чату", "project" to "+ пам’ять проєкту", "none" to "Без пам’яті").forEach { (v, l) -> FilterChip(memory == v, { memory = v }, { Text(l) }) }
                 }
             }
             item { SectionLabel("Довготривала пам’ять агента") }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("MANUAL" to "Лише вручну", "AUTOMATIC" to "Автоматично", "OFF" to "Вимкнено").forEach { (v, l) -> FilterChip(memoryMode == v, { memoryMode = v }, { Text(l) }) }
                 }
                 Text(
                     if (memoryMode == "OFF") "Пам’ять між чатами вимкнена — кожен чат з цим агентом лишається незалежним. Налаштування й інструкції агента при цьому нікуди не зникають."
                     else "Спільна для УСІХ чатів саме з цим агентом, і лише з ним — не видна іншим агентам, персонажам чи звичайним чатам.",
+                    Modifier.listTextInset(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -492,7 +494,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
             item { SectionLabel("HTTP/API конектор") }
             item {
                 OutlinedTextField(baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), label = { Text("Base URL (https://…)") }, singleLine = true, isError = baseUrl.isNotBlank() && !baseUrl.startsWith("https://"))
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("GET", "POST", "PUT", "PATCH", "DELETE").forEach { m -> FilterChip(m in methods, { methods = if (m in methods) methods - m else methods + m }, { Text(m) }) }
                 }
                 OutlinedTextField(

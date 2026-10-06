@@ -192,6 +192,7 @@
 
     <!-- Settings.kt -->
     <string name="settings_provider_add">Provider</string>
+    <string name="settings_provider_test">Test connection</string>
     <string name="settings_image_default_params">Default parameters</string>
     <string name="settings_new_provider">New provider</string>
     <string name="settings_invalid_json">Invalid JSON</string>

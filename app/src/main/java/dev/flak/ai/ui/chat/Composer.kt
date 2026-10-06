@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.models.displayName
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -308,8 +309,8 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
         Text(
             when {
                 state.model == null -> stringResource(R.string.chat_attach_hint_no_model)
-                vision == true -> stringResource(R.string.chat_attach_hint_vision, state.model.info.name)
-                else -> stringResource(R.string.chat_attach_hint_no_vision, state.model.info.name)
+                vision == true -> stringResource(R.string.chat_attach_hint_vision, state.model.displayName)
+                else -> stringResource(R.string.chat_attach_hint_no_vision, state.model.displayName)
             },
             Modifier.padding(20.dp),
             style = MaterialTheme.typography.bodySmall,

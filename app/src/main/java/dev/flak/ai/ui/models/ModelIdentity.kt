@@ -66,6 +66,9 @@ data class ModelIdentity(val provider: String, val id: String, val displayName: 
     }
 }
 
+/** The name FlaK shows for a model everywhere in the UI: the catalog name without a doubled vendor prefix. */
+val CatalogEntry.displayName: String get() = ModelIdentity.of(this).title
+
 /**
  * If a display name looks like "Vendor: Model Name" (the format OpenRouter and several
  * multi-vendor catalogs use), and the part after the colon is non-empty, return just the

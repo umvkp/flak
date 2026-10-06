@@ -196,6 +196,7 @@
 
     <!-- Settings.kt -->
     <string name="settings_provider_add">Провайдер</string>
+    <string name="settings_provider_test">Перевірити з’єднання</string>
     <string name="settings_image_default_params">Параметри за замовчуванням</string>
     <string name="settings_new_provider">Новий провайдер</string>
     <string name="settings_invalid_json">Невалідний JSON</string>

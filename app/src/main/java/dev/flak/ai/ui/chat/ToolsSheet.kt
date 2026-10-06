@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.models.displayName
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -105,8 +106,8 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                     state.imageModel == null -> stringResource(R.string.tools_choose_image_model)
                     state.imageAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION ->
                         stringResource(R.string.tools_image_generator_unavailable)
-                    state.imageModel == state.model -> stringResource(R.string.tools_primary_model, state.imageModel.info.name)
-                    else -> stringResource(R.string.tools_generator_model, state.imageModel.info.name)
+                    state.imageModel == state.model -> stringResource(R.string.tools_primary_model, state.imageModel.displayName)
+                    else -> stringResource(R.string.tools_generator_model, state.imageModel.displayName)
                 },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -179,7 +180,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                     state.videoModel == null -> stringResource(R.string.tools_choose_video_model)
                     state.videoAvailability == dev.flak.ai.domain.context.ModelResolver.ImageAvailability.UNSUPPORTED_GENERATION ->
                         stringResource(R.string.tools_video_generator_unavailable)
-                    else -> state.videoModel.info.name
+                    else -> state.videoModel.displayName
                 },
                 trailing = { RadioButton(state.mode == ComposerMode.VIDEO, null, modifier = Modifier.size(32.dp).testTag("tool-radio-video")) },
                 onClick = {
@@ -194,7 +195,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                 icon = ToolGlyph.RESEARCH,
                 title = stringResource(R.string.tools_deep_research),
                 selected = state.mode == ComposerMode.RESEARCH,
-                subtitle = state.researchModel?.let { stringResource(R.string.tools_generator_model, it.info.name) }
+                subtitle = state.researchModel?.let { stringResource(R.string.tools_generator_model, it.displayName) }
                     ?: stringResource(R.string.tools_choose_research_model),
                 trailing = {
                     RadioButton(state.mode == ComposerMode.RESEARCH,

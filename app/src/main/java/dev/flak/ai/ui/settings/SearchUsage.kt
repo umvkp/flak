@@ -2,6 +2,8 @@
 
 package dev.flak.ai.ui.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import dev.flak.ai.ui.adaptive.ContentWidth
 import dev.flak.ai.ui.adaptive.adaptivePadding
 
@@ -268,7 +270,7 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
     Scaffold(topBar = { ScreenTopBar(stringResource(R.string.usage_title), onBack) }) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { periods.forEachIndexed { i, (l, _) -> FilterChip(period == i, { period = i }, { Text(l) }) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { periods.forEachIndexed { i, (l, _) -> FilterChip(period == i, { period = i }, { Text(l, maxLines = 1) }) } }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -293,8 +295,9 @@ val breakdownByProvider = stringResource(R.string.usage_by_provider)
                  val breakdownLabels = remember {
                      listOf(breakdownByProvider, breakdownByModel, breakdownByProject)
                  }
-                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                     breakdownLabels.forEachIndexed { i, l -> FilterChip(breakdown == i, { breakdown = i }, { Text(l) }) }
+                 // A plain Row squeezed the last chip on a 411dp phone until «За проєктом» wrapped to two lines.
+                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                     breakdownLabels.forEachIndexed { i, l -> FilterChip(breakdown == i, { breakdown = i }, { Text(l, maxLines = 1) }) }
                  }
             }
             val max = groups.maxOfOrNull { it.second.input + it.second.output }?.coerceAtLeast(1) ?: 1
