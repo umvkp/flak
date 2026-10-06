@@ -6,6 +6,7 @@ import dev.flak.ai.ui.models.displayName
 import dev.flak.ai.domain.readBounded
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.flak.ai.R
 import dev.flak.ai.ui.adaptive.ContentWidth
@@ -326,6 +327,13 @@ constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val videoModuleEnabled = preferences.values.map { MediaModule.VIDEO.enabled(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    /** Web learning: what this character learned, newest first. */
+    val knowledge = characters.knowledgeFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun deleteKnowledge(knowledgeId: String) { viewModelScope.launch { characters.deleteKnowledge(knowledgeId) } }
+
+    fun clearKnowledge() { viewModelScope.launch { characters.clearKnowledge(id) } }
+
     val voicePreviewBusy = MutableStateFlow(false)
     val voicePreviewPlaying = MutableStateFlow(false)
     val voicePreviewReady = MutableStateFlow(false)
@@ -774,6 +782,53 @@ private fun Field(label: String, value: String, minLines: Int = 1, hint: String?
     OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, minLines = minLines, singleLine = minLines == 1 && hint == null, supportingText = hint?.let { { Text(it) } })
 }
 
+/** Web learning: count of learned facts; opens the list with sources, per-item delete and clear-all. */
+@Composable
+internal fun LearnedKnowledgeRow(knowledge: List<CharacterKnowledge>, onDelete: (String) -> Unit, onClear: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.char_learning_view)) },
+        supportingContent = { Text(pluralStringResource(R.plurals.char_learning_count, knowledge.size, knowledge.size)) },
+        modifier = Modifier.testTag("learned-knowledge").clickable { open = true },
+    )
+    if (open) dev.flak.ai.ui.components.FlakBottomSheet(onDismissRequest = { open = false }) {
+        Text(stringResource(R.string.char_learning_view), Modifier.listTextInset(), style = MaterialTheme.typography.titleMedium)
+        if (knowledge.isEmpty())
+            Text(stringResource(R.string.char_learning_empty), Modifier.listTextInset().padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else {
+            LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                items(knowledge, key = { it.id }) { k ->
+                    val date = remember(k.retrievedAt) { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(k.retrievedAt)) }
+                    ListItem(
+                        headlineContent = { Text(k.topic) },
+                        supportingContent = {
+                            Column {
+                                Text(k.content)
+                                Text(stringResource(R.string.char_learning_meta, dev.flak.ai.domain.character.WebLearningRules.host(k.sourceUrl), date, (k.confidence * 100).toInt()),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        trailingContent = {
+                            IconButton({ onDelete(k.id) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.char_learning_delete)) }
+                        },
+                        modifier = Modifier.testTag("knowledge-${k.id}"),
+                    )
+                }
+            }
+            TextButton({ confirmClear = true }, Modifier.listTextInset()) { Text(stringResource(R.string.char_learning_clear)) }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text(stringResource(R.string.char_learning_clear)) },
+        text = { Text(stringResource(R.string.char_learning_clear_body)) },
+        confirmButton = { TextButton({ onClear(); confirmClear = false; open = false }) { Text(stringResource(R.string.char_learning_clear_confirm)) } },
+        dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}
+
 @Composable
 private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -882,6 +937,14 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         item { SectionLabel(stringResource(R.string.char_assistant_section)) }
         item {
             FlakSwitchRow(stringResource(R.string.char_assistant_label), stringResource(R.string.char_assistant_hint), c.assistantMode) { update(c.copy(assistantMode = it)) }
+        }
+        item { SectionLabel(stringResource(R.string.char_learning_section)) }
+        item {
+            FlakSwitchRow(stringResource(R.string.char_learning_label), stringResource(R.string.char_learning_hint), c.webLearning) { update(c.copy(webLearning = it)) }
+        }
+        item {
+            val knowledge by vm.knowledge.collectAsStateWithLifecycle()
+            LearnedKnowledgeRow(knowledge, vm::deleteKnowledge, vm::clearKnowledge)
         }
         item { SectionLabel("Проєкт") }
         item {

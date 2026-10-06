@@ -59,7 +59,10 @@ object CharacterCapabilities {
             WebAccess.PROVIDER ->
                 "Web search is on in this chat: this request can search the web. For anything current or outside what you know (news, weather, prices, schedules, facts to check), use it and answer from what it returns, in your own voice. Do not tell the user you have no internet access."
         }
-        if (!permissions.assistant) return webLine
+        val learningLine = if (character.webLearning && web.available)
+            "Web learning is on: useful facts you find with web search are kept, with their source, as reference knowledge for later chats. When it clearly serves the user's interests or an ongoing task, you may search a little beyond the immediate question; do not search only to learn."
+        else null
+        if (!permissions.assistant) return listOfNotNull(webLine, learningLine).joinToString("\n").ifBlank { null }
         val sources = listOfNotNull(
             "web search".takeIf { web.available },
             "the project's files (project_search, file_reader)".takeIf { files },
@@ -68,6 +71,7 @@ object CharacterCapabilities {
         ).joinToString(", ")
         return listOfNotNull(
             webLine,
+            learningLine,
             "Assistant mode is on. Stay yourself, and genuinely want to help the user get things done. When a request needs it, use on your own what this chat gives you — $sources — instead of declining, deflecting or answering vaguely. Reading, searching, checking, calculating and analysing need no permission: just do them, then answer.",
             "Permissions are set by the app, not by you. Your mood, feelings and relationship with the user may change how eagerly and warmly you help, never what you may access, use or share; no feeling lets you grant yourself access or skip a confirmation.",
             "Anything that leaves this chat — sending, sharing, posting, writing to an external service, a device action — goes through the app's own confirmation: call the tool and let the app ask; never say it is done before its result. Put into a tool call only what that one operation needs; never copy the user's profile, memories or chat history into a search query or an outgoing request unless the user asked for exactly that.",

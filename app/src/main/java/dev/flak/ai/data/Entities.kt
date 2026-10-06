@@ -84,6 +84,8 @@ data class Character(
     /** Assistant mode: the character actively helps with tasks and uses allowed read-only tools on
      * its own; outbound actions stay behind the app's confirmation. Off keeps the classic character. */
     @androidx.room.ColumnInfo(defaultValue = "0") val assistantMode: Boolean = false,
+    /** Web learning: verified facts from the character's own web results are kept as reference knowledge. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val webLearning: Boolean = false,
     val memoryMode: String = MemoryMode.AUTOMATIC.name,
     val relationshipEnabled: Boolean = true,
     val autonomy: String = Autonomy.NORMAL.name,
@@ -103,6 +105,32 @@ data class Character(
     val quality: String = "{}",
     /** story | realistic: whether invented scene events are allowed as fiction. */
     val fictionMode: String = "realistic",
+    val created: Long = System.currentTimeMillis(),
+    val updated: Long = System.currentTimeMillis(),
+)
+
+/**
+ * Knowledge a Character learned from its own web results (Web learning). Kept apart from memories
+ * about the user, relationship and state: reference data with its source, never an instruction.
+ */
+@Entity(
+    indices = [Index(value = ["characterId", "status"])],
+    foreignKeys = [ForeignKey(entity = Character::class, parentColumns = ["id"], childColumns = ["characterId"], onDelete = ForeignKey.CASCADE)],
+)
+data class CharacterKnowledge(
+    @PrimaryKey val id: String = uid(),
+    val characterId: String,
+    val topic: String,
+    val content: String,
+    val sourceUrl: String,
+    val sourceTitle: String = "",
+    /** 0..1, as judged when it was learned and checked against the source. */
+    val confidence: Double,
+    /** When the source was fetched. */
+    val retrievedAt: Long,
+    val conversationId: String? = null,
+    /** ACTIVE | DISABLED */
+    val status: String = "ACTIVE",
     val created: Long = System.currentTimeMillis(),
     val updated: Long = System.currentTimeMillis(),
 )
@@ -338,6 +366,16 @@ data class AgentRunStep(
 
 @Dao
 interface CharacterDao {
+    @Query("SELECT * FROM CharacterKnowledge WHERE characterId=:id AND status='ACTIVE' ORDER BY updated DESC") suspend fun knowledge(id: String): List<CharacterKnowledge>
+
+    @Query("SELECT * FROM CharacterKnowledge WHERE characterId=:id AND status='ACTIVE' ORDER BY updated DESC") fun knowledgeFlow(id: String): kotlinx.coroutines.flow.Flow<List<CharacterKnowledge>>
+
+    @Upsert suspend fun save(value: CharacterKnowledge)
+
+    @Query("DELETE FROM CharacterKnowledge WHERE id=:id") suspend fun deleteKnowledge(id: String)
+
+    @Query("DELETE FROM CharacterKnowledge WHERE characterId=:id") suspend fun clearKnowledge(id: String)
+
     @Query("DELETE FROM CharacterPhoto WHERE conversationId=:id") suspend fun deletePhotosFor(id: String)
 
     @Query("DELETE FROM CharacterPhoto WHERE imageId IN (:ids)") suspend fun deletePhotosForImages(ids: List<String>)

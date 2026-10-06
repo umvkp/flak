@@ -104,6 +104,7 @@ constructor(
     private val jobDao: GenerationJobDao,
     private val runtime: dev.flak.ai.domain.background.GenerationRuntime,
     private val confirmations: dev.flak.ai.domain.android.ConfirmationGate,
+    private val webLearning: dev.flak.ai.domain.character.CharacterWebLearning,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) {
     /** Assistant-authored fallback lines follow the resolved app language like any other visible text. */
@@ -2152,6 +2153,10 @@ constructor(
                 when (scope) {
                     is ConversationScope.CharacterChat -> {
                         continuity.afterAnswer(scope, lastUser?.created ?: System.currentTimeMillis())
+                        // Web learning: separate and best-effort, so it can never cost the memory extraction below.
+                        try { webLearning.afterAnswer(scope.character, c, provider, model) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Throwable) { }
                         if (MemoryMode.of(scope.character.memoryMode) == MemoryMode.AUTOMATIC && config.optString("mode") != "OFF" && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
                             continuity.extract("CHARACTER", scope.character.id, scope.character.name, c, provider, model, withState = true)
                             dao.save(c.copy(memoryConfig = config.put("lastExtraction", System.currentTimeMillis()).toString()))

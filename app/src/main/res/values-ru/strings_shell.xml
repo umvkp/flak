@@ -1203,6 +1203,22 @@
     <string name="char_assistant_section">Режим ассистента</string>
     <string name="char_assistant_label">Помогать с задачами</string>
     <string name="char_assistant_hint">Персонаж активно помогает: сам использует веб-поиск, воспоминания, файлы проекта и разговор, когда это нужно для задачи. Отправка, публикация и другие внешние действия всегда сначала спрашивают вас. Настроение и отношения никогда не меняют того, к чему у него есть доступ и чем он может делиться. Выключено — классический персонаж.</string>
+    <string name="char_learning_section">Веб-обучение</string>
+    <string name="char_learning_label">Учиться из интернета</string>
+    <string name="char_learning_hint">Полезные факты, которые персонаж находит при поиске, сохраняются с источником, датой и уровнем уверенности и используются в следующих чатах. Он учится только на поисках, которые и так выполняет для вас: никакого фонового просмотра. Полученные факты никогда не меняют его характер, отношения или правила.</string>
+    <string name="char_learning_view">Полученные знания</string>
+    <string name="char_learning_empty">Пока ничего не получено.</string>
+    <string name="char_learning_meta">%1$s · %2$s · уверенность %3$d%%</string>
+    <string name="char_learning_delete">Удалить</string>
+    <string name="char_learning_clear">Очистить полученные знания</string>
+    <string name="char_learning_clear_body">Все факты, которые персонаж узнал из интернета, будут удалены. Воспоминания, профиль и чаты останутся.</string>
+    <string name="char_learning_clear_confirm">Очистить</string>
+    <plurals name="char_learning_count">
+        <item quantity="one">%d факт</item>
+        <item quantity="few">%d факта</item>
+        <item quantity="many">%d фактов</item>
+        <item quantity="other">%d факта</item>
+    </plurals>
     <string name="char_voice_description">Синтез голоса использует сохранённую модель и голос этого персонажа. Прослушивание делает один платный запрос.</string>
     <string name="char_audio_module_disabled">Модуль Аудио выключен в Настройках → Модули.</string>
     <string name="char_enable_voice_messages">Включить голосовые сообщения в FlaK</string>

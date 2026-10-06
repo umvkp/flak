@@ -1203,6 +1203,22 @@
     <string name="char_assistant_section">Режим асистента</string>
     <string name="char_assistant_label">Допомагати із задачами</string>
     <string name="char_assistant_hint">Персонаж активно допомагає: сам використовує веб-пошук, спогади, файли проєкту й розмову, коли це потрібно для задачі. Надсилання, поширення та інші зовнішні дії завжди спершу запитують вас. Настрій і стосунки ніколи не змінюють того, до чого він має доступ і чим може ділитися. Вимкнено — класичний персонаж.</string>
+    <string name="char_learning_section">Веб-навчання</string>
+    <string name="char_learning_label">Навчатися з інтернету</string>
+    <string name="char_learning_hint">Корисні факти, які персонаж знаходить під час пошуку, зберігаються з джерелом, датою й рівнем упевненості та використовуються в наступних чатах. Він навчається лише з пошуків, які й так виконує для вас: жодного фонового перегляду. Набуті факти ніколи не змінюють його характер, стосунки чи правила.</string>
+    <string name="char_learning_view">Набуті знання</string>
+    <string name="char_learning_empty">Поки нічого не набуто.</string>
+    <string name="char_learning_meta">%1$s · %2$s · упевненість %3$d%%</string>
+    <string name="char_learning_delete">Видалити</string>
+    <string name="char_learning_clear">Очистити набуті знання</string>
+    <string name="char_learning_clear_body">Усі факти, які персонаж дізнався з інтернету, буде видалено. Спогади, профіль і чати залишаться.</string>
+    <string name="char_learning_clear_confirm">Очистити</string>
+    <plurals name="char_learning_count">
+        <item quantity="one">%d факт</item>
+        <item quantity="few">%d факти</item>
+        <item quantity="many">%d фактів</item>
+        <item quantity="other">%d факту</item>
+    </plurals>
     <string name="char_voice_description">Синтез голосу використовує збережену модель і голос цього персонажа. Прослуховування робить один платний запит.</string>
     <string name="char_audio_module_disabled">Модуль Аудіо вимкнено в Налаштуваннях → Модулі.</string>
     <string name="char_enable_voice_messages">Увімкнути голосові повідомлення у FlaK</string>

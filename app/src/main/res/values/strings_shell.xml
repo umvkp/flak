@@ -1199,6 +1199,20 @@
     <string name="char_assistant_section">Assistant mode</string>
     <string name="char_assistant_label">Help with tasks</string>
     <string name="char_assistant_hint">The character actively helps: it uses web search, memories, project files and the conversation on its own when a task needs them. Sending, sharing or other outbound actions always ask you first. Mood and relationship never change what it may access or share. Off keeps the classic character.</string>
+    <string name="char_learning_section">Web learning</string>
+    <string name="char_learning_label">Learn from the web</string>
+    <string name="char_learning_hint">Useful facts the character finds while searching are kept with their source, date and confidence and used in later chats. It only learns from searches it already runs for you: no background browsing. Learned facts never change its personality, relationship or rules.</string>
+    <string name="char_learning_view">Learned knowledge</string>
+    <string name="char_learning_empty">Nothing learned yet.</string>
+    <string name="char_learning_meta">%1$s · %2$s · confidence %3$d%%</string>
+    <string name="char_learning_delete">Delete</string>
+    <string name="char_learning_clear">Clear learned knowledge</string>
+    <string name="char_learning_clear_body">All facts this character learned from the web will be deleted. Its memories, profile and chats stay.</string>
+    <string name="char_learning_clear_confirm">Clear</string>
+    <plurals name="char_learning_count">
+        <item quantity="one">%d fact</item>
+        <item quantity="other">%d facts</item>
+    </plurals>
     <string name="char_voice_description">Voice synthesis uses the saved model and voice of this character. Listening makes one paid request.</string>
     <string name="char_audio_module_disabled">Audio module is disabled in Settings → Modules.</string>
     <string name="char_enable_voice_messages">Enable voice messages in FlaK</string>

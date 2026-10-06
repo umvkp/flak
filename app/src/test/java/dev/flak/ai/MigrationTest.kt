@@ -61,6 +61,20 @@ class MigrationTest {
         }
     }
 
+    @Test fun migrateFrom23AddsWebLearningOffAndAnEmptyKnowledgeTable() {
+        helper.createDatabase("m23learning", 23).apply {
+            execSQL("INSERT INTO `Character`(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,videoModel,videoConfig,webSearch,assistantMode,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,voiceConfig,voiceEnabled,autonomousVoice,photoQuality,naturalPhoto,visualIdentity,quality,fictionMode,created,updated) VALUES('old','Стара','','',NULL,'','{}','',0,0,'','{}','','','','{}',1,1,'',1,'','{}','','{}','{}',0,0,'',1,'{}','{}','',0,0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m23learning", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT assistantMode, webLearning FROM `Character` WHERE id='old'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+            assertEquals("learning stays off until the user enables it", 0, it.getInt(1))
+        }
+        db.query("SELECT COUNT(*) FROM CharacterKnowledge").use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
+    }
+
     @Test
     fun migrateFrom18PreservesMessagesAndDefaultsVoiceOff() {
         helper.createDatabase("m18voice", 18).apply {

@@ -588,7 +588,7 @@ interface LumaDao {
     @Query("DELETE FROM LibraryItem WHERE id IN (:ids)") suspend fun deleteLibraryItems(ids: List<String>)
 }
 
-const val LATEST_VERSION = 23
+const val LATEST_VERSION = 24
 
 @Database(
     entities =
@@ -607,6 +607,7 @@ const val LATEST_VERSION = 23
             GeneratedImage::class,
             Character::class,
             CharacterState::class,
+            CharacterKnowledge::class,
             MemoryRecord::class,
             MemoryFts::class,
             OpenLoop::class,
@@ -1013,4 +1014,13 @@ val MIGRATION_22_23 = object : androidx.room.migration.Migration(22, 23) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
+/** v24: per-character Web learning (default OFF) and its separate knowledge table. */
+val MIGRATION_23_24 = object : androidx.room.migration.Migration(23, 24) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `Character` ADD COLUMN `webLearning` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `CharacterKnowledge` (`id` TEXT NOT NULL, `characterId` TEXT NOT NULL, `topic` TEXT NOT NULL, `content` TEXT NOT NULL, `sourceUrl` TEXT NOT NULL, `sourceTitle` TEXT NOT NULL, `confidence` REAL NOT NULL, `retrievedAt` INTEGER NOT NULL, `conversationId` TEXT, `status` TEXT NOT NULL, `created` INTEGER NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`characterId`) REFERENCES `Character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_CharacterKnowledge_characterId_status` ON `CharacterKnowledge` (`characterId`, `status`)")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24)
