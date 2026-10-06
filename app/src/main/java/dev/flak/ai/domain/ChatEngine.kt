@@ -933,7 +933,13 @@ constructor(
                                 dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(owned.character.id), conversation.config)),
                             info, photos.scene(owned.character, conversation.id), currentReferences)
                     }
-                    val prompt = characterInput?.prompt ?: rawPrompt
+                    // The same normalisation as for photos; a character's video never carries crude wording.
+                    val normalizedVideo = characterInput?.let {
+                        dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(it.prompt,
+                            minorPossible = dev.flak.ai.domain.visual.Signals.of(rawPrompt, it.prompt).minorPossible)
+                    }
+                    if (normalizedVideo?.forbidden == true) throw dev.flak.ai.domain.adult.AdultGenerationRefused()
+                    val prompt = normalizedVideo?.text ?: rawPrompt
                     val references = characterInput?.references.orEmpty().map { ref ->
                         require(java.io.File(ref.path).isFile) { "Character reference is missing: ${ref.id}" }
                         "${ref.mime}|${ref.path}"
@@ -952,7 +958,25 @@ constructor(
                         "model=${model.id} modality=video references=${references.size} appearanceInjected=${characterInput?.appearanceInjected == true} transport=${characterInput?.transport ?: "TEXT"}")
                     record = record.copy(state = JobState.SENDING.name)
                     jobDao.save(record)
-                    val accepted = client.submitPreparedVideo(provider, model.id, prepared)
+                    val accepted = try {
+                        client.submitPreparedVideo(provider, model.id, prepared)
+                    } catch (refusal: ApiFailure) {
+                        // One correction, only for a synchronous create rejection (no job exists yet,
+                        // so nothing is replayed) of a character's video, and only where it is legitimate.
+                        val n = refusal.normalized(provider.name)
+                        val providerMessage = n.message + " " + n.raw
+                        if (characterInput == null || FailurePresenter.imageKind(n) != ImageFailureKind.CONTENT_POLICY ||
+                            !dev.flak.ai.domain.adult.AdultModeration.correctionAllowed(rawPrompt, providerMessage)) throw refusal
+                        val corrected = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(prompt, minorPossible = false,
+                            mode = dev.flak.ai.domain.adult.GenerationPromptNormalizer.Mode.CORRECTION).text.trimEnd() +
+                            "\nAn ordinary, tasteful, non-explicit everyday clip of the same person in the same place doing the same thing as described above."
+                        if (corrected.trim() == prompt.trim()) throw refusal
+                        meta.put("videoCorrection", JSONObject().put("reason", dev.flak.ai.domain.adult.AdultModeration.reason(providerMessage).name).put("prompt", corrected))
+                        dev.flak.ai.domain.background.JobLog.event("VIDEO_MODERATION_CORRECTION", record.id, "reason=${dev.flak.ai.domain.adult.AdultModeration.reason(providerMessage)}")
+                        client.submitPreparedVideo(provider, model.id, client.prepareVideoBody(provider, model.id, corrected, info, references,
+                            transport, VideoDuration.requested(rawPrompt),
+                            ProviderClient.VideoPreferences(videoSettings?.defaultDuration, videoSettings?.resolution, videoSettings?.aspectRatio)))
+                    }
                     val remote = accepted.getString("id")
                     require(remote.matches(Regex("[A-Za-z0-9_-]{1,200}")))
                     withContext(NonCancellable) {
@@ -2012,6 +2036,11 @@ constructor(
             val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(),
                 meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"))
             if (changed) { raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true) }
+        }
+        // Adult Words OFF: the character's own reply carries no obscenity, whatever the model wrote.
+        if (scopeNow is ConversationScope.CharacterChat && !scopeNow.character.adultWords && raw.isNotBlank()) {
+            val masked = dev.flak.ai.domain.adult.AdultSpeech.mask(raw.toString())
+            if (masked != raw.toString()) { raw.clear(); raw.append(masked); meta.put("adultWordsMasked", true) }
         }
         applyRaw(complete = true)
         if (meta.has("autonomousImageFailure") && answer.text.isBlank() && JSONArray(answer.images).length() == 0)

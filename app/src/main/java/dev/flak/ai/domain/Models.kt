@@ -204,7 +204,7 @@ enum class ErrorKind(val title: String) {
     }
 }
 
-class ApiFailure(
+open class ApiFailure(
     val kind: String,
     val raw: String,
     val status: Int? = null,

@@ -47,8 +47,11 @@ class CharacterVideoTest {
     private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
         .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
 
+    /** Answers for successive POST /videos calls; when empty, the job is accepted. */
+    private val postAnswers = java.util.concurrent.ConcurrentLinkedQueue<MockResponse>()
+
     private fun video(r: RecordedRequest): MockResponse = when {
-        r.method == "POST" -> MockResponse().setResponseCode(202).setBody("""{"id":"job_char","status":"pending"}""")
+        r.method == "POST" -> postAnswers.poll() ?: MockResponse().setResponseCode(202).setBody("""{"id":"job_char","status":"pending"}""")
         r.path!!.contains("/content") -> MockResponse().setHeader("Content-Type", "video/mp4").setBody(okio.Buffer().write(byteArrayOf(0, 0, 0, 24) + "ftypisom0000".toByteArray()))
         else -> MockResponse().setBody("""{"status":"completed"}""")
     }
@@ -223,5 +226,47 @@ class CharacterVideoTest {
         val (character, c) = character()
         val owner = dev.flak.ai.ui.chat.OwnerInfo.of(c, emptyList(), emptyList(), listOf(character))
         assertEquals(character.videoModel, owner.overrides[ModelSlot.VIDEO])
+    }
+
+    // ---- Adult Words: video prompt normalisation and the one moderation correction ----------
+
+    private fun posts() = TestServer.requests.filter { it.method == "POST" && it.path!!.endsWith("/videos") }.map { JSONObject(it.body.clone().readUtf8()).getString("prompt") }
+
+    private fun block(message: String) = MockResponse().setResponseCode(400).setBody(JSONObject().put("error", JSONObject().put("message", message)).toString())
+
+    @Test fun crudeWordingIsStatedByMeaningBeforeTheVideoProvider() = runBlocking {
+        val (_, c) = character()
+        val prompt = direct(c, "Зроби охуенне відео, бля, як ти танцюєш")!!.getString("prompt")
+        assertFalse(prompt, prompt.contains("охуен") || prompt.contains("бля"))
+        assertTrue(prompt, prompt.contains("amazing") && prompt.contains("як ти танцюєш"))
+    }
+
+    @Test fun aSynchronousModerationBlockGetsOneRewordedAttemptNeverTheSamePrompt() = runBlocking {
+        val (_, c) = character()
+        postAnswers += block("Your request was rejected by content moderation.")
+        direct(c, "Зроби відео, як ти танцюєш у дощ, ти така гаряча")
+        val sent = posts()
+        assertEquals("the request and one correction", 2, sent.size)
+        assertNotEquals(sent[0], sent[1])
+        assertTrue(sent[1].contains("non-explicit everyday clip"))
+        assertTrue("same scene", sent[1].contains("як ти танцюєш у дощ"))
+        assertFalse("the ambiguous compliment goes", sent[1].contains("гаряча"))
+    }
+
+    @Test fun categoricalOrAdultIntentBlocksAreFinal() = runBlocking {
+        val (_, c) = character()
+        postAnswers += block("Blocked: content involving minors is prohibited.")
+        direct(c, "Зроби відео, як ти танцюєш")
+        assertEquals("categorical: no retry", 1, posts().size)
+        TestServer.requests.clear()
+        postAnswers += block("Blocked by content moderation: sexual content.")
+        direct(c, "Зроби відео, як ти роздягаєшся")
+        assertEquals("the user's own adult request: no retry", 1, posts().size)
+    }
+
+    @Test fun sexualVideoWhereAMinorMayBeInvolvedNeverReachesTheProvider() = runBlocking {
+        val (_, c) = character()
+        direct(c, "Зроби відео, де оголена школярка")
+        assertTrue(posts().isEmpty())
     }
 }

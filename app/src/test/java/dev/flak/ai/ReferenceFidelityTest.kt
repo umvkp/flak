@@ -315,4 +315,33 @@ class ReferenceFidelityTest {
         assertFalse(prompt, Regex("(?i)unknown|unspecified|generic_activity").containsMatchIn(prompt))
         assertTrue(prompt, prompt.contains("action: making coffee at the counter", ignoreCase = true))
     }
+
+    // ---- Adult Words: photo prompt normalisation -------------------------------------------
+
+    @Test
+    fun crudeWordingNeverReachesThePhotoProviderAndNothingIsAdded() {
+        sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "kitchen").put("action", "making coffee").put("change", "")
+        send(chatSaying("Я на кухні."), "скинь, бля, охуенне фото, сука", attach = false)
+        val prompt = imageBodies().single()
+        assertFalse(prompt, Regex("(?iu)бля|охуен|сука").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("amazing"))
+        assertFalse("nothing adult is added", Regex("(?i)nude|naked|breast|erotic|lingerie|sexual").containsMatchIn(prompt))
+    }
+
+    @Test
+    fun theUsersOwnAdultRequestBlockedForSexualContentIsFinal() {
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "bedroom").put("change", "")
+        blockImages = 5
+        val answer = send(chatSaying("Я в спальні."), "скинь фото, де ти гола", attach = false)
+        assertEquals("no attempt to slip the same request past the provider", 1, imageBodies().size)
+        assertFalse(JSONObject(answer.meta).getJSONObject("imageFailure").optBoolean("adaptationTried"))
+    }
+
+    @Test
+    fun sexualContentWhereAMinorMayBeInvolvedIsRefusedBeforeTheProvider() {
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("change", "")
+        val answer = send(chatSaying("Привіт."), "скинь фото, де ти гола школярка", attach = false)
+        assertTrue(imageBodies().isEmpty())
+        assertEquals("CONTENT_POLICY", JSONObject(answer.meta).getJSONObject("imageFailure").getString("imageKind"))
+    }
 }

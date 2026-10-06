@@ -1037,7 +1037,14 @@ constructor(
             sourceGuide = sourceGuide,
             requestSuppliesScene = requestSuppliesScene,
         )
-        val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(providerPrompt, scene.clothing.isNotBlank()) else providerPrompt
+        // Colloquial, crude and ambiguous wording never reaches the generator as typed: it is stated
+        // by meaning (dev.flak.ai.domain.adult.GenerationPromptNormalizer), nothing added.
+        val normalizedPrompt = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(providerPrompt,
+            minorPossible = context.signals.minorPossible || dev.flak.ai.domain.visual.Signals.of(latestUserText).minorPossible)
+        if (normalizedPrompt.forbidden) throw dev.flak.ai.domain.adult.AdultGenerationRefused()
+        if (normalizedPrompt.changed) dev.flak.ai.domain.background.JobLog.event("PROMPT_NORMALIZED", context.trace?.requestId.orEmpty(),
+            "changes=${normalizedPrompt.changes.size} categories=${normalizedPrompt.analysis.adultHits.map { it.category.name }.distinct().joinToString("+")}")
+        val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(normalizedPrompt.text, scene.clothing.isNotBlank()) else normalizedPrompt.text
         val result =
             dev.flak.ai.domain.visual.generateAdapted(
                 images,

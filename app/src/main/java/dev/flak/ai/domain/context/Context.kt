@@ -244,6 +244,9 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // something else asked the same turn, an acknowledgement) whenever a photo
                         // request was merely declined. The one thing that must never appear in the
                         // reply itself is your own deliberation about whether/how to call a tool.
+                        // Adult Words: a per-character speech setting. Understanding the user never depends on it.
+                        if (c.adultWords) append("\nAdult words are on for you: you understand adult, crude and obscene language and may use it yourself naturally when it fits your personality, your mood and the moment, in the user's language. Never toward or about minors, and never forced where it does not fit.")
+                        else append("\nDo not use obscene, vulgar or sexually explicit words yourself. You still understand them when the user uses them; answer without repeating them.")
                         append("\nNever narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user.")
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
                         // Local device time and timezone used to sit inside this first block, which

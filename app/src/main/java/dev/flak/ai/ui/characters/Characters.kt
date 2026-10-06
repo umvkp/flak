@@ -938,6 +938,10 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         item {
             FlakSwitchRow(stringResource(R.string.char_assistant_label), stringResource(R.string.char_assistant_hint), c.assistantMode) { update(c.copy(assistantMode = it)) }
         }
+        item { SectionLabel(stringResource(R.string.char_adult_section)) }
+        item {
+            FlakSwitchRow(stringResource(R.string.char_adult_label), stringResource(R.string.char_adult_hint), c.adultWords) { update(c.copy(adultWords = it)) }
+        }
         item { SectionLabel(stringResource(R.string.char_learning_section)) }
         item {
             FlakSwitchRow(stringResource(R.string.char_learning_label), stringResource(R.string.char_learning_hint), c.webLearning) { update(c.copy(webLearning = it)) }

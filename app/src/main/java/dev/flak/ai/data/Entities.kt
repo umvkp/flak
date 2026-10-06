@@ -86,6 +86,8 @@ data class Character(
     @androidx.room.ColumnInfo(defaultValue = "0") val assistantMode: Boolean = false,
     /** Web learning: verified facts from the character's own web results are kept as reference knowledge. */
     @androidx.room.ColumnInfo(defaultValue = "0") val webLearning: Boolean = false,
+    /** Adult Words: the character may understand and use adult/obscene vocabulary itself. Off: it never does. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val adultWords: Boolean = false,
     val memoryMode: String = MemoryMode.AUTOMATIC.name,
     val relationshipEnabled: Boolean = true,
     val autonomy: String = Autonomy.NORMAL.name,

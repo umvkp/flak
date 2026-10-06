@@ -115,6 +115,7 @@ constructor(
                 .put("videoConfig", JSONObject(c.videoConfig.ifBlank { "{}" }))
                 .put("assistantMode", c.assistantMode)
                 .put("webLearning", c.webLearning)
+                .put("adultWords", c.adultWords)
                 .put("memoryMode", c.memoryMode)
                 .put("relationshipEnabled", c.relationshipEnabled)
                 .put("autonomy", c.autonomy)
@@ -166,6 +167,7 @@ constructor(
                 videoConfig = o.optJSONObject("videoConfig")?.toString() ?: "{}",
                 assistantMode = o.optBoolean("assistantMode", false),
                 webLearning = o.optBoolean("webLearning", false),
+                adultWords = o.optBoolean("adultWords", false),
                 memoryMode = MemoryMode.of(o.optString("memoryMode", "AUTOMATIC")).name,
                 relationshipEnabled = o.optBoolean("relationshipEnabled", true),
                 autonomy = Autonomy.of(o.optString("autonomy")).name,

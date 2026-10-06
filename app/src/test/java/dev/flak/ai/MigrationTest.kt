@@ -75,6 +75,19 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM CharacterKnowledge").use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
     }
 
+    @Test fun migrateFrom24KeepsCharactersWithAdultWordsOff() {
+        helper.createDatabase("m24adult", 24).apply {
+            execSQL("INSERT INTO `Character`(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,videoModel,videoConfig,webSearch,assistantMode,webLearning,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,voiceConfig,voiceEnabled,autonomousVoice,photoQuality,naturalPhoto,visualIdentity,quality,fictionMode,created,updated) VALUES('old','Стара','','',NULL,'','{}','',0,0,'','{}','','','','{}',1,1,1,'',1,'','{}','','{}','{}',0,0,'',1,'{}','{}','',0,0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m24adult", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT webLearning, adultWords FROM `Character` WHERE id='old'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+            assertEquals("existing characters start with Adult Words off", 0, it.getInt(1))
+        }
+    }
+
     @Test
     fun migrateFrom18PreservesMessagesAndDefaultsVoiceOff() {
         helper.createDatabase("m18voice", 18).apply {
