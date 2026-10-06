@@ -109,6 +109,12 @@ object ExtractionParser {
     private val certainties = setOf("CONFIRMED", "USER_DEFINED", "INFERENCE", "FICTIONAL", "TEMPORARY")
 
     /** Tolerates prose around the JSON object; anything malformed is dropped, never guessed. */
+    /** The extractor judged the latest Character reply to be the model out of role. */
+    fun outOfCharacter(raw: String): Boolean {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        return start >= 0 && end > start && runCatching { JSONObject(raw.substring(start, end + 1)).optBoolean("out_of_character") }.getOrDefault(false)
+    }
+
     fun parse(raw: String): Extraction {
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
@@ -258,6 +264,8 @@ constructor(
             if (message.text.isBlank()) false
             else if (message.role == "user") true
             else if (message.role != "assistant" || message.status != "Completed" || runCatching { JSONObject(message.meta).has("imageFailure") }.getOrDefault(false)) false
+            // A reply in which the model stepped out of the role is not the character's words.
+            else if (dev.flak.ai.domain.outOfRole(message.meta)) false
             else {
                 // A text reply to an image action can contain fictional provider excuses and
                 // incidental stage directions. It is not evidence of the Character's physical
@@ -275,6 +283,10 @@ constructor(
             }
         }
         if (recent.none { it.role == "user" }) return 0
+        // The latest reply was the model refusing or a safety cut: user facts may still be learned,
+        // but nothing about the character's positions, state, relationship or open topics.
+        val latestReply = history.lastOrNull { it.role == "assistant" }
+        val stateFromThisExchange = withState && latestReply?.let { dev.flak.ai.domain.outOfRole(it.meta) } != true
         val existing = memory.active(ownerType, ownerId)
         val loops = if (ownerType == "CHARACTER") characters.openLoops(ownerId, 20) else emptyList()
         val stances = if (withState && ownerType == "CHARACTER") StanceBook.current(characters.state(ownerId).snapshot().stances, System.currentTimeMillis()) else emptyList()
@@ -283,6 +295,7 @@ constructor(
                 append("You maintain long-term memory for \"").append(ownerName).append("\". From the recent exchange, extract only durable, important facts worth remembering later ")
                 append("(user preferences, personal facts the user stated, agreements, significant events). Skip small talk, one-off remarks and anything already known. ")
                 append("Never state an inference as a fact: use certainty INFERENCE for guesses, FICTIONAL for story events, CONFIRMED only for what was explicitly said. ")
+                if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, and set \"out_of_character\": true when the latest reply is one. ")
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
                 if (withState) {
                     append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances; English): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them. ")
@@ -290,7 +303,7 @@ constructor(
                     append("When a position changed, give the cause the exchange shows (new information, an event, a clarification, their own second thoughts); mark one that no longer applies as resolved. ")
                 }
                 append("For each memory, source_quote must be an exact span of a USER message in this exchange; Character prose is not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
-                if (withState) append(",\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
+                if (withState) append(",\"out_of_character\":false,\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
                 append("}\n\nKnown memories:\n")
                 existing.take(40).forEach { append("- ").append(it.content).append('\n') }
                 if (loops.isNotEmpty()) {
@@ -310,6 +323,11 @@ constructor(
         val out = StringBuilder()
         client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
         val parsed = ExtractionParser.parse(out.toString())
+        val outOfRole = ExtractionParser.outOfCharacter(out.toString())
+        // Remembered on the message, so no later extraction or summary treats it as the character's words.
+        if (outOfRole && ownerType == "CHARACTER") latestReply?.let { reply ->
+            dao.save(reply.copy(meta = runCatching { JSONObject(reply.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()))
+        }
         val lastUser = recent.lastOrNull { it.role == "user" }
         val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content }).filter { candidate -> ownerType != "CHARACTER" || CharacterMemoryAuthority.source(candidate, recent) != null }
         // The provider request and parsing above are outside Room. Apply the accepted facts,
@@ -319,7 +337,7 @@ constructor(
                 val source = if (ownerType == "CHARACTER") CharacterMemoryAuthority.source(it, recent) else lastUser
                 memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
             }
-            if (withState && ownerType == "CHARACTER") {
+            if (stateFromThisExchange && !outOfRole && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
                 val character = characters.character(ownerId)
                 parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)) } }

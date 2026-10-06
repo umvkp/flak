@@ -1812,7 +1812,8 @@ constructor(
                         answer = answer.copy(images = JSONArray(answer.images).put("${stored.first}|${stored.second.absolutePath}").toString())
                         persist()
                     }
-                    is StreamEvent.Finish -> finishReason = event.reason
+                    // A refusal stays the recorded reason even when a plain "stop" follows it.
+                    is StreamEvent.Finish -> if (finishReason !in OUT_OF_ROLE_FINISHES) finishReason = event.reason
                     is StreamEvent.Opaque -> opaque += event.block
                     StreamEvent.Done -> Unit
                 }
@@ -2048,6 +2049,10 @@ constructor(
         val latency = System.currentTimeMillis() - start
         meta.put("latencyMs", latency).put("ttftMs", firstToken)
         if (finishReason.isNotBlank()) meta.put("finishReason", finishReason)
+        // A provider-marked refusal or safety cut is the model stepping out of the role. It stays in
+        // the history as an ordinary assistant message, but it is never the character's position,
+        // state or relationship (ContinuityEngine.extract skips it) nor summarized as its words.
+        if (scopeNow is ConversationScope.CharacterChat && finishReason in OUT_OF_ROLE_FINISHES) meta.put(OUT_OF_ROLE_META, finishReason)
         if (usage.length() > 0) meta.put("usage", usage)
         if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
         if (scopeNow is ConversationScope.CharacterChat) {
@@ -2282,6 +2287,8 @@ constructor(
                 // The raw context never replays a failed or stopped reply; its partial prose must
                 // not become a summarized fact either.
                 m.status in unfinished -> "[reply was not completed; its partial text is not part of the conversation]"
+                // The model stepping out of the role is not the character's words or a turn in the story.
+                outOfRole(m.meta) -> "[a reply in which the model stepped out of the role; not the character's words]"
                 else -> HiddenBlocks.visible(m.text)
             }
             return "$name: $body"

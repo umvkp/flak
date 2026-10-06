@@ -325,6 +325,8 @@ class StreamParser(private val dialect: Dialect) {
             if (reasoning != null) out += StreamEvent.Reasoning(reasoning.length)
             delta.optString("refusal").takeIf { it.isNotBlank() && it != "null" }?.let {
                 text(it, out)
+                // The provider marks this text as the model's own refusal, not the conversation.
+                out += StreamEvent.Finish(OUT_OF_ROLE_FINISH)
             }
             text(contentText(delta.opt("content")), out)
             // Some OpenAI-compatible servers put a full `message` next to an empty final `delta`;
@@ -635,3 +637,14 @@ fun requestSummary(messages: JSONArray, adapter: String): JSONObject {
     }
     return JSONObject().put("adapter", adapter).put("textParts", text).put("imageParts", images).put("imageMimes", mimes)
 }
+
+/** Finish reason FlaK records when the provider marked the reply as the model's refusal. */
+const val OUT_OF_ROLE_FINISH = "refusal"
+
+/** Finish reasons that mean the model refused or a safety filter cut the reply: not the character speaking. */
+val OUT_OF_ROLE_FINISHES = setOf(OUT_OF_ROLE_FINISH, "content_filter", "safety", "SAFETY", "RECITATION", "PROHIBITED_CONTENT")
+
+/** Meta key on an assistant message that was not the character speaking (a refusal, a safety notice). */
+const val OUT_OF_ROLE_META = "outOfCharacter"
+
+fun outOfRole(meta: String): Boolean = runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)
