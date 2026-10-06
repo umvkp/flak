@@ -451,7 +451,9 @@ constructor(
                 a.o.optJSONArray("days")?.let { d -> intent.putExtra(AlarmClock.EXTRA_DAYS, ArrayList((0 until d.length()).map { d.getInt(it) })) }
                 if (a.o.has("vibrate")) intent.putExtra(AlarmClock.EXTRA_VIBRATE, a.bool("vibrate"))
                 bridge.start(intent)
-                ActionResult(ActionStatus.OPENED_UI, "Clock opened with %02d:%02d; confirm the alarm there. FlaK cannot verify that Clock saved it. Do not claim the alarm was set.".format(a.int("hour"), a.int("minute")), JSONObject().put("hour", a.int("hour")).put("minute", a.int("minute")).put("label", a.str("label")))
+                val data = JSONObject().put("hour", a.int("hour")).put("minute", a.int("minute")).put("label", a.str("label"))
+                if (systemAlarmAt(a.int("hour")!!, a.int("minute")!!)) ActionResult(ActionStatus.SUCCESS, "Alarm set for %02d:%02d; the system reports it as the next alarm.".format(a.int("hour"), a.int("minute")), data.put("verified", true))
+                else ActionResult(ActionStatus.OPENED_UI, "Clock opened with %02d:%02d; confirm the alarm there. FlaK cannot verify that Clock saved it. Do not claim the alarm was set.".format(a.int("hour"), a.int("minute")), data)
             }
             "show_alarms" -> { bridge.start(Intent(AlarmClock.ACTION_SHOW_ALARMS)); opened("Alarm list") }
             "set_timer" -> {
@@ -618,6 +620,23 @@ constructor(
 
     private suspend fun notificationsAllowed() = Build.VERSION.SDK_INT < 33 || bridge.ensurePermission(Manifest.permission.POST_NOTIFICATIONS)
 
+    /**
+     * Clock may save ACTION_SET_ALARM without any further step (Google Clock does). The only
+     * system-wide proof is the next alarm clock: when it now rings at [hour]:[minute], the alarm
+     * exists. Anything else (an earlier alarm hides it, Clock waits for the user) stays unverified.
+     */
+    private suspend fun systemAlarmAt(hour: Int, minute: Int): Boolean {
+        val alarms = context.getSystemService(android.app.AlarmManager::class.java) ?: return false
+        repeat(ALARM_VERIFY_ATTEMPTS) { attempt ->
+            alarms.nextAlarmClock?.triggerTime?.let { at ->
+                val time = java.time.Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+                if (time.hour == hour && time.minute == minute) return true
+            }
+            if (attempt < ALARM_VERIFY_ATTEMPTS - 1) kotlinx.coroutines.delay(ALARM_VERIFY_STEP_MS)
+        }
+        return false
+    }
+
     private fun phone(raw: String): String {
         val cleaned = raw.filter { it.isDigit() || it in "+*#" }
         require(cleaned.count(Char::isDigit) >= 3) { "Invalid phone number" }
@@ -674,3 +693,6 @@ object PickPhoneContract : androidx.activity.result.contract.ActivityResultContr
 
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
 }
+
+private const val ALARM_VERIFY_ATTEMPTS = 8
+private const val ALARM_VERIFY_STEP_MS = 250L

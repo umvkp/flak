@@ -124,6 +124,34 @@ class AndroidActionsTest {
         assertFalse(intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, true))
     }
 
+    /** Clock saved the alarm on its own (Google Clock on Pixel 10): the system's next alarm proves it. */
+    @Test
+    fun anAlarmTheSystemReportsIsASuccessNotAnUnverifiedClockScreen() = runBlocking {
+        gate.autoAnswer = true
+        systemNextAlarm(10, 0)
+        val r = executor.execute("set_alarm", """{"hour":10,"minute":0}""", resolver.resolve(Conversation.main()), "Чат")
+        assertEquals(ActionStatus.SUCCESS, r.status)
+        assertTrue(r.data.optBoolean("verified"))
+        assertFalse("the model is not told the alarm may be missing", r.forModel().contains("cannot verify"))
+    }
+
+    @Test
+    fun anEarlierAlarmLeavesTheNewOneUnverified() = runBlocking {
+        gate.autoAnswer = true
+        systemNextAlarm(6, 0)
+        val r = executor.execute("set_alarm", """{"hour":10,"minute":0}""", resolver.resolve(Conversation.main()), "Чат")
+        assertEquals(ActionStatus.OPENED_UI, r.status)
+    }
+
+    private fun systemNextAlarm(hour: Int, minute: Int) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val now = java.time.ZonedDateTime.now()
+        val at = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0).let { if (it.isAfter(now)) it else it.plusDays(1) }
+        val show = android.app.PendingIntent.getActivity(context, 0, Intent(AlarmClock.ACTION_SHOW_ALARMS), android.app.PendingIntent.FLAG_IMMUTABLE)
+        context.getSystemService(android.app.AlarmManager::class.java)
+            .setAlarmClock(android.app.AlarmManager.AlarmClockInfo(at.toInstant().toEpochMilli(), show), show)
+    }
+
     @Test
     fun disabledCharacterActionKeepsIntentUntilEnabledThenExecutesOnce() = runBlocking {
         gate.autoAnswer = true
