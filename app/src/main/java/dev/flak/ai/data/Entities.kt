@@ -81,6 +81,9 @@ data class Character(
      * is true so a new character behaves like the global default; the user can disable web access
      * per character from the character profile. */
     @androidx.room.ColumnInfo(defaultValue = "1") val webSearch: Boolean = true,
+    /** Assistant mode: the character actively helps with tasks and uses allowed read-only tools on
+     * its own; outbound actions stay behind the app's confirmation. Off keeps the classic character. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val assistantMode: Boolean = false,
     val memoryMode: String = MemoryMode.AUTOMATIC.name,
     val relationshipEnabled: Boolean = true,
     val autonomy: String = Autonomy.NORMAL.name,

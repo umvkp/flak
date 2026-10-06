@@ -73,6 +73,12 @@ object ToolRegistry {
                 if (videoAvailable) tools += characterVideoSpec
                 if (webLocal) tools += local.specs(null).filter { it.name in setOf("web_search", "url_reader") }
                 tools += local.specs(null).filter { it.name in dev.flak.ai.domain.connectors.GoogleSheetsTools.names }
+                // Assistant mode: read-only helpers the character may use on its own. Decided from
+                // the character's saved settings only (never its mood or relationship state);
+                // project files only when the character's profile already shares that project.
+                val readTools = dev.flak.ai.domain.character.CharacterPermissions.of(scope.character)
+                    .readTools(if (webLocal) WebAccess.LOCAL_TOOL else WebAccess.OFF, scope.project != null)
+                tools += local.specs(scope.project?.id).filter { it.name in readTools && tools.none { t -> t.name == it.name } }
                 Selection(tools, JSONObject())
             }
             else -> {

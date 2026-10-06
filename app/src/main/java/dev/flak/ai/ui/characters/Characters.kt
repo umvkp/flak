@@ -879,6 +879,10 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         item {
             FlakSwitchRow(stringResource(R.string.char_web_search_label), stringResource(R.string.char_web_search_hint), c.webSearch) { update(c.copy(webSearch = it)) }
         }
+        item { SectionLabel(stringResource(R.string.char_assistant_section)) }
+        item {
+            FlakSwitchRow(stringResource(R.string.char_assistant_label), stringResource(R.string.char_assistant_hint), c.assistantMode) { update(c.copy(assistantMode = it)) }
+        }
         item { SectionLabel("Проєкт") }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -623,7 +623,7 @@ constructor(
 
     private suspend fun assembleTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
         model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
-        info: ModelInfo): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
+        info: ModelInfo, web: WebAccess): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
         val summaryStarted = System.nanoTime()
         val (summary, summaryThrough) = summarize(scopeNow, provider, model, settings)
         val summaryMs = (System.nanoTime() - summaryStarted) / 1_000_000
@@ -633,6 +633,7 @@ constructor(
             photoAvailable = scopeNow !is ConversationScope.CharacterChat ||
                 models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE,
             videoAvailable = scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null,
+            web = web,
             modelContext = info.context,
             reserveOutput = settings.options.maxTokens ?: info.maxOutput.takeIf { it in 1..32000 } ?: 4096,
             model = model.id,
@@ -644,9 +645,9 @@ constructor(
 
     private suspend fun boundedTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
         model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
-        info: ModelInfo, jobId: String): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
+        info: ModelInfo, jobId: String, web: WebAccess): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
         dev.flak.ai.domain.background.JobLog.event("CONTEXT_STAGE", jobId, "turnId=$answerId stage=ASSEMBLE_TEXT_CONTEXT retry=$regenerate activeJobs=${jobs.size} cancelled=${!currentCoroutineContext().isActive}")
-        val result = withTimeout(contextPreparationTimeoutMs) { assembleTextContext(scopeNow, provider, model, settings, regenerate, answerId, info) }
+        val result = withTimeout(contextPreparationTimeoutMs) { assembleTextContext(scopeNow, provider, model, settings, regenerate, answerId, info, web) }
         dev.flak.ai.domain.background.JobLog.event("CONTEXT_STAGE", jobId, "turnId=$answerId stage=CONTEXT_READY timings=${result.second.timings}")
         return result
     }
@@ -1526,8 +1527,18 @@ constructor(
 
     private suspend fun Turn.runTextTurn(r: TurnRoute, provider: ProviderEntity, model: ModelEntity, info: ModelInfo, settings: ChatSettings, regenerate: Boolean) {
         val scopeNow = r.scopeNow
+        // "Інструменти" off in this chat's settings: the model gets no tools at all.
+        val toolsAllowed = dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false
+        // Decided before the context: the request and the model's capability context share it.
+        val web = WebAccess.resolve(
+            requested = settings.options.webSearch,
+            ownerAllows = (scopeNow as? ConversationScope.CharacterChat)?.character?.webSearch != false,
+            dialect = dialect(activeProvider), info = info, toolsAllowed = toolsAllowed,
+            localSearchConfigured = settings.options.webSearch && localTools.searchConfigured(),
+        )
+        meta.put("web", web.name)
         meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
-        val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId)
+        val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId, web)
         meta.put("contextStage", "READY")
         if (summaryUsed) meta.put("summaryUsed", true)
         answer = answer.copy(diagnostics = "")
@@ -1548,8 +1559,7 @@ constructor(
                     extra.keys().forEach { key -> put(key, extra.get(key)) }
                 }
                 .toString()
-        val webAllowed = (scopeNow as? ConversationScope.CharacterChat)?.character?.webSearch != false
-        val webLocal = webAllowed && settings.options.webSearch && dialect == Dialect.OPENAI_COMPATIBLE && !info.capabilities.webSearch && localTools.searchConfigured()
+        val webLocal = web == WebAccess.LOCAL_TOOL
         // A user-requested image action is resolved before prose. Character photo autonomy is
         // a separate, opt-in capability: the non-OFF modes may offer an unsolicited
         // photo during an ordinary text turn, subject to PhotoDecisionEngine at execution.
@@ -1562,7 +1572,7 @@ constructor(
         val agentConfig = selection.agentConfig
         val options =
             settings.options.copy(
-                webSearch = webAllowed && settings.options.webSearch && !webLocal,
+                webSearch = web == WebAccess.PROVIDER,
                 reasoningEffort = agentConfig.optString("reasoning").ifBlank { null } ?: settings.options.reasoningEffort,
                 structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
             )
@@ -1570,8 +1580,6 @@ constructor(
         val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow) else emptyList()
         // Deep Research tools only for agents that have them enabled.
         val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
-        // "Інструменти" off in this chat's settings: the model gets no tools at all.
-        val toolsAllowed = dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false
         val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
         val x = TextTurn(r, assembled, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
             dialect, messages, selection, tools, options, info)

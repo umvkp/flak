@@ -43,9 +43,10 @@ class WebSearch(
     private val endpoint: String,
     private val key: String,
     private val backend: String,
+    base: OkHttpClient? = null,
 ) : SearchBackend {
     private val http =
-        OkHttpClient.Builder().callTimeout(45, TimeUnit.SECONDS).followRedirects(false).build()
+        (base?.newBuilder() ?: OkHttpClient.Builder()).callTimeout(45, TimeUnit.SECONDS).followRedirects(false).build()
 
     override suspend fun search(query: String, limit: Int): List<JSONObject> =
         withContext(Dispatchers.IO) {

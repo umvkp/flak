@@ -1,0 +1,256 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.Capabilities
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.Dialect
+import dev.flak.ai.domain.GenerationState
+import dev.flak.ai.domain.LocalTools
+import dev.flak.ai.domain.ModelApi
+import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.domain.Pricing
+import dev.flak.ai.domain.ReasoningInfo
+import dev.flak.ai.domain.ToolRegistry
+import dev.flak.ai.domain.WebAccess
+import dev.flak.ai.domain.android.ActionRisk
+import dev.flak.ai.domain.character.CharacterCapabilities
+import dev.flak.ai.domain.character.CharacterPermissions
+import dev.flak.ai.domain.context.ConversationScope
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Character + Web regression (device report: Web on in the composer, the Character answered that
+ * it had no internet access) and Character Assistant mode. Every assertion reads what the mock
+ * provider actually received or what the engine persisted.
+ *
+ * Root cause: search reached the request for a Character exactly as in a plain chat, but the
+ * Character's only capability statement ("Media capability") listed what it could NOT do; nothing
+ * told it that search was on, so the persona answered as someone without internet.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class CharacterWebTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var localTools: LocalTools
+
+    private val bodies = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val searches = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+
+    private val webOn = ChatSettings.resolve(mapOf("web" to "true"), ChatConfig(), canWeb = true)
+    private val webOff = ChatSettings.resolve(mapOf("web" to "false"), ChatConfig(), canWeb = true)
+
+    private fun isService(body: String) = body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") ||
+        body.contains("You maintain long-term memory") || body.contains("Update the earlier-conversation summary")
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        TestServer.semanticFixture = true
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                r.path!!.endsWith("/search") -> {
+                    searches += body
+                    MockResponse().setBody("""{"results":[{"title":"Kyiv weather","url":"https://weather.example/kyiv","content":"SEARCH_SNIPPET 12C cloudy"}]}""")
+                }
+                !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
+                isService(body) -> TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
+                else -> {
+                    bodies += body
+                    val o = JSONObject(body)
+                    val offered = o.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).getJSONObject("function").getString("name") } }.orEmpty()
+                    when {
+                        body.contains("\"role\":\"tool\"") -> TestServer.sse(Fixtures.chunk("FINAL It is 12C and cloudy in Kyiv."), Fixtures.finish(), "[DONE]")
+                        "web_search" in offered -> TestServer.sse(
+                            """{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"kyiv weather\"}"}}]}}]}""",
+                            Fixtures.finish("tool_calls"), "[DONE]")
+                        else -> TestServer.sse(Fixtures.chunk("Plain reply."), Fixtures.finish(), "[DONE]")
+                    }
+                }
+            }
+        }
+        runBlocking {
+            useProvider(TestServer.baseUrl())
+            // An API search backend pointed at the mock server; DuckDuckGo would need the internet.
+            prefs.set("searchBackend", "Tavily")
+            prefs.set("searchEndpoint", TestServer.baseUrl() + "/search")
+            (credentials as FakeCredentials).put("search", "test-key")
+        }
+    }
+
+    private suspend fun useProvider(baseUrl: String) {
+        provider = Fixtures.seedProvider(dao, prefs, baseUrl)
+        model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+    }
+
+    /** The model requests of one turn, in order (service calls excluded). */
+    private fun send(c: Conversation, text: String, settings: ChatSettings): List<JSONObject> = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        val before = bodies.size
+        withTimeout(15_000) {
+            engine.generate(dao.conversation(c.id) ?: c, provider, model, settings, false)!!.join()
+            engine.background.first { it == 0 }
+        }
+        bodies.drop(before).map(::JSONObject)
+    }
+
+    private fun system(body: JSONObject) = body.getJSONArray("messages").getJSONObject(0).getString("content")
+    private fun tools(body: JSONObject) = body.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).getJSONObject("function").getString("name") } }.orEmpty()
+    private fun answer(c: Conversation) = runBlocking { dao.recentHistory(c.id, 10).last { it.role == "assistant" } }
+
+    private fun character(id: String, web: Boolean = true, assistant: Boolean = false): Conversation {
+        val ch = Character(id = id, name = "Lia", webSearch = web, assistantMode = assistant)
+        val c = Conversation.character(ch)
+        runBlocking { characters.save(ch); dao.save(c) }
+        return c
+    }
+
+    @Test
+    fun characterWithWebOnSearchesAndAnswersFromTheResultLikeAPlainChat() {
+        val main = Conversation.main().also { runBlocking { dao.save(it) } }
+        val chat = character("web-on")
+        for (c in listOf(main, chat)) {
+            val requests = send(c, "What is the weather in Kyiv today?", webOn)
+            assertTrue("the search tool is offered", "web_search" in tools(requests.first()))
+            val followUp = requests.last()
+            assertTrue("the real search result reaches the model", followUp.toString().contains("SEARCH_SNIPPET 12C cloudy"))
+            val reply = answer(c)
+            assertEquals(GenerationState.Completed.name, reply.status)
+            assertTrue(reply.text.contains("FINAL It is 12C"))
+        }
+        assertEquals("one real search per chat", 2, searches.size)
+        val characterSystem = system(bodies.first { JSONObject(it).getJSONArray("messages").toString().contains("You are Lia") }.let(::JSONObject))
+        assertTrue("the character is told search is on", characterSystem.contains("Web search is on in this chat"))
+        assertTrue(characterSystem.contains("web_search and url_reader"))
+        assertFalse("Assistant mode stays off unless enabled", characterSystem.contains("Assistant mode"))
+    }
+
+    @Test
+    fun characterOnOpenRouterGetsTheWebPluginAndIsToldSearchIsOn() {
+        runBlocking { useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST)) }
+        val chat = character("web-or")
+        val request = send(chat, "Any news about the Kyiv metro today?", webOn).first()
+        assertEquals("web", request.getJSONArray("plugins").getJSONObject(0).getString("id"))
+        assertTrue(system(request).contains("this request can search the web"))
+        assertFalse("provider search, not a duplicate local tool", "web_search" in tools(request))
+    }
+
+    @Test
+    fun webOffOrDisallowedByTheCharacterSendsNoSearchAndSaysNothingAboutIt() {
+        val off = send(character("web-off"), "What is the weather in Kyiv today?", webOff).first()
+        val disallowed = send(character("web-denied", web = false), "What is the weather in Kyiv today?", webOn).first()
+        for (request in listOf(off, disallowed)) {
+            assertFalse("web_search" in tools(request))
+            assertFalse(request.has("plugins"))
+            assertFalse(system(request).contains("Web search"))
+            assertFalse(system(request).contains("## Capabilities"))
+        }
+        assertTrue(searches.isEmpty())
+    }
+
+    @Test
+    fun assistantModeOffKeepsTheClassicCharacterRequest() {
+        val request = send(character("classic"), "Help me plan a trip", webOff).first()
+        assertTrue("no helper tools are added", tools(request).none { it in setOf("current_datetime", "calculator", "project_search", "file_reader") })
+        assertFalse(system(request).contains("Assistant mode"))
+        assertFalse(system(request).contains("## Capabilities"))
+    }
+
+    @Test
+    fun assistantModeOnOffersReadToolsAndStatesThePermissionBoundary() {
+        val request = send(character("helper", assistant = true), "What is the weather in Kyiv today?", webOn).first()
+        assertTrue(tools(request).containsAll(listOf("web_search", "url_reader", "current_datetime", "calculator")))
+        assertFalse("no project shared: no project file tools", tools(request).any { it == "project_search" || it == "file_reader" })
+        val system = system(request)
+        assertTrue(system.contains("Assistant mode is on"))
+        assertTrue(system.contains("Permissions are set by the app, not by you"))
+        assertTrue(system.contains("goes through the app's own confirmation"))
+        assertTrue("Web search is part of the capability block", system.contains("Web search is on in this chat"))
+    }
+
+    @Test
+    fun permissionsNeverDependOnMoodOrRelationship() = runBlocking {
+        val ch = Character(id = "perm", name = "Lia", assistantMode = true)
+        val c = Conversation.character(ch)
+        val info = ModelInfo(
+            id = "m", name = "m", description = "", context = 8000, maxOutput = 1000,
+            inputModalities = listOf("text"), outputModalities = listOf("text"),
+            capabilities = Capabilities(tools = true), params = emptyList(),
+            reasoning = ReasoningInfo(false), pricing = Pricing(null, null), api = ModelApi.CHAT,
+            userConfigured = false, raw = JSONObject(),
+        )
+        val states = listOf(
+            null,
+            CharacterState(ch.id, state = """{"mood":"furious","irritation":1.0}""", relationship = """{"trust":0.0,"closeness":0.0,"tension":1.0}"""),
+            CharacterState(ch.id, state = """{"mood":"elated"}""", relationship = """{"trust":1.0,"closeness":1.0,"label":"partner"}"""),
+        )
+        val selections = states.map { s -> ToolRegistry.select(ConversationScope.CharacterChat(c, ch, s, null), info, localTools, webLocal = true, imageAvailable = false).tools.map { it.name } }
+        assertEquals(1, selections.distinct().size)
+        // The capability text and the confirmation policy take the character's settings only;
+        // there is no parameter through which a state could reach them.
+        assertEquals(CharacterCapabilities.render(ch, WebAccess.LOCAL_TOOL, files = false, memory = true),
+            CharacterCapabilities.render(ch.copy(), WebAccess.LOCAL_TOOL, files = false, memory = true))
+    }
+
+    @Test
+    fun assistantModeAlwaysConfirmsOutboundActionsAndNeverRemovesAConfirmation() {
+        val classic = CharacterPermissions.of(Character(name = "C"))
+        val helper = CharacterPermissions.of(Character(name = "H", assistantMode = true))
+        // Settings → Дії = "sensitive only": a classic character keeps today's behaviour.
+        assertFalse(classic.requiresConfirmation("compose_sms", ActionRisk.EXTERNAL, globalPolicyAsks = false))
+        assertTrue(helper.requiresConfirmation("compose_sms", ActionRisk.EXTERNAL, globalPolicyAsks = false))
+        assertTrue(helper.requiresConfirmation("share_content", ActionRisk.SENSITIVE, globalPolicyAsks = false))
+        assertTrue("a URL reaches its site", helper.requiresConfirmation("open_url", ActionRisk.LOW, globalPolicyAsks = false))
+        assertFalse("local, low-risk actions stay as configured", helper.requiresConfirmation("set_timer", ActionRisk.LOW, globalPolicyAsks = false))
+        assertTrue("the global policy is never lowered", helper.requiresConfirmation("set_timer", ActionRisk.LOW, globalPolicyAsks = true))
+    }
+
+    @Test
+    fun webAccessIsOneDecisionForRequestAndContext() {
+        val info = ModelInfo(
+            id = "m", name = "m", description = "", context = 8000, maxOutput = 1000,
+            inputModalities = listOf("text"), outputModalities = listOf("text"),
+            capabilities = Capabilities(tools = true), params = emptyList(),
+            reasoning = ReasoningInfo(false), pricing = Pricing(null, null), api = ModelApi.CHAT,
+            userConfigured = false, raw = JSONObject(),
+        )
+        assertEquals(WebAccess.LOCAL_TOOL, WebAccess.resolve(true, true, Dialect.OPENAI_COMPATIBLE, info, toolsAllowed = true, localSearchConfigured = true))
+        assertEquals("tools off in the chat: no search at all", WebAccess.OFF, WebAccess.resolve(true, true, Dialect.OPENAI_COMPATIBLE, info, toolsAllowed = false, localSearchConfigured = true))
+        assertEquals(WebAccess.OFF, WebAccess.resolve(true, true, Dialect.OPENAI_COMPATIBLE, info, toolsAllowed = true, localSearchConfigured = false))
+        assertEquals(WebAccess.PROVIDER, WebAccess.resolve(true, true, Dialect.OPENROUTER, info, toolsAllowed = false, localSearchConfigured = false))
+        assertEquals(WebAccess.PROVIDER, WebAccess.resolve(true, true, Dialect.ANTHROPIC, info, toolsAllowed = true, localSearchConfigured = true))
+        assertEquals(WebAccess.OFF, WebAccess.resolve(true, ownerAllows = false, Dialect.OPENROUTER, info, toolsAllowed = true, localSearchConfigured = true))
+        assertEquals(WebAccess.OFF, WebAccess.resolve(false, true, Dialect.OPENROUTER, info, toolsAllowed = true, localSearchConfigured = true))
+    }
+}

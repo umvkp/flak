@@ -29,6 +29,8 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_CANON("Character canon (fixed facts)"),
     CHARACTER_PROFILE("Character profile"),
     CHARACTER_STATE("Current state"),
+    /** What this Character can really do in THIS turn (web search, Assistant mode), from runtime decisions. */
+    CHARACTER_CAPABILITIES("Capabilities"),
     /**
      * Long, situational character sections (custom instructions and profile) retrieved for THIS
      * turn by topic relevance (section 5 context optimization). The immutable persona core stays
@@ -790,6 +792,8 @@ constructor(
         /** Whether this Character can actually deliver a photo / a video in this turn. */
         val photoAvailable: Boolean = true,
         val videoAvailable: Boolean = true,
+        /** How web search runs in this turn's request (decided once by the engine). */
+        val web: dev.flak.ai.domain.WebAccess = dev.flak.ai.domain.WebAccess.OFF,
         val excludeMessageId: String? = null,
         val vision: Boolean = false,
         val modelContext: Int = 0,
@@ -975,6 +979,9 @@ constructor(
             val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
             parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media in this chat.", 0, required = true, title = "Media capability")
         }
+        if (scope is ConversationScope.CharacterChat)
+            CharacterCapabilities.render(scope.character, o.web, files = scope.project != null,
+                memory = chat.memory != false && scope.character.memoryMode != "OFF")?.let { parts += ContextPart(PartKind.CHARACTER_CAPABILITIES, it, 0, required = true) }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.
         if (chat.memory == false) parts.removeAll { it.kind == PartKind.MEMORY }
         val defaultLanguage = when (dev.flak.ai.data.AppLanguageSettings.resolved(appContext).language) {

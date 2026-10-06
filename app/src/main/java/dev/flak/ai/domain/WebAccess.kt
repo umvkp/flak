@@ -1,0 +1,31 @@
+package dev.flak.ai.domain
+
+/**
+ * How web search actually runs for one request. Decided once per turn, before the context is
+ * assembled, so the request body and what the model is told about its own capabilities can never
+ * disagree: a Character with web on used to receive working search but no word of it, and
+ * answered in role that it had no internet access.
+ */
+enum class WebAccess {
+    OFF,
+    /** FlaK's own `web_search`/`url_reader` tools (OpenAI-compatible provider without native search). */
+    LOCAL_TOOL,
+    /** The provider's search: OpenRouter's web plugin, Anthropic's server tool, or `web_search_options`. */
+    PROVIDER;
+
+    val available get() = this != OFF
+
+    companion object {
+        /**
+         * [requested]: the chat/global Web switch (already limited to models that can search).
+         * [ownerAllows]: the owner's own switch (a Character's "web search"); permissions come
+         * only from settings, never from a character's mood or relationship state.
+         */
+        fun resolve(requested: Boolean, ownerAllows: Boolean, dialect: Dialect, info: ModelInfo, toolsAllowed: Boolean, localSearchConfigured: Boolean): WebAccess {
+            if (!requested || !ownerAllows) return OFF
+            if (dialect == Dialect.OPENAI_COMPATIBLE && !info.capabilities.webSearch)
+                return if (localSearchConfigured && info.capabilities.tools && toolsAllowed) LOCAL_TOOL else OFF
+            return PROVIDER
+        }
+    }
+}

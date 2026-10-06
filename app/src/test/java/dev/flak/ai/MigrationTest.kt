@@ -47,6 +47,20 @@ class MigrationTest {
         assertFalse("and never starts on its own", settings.autonomous)
     }
 
+    @Test fun migrateFrom22KeepsCharactersWithAssistantModeOff() {
+        helper.createDatabase("m22assistant", 22).apply {
+            execSQL("INSERT INTO `Character`(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,videoModel,videoConfig,webSearch,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,voiceConfig,voiceEnabled,autonomousVoice,photoQuality,naturalPhoto,visualIdentity,quality,fictionMode,created,updated) VALUES('old','Стара','','',NULL,'','{}','',0,0,'','{}','','','','{}',1,'',1,'','{}','','{}','{}',0,0,'',1,'{}','{}','',0,0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m22assistant", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT name, webSearch, assistantMode FROM `Character` WHERE id='old'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Стара", it.getString(0))
+            assertEquals("web access is untouched", 1, it.getInt(1))
+            assertEquals("existing characters keep the classic behaviour", 0, it.getInt(2))
+        }
+    }
+
     @Test
     fun migrateFrom18PreservesMessagesAndDefaultsVoiceOff() {
         helper.createDatabase("m18voice", 18).apply {

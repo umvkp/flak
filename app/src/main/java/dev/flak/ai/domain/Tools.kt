@@ -149,7 +149,7 @@ constructor(
                     else {
                         val key = withContext(Dispatchers.IO) { credentials.get("search") }
                         require(key.isNotBlank()) { dev.flak.ai.domain.research.keylessBackendMessage(backend) }
-                        WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend).search(a.getString("query"), limit)
+                        WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend, httpClient).search(a.getString("query"), limit)
                     }
                 // "fetched": false on every result — a search hit is a title/URL/snippet only; the
                 // model must call url_reader to actually read a page before treating it as read.

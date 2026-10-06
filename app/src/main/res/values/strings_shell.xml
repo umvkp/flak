@@ -1196,6 +1196,9 @@
     <string name="char_voice_label">Character voice</string>
     <string name="char_web_search_label">Allow web search</string>
     <string name="char_web_search_hint">The character can use the model\'s web search tool when answering. Off hides search results and citations from this character.</string>
+    <string name="char_assistant_section">Assistant mode</string>
+    <string name="char_assistant_label">Help with tasks</string>
+    <string name="char_assistant_hint">The character actively helps: it uses web search, memories, project files and the conversation on its own when a task needs them. Sending, sharing or other outbound actions always ask you first. Mood and relationship never change what it may access or share. Off keeps the classic character.</string>
     <string name="char_voice_description">Voice synthesis uses the saved model and voice of this character. Listening makes one paid request.</string>
     <string name="char_audio_module_disabled">Audio module is disabled in Settings → Modules.</string>
     <string name="char_enable_voice_messages">Enable voice messages in FlaK</string>

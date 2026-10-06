@@ -1200,6 +1200,9 @@
     <string name="char_voice_label">Голос персонажа</string>
     <string name="char_web_search_label">Дозволити пошук в інтернеті</string>
     <string name="char_web_search_hint">Персонаж може використовувати веб-пошук моделі під час відповіді. Вимкнено прибирає результати пошуку та цитати з відповідей персонажа.</string>
+    <string name="char_assistant_section">Режим асистента</string>
+    <string name="char_assistant_label">Допомагати із задачами</string>
+    <string name="char_assistant_hint">Персонаж активно допомагає: сам використовує веб-пошук, спогади, файли проєкту й розмову, коли це потрібно для задачі. Надсилання, поширення та інші зовнішні дії завжди спершу запитують вас. Настрій і стосунки ніколи не змінюють того, до чого він має доступ і чим може ділитися. Вимкнено — класичний персонаж.</string>
     <string name="char_voice_description">Синтез голосу використовує збережену модель і голос цього персонажа. Прослуховування робить один платний запит.</string>
     <string name="char_audio_module_disabled">Модуль Аудіо вимкнено в Налаштуваннях → Модулі.</string>
     <string name="char_enable_voice_messages">Увімкнути голосові повідомлення у FlaK</string>

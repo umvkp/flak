@@ -397,7 +397,7 @@ constructor(
         val json = runCatching { JSONObject(arguments.ifBlank { "{}" }) }.getOrNull() ?: return ActionResult(ActionStatus.INVALID_ARGUMENTS, "Arguments are not a JSON object")
         ArgumentValidator.validate(action.schema, json)?.let { return ActionResult(ActionStatus.INVALID_ARGUMENTS, it) }
         val args = ActionArgs(json)
-        if (needsConfirmation(action)) {
+        if (needsConfirmation(action, scope)) {
             val (title, detail, button) = action.confirmation(args)
             onAwaitingConfirmation()
             val decision = gate.request(title, detail, button, action.risk, requester)
@@ -429,12 +429,16 @@ constructor(
         return result
     }
 
-    private suspend fun needsConfirmation(action: AndroidAction): Boolean {
+    private suspend fun needsConfirmation(action: AndroidAction, scope: ConversationScope?): Boolean {
         if (action.risk == ActionRisk.PASSIVE) return false
-        return when (prefs.values.first()["androidConfirm"]) {
+        val globalPolicyAsks = when (prefs.values.first()["androidConfirm"]) {
             "sensitive" -> action.risk == ActionRisk.SENSITIVE
             else -> true // "always" (default)
         }
+        // A character's permissions come from its saved settings only (never mood/relationship);
+        // Assistant mode can only add confirmations for outbound actions, never remove one.
+        val character = (scope as? ConversationScope.CharacterChat)?.character ?: return globalPolicyAsks
+        return dev.flak.ai.domain.character.CharacterPermissions.of(character).requiresConfirmation(action.name, action.risk, globalPolicyAsks)
     }
 
     private fun opened(what: String, data: JSONObject = JSONObject()) = ActionResult(ActionStatus.OPENED_UI, "$what opened; the user completes the action there. Do not claim it is done.", data)
