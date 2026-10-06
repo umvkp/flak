@@ -1,3 +1,9 @@
+# Поточний стан — FlaK 2.0.0-RC-1 (2026-10-06)
+
+- `version.properties`: `2.0.0-rc.1` / 61. Код — `2baf645` + документація. Повний прогін на Mac (JDK 21): **941/941**.
+- Підписаний APK (GriM v2): `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.1/`, SHA-256 `d745443aaa876f54dbdcf1bc970709dc096382bcc06a7faf333131167a156841`, mapping і `SHA256SUMS.txt` поруч. Встановлено на Pixel 10 через `adb install -r`, дані збережено. Деталі в `docs/RC2_0_1_VERIFICATION.md`.
+- Далі: C3 і D1 (device-аудит) на цьому APK → виправлення (за потреби 2.0.0-rc.2) → назва й опис PR #1 (D3) → E1.
+
 # Поточна передача — робочий план 2.0 (код `2baf645`, документація до `b49d1aa`, 2026-10-06)
 
 > **Оновлення 2026-10-06 (хмарне середовище):** E1-частково виконано — повний прогін на `532d13a` (код `2baf645`): 941 тест, 936 PASS у загальному прогоні (`ChatBranchTest.aTypedCancellation…` і три `AppUiTest` нестабільні під навантаженням 4-ядерного контейнера й окремо проходять; `ImageSpeedBenchmarkTest` падає лише там). Повністю зелений прогін ще потрібен. D3 більше не блокується відсутністю `gh`: [PR #1](https://github.com/umvkp/flak/pull/1) `claude/laughing-mendel-j7bwnn` → `main` уже відкритий; після D2 оновити його назву й опис. Гілка `claude/rc11-release-device-check-4db31f` лишилась на `2baf645` (без документаційних комітів `532d13a`, `b49d1aa` і пізніших) — робоча гілка `claude/laughing-mendel-j7bwnn`. Наступне — C3, D1, D2 на Mac з Pixel 10 і ключем GriM v2.

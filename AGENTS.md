@@ -16,6 +16,9 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### 2.0.0-rc.1 (VERSION_CODE=61), 2026-10-06
+- Built from code `2baf645` with 941/941 tests on a Mac. Signed APK SHA-256 `d745443aaa876f54dbdcf1bc970709dc096382bcc06a7faf333131167a156841`; mapping in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.1/`. Installed on Pixel 10 with `adb install -r`, data preserved. The C3/D1 device audit runs on this APK; evidence in `docs/RC2_0_1_VERIFICATION.md`.
+
 ### Work plan 2.0 handoff (2026-10-06)
 - Source `b49d1aa` on `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1), open to `main`): A1–A5, B1–B2, C1–C2 done; 941 tests discovered in the cloud run: 936 passed together, four passed separately, and one timing benchmark failed in the 4-core container. Open: C3/D1 device audit, D2 `2.0.0-rc.1`, D3 PR description, E1. `version.properties` is still `1.0.0-rc.12`/60. Read `HANDOFF.md` and `plan.md` first. Build new menus only on `FlakMenus.kt`/`FlakBottomSheet`.
 
