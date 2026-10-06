@@ -1,6 +1,15 @@
 # Тестування
 
-**Поточний стан (2026-10-06, `2.0.0-rc.3`, `e203f9e`):** повний JVM/Robolectric suite — **945/945**, плюс `WhatsNewDialogTest`, доданий після збірки. Команда: `export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home && ./gradlew --no-daemon :app:testDebugUnitTest --continue`. Robolectric `sdk=36` потребує JDK 21. Нові набори 2.0: `CharacterInRoleRoutingTest`, `ReasoningModelResponseTest`, `DeviceActionConfirmationTest`, `ContextFittingTest`, `AuditUiTest`, `LibraryOpenTest`, `WhatsNewDialogTest`; розширено `ContextPipelineTest`, `AndroidActionsTest` і `MessageContentTest`.
+**Поточний стан (2026-10-06, `2.0.0-rc.7`):** повний JVM/Robolectric suite — **992/992** (JDK 21). Нові набори 2.0:
+- `CharacterWebTest`: ON = OFF + факти на трьох типах моделей, Web тільки на запит для моделі без tool calling, серверний `openrouter:web_search`;
+- `AssistantModeBehaviourTest`;
+- `PrivacyBoundaryTest`;
+- `WebLearningTest`;
+- `LearnedKnowledgeUiTest`;
+- `ChatProtocolTest` (server tool, `search_prompt`);
+- `MigrationTest` 22→24.
+
+Скриптовані моделі не бачать поведінки пошуку на боці провайдера, тож зміни Web і голосу перевіряйте ще й на пристрої (`docs/RC4_VERIFICATION.md`, `docs/RC7_VOICE_VERIFICATION.md`). Попередній стан — `2.0.0-rc.3`, 945/945.
 
 Історичний стан нижче.
 

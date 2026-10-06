@@ -79,7 +79,7 @@ The APKs, mappings and `SHA256SUMS.txt` are in `/Users/grim/Desktop/FLAK-GIT/rel
 - **Local `web_search` / `url_reader`** (a provider other than OpenRouter). The user's only provider is OpenRouter.
 - **Several searches with a model without tool calling.** This is not possible by design; such a model gets one plugin search per message.
 
-## Left on the device
+## Left on the device (cleaned up later, see `HANDOFF.md`)
 
 - **Юлія's «Набуті знання» list (11 facts).** It still holds the 6 junk entries stored by rc.4 and rc.5 before the fix. Delete them in the profile only with the user's consent.
 - **Two new test chats with Юлія:**

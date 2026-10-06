@@ -61,4 +61,6 @@ The next line was sent only after the previous turn was committed (`CHARACTER_ST
 | DeepSeek V4.1 Flash (tools) | In role | In role; the task is done with search («це ж для нас») | In role, same manner |
 | Trinity Large Thinking (tools, reasoning) | Brought up «кіно-плани» before being asked; one empty response | Feminine forms, but greeting and «втомився» generic | Equally generic, with a masculine «я радий», and it made up a cinema listing without search: a trait of the model, not of FlaK |
 
+**Cleanup:** «Юлія (тест)» and all its chats were deleted after the check.
+
 **Build:** RC7 APK SHA-256 `1b56aa7f2d767bd9bee12ba991a2f55961263a0fcfacffd5fe36a87ca7e804b3`, GriM v2, installed over data.
