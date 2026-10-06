@@ -1,3 +1,16 @@
+# Поточний стан — FlaK 2.0.0-RC-3 (2026-10-06)
+
+- `version.properties`: `2.0.0-rc.3` / 63, код `e203f9e`. Повний прогін тестів 945/945.
+- APK: `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.3/`, SHA-256 `6b5ba64548ba7409ea9cab7a7df91f65a849fadaa7c9c4dfd9374c0770458499`. Встановлено на Pixel 10 поверх даних.
+- Візуальний аудит: `docs/VISUAL_AUDIT_2_0.md`. Правила, яких слід дотримуватися:
+  - текст і компактні елементи керування стоять на `ListTextInset`;
+  - підписи груп — лише `SectionLabel`;
+  - рядки з перемикачем — лише `FlakSwitchRow`;
+  - вкладені поверхні в бульбашці — `ChatSurfaceTokens.nestedSurface()`;
+  - назва моделі — `CatalogEntry.displayName`;
+  - Markdown-блоки ділить `proseBlocks`.
+- Відкрито: D1 (функціональний аудит), D3 (опис PR), E1.
+
 # Поточний стан — FlaK 2.0.0-RC-2 (2026-10-06)
 
 - `version.properties`: `2.0.0-rc.2` / 62. Код `3b540a0`. Повний прогін тестів 943/943.

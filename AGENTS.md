@@ -16,6 +16,11 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### 2.0.0-rc.3 (VERSION_CODE=63), 2026-10-06
+- Visual consistency pass from the Pixel 10 audit (`docs/VISUAL_AUDIT_2_0.md`), from `e203f9e`, 945/945. APK SHA-256 `6b5ba64548ba7409ea9cab7a7df91f65a849fadaa7c9c4dfd9374c0770458499`.
+- In list-style screens, text and compact controls start at `ListTextInset` and full-width surfaces stay at the list edge. Group labels use `SectionLabel`; switch rows use `FlakSwitchRow`.
+- Gaps in the chat document come only from `ChatSurfaceTokens`. A code block inside a bubble uses `nestedSurface()`. Show model names with `CatalogEntry.displayName`. System bar icons follow `FlakTheme`.
+
 ### 2.0.0-rc.2 (VERSION_CODE=62), 2026-10-06
 - From `3b540a0`, 943/943. APK SHA-256 `9e15f29181b2f82b1fb7ab472313df2b3ffc510bd2392e0437f5b99da5c12a12`. `set_alarm` verifies the result through `AlarmManager.nextAlarmClock` (SUCCESS when it rings at the requested time). The Tools model subtitle uses `ModelIdentity.title`. C3 and the animation audit are in `docs/RC2_0_1_VERIFICATION.md`. On the device, test alarms only at 10:00; never start timers (they wake people).
 
