@@ -64,7 +64,7 @@ Device (Pixel 10, 2026-10-05): чат персонажа з Trinity Large Thinki
   - веб-навчання та повторне використання знань.
 
   Три знайдені дефекти виправлено, голос перевірено на трьох моделях (`docs/RC4_VERIFICATION.md`, `docs/RC7_VOICE_VERIFICATION.md`). Межу приватності на пристрої не перевірено: у сценаріях не було вихідних даних.
-- [ ] **D3. Git/PR.** Усе закомічено й запушено. Обидві гілки, `claude/laughing-mendel-j7bwnn` і `claude/rc11-release-device-check-4db31f`, вказують на той самий HEAD. PR у `main`: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1). Лишилося оновити його назву й опис під 2.0 (RC8).
+- [ ] **D3. Git/PR.** Усе закомічено й запушено. Робоча гілка — `claude/laughing-mendel-j7bwnn`, на ній RC8 і вся документація. Гілка `claude/rc11-release-device-check-4db31f` — допоміжна, її востаннє синхронізовано на `22a0461` (RC7). PR у `main`: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1). Лишилося оновити його назву й опис під 2.0 (RC8).
 
 ### Етап E — фінальна перевірка
 - [ ] **E1.** Повні тести й release build. Звірити цей план: не повинно лишитися невиконаних пунктів, окрім реальних блокерів з причиною.

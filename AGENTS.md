@@ -21,7 +21,7 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 - Stances: one per subject (`StanceBook.sameTopic` by word stems, `distinct` keeps the newest); a change's history is shown for `TRANSITION_HOURS` only.
 - Open topics need two shared words, or half of a short topic.
 - Read the real request through Профіль → Стан → «Переглянути ефективний контекст» before changing prompt code.
-- Evidence: `docs/RC8_LENGTH_VERIFICATION.md`.
+- Evidence: `docs/RC8_LENGTH_VERIFICATION.md`. Tests 995/995; APK SHA-256 `6982bbe781fd4d5d760b36a60cc13b319655dc58467921ddc6b699cbdda6fc04`, in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.8/`.
 
 ### 2.0.0-rc.7 (VERSION_CODE=67), 2026-10-06
 - Capabilities and knowledge augment a Character and never steer it. `CharacterCapabilities.render` states only facts:
