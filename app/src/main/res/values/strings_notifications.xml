@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_you">You</string>
+    <string name="notification_answer_ready">Answer is ready</string>
+    <string name="notification_image_ready">Image is ready</string>
+    <string name="notification_answer_failed">Couldn\'t get an answer</string>
+    <string name="notification_image_failed">Couldn\'t create the image</string>
+    <string name="notification_read">Mark as read</string>
+    <string name="notification_reply">Reply</string>
+    <string name="notification_reply_label">Reply</string>
+    <string name="notification_more">%1$d more</string>
+    <plurals name="notification_chats">
+        <item quantity="one">%1$d chat with new messages</item>
+        <item quantity="other">%1$d chats with new messages</item>
+    </plurals>
+</resources>

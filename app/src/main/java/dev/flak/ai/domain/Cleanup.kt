@@ -117,7 +117,7 @@ constructor(
             dao.conversations().first().filter { it.memoryConfig.contains("lastExtraction") }.forEach { c ->
                 val config = runCatching { org.json.JSONObject(c.memoryConfig) }.getOrNull() ?: return@forEach
                 config.remove("lastExtraction")
-                dao.save(c.copy(memoryConfig = config.toString()))
+                dao.memoryConfig(c.id, config.toString())
             }
         }
         preferences.removeWithPrefix("summary.", "summaryHash.", "summaryFormat.", "summaryState.")

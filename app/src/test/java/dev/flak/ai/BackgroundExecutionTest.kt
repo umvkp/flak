@@ -184,7 +184,8 @@ class BackgroundExecutionTest {
         val done = answer(c)
         assertEquals(1, JSONArray(done.images).length())
         val posted = results().single()
-        assertEquals("Зображення готове", posted.extras.getString("android.title"))
+        assertEquals("an untitled chat is shown as the app, never by id", "FlaK", posted.extras.getString("android.title"))
+        assertEquals(AppLanguageSettings.text(app, R.string.notification_image_ready), posted.extras.getString("android.text"))
         val intent = shadowOf(posted.contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name, intent.component?.className)
         assertEquals(Notifications.ACTION_OPEN_CHAT, intent.action)
@@ -201,12 +202,76 @@ class BackgroundExecutionTest {
         runBlocking { characters.save(character); dao.save(c) }
         finish(generate(c, "Привіт", image = false))
         val posted = results().single()
-        assertEquals("Юля", posted.extras.getString("android.subText"))
+        assertEquals("Юля", posted.extras.getString("android.title"))
         val message = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted)!!.messages.single()
         assertTrue(message.text.toString().isNotBlank())
         assertEquals("Юля", message.person?.name)
         assertNotNull(message.person?.icon)
         assertEquals(c.id, shadowOf(posted.contentIntent).savedIntent.getStringExtra(Notifications.EXTRA_CONVERSATION))
+    }
+
+    /**
+     * Pixel 10 (RC10): a background reply showed «FlaK — 1 нове повідомлення» with the user's own
+     * request («Зараз зроби») as its line, so nothing said who wrote. Every result is titled with
+     * its sender, carries the reply itself and opens exactly its chat; no text carries an id.
+     */
+    @Test
+    fun everyResultNamesItsSenderShowsTheReplyAndOpensItsChat() {
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("Вже роблю, сонце"), Fixtures.finish(), "[DONE]") }
+        val character = Character(id = "sender-character", name = "Юлія")
+        val agent = Agent(id = "sender-agent", name = "Планувальник", instruction = "Плануй.")
+        val characterChat = Conversation.character(character)
+        val agentChat = Conversation.agent(agent)
+        val named = Conversation(title = "Похід у гори")
+        val untitled = chat()
+        runBlocking { characters.save(character); dao.save(agent); listOf(characterChat, agentChat, named).forEach { dao.save(it) } }
+        val expected = mapOf(characterChat.id to "Юлія", agentChat.id to "Планувальник", named.id to "Похід у гори", untitled.id to "FlaK")
+        expected.keys.forEach { id -> finish(generate(runBlocking { dao.conversation(id)!! }, "Зараз зроби", image = false)) }
+        expected.forEach { (id, sender) ->
+            val posted = results().single { shadowOf(it.contentIntent).savedIntent.getStringExtra(Notifications.EXTRA_CONVERSATION) == id }
+            assertEquals(sender, posted.extras.getString("android.title"))
+            val message = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted)!!.messages.single()
+            assertEquals(sender, message.person?.name)
+            assertEquals("the reply, not the user's request", "Вже роблю, сонце", message.text.toString())
+            val tap = shadowOf(posted.contentIntent).savedIntent
+            assertEquals(Notifications.ACTION_OPEN_CHAT, tap.action)
+            assertEquals(answer(runBlocking { dao.conversation(id)!! }).id, tap.getStringExtra(Notifications.EXTRA_MESSAGE))
+        }
+        val shown = manager().allNotifications.flatMap { n -> listOf("android.title", "android.text", "android.subText", "android.summaryText").mapNotNull { n.extras.getCharSequence(it)?.toString() } } +
+            manager().allNotifications.flatMap { n -> n.extras.getCharSequenceArray("android.textLines").orEmpty().map { it.toString() } }
+        assertTrue(shown.none { line -> expected.keys.any { line.contains(it) } || line.contains("Зараз зроби") || line.contains("1 нове") })
+        // Four chats are grouped under one summary whose lines say who wrote what.
+        val lines = summary()!!.extras.getCharSequenceArray("android.textLines")!!.map { it.toString() }.toSet()
+        assertEquals(expected.values.map { "$it: Вже роблю, сонце" }.toSet(), lines)
+    }
+
+    /** Several replies of one chat in the background stay together in its one notification. */
+    @Test
+    fun repliesOfOneChatAccumulateInItsNotificationUntilItIsOpened() {
+        TestServer.handler = { r -> TestServer.sse(Fixtures.chunk(if (r.body.clone().readUtf8().contains("два")) "Друга відповідь" else "Перша відповідь"), Fixtures.finish(), "[DONE]") }
+        val character = Character(id = "accumulating", name = "Юлія")
+        val c = Conversation.character(character)
+        runBlocking { characters.save(character); dao.save(c) }
+        finish(generate(c, "раз", image = false))
+        finish(generate(c, "два", image = false))
+        val posted = results().single()
+        assertEquals("Юлія", posted.extras.getString("android.title"))
+        val messages = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted)!!.messages
+        assertEquals(listOf("Перша відповідь", "Друга відповідь"), messages.map { it.text.toString() })
+        assertTrue(messages.all { it.person?.name == "Юлія" })
+        assertNull(summary())
+        Notifications.cancelResult(app, c.id)
+        assertTrue(results().isEmpty())
+    }
+
+    @Test
+    fun theSenderIsNeverAnIdOrTheUntitledPlaceholder() {
+        fun sender(owner: String?, title: String, app: String) = dev.flak.ai.domain.background.notificationSender(owner, title, app)
+        assertEquals("Юлія", sender("Юлія", "Юлія", "FlaK"))
+        assertEquals("a renamed chat of a character still shows the character", "Юлія", sender("Юлія", "Вечірня розмова", "FlaK"))
+        assertEquals("Похід у гори", sender(null, "Похід у гори", "FlaK"))
+        assertEquals("FlaK", sender(null, ConversationTitle.UNTITLED, "FlaK"))
+        assertEquals("FlaK", sender("  ", "", "FlaK"))
     }
 
     @Test
@@ -244,12 +309,17 @@ class BackgroundExecutionTest {
         val c = chat()
         finish(generate(c, "привіт", image = false))
         assertEquals(1, results().size)
-        assertNotNull("summary exists while a child is posted", summary())
-
         Notifications.cancelResult(app, c.id)
 
         assertTrue("the conversation's own notification is gone", results().isEmpty())
         assertNull("no orphaned summary once the last child is cancelled", summary())
+    }
+
+    @Test
+    fun oneChatIsNeverShownAsAnAnonymousSummary() {
+        finish(generate(chat(), "привіт", image = false))
+        assertEquals(1, results().size)
+        assertNull("one chat needs no «FlaK — 1 нове повідомлення» summary", summary())
     }
 
     @Test
@@ -283,7 +353,7 @@ class BackgroundExecutionTest {
         Notifications.cancelResult(app, c1.id)
 
         assertEquals("c2's notification stays untouched", 1, results().size)
-        assertNotNull("summary is refreshed, not removed, while one child remains", summary())
+        assertNull("one remaining chat shows as itself, not as a summary", summary())
     }
 
     @Test

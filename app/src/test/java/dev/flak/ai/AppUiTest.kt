@@ -1602,7 +1602,8 @@ class AppUiTest {
         fun results() = manager.allNotifications.filter { it.channelId == dev.flak.ai.domain.background.Notifications.RESULTS && it.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0 }
         waitFor { results().isNotEmpty() }
         val posted = results().single()
-        assertEquals("Зображення готове", posted.extras.getString("android.title"))
+        assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.notification_image_ready), posted.extras.getString("android.text"))
+        assertEquals("the chat's own title, not the result type", c.title, posted.extras.getString("android.title"))
         // Meanwhile another chat became current; the notification must still open the right one.
         runBlocking { session.open("other") }
         scenario!!.close()

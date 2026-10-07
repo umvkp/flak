@@ -29,6 +29,7 @@ import dagger.hilt.components.SingletonComponent
 import dev.flak.ai.domain.diagnosticsAllowed
 import dev.flak.ai.MainActivity
 import dev.flak.ai.R
+import dev.flak.ai.data.AppLanguageSettings
 import dev.flak.ai.data.GenerationJob
 import dev.flak.ai.data.GenerationJobDao
 import dev.flak.ai.data.LumaDao
@@ -200,10 +201,12 @@ constructor(
             JobLog.event("NOTIFICATION_SKIPPED", job.id, "permission")
             return
         }
+        val character = conversation.characterId?.let { characters.character(it) }
+        val owner = character?.name ?: conversation.agentId?.let { dao.agent(it)?.name }
         Notifications.result(
-            context, job, conversation.title,
+            context, job, notificationSender(owner, conversation.title, Notifications.APP),
             job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }.orEmpty(),
-            conversation.characterId?.let { characters.character(it)?.avatar },
+            character?.avatar,
         )
         jobs.save(job.copy(notified = true))
         JobLog.event("NOTIFICATION_POSTED", job.id, "state=${state.name}")
@@ -212,6 +215,15 @@ constructor(
 
 fun shouldRunForegroundService(jobs: Collection<RunningJob>, appVisible: Boolean, visibleChat: String?): Boolean =
     jobs.isNotEmpty() && !appVisible
+
+/**
+ * Who a result notification is from: the character or agent of the chat by name, otherwise the
+ * chat's own title. Never an id; an untitled chat is shown as the app.
+ */
+fun notificationSender(ownerName: String?, conversationTitle: String, appName: String): String =
+    ownerName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: conversationTitle.trim().takeIf { it.isNotEmpty() && it != dev.flak.ai.data.ConversationTitle.UNTITLED && it != dev.flak.ai.data.ConversationTitle.UNTITLED_LEGACY }
+        ?: appName
 
 /** The originating chat itself must be on screen to replace a system result notification. */
 fun shouldNotifyResult(appVisible: Boolean, visibleChat: String?, jobChat: String): Boolean =
@@ -222,6 +234,8 @@ object Notifications {
     const val TASKS = "ai_tasks"
     /** Finished AI tasks while FlaK is in the background. */
     const val RESULTS = "ai_results"
+    /** The sender of a result from a chat with no name of its own (the brand, not the build label). */
+    const val APP = "FlaK"
     const val ONGOING_ID = 7_301
     const val EXTRA_CONVERSATION = "dev.flak.ai.conversation"
     const val EXTRA_MESSAGE = "dev.flak.ai.message"
@@ -310,50 +324,61 @@ object Notifications {
             .build()
     }
 
-    fun result(context: Context, job: GenerationJob, conversationTitle: String = "FlaK", visibleText: String = "", characterAvatar: String? = null) {
+    /** At most this many recent replies of one chat stay in its notification. */
+    private const val MAX_MESSAGES = 6
+
+    /**
+     * One notification per chat, from [sender] (the character, agent or chat title): its title is
+     * the sender and its text is the reply. Further replies in the same chat join it as messages
+     * until the chat is opened. Pixel 10 (RC10): the result showed «FlaK — 1 нове повідомлення»
+     * with the user's own request as its line, so nothing said who wrote or what.
+     */
+    fun result(context: Context, job: GenerationJob, sender: String = "FlaK", visibleText: String = "", characterAvatar: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channels(context)
+        fun str(id: Int) = AppLanguageSettings.text(context, id)
+        val name = sender.trim().ifBlank { APP }
         val image = job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()
         val ok = job.jobState == JobState.COMPLETED
-        val title =
-            when {
-                ok && image -> "Зображення готове"
-                ok -> "Відповідь готова"
-                image -> "Не вдалося створити зображення"
-                else -> "Не вдалося отримати відповідь"
-            }
         // One root cause → one line (e.g. "Немає з’єднання з OpenRouter"), no raw exception text.
         val text =
-            if (ok && !image) visibleText.trim().take(160).ifBlank { "Відповідь готова" }
-            else if (ok) "Натисніть, щоб відкрити чат"
-            else NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull())?.let { FailurePresenter.present(it, if (image) FailureOperation.IMAGE else FailureOperation.ANSWER).title } ?: "Натисніть, щоб переглянути"
+            if (ok && !image) visibleText.trim().ifBlank { str(R.string.notification_answer_ready) }
+            else if (ok) str(R.string.notification_image_ready)
+            else NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull())?.let { FailurePresenter.present(it, if (image) FailureOperation.IMAGE else FailureOperation.ANSWER).title }
+                ?: str(if (image) R.string.notification_image_failed else R.string.notification_answer_failed)
         val id = resultId(job.conversationId)
-        // Names the conversation in the group summary without a DB lookup here (job.prompt is
-        // already the short user request that started it).
-        val summaryLine = job.prompt.trim().ifBlank { title }.let { if (it.length > 60) it.take(57) + "…" else it }
+        val line = text.replace(Regex("\\s+"), " ").trim().let { if (it.length > 80) it.take(79) + "…" else it }
         val builder =
             NotificationCompat.Builder(context, RESULTS)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setSubText(conversationTitle)
+                .setContentTitle(name)
+                .setContentText(text.take(160))
                 .setAutoCancel(true)
                 .setCategory(if (ok) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setContentIntent(openChat(context, job.conversationId, job.messageId, id))
                 .setGroup(GROUP_AI_MESSAGES)
-                .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, summaryLine) })
+                .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, "$name: $line") })
         if (ok && !image && visibleText.isNotBlank()) {
-            val sender = Person.Builder().setName(conversationTitle.ifBlank { "FlaK" }).setKey("flak:${job.conversationId}")
+            val from = Person.Builder().setName(name).setKey("flak:${job.conversationId}")
                 .apply { characterAvatar?.takeIf { it.isNotBlank() }?.let { setIcon(avatarIcon(it)) } }.build()
+            // Earlier unread replies of this chat stay, so a second message does not replace the first.
+            val earlier = runCatching {
+                context.getSystemService(NotificationManager::class.java)?.activeNotifications
+                    ?.firstOrNull { it.id == id }?.notification
+                    ?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }?.messages.orEmpty()
+            }.getOrDefault(emptyList())
+            val style = NotificationCompat.MessagingStyle(Person.Builder().setName(str(R.string.notification_you)).build())
+            (earlier.takeLast(MAX_MESSAGES - 1).map { NotificationCompat.MessagingStyle.Message(it.text, it.timestamp, from) } +
+                NotificationCompat.MessagingStyle.Message(visibleText.take(800), job.updated, from)).forEach { style.addMessage(it) }
             builder.setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("Ви").build())
-                    .addMessage(visibleText.take(800), job.updated, sender))
-                .addAction(NotificationCompat.Action.Builder(0, "Прочитано",
+                .setStyle(style)
+                .setNumber(style.messages.size)
+                .addAction(NotificationCompat.Action.Builder(0, str(R.string.notification_read),
                     actionIntent(context, GenerationActionReceiver.ACTION_READ, job.conversationId, job.id, false)).build())
-                .addAction(NotificationCompat.Action.Builder(0, "Відповісти",
+                .addAction(NotificationCompat.Action.Builder(0, str(R.string.notification_reply),
                     actionIntent(context, GenerationActionReceiver.ACTION_REPLY, job.conversationId, job.id, true))
-                    .addRemoteInput(RemoteInput.Builder(EXTRA_REPLY).setLabel("Відповідь").build())
+                    .addRemoteInput(RemoteInput.Builder(EXTRA_REPLY).setLabel(str(R.string.notification_reply_label)).build())
                     .setAuthenticationRequired(true)
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build())
         }
@@ -431,15 +456,17 @@ object Notifications {
                 manager.activeNotifications
                     .filter { it.id != SUMMARY_ID && it.notification.group == GROUP_AI_MESSAGES }
             }.getOrDefault(emptyList())
-        if (children.isEmpty()) {
+        // A summary only groups two or more chats. With one chat it was what the shade showed
+        // («FlaK — 1 нове повідомлення») instead of the chat's own notification.
+        if (children.size < 2) {
             runCatching { NotificationManagerCompat.from(context).cancel(SUMMARY_ID) }
             return
         }
         val lines = children.mapNotNull { it.notification.extras?.getString(EXTRA_SUMMARY_LINE) }.distinct()
-        val title = "FlaK — ${children.size} ${if (children.size == 1) "нове повідомлення" else "нових повідомлень"}"
+        val title = AppLanguageSettings.plural(context, R.plurals.notification_chats, children.size, children.size)
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
         lines.take(5).forEach { style.addLine(it) }
-        if (lines.size > 5) style.setSummaryText("ще ${lines.size - 5}")
+        if (lines.size > 5) style.setSummaryText(AppLanguageSettings.text(context, R.string.notification_more, lines.size - 5))
         val summary =
             NotificationCompat.Builder(context, RESULTS)
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET)

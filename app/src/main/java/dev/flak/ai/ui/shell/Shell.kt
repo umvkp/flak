@@ -240,7 +240,7 @@ constructor(
 
     fun open(c: Conversation) = session.open(c.id)
 
-    fun rename(c: Conversation, title: String) = viewModelScope.launch { dao.save(c.copy(title = title)) }
+    fun rename(c: Conversation, title: String) = viewModelScope.launch { dao.update(c.copy(title = title)) }
 
     /** Pinned chats stay in the order they were pinned in; a temporary chat cannot be pinned. */
     fun togglePin(c: Conversation) =
@@ -250,7 +250,7 @@ constructor(
                 notices.post(AppLanguageSettings.text(appContext, R.string.shell_cannot_pin_temporary))
                 return@launch
             }
-            dao.save(if (fresh.pinned) fresh.copy(pinned = false, pinnedAt = 0) else fresh.copy(pinned = true, pinnedAt = System.currentTimeMillis()))
+            dao.update(if (fresh.pinned) fresh.copy(pinned = false, pinnedAt = 0) else fresh.copy(pinned = true, pinnedAt = System.currentTimeMillis()))
         }
 
     fun duplicate(c: Conversation) =

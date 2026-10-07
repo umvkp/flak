@@ -458,7 +458,7 @@ constructor(
     fun updateConfig(transform: (ChatConfig) -> ChatConfig) = launch {
         val c = session.current.value?.let { dao.conversation(it) }
         if (c == null) session.updatePending { it.copy(config = transform(it.config)) }
-        else dao.save(c.copy(chatConfig = transform(c.config).toJson()))
+        else dao.update(c.copy(chatConfig = transform(c.config).toJson()))
     }
 
     /** "Як у глобальних налаштуваннях": the chat follows the global defaults again. */
@@ -467,7 +467,7 @@ constructor(
         if (c == null) session.updatePending { it.copy(config = ChatConfig(), model = "") }
         else {
             // A character chat keeps its reference selection separate from "global" settings.
-            dao.save(c.copy(chatConfig = ChatConfig(references = c.config.references).toJson(), modelOverride = ""))
+            dao.update(c.copy(chatConfig = ChatConfig(references = c.config.references).toJson(), modelOverride = ""))
         }
         notices.post(str(R.string.chat_vm_uses_global))
     }
@@ -730,7 +730,7 @@ constructor(
                 val latest = presetSelectionPending.value[id] ?: return@withLock
                 try {
                     val current = dao.conversation(id) ?: return@withLock
-                    dao.save(current.copy(chatConfig = current.config.copy(selectedImagePreset = latest.encode()).toJson()))
+                    dao.update(current.copy(chatConfig = current.config.copy(selectedImagePreset = latest.encode()).toJson()))
                 } finally {
                     // The optimistic UI may only outlive this write when a newer tap superseded it.
                     presetSelectionPending.update { entries -> if (entries[id] == latest) entries - id else entries }

@@ -2223,13 +2223,13 @@ constructor(
                         catch (_: Throwable) { }
                         if (MemoryMode.of(scope.character.memoryMode) == MemoryMode.AUTOMATIC && config.optString("mode") != "OFF" && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
                             continuity.extract("CHARACTER", scope.character.id, scope.character.name, c, provider, model, withState = true)
-                            dao.save(c.copy(memoryConfig = config.put("lastExtraction", System.currentTimeMillis()).toString()))
+                            dao.memoryConfig(c.id, config.put("lastExtraction", System.currentTimeMillis()).toString())
                         }
                     }
                     is ConversationScope.AgentChat ->
                         if (MemoryMode.of(scope.agent.memoryMode) == MemoryMode.AUTOMATIC && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
                             continuity.extract("AGENT", scope.agent.id, scope.agent.name, c, provider, model, withState = false)
-                            dao.save(c.copy(memoryConfig = config.put("lastExtraction", System.currentTimeMillis()).toString()))
+                            dao.memoryConfig(c.id, config.put("lastExtraction", System.currentTimeMillis()).toString())
                         }
                     // ORDINARY_CHAT_MEMORY (section 24-25): only written when the user has opted in
                     // via the "Remember across chats" setting — off by default, and a per-chat
@@ -2237,7 +2237,7 @@ constructor(
                     is ConversationScope.Main ->
                         if (dev.flak.ai.data.OrdinaryMemorySetting.enabled(preferences) && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
                             continuity.extract("ORDINARY", dev.flak.ai.domain.context.MemoryContextProvider.ORDINARY_OWNER, "the user", c, provider, model, withState = false)
-                            dao.save(c.copy(memoryConfig = config.put("lastExtraction", System.currentTimeMillis()).toString()))
+                            dao.memoryConfig(c.id, config.put("lastExtraction", System.currentTimeMillis()).toString())
                         }
                     else -> Unit
                 }

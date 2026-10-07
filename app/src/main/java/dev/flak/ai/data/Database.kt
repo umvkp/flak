@@ -330,6 +330,16 @@ interface LumaDao {
 
     @Upsert suspend fun save(value: Conversation)
 
+    /**
+     * Writes a changed copy of an existing chat. Never creates one: a copy read before the chat
+     * was deleted (a background memory extraction, a settings change racing «Видалити всі чати»)
+     * must not bring it back into Recents the way an upsert did.
+     */
+    @Update suspend fun update(value: Conversation): Int
+
+    @Query("UPDATE Conversation SET memoryConfig=:config WHERE id=:id")
+    suspend fun memoryConfig(id: String, config: String)
+
     @Query("UPDATE Conversation SET modelOverride=:modelRef WHERE id=:id")
     suspend fun modelOverride(id: String, modelRef: String)
 

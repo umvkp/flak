@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_you">Вы</string>
+    <string name="notification_answer_ready">Ответ готов</string>
+    <string name="notification_image_ready">Изображение готово</string>
+    <string name="notification_answer_failed">Не удалось получить ответ</string>
+    <string name="notification_image_failed">Не удалось создать изображение</string>
+    <string name="notification_read">Прочитано</string>
+    <string name="notification_reply">Ответить</string>
+    <string name="notification_reply_label">Ответ</string>
+    <string name="notification_more">ещё %1$d</string>
+    <plurals name="notification_chats">
+        <item quantity="one">%1$d чат с новыми сообщениями</item>
+        <item quantity="few">%1$d чата с новыми сообщениями</item>
+        <item quantity="many">%1$d чатов с новыми сообщениями</item>
+        <item quantity="other">%1$d чата с новыми сообщениями</item>
+    </plurals>
+</resources>
