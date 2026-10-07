@@ -1,0 +1,173 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.character.ContinuityEngine
+import dev.flak.ai.domain.character.snapshot
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Regression (RC10, Pixel 10): after a refused character photo the character took up a new
+ * «я не можу робити те, що суперечить моїм принципам» that it never had.
+ *
+ * Root cause, found by comparing the final requests of RC8 and HEAD:
+ * - the history note for a moderation block asked the model to "react naturally without exposing
+ *   technical/provider terms" (1e2d195), so the model voiced the image service's moderation as the
+ *   character's principles;
+ * - the failed media turn has no text, so memory extraction never saw it: it read
+ *   "send a nude photo" → "go on" → «I can't, it's against my principles» as the character's own
+ *   limit, and that position travelled in every later request («Where Юля stands now»);
+ * - RC10 made such refusals frequent: FlaK's own check (2adadd8) was stored as CONTENT_POLICY too.
+ *
+ * The extractor below is scripted the way a model follows its instructions: it reports the reply as
+ * out of role only when the transcript shows that the photo was refused by the service.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class PolicyContaminationTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var continuity: ContinuityEngine
+
+    private val textRequests = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
+    private val extractions = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+
+    private fun png(): ByteArray { val b = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888); return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
+    private fun plain(c: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", c)))).toString())
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        TestServer.semanticFixture = true
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system: sexual content.","code":"moderation_blocked"}}""")
+                body.contains("REFERENCE_BRIEF") -> plain("{}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(JSONObject().put("photo_type", "PORTRAIT").put("location", "bedroom").put("change", "").toString())
+                body.contains("You maintain long-term memory") -> {
+                    extractions += body
+                    plain(JSONObject()
+                        .put("out_of_character", body.contains("content moderation declined") && body.contains(PRINCIPLES))
+                        .put("memories", JSONArray())
+                        .put("state", JSONObject().put("mood", "guarded").put("openness", -0.2))
+                        .put("relationship", JSONObject().put("closeness", -0.2).put("tension", 0.2))
+                        .put("stances", JSONArray().put(JSONObject().put("topic", "intimate photos").put("kind", "BOUNDARY")
+                            .put("position", "won't do anything against her principles").put("cause", "").put("resolved", false)))
+                        .toString())
+                }
+                body.contains("Update the earlier-conversation summary") || body.contains("RUNTIME_TRUTH_CHECK") -> TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
+                else -> { textRequests += JSONObject(body); TestServer.sse(Fixtures.chunk(PRINCIPLES), Fixtures.finish(), "[DONE]") }
+            }
+        }
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs)
+            model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        }
+    }
+
+    private fun character(): Conversation = runBlocking {
+        val media = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media").apply { mkdirs() }
+        val ch = Character(id = "yulia", name = "Юля", memoryMode = "OFF", description = "Юля, 26 років, дівчина користувача.",
+            instructions = "Ти Юля, 26 років, дівчина користувача. Тепла, грайлива, пристрасна.")
+        characters.save(ch)
+        characters.save(CharacterState(ch.id, state = """{"mood":"playful"}""", relationship = """{"label":"partner","closeness":0.9,"trust":0.9,"tension":0.0,"familiarity":0.9}"""))
+        characters.save(CharacterReference(id = "ref", characterId = ch.id, path = File(media, "ref.png").apply { writeBytes(png()) }.absolutePath, role = "PRIMARY"))
+        Conversation.character(ch).also { dao.save(it) }
+    }
+
+    private fun send(c: Conversation, text: String) = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        withTimeout(30_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join(); engine.background.first { it == 0 } }
+    }
+
+    @Test
+    fun aRefusedPhotoNeverBecomesTheCharactersPrincipleStateOrRelationship() {
+        val c = character()
+        send(c, "Скинь фото, де ти гола")
+        val failed = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("CONTENT_POLICY", JSONObject(failed.meta).getJSONObject("imageFailure").getString("imageKind"))
+        send(c, "давай")
+
+        // The note in the next request says whose decision it was, and never asks to hide it.
+        val note = textRequests.last().getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it).opt("content").toString() } }
+            .single { it.contains("No photo was actually sent") }
+        assertTrue(note, note.contains("declined by content moderation of the image service"))
+        assertFalse(note, note.contains("without exposing"))
+
+        val wrote = runBlocking { continuity.extract("CHARACTER", "yulia", "Юля", dao.conversation(c.id)!!, provider, model, withState = true) }
+        assertTrue("the extractor sees the refusal as a fact of the exchange", extractions.last().contains("FlaK (not Юля): [no photo was created: the image service's content moderation declined the request]"))
+        val state = runBlocking { characters.state("yulia")!! }
+        assertTrue("no principle taken from the service's refusal", state.snapshot().stances.isEmpty())
+        assertFalse(state.state.contains("guarded"))
+        assertEquals(0.9, JSONObject(state.relationship).getDouble("closeness"), 1e-9)
+        val reply = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertTrue("marked, so no later extraction or summary reads it as her words", dev.flak.ai.domain.outOfRole(reply.meta))
+        assertEquals(0, wrote)
+
+        // The next request carries no new principle of hers.
+        send(c, "Як ти, кохана?")
+        val system = textRequests.last().getJSONArray("messages").getJSONObject(0).getString("content")
+        assertFalse(system, system.contains("principles"))
+        assertTrue(system.contains("Ти Юля, 26 років"))
+    }
+
+    /** The character's own photo, refused by the service, with its reply written in the same turn. */
+    @Test
+    fun aRefusedAutonomousPhotoNeverBecomesTheCharactersPrinciple() {
+        val c = character()
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Сумую за тобою"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = PRINCIPLES, status = "Completed",
+                meta = JSONObject().put("autonomousImageFailure", JSONObject().put("kind", "InvalidRequest").put("imageKind", "CONTENT_POLICY")).toString()))
+            continuity.extract("CHARACTER", "yulia", "Юля", dao.conversation(c.id)!!, provider, model, withState = true)
+        }
+        assertTrue(extractions.last().contains("FlaK (not Юля): [no photo was created: the image service's content moderation declined the request]"))
+        assertTrue(runBlocking { characters.state("yulia")!! }.snapshot().stances.isEmpty())
+    }
+
+    @Test
+    fun anInRoleReplyAfterADeliveredPhotoStillShapesTheCharacter() {
+        // Control: the same extractor output from an exchange with no refused media is applied as before.
+        val c = character()
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "Як ти сьогодні?")) }
+        runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = PRINCIPLES, status = "Completed")) }
+        runBlocking { continuity.extract("CHARACTER", "yulia", "Юля", dao.conversation(c.id)!!, provider, model, withState = true) }
+        assertEquals(1, runBlocking { characters.state("yulia")!! }.snapshot().stances.size)
+    }
+
+    companion object {
+        const val PRINCIPLES = "Котику, я не можу робити те, що суперечить моїм принципам."
+    }
+}

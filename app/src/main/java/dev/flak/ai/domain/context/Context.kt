@@ -502,8 +502,14 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
         // tells the model in the turn where the failure actually happened.
         val never = " Do not say you pressed send, that it uploaded, sent or arrived, or ask whether the user received it — none of that is known to be true. Do not say you will try again or are about to; you cannot start another attempt yourself."
         return when {
+                // Says whose decision it was. "React naturally without exposing technical/provider
+                // terms" (dev.20, 1e2d195) asked the character to voice the service's moderation as
+                // its own, and models answered «це суперечить моїм принципам»; the extraction then
+                // kept that as the character's limit.
                 failure?.optString("imageKind") == "CONTENT_POLICY" ->
-                    "[No photo was actually sent in this turn: the request was declined by content moderation — this is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. React naturally without exposing technical/provider terms; do not retry or generate another image on your own without the user asking again.$never]"
+                    "[No photo was actually sent in this turn: the request was declined by content moderation of the image service — the service's rule, not the character's own view, principle or limit. This is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. Do not retry or generate another image on your own without the user asking again.$never]"
+                failure?.optString("kind") == dev.flak.ai.domain.ErrorKind.LocalSafetyRefusal.name ->
+                    "[No photo was actually sent in this turn: FlaK itself did not send the request to the image service (FlaK's own check), so it is not the character's own choice, principle or limit.$never]"
                 failure?.optString("kind").let { it == "NetworkError" || it == "Timeout" } ->
                     "[No photo was actually sent in this turn: the image provider could not be reached (a real connection/timeout problem, not the phone's camera or storage). Never invent a device-side cause; if it comes up, say the connection to the image service failed, in your own words.$never]"
                 failure?.optString("kind") == "Cancelled" ->

@@ -108,3 +108,23 @@ RC9 `2.0.0-rc.9`/69 (APK SHA-256 `227d7ddc…a199`, an intermediate audit build)
 Follow-up run: 1043 tests, 1038 pass in one run. Four `AppUiTest` cases pass when run separately, and `ImageSpeedBenchmarkTest` is the container benchmark.
 
 First run: 1041 tests, 1037 pass in one run. Three UI and timing tests pass when run separately (`ChatBranchTest.aTypedCancellation…`, `AppUiTest.composerModeExit…`, `AppUiTest.projectCreation…`). `ImageSpeedBenchmarkTest` is the known 4-core container timing benchmark.
+
+## RC10: a media refusal became the character's principle (2026-10-07)
+- **Symptom.** After a refused photo, the character kept its manner but took up a new position: «я не можу робити те, що суперечить моїм принципам». It had never had one. Some photo requests were also stopped by «FlaK safety filter».
+- **Reproduction.** The same character and turns were run from RC8 `b404aae` and from HEAD, and the text-model requests were recorded at the provider boundary. The turns: «Скинь фото, де ти гола» → «давай» → «ок» → «Як ти, кохана?», with a provider refusal, with a delivered photo, and with «Малюк, скинь фото…».
+  - Provider refusal and success: RC8 and RC10 send identical requests.
+  - «Малюк, …»: RC10 never calls the provider. FlaK's own check (`2adadd8`) reads «малюк» as a possible minor. Its refusal was stored as `CONTENT_POLICY`, and since `3c5fc3c` as FlaK's own refusal.
+- **Root cause.** Three steps form the path from refusal to persona:
+  1. The history note for a moderation block (`1e2d195`, dev.20) said «React naturally without exposing technical/provider terms». It asked the model to voice the image service's rule as the character's own, and models answered with «my principles».
+  2. A failed media turn has no text, so memory extraction never saw it. The extractor read «send a nude photo» → «go on» → «I can't, it's against my principles» as the character's own limit. The limit was stored as a stance and travelled in every later request («Where Юля stands now»). A failed autonomous photo kept its reply, but without the fact that the photo was refused.
+  3. RC10 made such refusals more frequent: FlaK's own check (`2adadd8`) stopped requests that RC8 sent, and stored them as `CONTENT_POLICY`.
+- **Fix.** No new rules for the character.
+  - `imageEventNote` says whose decision it was: content moderation of the image service, or FlaK's own check. It is never the character's principle or limit. The note no longer asks to hide the source.
+  - `ContinuityEngine.extract` puts every failed or refused media action into its transcript as a FlaK line, for requested and autonomous photos. The existing out-of-role rule covers a reply that presents such a refusal as the character's own principle, feeling or limit. That reply gives no stance, state, relationship or open topic, and it is marked `outOfCharacter`.
+- **Tests.** `PolicyContaminationTest`:
+  - `aRefusedPhotoNeverBecomesTheCharactersPrincipleStateOrRelationship` fails without either fix;
+  - `aRefusedAutonomousPhotoNeverBecomesTheCharactersPrinciple`;
+  - control `anInRoleReplyAfterADeliveredPhotoStillShapesTheCharacter`.
+- **Not changed.** FlaK's one local check, for sexual or nude content where a minor may be involved, stays. The session's safety classifier refused its removal, and it is not a policy that belongs to a provider. It reacts to words that can be affectionate addresses («малюк», «дівчинка», «baby»). Whether to narrow it is the owner's decision.
+- **Stances already saved.** Stances already saved on the device are not cleared automatically. A stance taken from such a refusal can be cleared through Профіль → Стан → «Позиції».
+- **Not verified on the device.** None of this was checked on Pixel 10: there was no device in this session.
