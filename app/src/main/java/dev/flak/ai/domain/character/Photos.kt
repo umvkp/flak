@@ -1040,7 +1040,8 @@ constructor(
         // Colloquial, crude and ambiguous wording never reaches the generator as typed: it is stated
         // by meaning (dev.flak.ai.domain.adult.GenerationPromptNormalizer), nothing added.
         val normalizedPrompt = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(providerPrompt,
-            minorPossible = context.signals.minorPossible || dev.flak.ai.domain.visual.Signals.of(latestUserText).minorPossible)
+            minorPossible = context.signals.minorPossible ||
+                dev.flak.ai.domain.visual.Signals.forCharacter(listOf(latestUserText), dev.flak.ai.domain.visual.Signals.canonical(character)).minorPossible)
         if (normalizedPrompt.forbidden) throw dev.flak.ai.domain.adult.AdultGenerationRefused()
         if (normalizedPrompt.changed) dev.flak.ai.domain.background.JobLog.event("PROMPT_NORMALIZED", context.trace?.requestId.orEmpty(),
             "changes=${normalizedPrompt.changes.size} categories=${normalizedPrompt.analysis.adultHits.map { it.category.name }.distinct().joinToString("+")}")

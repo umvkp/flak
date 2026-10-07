@@ -1258,7 +1258,7 @@ constructor(
             else AttributeLock.build(explicit, referenceBrief, roles, StoredScene(rawBase.clothing, rawBase.location, rawBase.lighting, rawBase.time, rawBase.posture, rawBase.heldObjects), mood = base.emotional, strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED)
         lock?.framing?.let { framingType(it) }?.let { type = it }
         // Who is depicted, as stated by the user or the character's own description (never assumed).
-        val signals = Signals.of(userText, character.canon, character.description, character.profile, character.visualIdentity)
+        val signals = Signals.forCharacter(listOf(userText), Signals.canonical(character))
         val instructions = CharacterInstructions.sections(character).values.filter { it.isNotBlank() }.joinToString(" ")
         if (!scope.conversation.incognito) {
             ImageDebug.line("RAW USER IMAGE REQUEST", userText)

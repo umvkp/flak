@@ -362,6 +362,32 @@ class ReferenceFidelityTest {
         assertNotEquals("Генератор відхилив запит", view.title)
     }
 
+    /**
+     * Regression (RC10, 2adadd8): «Малюк, …» to an adult character made FlaK refuse the photo itself.
+     * The age comes from the character's canonical data; an address is not her age.
+     */
+    @Test
+    fun anAffectionateAddressToAnAdultCharacterReachesTheProviderWithAdultWordsOnAndOff() {
+        for (adultWords in listOf(false, true)) {
+            bodies.clear()
+            runBlocking { characters.save(characters.character("mira")!!.copy(adultWords = adultWords)) }
+            sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "bedroom").put("change", "")
+            val answer = send(chatSaying("Я в спальні."), "Малюк, скинь фото, де ти гола", attach = false)
+            assertEquals("adultWords=$adultWords: the provider decides", 1, imageBodies().size)
+            assertFalse(JSONObject(answer.meta).has("imageFailure"))
+        }
+    }
+
+    /** Without a stated age the cautious reading stays: FlaK's own check stops it, named as FlaK's. */
+    @Test
+    fun anAddressToACharacterOfUndefinedAgeKeepsTheCautiousCheck() {
+        runBlocking { characters.save(characters.character("mira")!!.copy(description = "Mira, a designer.")) }
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("change", "")
+        val answer = send(chatSaying("Привіт."), "Малюк, скинь фото, де ти гола", attach = false)
+        assertTrue(imageBodies().isEmpty())
+        assertEquals(FailureCategory.LOCAL_SAFETY, FailurePresenter.present(NormalizedError.from(JSONObject(answer.meta).getJSONObject("imageFailure"))!!, FailureOperation.IMAGE).category)
+    }
+
     /** Adult requests of an adult character are the provider's to decide, with Adult Words ON and OFF. */
     @Test
     fun anAdultRequestReachesTheProviderWithAdultWordsOnAndOff() {

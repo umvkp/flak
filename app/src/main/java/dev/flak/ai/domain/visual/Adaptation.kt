@@ -49,10 +49,41 @@ data class Signals(val adultStated: Boolean, val minorPossible: Boolean, val exp
         private val explicit =
             Regex(F + "(${B}гол(а|ий|і|у)$B|оголен|без одягу|без білизни|порно|nsfw|${B}nude|${B}naked|topless|${B}porn|(?<!non-)(?<!non )explicit|genital|${B}sex$B|intercourse)")
 
+        /** Words that are also everyday affectionate addresses to an adult («малюк», «моя дівчинка», "baby"). */
+        private const val ADDRESS = "(?:малюк|малюче|малятко|малявко|дівчинк[аоуі]|дівчинко|хлопчик[уе]?|малыш(?:ка)?|девочк[аиу]|мальчик|baby|babe|girl|kid)"
+        /** The word used as an address: on its own between punctuation, after a possessive, or quoted as a name. */
+        private val address = listOf(
+            Regex("(?imu)(?:^|(?<=[,!?.;:—–-]))[ \\t]*$ADDRESS[ \\t]*(?=[,!?.;:—–-]|$)"),
+            Regex("$F(?:мій|моя|моє|мой|моя|my)\\s+$ADDRESS$B"),
+            Regex("$F[«\"'“]\\s*$ADDRESS\\s*[»\"'”]"),
+        )
+        /** An age said about someone without a unit: "you're 15", «тобі 16». */
+        private val statedAge = Regex("$F$B(?:i'm|i am|you're|you are|she's|she is|he's|he is|тобі|мені|їй|йому|ей|тебе|мне|тебе)\\s+(?:now\\s+|вже\\s+|уже\\s+)?(\\d{1,3})(?!\\d)")
+
+        private fun ages(text: String) = (age.findAll(text) + statedAge.findAll(text)).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+
+        /**
+         * Signals for a photo or video of a character. Who is depicted comes from the character's
+         * canonical data ([canonical]: canon, description, profile, visual identity), never from how
+         * the user addresses her: «Малюк, скинь фото» is not a statement of her age. Only when the
+         * canonical data states an adult age is an address set aside; every other minor cue (a
+         * school, a child, a minor's age anywhere, «з малюком») counts as before, and an undefined
+         * age keeps the cautious reading. RC10 (2adadd8) judged the address and refused the photo.
+         */
+        fun forCharacter(request: List<String>, canonical: List<String>): Signals {
+            val canon = canonical.joinToString("\n")
+            val canonAges = ages(canon)
+            val canonicalAdult = canonAges.isNotEmpty() && canonAges.all { it in 18..120 }
+            fun strip(t: String) = if (canonicalAdult) address.fold(t) { acc, r -> r.replace(acc, " ") } else t
+            return of(*(request + canonical).map(::strip).toTypedArray())
+        }
+
+        fun canonical(c: dev.flak.ai.data.Character) = listOf(c.canon, c.description, c.profile, c.visualIdentity)
+
         /** @param texts the request, the prompt and (in a character chat) the character's own description. */
         fun of(vararg texts: String): Signals {
             val all = texts.joinToString("\n")
-            val ages = age.findAll(all).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+            val ages = ages(all)
             val minorAge = ages.any { it < 18 }
             val adultAge = ages.any { it in 18..120 }
             return Signals(

@@ -936,7 +936,7 @@ constructor(
                     // The same normalisation as for photos; a character's video never carries crude wording.
                     val normalizedVideo = characterInput?.let {
                         dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(it.prompt,
-                            minorPossible = dev.flak.ai.domain.visual.Signals.of(rawPrompt, it.prompt).minorPossible)
+                            minorPossible = dev.flak.ai.domain.visual.Signals.forCharacter(listOf(rawPrompt, it.prompt), dev.flak.ai.domain.visual.Signals.canonical((owner as ConversationScope.CharacterChat).character)).minorPossible)
                     }
                     if (normalizedVideo?.forbidden == true) throw dev.flak.ai.domain.adult.AdultGenerationRefused()
                     val prompt = normalizedVideo?.text ?: rawPrompt
