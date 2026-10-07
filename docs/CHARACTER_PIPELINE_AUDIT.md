@@ -36,6 +36,7 @@ Web OFF and Web ON differ only by the capability line and the tool or plugin. Fo
 - **Fix.** An incoming stance of the same kind with no cause is a restatement. The stored position keeps its wording and the time it was set. The extraction prompt already asks for a cause on every real change, and boundaries already worked this way. A change with a cause still replaces the position and shows the transition.
 - **File.** `CharacterModel.kt` `StanceBook.merge`.
 - **Test.** `CharacterContinuityTest.restatedPositionsDoNotRenewThemselvesOrReadAsChanges` runs 24 echoed turns. It fails without the fix.
+- **Follow-up.** The first fix required the echo to keep its kind. Extraction also reports an echo under another kind (a wish read as an intention, then an opinion). Each such switch with no cause still replaced the position with a new time, and an opinion made a passing wish permanent. Now any cause-less update of an existing subject is a restatement, whatever its kind. A change of kind with a cause still lands. Test: `anEchoUnderAnotherKindNeitherRenewsNorHardensAPosition`, which fails with the same-kind-only rule.
 
 ### 3. One shared word merged two subjects (RC8 `b404aae`)
 - **Symptom.** One of two different positions disappeared. For example, «food: loves Italian food» was replaced by «spicy food: can't stand it».
@@ -57,8 +58,26 @@ Web OFF and Web ON differ only by the capability line and the tool or plugin. Fo
 ## «киць»
 The device runs RC8 or earlier. For a fresh chat, the RC8 request is the same as RC3 apart from the capability line. Finding 4 would have been a cause from HEAD onwards, and it is removed. In an existing chat on the device, the cause can only be in that character's own stored data: stances, memories or the summary. Finding 2 is a mechanism that keeps such data alive.
 
+## Stances already saved on the device
+No migration or cleanup was added. Without one, a character's saved stances recover as follows:
+- **A wish, intention, unease or uncertainty renewed by the old merge.** It fades on the time it was saved with (24 h, or 72 h for an intention), because echoes no longer renew it.
+- **A rewording stored as a «change» with no cause.** It stops travelling as «changed from» after `TRANSITION_HOURS` (6 h).
+- **A position whose wording is the last echo.** It is still the same thought, so it is kept as it is.
+
+No saved record shows reliably that it was made by an echo. Deleting or rewriting positions would therefore risk the character's normal state, which must not be changed. Test: `stateSavedByTheOldMergeHealsWithoutMigration` (a record shaped like the old merge's output, echoed for 23 turns). A cleanup is justified only if the device state shows a record that cannot heal this way, for example a permanent opinion such as «is real» or «always beside him» with no cause.
+
+## Device check: not done
+Building, signing, installing and the Pixel 10 check could not run in this session: it runs in the cloud, without a Mac, adb, the device, the GriM key or an OpenRouter key. To do on the Mac, from this branch's HEAD:
+1. Set `version.properties` to `2.0.0-rc.9`/69, run the tests, build the release APK signed with `flak-release-v2`, and install it with `adb install -r`. Do not clear data.
+2. Before the first message, in Юля's existing chat, save Профіль → Стан → «Переглянути ефективний контекст» in full, including «Where Юля stands now».
+3. Repeat the turns from the user's screenshots in the same chat, waiting for each turn to commit. Record whether «я справжня / я поруч / я твоя Юля / кохаю» and the pet names still repeat.
+4. Save the effective context again after 6 h (no «changed from» from echoes) and after 24–72 h (momentary positions gone).
+5. If the loop remains, compare the saved stances, memories and summary that reached the final request, and find which one carries the repetition, before changing any code.
+
 ## What is still needed from the device
 The exact cause on the user's character can be confirmed only from its real request, through Профіль → Стан → «Переглянути ефективний контекст» (AGENTS rule). Check its «Where X stands now» list for restated positions about being real, being close or love, then retest on a new RC.
 
 ## Test run
-Full JVM/Robolectric suite: 1041 tests, 1037 pass in one run. Three UI and timing tests pass when run separately (`ChatBranchTest.aTypedCancellation…`, `AppUiTest.composerModeExit…`, `AppUiTest.projectCreation…`). `ImageSpeedBenchmarkTest` is the known 4-core container timing benchmark.
+Follow-up run: 1043 tests, 1038 pass in one run. Four `AppUiTest` cases pass when run separately, and `ImageSpeedBenchmarkTest` is the container benchmark.
+
+First run: 1041 tests, 1037 pass in one run. Three UI and timing tests pass when run separately (`ChatBranchTest.aTypedCancellation…`, `AppUiTest.composerModeExit…`, `AppUiTest.projectCreation…`). `ImageSpeedBenchmarkTest` is the known 4-core container timing benchmark.

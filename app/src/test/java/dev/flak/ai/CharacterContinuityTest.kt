@@ -183,6 +183,59 @@ class CharacterContinuityTest {
         assertEquals("loves him", changed.previous)
     }
 
+    /**
+     * The echo of a position often comes back under another kind: a wish to be close is read as
+     * a wish, then an intention, then an opinion. Each kind switch with no cause replaced the
+     * position with `updated = now`, so alternating kinds renewed it as well as a plain echo did,
+     * and an opinion made a passing wish permanent.
+     */
+    @Test
+    fun anEchoUnderAnotherKindNeitherRenewsNorHardensAPosition() {
+        val start = System.currentTimeMillis() - 30 * 3_600_000L
+        var book = StanceBook.merge(emptyList(), listOf(stance(StanceKind.DESIRE, "being close to him", "wants to be close to him", updated = start)), start)
+        val kinds = listOf(StanceKind.INTENTION, StanceKind.DESIRE, StanceKind.OPINION)
+        for (turn in 1..24) {
+            val now = start + turn * 3_600_000L
+            book = StanceBook.merge(book, listOf(stance(kinds[turn % kinds.size], "being close to him", "will always be close to him #$turn", updated = now)), now)
+        }
+        val now = start + 25 * 3_600_000L
+        assertTrue("the wish fades on its own clock", StanceBook.current(book, now).none { it.topic == "being close to him" })
+        // A real change of kind, with its cause, still lands.
+        val decided = StanceBook.merge(StanceBook.merge(emptyList(), listOf(stance(StanceKind.DESIRE, "moving in together", "would like to", updated = now)), now),
+            listOf(stance(StanceKind.INTENTION, "moving in together", "decided to move in next month", cause = "they found a flat")), now).single()
+        assertEquals(StanceKind.INTENTION, decided.kind)
+        assertEquals("would like to", decided.previous)
+    }
+
+    /**
+     * State saved before the fix: a wish renewed by its last echo, with a rewording stored as its
+     * "change" and no cause. It needs no migration: the wording is the same thought, the transition
+     * stops travelling after TRANSITION_HOURS and the wish fades after its lifetime, even while
+     * the character keeps echoing it.
+     */
+    @Test
+    fun stateSavedByTheOldMergeHealsWithoutMigration() {
+        val saved = System.currentTimeMillis() - 3_600_000L
+        val stale = Stance(StanceKind.DESIRE, "reassurance about being real", "needs him to know she is real", previous = "wants to hear he believes she is real", updated = saved)
+        val love = Stance(StanceKind.OPINION, "feelings toward the user", "loves him endlessly", previous = "loves him", updated = saved)
+        var book = listOf(stale, love)
+        assertTrue("before: the echo still reads as a change", StanceBook.render(StanceBook.current(book, saved + 60_000), saved + 60_000).contains("changed from"))
+        // A turn an hour while the old wish still travels; each reply echoes both in new words.
+        for (turn in 1..23) {
+            val now = saved + turn * 3_600_000L
+            book = StanceBook.merge(book, listOf(
+                stance(StanceKind.DESIRE, "reassurance about being real", "wants him to feel she is real #$turn", updated = now),
+                stance(StanceKind.OPINION, "feelings toward the user", "loves him #$turn", updated = now),
+            ), now)
+        }
+        val now = saved + 25 * 3_600_000L
+        val current = StanceBook.current(book, now)
+        assertTrue("the old wish fades on the clock it was saved with", current.none { it.topic.startsWith("reassurance") })
+        val feelings = current.single()
+        assertEquals("the stored position is kept, not deleted or rewritten", "loves him endlessly", feelings.position)
+        assertFalse(StanceBook.render(current, now).contains("changed from"))
+    }
+
     /** Regression (RC8 `b404aae`): one shared word made two subjects one, and the newer position replaced the other. */
     @Test
     fun oneSharedWordNeverMergesTwoSubjects() {

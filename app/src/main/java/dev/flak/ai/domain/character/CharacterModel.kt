@@ -364,12 +364,12 @@ object StanceBook {
                 if (i >= 0) out.removeAt(i)
                 return@forEach
             }
-            // A position the character merely restates (same words, or other words with no cause:
-            // the extraction gives a cause for every real change) stays as it was established. The
-            // restatement comes from a reply written with this very position in its context;
-            // renewing it on that echo kept momentary wishes alive forever and showed a rewording
-            // as a "change", so every request handed the model the same thought again.
-            if (old != null && old.kind == s.kind && s.cause.isBlank()) return@forEach
+            // A position the character merely restates (same words, or other words or another kind
+            // with no cause: the extraction gives a cause for every real change) stays as it was
+            // established. The restatement comes from a reply written with this very position in its
+            // context; renewing it on that echo kept momentary wishes alive forever, showed a
+            // rewording as a "change", and an echo read as an opinion made a passing wish permanent.
+            if (old != null && s.cause.isBlank()) return@forEach
             val changed = old != null && !old.position.equals(s.position, ignoreCase = true)
             val next =
                 s.copy(
