@@ -80,7 +80,9 @@ class AdultWordsTest {
 
     @Test fun offMasksOnlyTheCharactersOwnObscenityAndKeepsTheUsersWordsIntact() {
         val (request, answer) = turn(false, "бля, який день, розкажи щось")
-        assertTrue(system(request).contains("Do not use obscene, vulgar or sexually explicit words yourself"))
+        // OFF adds nothing to the request: the default character's request stays what it always was.
+        assertFalse(system(request).contains("Adult words"))
+        assertFalse(system(request).contains("obscene"))
         assertEquals("the user's message reaches the model as written", "бля, який день, розкажи щось", lastUser(request))
         assertEquals("Ох, б***ь, знову цей дощ, але я рада тебе чути.", answer.text)
     }
@@ -89,6 +91,15 @@ class AdultWordsTest {
         reply = "Розбий два яйця в миску, і за п'ять хвилин буде омлет."
         val (_, answer) = turn(false, "що приготувати?")
         assertEquals(reply, answer.text)
+    }
+
+    /** Regression: "моя киска" / "мій котик" next to a possessive are an address, not obscenity. */
+    @Test fun offKeepsAffectionateAddressesInTheCharactersReply() {
+        reply = "Привіт, моя киска 😊 Скучила за тобою, котику, киць."
+        val (_, answer) = turn(false, "Привіт, киць, як ти?")
+        assertEquals(reply, answer.text)
+        reply = "Покажи свою киску, хочу секс."
+        assertNotEquals("a clearly sexual reply is still masked", reply, turn(false, "ну?").second.text)
     }
 
     @Test fun theSettingIsPerCharacterAndSurvivesExportImport() = runBlocking {

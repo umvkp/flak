@@ -89,7 +89,11 @@ object GenerationPromptNormalizer {
 object AdultSpeech {
     fun mask(reply: String): String {
         val analysis = AdultContextClassifier.analyze(reply)
-        val obscene = analysis.adultHits.filter { it.category == AdultCategory.PROFANITY || it.lexeme.slang }
+        // A word with an everyday or affectionate sense ("моя киска", "мій котик") next to a possessive
+        // is how people address each other; in the character's own reply it is masked only when the
+        // reply is clearly sexual in other words too.
+        val clearlyAdult = analysis.adultHits.any { !it.lexeme.ambiguous && !it.lexeme.compliment && it.category != AdultCategory.PROFANITY }
+        val obscene = analysis.adultHits.filter { it.category == AdultCategory.PROFANITY || it.lexeme.slang && (!it.lexeme.ambiguous || clearlyAdult) }
         if (obscene.isEmpty()) return reply
         val out = StringBuilder(reply)
         for (hit in obscene.sortedByDescending { it.start }) {

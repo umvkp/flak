@@ -1574,10 +1574,17 @@ constructor(
         // A Character on OpenRouter whose model cannot call tools would get the `web` plugin, which
         // searches every message: on Pixel 10 "Привіт, кохана, як ти там?" found a poem of that
         // name and the character retold it. Such a model cannot decide to search, so search runs
-        // only on a turn that asks for something to be found or checked.
-        val web = if (resolvedWeb == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat &&
-            dialect(activeProvider) == Dialect.OPENROUTER && !(info.capabilities.tools && toolsAllowed) &&
-            !WebAccess.asksForWeb(r.lastUser?.text.orEmpty())) WebAccess.OFF else resolvedWeb
+        // only on a turn that asks for something to be found or checked. That is judged by meaning
+        // (the turn's semantic decision, else one short classification by the same model): a word
+        // list matched only some wordings ("Можеш дізнатися…?", "Що там пишуть про…?" got no
+        // search, and the character said it had no internet). The word list is only the fallback
+        // when the classification is unavailable.
+        val searchOnlyWhenAsked = resolvedWeb == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat &&
+            dialect(activeProvider) == Dialect.OPENROUTER && !(info.capabilities.tools && toolsAllowed)
+        val asksForWeb = searchOnlyWhenAsked && r.lastUser != null && (r.routed?.webLookup
+            ?: visual.asksForWebLookup(activeProvider to model, scopeNow, r.lastUser)
+            ?: WebAccess.asksForWeb(r.lastUser.text))
+        val web = if (searchOnlyWhenAsked && !asksForWeb) WebAccess.OFF else resolvedWeb
         meta.put("web", web.name)
         meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
         val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId, web)

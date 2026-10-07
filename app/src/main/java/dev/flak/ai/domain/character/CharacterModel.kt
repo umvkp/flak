@@ -331,7 +331,10 @@ object StanceBook {
         if (sx.isEmpty() || sy.isEmpty()) return false
         val shared = sx.intersect(sy).size
         val smaller = minOf(sx.size, sy.size)
-        return shared == smaller || (shared >= 2 && shared * 2 >= smaller)
+        // One shared word is never enough, even when it is the whole of a one-word topic: "food"
+        // ("loves Italian food") met "spicy food" ("can't stand it"), and the newer position
+        // replaced the other.
+        return sx == sy || (shared >= 2 && shared * 2 >= smaller)
     }
 
     /** One entry per subject: the newest position of each, so a reworded duplicate never travels twice. */
@@ -361,6 +364,12 @@ object StanceBook {
                 if (i >= 0) out.removeAt(i)
                 return@forEach
             }
+            // A position the character merely restates (same words, or other words with no cause:
+            // the extraction gives a cause for every real change) stays as it was established. The
+            // restatement comes from a reply written with this very position in its context;
+            // renewing it on that echo kept momentary wishes alive forever and showed a rewording
+            // as a "change", so every request handed the model the same thought again.
+            if (old != null && old.kind == s.kind && s.cause.isBlank()) return@forEach
             val changed = old != null && !old.position.equals(s.position, ignoreCase = true)
             val next =
                 s.copy(

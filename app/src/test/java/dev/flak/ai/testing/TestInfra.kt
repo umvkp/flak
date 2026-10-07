@@ -46,6 +46,8 @@ object TestServer {
     /** Older integration fixtures model the Character's visible reply; opt in to a separate,
      * deterministic reply for the structured pre-action decision and runtime-truth check. */
     @Volatile var semanticFixture = false
+    /** The model's verdict on WEB_LOOKUP_DECISION for the latest user turn (test-side stand-in). */
+    @Volatile var webLookup: (String) -> Boolean = { dev.flak.ai.domain.WebAccess.asksForWeb(it) }
     @Volatile var unsupportedRuntimeProse: (String) -> Boolean = { false }
     @Volatile var unsupportedRuntimeSpans: (String) -> List<String> = { emptyList() }
     val requests = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
@@ -62,6 +64,10 @@ object TestServer {
                             if (body.contains("CHARACTER_TURN_DECISION")) return MockResponse().setBody(
                                 JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject()
                                     .put("role", "assistant").put("content", Fixtures.characterDecision(body).toString())))).toString()
+                            )
+                            if (body.contains("WEB_LOOKUP_DECISION")) return MockResponse().setBody(
+                                JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject()
+                                    .put("role", "assistant").put("content", JSONObject().put("web_lookup", webLookup(Fixtures.latestUserTurn(body))).toString())))).toString()
                             )
                             if (body.contains("RUNTIME_TRUTH_CHECK")) return MockResponse().setBody(
                                 JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject()
@@ -142,6 +148,7 @@ object TestServer {
     fun reset() {
         semanticFixture = false
         unsupportedRuntimeProse = { false }
+        webLookup = { dev.flak.ai.domain.WebAccess.asksForWeb(it) }
         unsupportedRuntimeSpans = { emptyList() }
         networkDown = false
         lookupFailures.set(0)
@@ -187,6 +194,18 @@ object TestStorageModule {
 object Fixtures {
     /** Mock semantic model response for older production-path tests. The app's Character route
      * consumes only this structured decision; the mock decides common legacy fixture turns. */
+    /** The text after "Latest user turn: " in a semantic service prompt. */
+    fun latestUserTurn(requestBody: String): String {
+        val turns = JSONObject(requestBody).optJSONArray("messages") ?: JSONArray()
+        val content = turns.optJSONObject(turns.length() - 1)?.opt("content")
+        val prompt = when (content) {
+            is String -> content
+            is JSONArray -> (0 until content.length()).mapNotNull { content.optJSONObject(it)?.optString("text") }.joinToString("\n")
+            else -> ""
+        }
+        return prompt.substringAfterLast("Latest user turn: ").trim()
+    }
+
     fun characterDecision(requestBody: String): JSONObject {
         val request = JSONObject(requestBody)
         val turns = request.optJSONArray("messages") ?: JSONArray()

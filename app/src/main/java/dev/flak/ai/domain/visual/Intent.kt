@@ -121,6 +121,11 @@ data class RoutedIntent(
     /** Exact current-state phrase from the latest successful Character prose, only when the user
      * explicitly refers to how the Character is now. Never a durable world or memory mutation. */
     val liveCharacterQuote: String = "",
+    /**
+     * The semantic decision's verdict on whether the latest turn asks for something to be found,
+     * checked or looked up outside the conversation; null when no semantic decision was made.
+     */
+    val webLookup: Boolean? = null,
     /** When absent, the legacy intent maps to one canonical media operation. */
     val resolvedAction: MediaAction? = null,
 ) {

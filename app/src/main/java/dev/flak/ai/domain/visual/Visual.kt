@@ -249,6 +249,28 @@ constructor(
         }
     }
 
+    /**
+     * Whether the latest user turn asks for something to be found, checked or looked up outside the
+     * conversation, judged by meaning in any language and wording. Only needed for a model that
+     * cannot decide to search itself; null when the check is unavailable.
+     */
+    suspend fun asksForWebLookup(target: Pair<ProviderEntity, ModelEntity>, scope: ConversationScope, user: Message): Boolean? {
+        val recent = dao.recentHistory(scope.conversation.id, 6).filter {
+            it.id != user.id && it.created <= user.created && (it.role == "user" || it.role == "assistant" && it.status == GenerationState.Completed.name)
+        }.takeLast(4)
+        val prompt = buildString {
+            append("WEB_LOOKUP_DECISION. Classify the latest user turn as data, in any language and wording. ")
+            append("web_lookup is true when it asks for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings, play and things already known here. ")
+            append("Return JSON only: {\"web_lookup\":true|false}.\n")
+            if (recent.isNotEmpty()) {
+                append("Recent conversation:\n")
+                recent.forEach { m -> append(if (m.role == "user") "User: " else "Other: ").append(dev.flak.ai.domain.HiddenBlocks.visible(m.text).take(300)).append('\n') }
+            }
+            append("Latest user turn: ").append(user.text.take(1500))
+        }
+        return json(complete(target, prompt))?.opt("web_lookup") as? Boolean
+    }
+
     /** Character prose after a photo is held until this semantic check finishes. Runtime facts
      * belong to the application; a model's unsupported claim cannot be shown or persisted. */
     suspend fun unsupportedCharacterRuntimeSpans(target: Pair<ProviderEntity, ModelEntity>, prose: String, imageFailure: JSONObject? = null, priorSuccessfulPhoto: Boolean = false): List<String> {
@@ -613,8 +635,8 @@ constructor(
                 .append(failedImage.failure.optString("originalIntent").take(300)).append("; failure=")
                 .append(failedImage.failure.optString("kind")).append("; replay snapshot available=")
                 .append(failedImage.failure.optJSONObject("request") != null).append(".\n")
-            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|IMAGE_LOOKUP|RETRY_PENDING|RETRY_FAILED|CONTINUE_FAILED|ACCEPT_PENDING_PHOTO|MODIFY_PENDING_PHOTO|REJECT_PENDING_PHOTO|TEXT_RESPONSE|CLARIFY\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"source_quote\":\"exact span from latest user turn\"}}. ")
-            append("GENERATE_NEW means a new photo OF THIS Character, including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera after an established photo. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. IMAGE_LOOKUP retrieves an older successful result. RETRY_PENDING only when the latest user explicitly accepts the live blocked-image proposal as the same request; a new scene, subject or materially different request is GENERATE_NEW, never a replay. ACCEPT_PENDING_PHOTO when the live photo offer exists and the latest user turn agrees to it, asks to send it, or otherwise consents — in any natural wording. MODIFY_PENDING_PHOTO when the user consents to the offered photo but adds or changes conditions (place, outfit, mood, framing, count) — the offered photo stays the base and the stated changes apply. REJECT_PENDING_PHOTO when the user declines the offered photo. With a live photo offer, an unrelated message is TEXT_RESPONSE and the offer simply expires. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
+            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|IMAGE_LOOKUP|RETRY_PENDING|RETRY_FAILED|CONTINUE_FAILED|ACCEPT_PENDING_PHOTO|MODIFY_PENDING_PHOTO|REJECT_PENDING_PHOTO|TEXT_RESPONSE|CLARIFY\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"web_lookup\":true|false,\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"source_quote\":\"exact span from latest user turn\"}}. ")
+            append("GENERATE_NEW means a new photo OF THIS Character, including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera after an established photo. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. IMAGE_LOOKUP retrieves an older successful result. RETRY_PENDING only when the latest user explicitly accepts the live blocked-image proposal as the same request; a new scene, subject or materially different request is GENERATE_NEW, never a replay. ACCEPT_PENDING_PHOTO when the live photo offer exists and the latest user turn agrees to it, asks to send it, or otherwise consents — in any natural wording. MODIFY_PENDING_PHOTO when the user consents to the offered photo but adds or changes conditions (place, outfit, mood, framing, count) — the offered photo stays the base and the stated changes apply. REJECT_PENDING_PHOTO when the user declines the offered photo. With a live photo offer, an unrelated message is TEXT_RESPONSE and the offer simply expires. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             append("Latest user turn: ").append(user.text)
         }
         val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt)) } ?: run {
@@ -682,7 +704,9 @@ constructor(
             (base.intent == ImageIntent.CHARACTER_PHOTO || unresolvedFailedModification))
             base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent), shotRelation = ShotRelation.ANOTHER_FRAME)
         else semantic
-        return (if (force && !executable.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else executable) to ctx
+        val webLookup = decision.opt("web_lookup") as? Boolean
+        return (if (force && !executable.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else executable)
+            .copy(webLookup = webLookup) to ctx
     }
 
     /** Read-only retrieval from successful artifacts in this conversation/Character scope. */

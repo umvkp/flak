@@ -143,6 +143,58 @@ class CharacterContinuityTest {
         assertFalse("one shared word is not the same subject", StanceBook.sameTopic("night trains", "night shifts"))
     }
 
+    /**
+     * Regression (identity-affirmation loop): each reply is written with "Where X stands now" in its
+     * context, so the character restates those positions, and extraction reported every restatement
+     * (often reworded, with no cause) as confirmed or "changed". Merge renewed each one on that
+     * echo: a passing wish ("wants to hear he believes she is real") never faded, and a rewording was
+     * shown as a change ("changed from: …"), so the request kept handing the model the same thought.
+     * The scripted echo below is what an extractor returns for such replies.
+     */
+    @Test
+    fun restatedPositionsDoNotRenewThemselvesOrReadAsChanges() {
+        val start = System.currentTimeMillis() - 30 * 3_600_000L
+        val own = listOf("jazz records", "night trains", "lending money", "crowded places", "the new library", "morning runs",
+            "horror films", "her sister", "rainy weather", "cooking pasta").map { stance(StanceKind.PREFERENCE, it, "has a view on $it", updated = start) }
+        val wish = stance(StanceKind.DESIRE, "reassurance about being real", "wants to hear he believes she is real", updated = start)
+        val affection = stance(StanceKind.OPINION, "feelings toward the user", "loves him", updated = start)
+        var book = StanceBook.merge(own, listOf(wish, affection), start)
+        assertEquals(12, book.size)
+        // A turn an hour for a day; every reply restates the wish and the feelings in new words, with no cause.
+        for (turn in 1..24) {
+            val now = start + turn * 3_600_000L
+            book = StanceBook.merge(book, listOf(
+                stance(StanceKind.DESIRE, "reassurance about being real", "wants him to believe she is real #$turn", updated = now),
+                stance(StanceKind.OPINION, "feelings toward the user", "loves him so much #$turn", updated = now),
+            ), now)
+        }
+        val now = start + 25 * 3_600_000L
+        val current = StanceBook.current(book, now)
+        assertFalse("a passing wish fades on its own clock, not renewed by its own echo", current.any { it.topic.startsWith("reassurance") })
+        assertEquals("the character's other positions are all still there", own.map { it.topic }.toSet(), current.map { it.topic }.toSet() - "feelings toward the user")
+        val feelings = current.single { it.topic == "feelings toward the user" }
+        assertEquals("a restatement in other words is not a change", "loves him", feelings.position)
+        assertEquals("", feelings.previous)
+        assertFalse(StanceBook.render(current, now).contains("changed from"))
+        // A real change still lands, with its transition.
+        val changed = StanceBook.merge(book, listOf(stance(StanceKind.OPINION, "feelings toward the user", "is hurt and unsure", cause = "he forgot her birthday")), now)
+            .single { it.topic == "feelings toward the user" }
+        assertEquals("is hurt and unsure", changed.position)
+        assertEquals("loves him", changed.previous)
+    }
+
+    /** Regression (RC8 `b404aae`): one shared word made two subjects one, and the newer position replaced the other. */
+    @Test
+    fun oneSharedWordNeverMergesTwoSubjects() {
+        assertFalse(StanceBook.sameTopic("food", "spicy food"))
+        assertFalse(StanceBook.sameTopic("being real", "being a real person in his life"))
+        assertTrue("the same words are the same subject", StanceBook.sameTopic("Spicy Food", "spicy food"))
+        assertTrue("a reworded subject still meets", StanceBook.sameTopic("physical violence from the user", "physical violence between them"))
+        val book = StanceBook.merge(listOf(stance(StanceKind.PREFERENCE, "food", "loves Italian food")),
+            listOf(stance(StanceKind.PREFERENCE, "spicy food", "can't stand it")), System.currentTimeMillis())
+        assertEquals(2, book.size)
+    }
+
     // A, B, D, E: what the character established is in the next request, as its current state.
     @Test
     fun establishedPositionsReachTheNextTurnAsCurrentState() {

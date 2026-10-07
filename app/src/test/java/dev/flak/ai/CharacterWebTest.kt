@@ -215,6 +215,49 @@ class CharacterWebTest {
         assertTrue(system(task).contains("Web search is available in this chat."))
     }
 
+    /**
+     * Regression (RC7 `f1bb938`): whether a model without tool calling searched was decided by a word
+     * list. "Можеш дізнатися…?" and "Що там пишуть про…?" matched no word, so the request carried
+     * neither search nor the capability line, and the character said it had no internet. The turn
+     * is now classified by meaning; the scripted verdict below plays the model, and the wordings are
+     * ones the word list does not match.
+     */
+    @Test
+    fun aCharacterModelWithoutToolCallingSearchesByMeaningNotByWords() {
+        runBlocking {
+            useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+            model = dao.catalog(provider.id).first { it.id == "meta-llama/llama-guard-4-12b" }
+        }
+        val lookups = listOf("Можеш дізнатися, хто виграв вчорашній матч?", "Що там зараз пишуть про запуск Starship?")
+        val talk = listOf("Привіт, киць, як ти?", "Нагадай, коли в нас річниця")
+        lookups.forEach { assertFalse("the word list alone misses: $it", dev.flak.ai.domain.WebAccess.asksForWeb(it)) }
+        TestServer.webLookup = { it in lookups }
+        val chat = character("web-or-meaning")
+        for (text in lookups) {
+            val request = send(chat, text, webOn).first()
+            assertEquals("search for: $text", "web", request.getJSONArray("plugins").getJSONObject(0).getString("id"))
+            assertTrue(system(request).contains("Web search is available in this chat."))
+        }
+        for (text in talk) {
+            val request = send(chat, text, webOn).first()
+            assertFalse("no search on: $text", request.has("plugins"))
+            assertFalse(system(request).contains("Web search"))
+        }
+        // Web OFF never asks the question and never searches.
+        val asked = TestServer.requests.count { it.body.clone().readUtf8().contains("WEB_LOOKUP_DECISION") }
+        assertFalse(send(chat, lookups.first(), webOff).first().has("plugins"))
+        assertEquals(asked, TestServer.requests.count { it.body.clone().readUtf8().contains("WEB_LOOKUP_DECISION") })
+    }
+
+    /** A model that can call tools decides on search itself: no classification call is made. */
+    @Test
+    fun aToolCallingCharacterModelNeedsNoLookupClassification() {
+        runBlocking { useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST)) }
+        val request = send(character("web-or-tools"), "Можеш дізнатися, хто виграв вчорашній матч?", webOn).first()
+        assertEquals(listOf(WEB_SERVER_TOOL), serverTools(request))
+        assertEquals(0, TestServer.requests.count { it.body.clone().readUtf8().contains("WEB_LOOKUP_DECISION") })
+    }
+
     @Test
     fun aPlainChatOnOpenRouterKeepsTheWebPlugin() {
         runBlocking { useProvider(TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST)) }
