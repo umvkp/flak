@@ -2026,10 +2026,16 @@ constructor(
         // Transient request text for the video job only; it is never stored as a user message.
         val request = Message(conversationId = conversationId, role = "user", text = scene)
         val reply = currentCoroutineContext()[Job]
+        val replyId = answer.id
         dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SCHEDULED", jobId, "model=${target.second.id}")
         scope.launch {
             reply?.join()
             if (reply?.isCancelled == true) return@launch
+            // The reply catches its own failures and still completes; only a committed reply starts the video.
+            if (dao.message(replyId)?.status != GenerationState.Completed.name) {
+                dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SKIPPED", jobId, "reason=reply_not_completed")
+                return@launch
+            }
             val conversation = dao.conversation(conversationId) ?: return@launch
             // The reply's registry entry is released by its own completion handler.
             repeat(50) { if (generateVideo(conversation, target.first, target.second, request) != null) return@launch; delay(100) }

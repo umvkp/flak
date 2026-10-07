@@ -167,6 +167,7 @@ constructor(
     private val visual: dev.flak.ai.domain.visual.VisualEngine,
     private val jobDao: GenerationJobDao,
     private val deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor,
+    private val continuity: dev.flak.ai.domain.character.ContinuityEngine,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val chatViewports = mutableMapOf<String, ChatViewport>()
@@ -1123,7 +1124,12 @@ constructor(
         // The failed/previous answer is replaced by the new attempt; the user turn is reused as is.
         val history = dao.history(c.id)
         val lastUser = history.indexOfLast { it.role == "user" }
-        if (lastUser >= 0) history.drop(lastUser + 1).forEach { dao.delete(it) }
+        if (lastUser >= 0) {
+            val replaced = history.drop(lastUser + 1)
+            // The replaced reply's state, positions and topics go with it.
+            c.characterId?.let { continuity.forgetReplies(it, replaced) }
+            replaced.forEach { dao.delete(it) }
+        }
         val imageTurn = history.getOrNull(lastUser)?.meta?.let { runCatching { JSONObject(it).optString("mode") }.getOrNull() } == "image"
         engine.generate(c, provider, model, chatSettings().copy(forceImage = imageTurn), regenerate = true)
     }
@@ -1178,6 +1184,7 @@ constructor(
         jobDao.deleteForMessage(message.id)
         val imageIds = runCatching { JSONArray(message.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         engine.forgetSummaryCovering(message)
+        dao.conversation(message.conversationId)?.characterId?.let { continuity.forgetReplies(it, listOf(message)) }
         dao.delete(message)
         visual.forgetDeletedMessage(message.conversationId, message.id, imageIds)
     }

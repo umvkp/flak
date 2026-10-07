@@ -101,6 +101,9 @@ data class MemoryCandidate(val content: String, val type: String, val certainty:
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
 const val OPEN_LOOP_WINDOW = 30
 
+/** Message meta key: what one extraction applied from that reply, so it can be taken back. */
+const val CONTINUITY_UNDO = "continuityUndo"
+
 /** A Character memory needs an exact user-message source, not merely a plausible model summary. */
 object CharacterMemoryAuthority {
     fun source(candidate: MemoryCandidate, recent: List<Message>): Message? =
@@ -403,7 +406,8 @@ constructor(
         val outOfRole = ExtractionParser.outOfCharacter(out.toString())
         // Remembered on the message, so no later extraction or summary treats it as the character's words.
         if (outOfRole && ownerType == "CHARACTER") latestReply?.let { reply ->
-            dao.save(reply.copy(meta = runCatching { JSONObject(reply.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()))
+            // An update, never an upsert: a reply deleted (Retry) while this call ran must stay deleted.
+            dao.message(reply.id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) }
         }
         val lastUser = recent.lastOrNull { it.role == "user" }
         // A memory the user disabled stays suppressed: it is not learned again as a new active one.
@@ -418,11 +422,14 @@ constructor(
             if (stateFromThisExchange && !outOfRole && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
                 val character = characters.character(ownerId)
-                parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)) } }
+                val resolvedIds = mutableListOf<String>()
+                val createdIds = mutableListOf<String>()
+                val before = characters.state(ownerId)
+                parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)); resolvedIds += it.id } }
                 // Against stored topics, and against those accepted from this same extraction.
                 val known = characters.openLoops(ownerId, OPEN_LOOP_WINDOW).map { it.summary }.toMutableList()
                 parsed.openLoops.filterNot { (summary, _) -> isDuplicateMemory(summary, known, 0.5).also { dup -> if (!dup) known += summary } }.take(3).forEach { (summary, type) ->
-                    characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary))
+                    characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary).also { createdIds += it.id })
                 }
                 val state = characters.state(ownerId)
                 if (state != null) {
@@ -432,12 +439,43 @@ constructor(
                     val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
                     characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))
                 }
+                // What this reply changed, kept on the reply, so a Retry or a deleted reply takes it back.
+                latestReply?.let { r -> dao.message(r.id) }?.let { r ->
+                    val undo = JSONObject().put("at", now).put("loops", JSONArray(createdIds)).put("resolved", JSONArray(resolvedIds))
+                    if (before != null) undo.put("state", before.state).put("relationship", before.relationship)
+                    dao.messageMeta(r.id, runCatching { JSONObject(r.meta) }.getOrDefault(JSONObject()).put(CONTINUITY_UNDO, undo).toString())
+                }
             }
             if (accepted.isNotEmpty()) consolidate(ownerType, ownerId)
             // The cursor is written with what it covers, under the same lock.
             dao.conversation(conversation.id)?.let { c -> dao.memoryConfig(c.id, configOf(c).put("lastExtraction", System.currentTimeMillis()).toString()) }
         }
         return accepted.size
+    }
+
+    /**
+     * Takes back what extraction applied from [replies] that are about to be deleted (Retry, a
+     * deleted reply): the character's state, relationship and positions as they were before, the
+     * topics those replies opened and the ones they closed. Only when nothing changed the state
+     * since; otherwise a later exchange built on it and it stays. User facts are kept: they come
+     * from the user's own messages, which stay.
+     */
+    suspend fun forgetReplies(characterId: String, replies: List<Message>) {
+        val undos = replies.filter { it.role == "assistant" }.mapNotNull { runCatching { JSONObject(it.meta).optJSONObject(CONTINUITY_UNDO) }.getOrNull() }
+        if (undos.isEmpty()) return
+        val lock = extractionLocks.getOrPut("CHARACTER/$characterId") { kotlinx.coroutines.sync.Mutex() }
+        lock.lock()
+        try {
+            val state = characters.state(characterId) ?: return
+            if (state.updated != undos.maxOf { it.optLong("at") }) return
+            val first = undos.minBy { it.optLong("at") }
+            fun ids(key: String) = undos.flatMap { u -> u.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty() }
+            database.withTransaction {
+                if (first.has("state")) characters.save(state.copy(state = first.getString("state"), relationship = first.getString("relationship")))
+                characters.deleteLoops(ids("loops"))
+                characters.loopsById(ids("resolved")).forEach { characters.save(it.copy(status = "OPEN")) }
+            }
+        } finally { lock.unlock() }
     }
 
     /** Applies [MemoryConsolidator] when the store is large. Originals are kept as CONSOLIDATED. */

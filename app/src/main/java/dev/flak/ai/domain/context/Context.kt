@@ -589,8 +589,7 @@ object TokenBudget {
             used += turnTokens(fitted)
             index--
         }
-        // Step 4: fit optional parts within the remaining budget
-        parts.filterNot { it.required }.sortedBy { it.priority }.forEach { p ->
+        fun fitParts(optional: List<ContextPart>) = optional.forEach { p ->
             if (used + p.tokens <= budget) {
                 included += p
                 used += p.tokens
@@ -603,13 +602,29 @@ object TokenBudget {
                 } else dropped += p
             }
         }
-        // Step 5: add older turns if budget allows
-        if (keptHistory.size == minRecent || index < 0) while (index >= 0) {
-            val t = history[index]
-            if (used + turnTokens(t) > budget) break
-            keptHistory.addFirst(t)
-            used += turnTokens(t)
-            index--
+        fun olderTurns() {
+            if (keptHistory.size == minRecent || index < 0) while (index >= 0) {
+                val t = history[index]
+                if (used + turnTokens(t) > budget) break
+                keptHistory.addFirst(t)
+                used += turnTokens(t)
+                index--
+            }
+        }
+        val optional = parts.filterNot { it.required }.sortedBy { it.priority }
+        if (parts.any { it.kind == PartKind.SUMMARY }) {
+            // With a summary, every turn here is one it does not cover: a turn dropped for memories,
+            // file excerpts or open topics (which can be retrieved again next turn) was in neither
+            // the summary nor the request.
+            val retrieved = setOf(PartKind.MEMORY, PartKind.KNOWLEDGE, PartKind.OPEN_LOOPS)
+            fitParts(optional.filterNot { it.kind in retrieved })
+            olderTurns()
+            fitParts(optional.filter { it.kind in retrieved })
+        } else {
+            // Step 4: fit optional parts within the remaining budget
+            fitParts(optional)
+            // Step 5: add older turns if budget allows
+            olderTurns()
         }
         return Result(included.sortedBy { it.kind.ordinal }, keptHistory.toList(), dropped, index + 1, used, sentCurrent, shortened)
     }

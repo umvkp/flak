@@ -386,6 +386,10 @@ interface CharacterDao {
 
     @Query("DELETE FROM OpenLoop WHERE conversationId=:id") suspend fun deleteLoopsFor(id: String)
 
+    @Query("SELECT * FROM OpenLoop WHERE id IN (:ids)") suspend fun loopsById(ids: List<String>): List<OpenLoop>
+
+    @Query("DELETE FROM OpenLoop WHERE id IN (:ids)") suspend fun deleteLoops(ids: List<String>)
+
     @Query("SELECT * FROM Character ORDER BY updated DESC") fun characters(): Flow<List<Character>>
 
     @Query("SELECT * FROM Character WHERE id=:id") suspend fun character(id: String): Character?

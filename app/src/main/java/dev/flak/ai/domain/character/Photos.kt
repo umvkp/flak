@@ -770,7 +770,9 @@ constructor(
         // the tool's own photo_type is the character's choice there.
         val capture = PhotoCapture.resolve(if (userAction) latestUserText else "", offered.type, context.update?.heldObjects.orEmpty())
         val request = offered.copy(type = PhotoCapture.effectiveType(capture, offered.type), capture = capture)
-        val recent = characters.recentPhotos(character.id, 6)
+        // A temporary chat leaves no trace in the character's other chats: its photos never count here.
+        val otherTemporary = dao.incognitoConversations().map { it.id }.toSet() - scope.conversation.id
+        val recent = characters.recentPhotos(character.id, 30).filter { it.conversationId !in otherTemporary }.take(6)
         val decision = PhotoDecisionEngine.decide(character, request, latestUserText, recent, characters.photoCount(character.id, scope.conversation.id), userAction = userAction)
         if (decision is PhotoDecision.NoPhoto) {
             // A concrete, policy-held offer is stored so the user's next confirmation can execute

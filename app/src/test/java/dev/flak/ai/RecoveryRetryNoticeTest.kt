@@ -62,6 +62,7 @@ class RecoveryRetryNoticeTest {
     @Inject lateinit var visual: dev.flak.ai.domain.visual.VisualEngine
     @Inject lateinit var jobDao: GenerationJobDao
     @Inject lateinit var deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor
+    @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
 
     @Before
     fun setUp() {
@@ -83,7 +84,7 @@ class RecoveryRetryNoticeTest {
         dao.save(user)
         dao.save(card)
         jobDao.save(GenerationJob(conversationId = chat.id, messageId = card.id, requestMessageId = user.id, kind = GenerationJob.KIND_IMAGE, state = "RECOVERY_REQUIRED"))
-        val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, ApplicationProvider.getApplicationContext())
+        val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext())
 
         val notice = async { withTimeout(10_000) { notices.events.first() } }
         vm.retryPhoto(card)

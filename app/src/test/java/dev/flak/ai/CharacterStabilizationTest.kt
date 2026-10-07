@@ -234,6 +234,23 @@ class CharacterStabilizationTest {
         assertEquals(listOf("A topic of the character itself"), runBlocking { characters.openLoops("yu", 100) }.map { it.summary })
     }
 
+    // ---- R1: a reply deleted while extraction runs stays deleted -----------------------------------
+    @Test fun aReplyDeletedDuringExtractionIsNeverRecreated() {
+        val c = chat()
+        say(c, "user", "Розкажи щось")
+        val reply = say(c, "assistant", "I'm an AI and can't do that.")
+        extraction = { JSONObject().put("out_of_character", true) }
+        gate = java.util.concurrent.CountDownLatch(1)
+        runBlocking {
+            val run = async(kotlinx.coroutines.Dispatchers.IO) { continuity.extract("CHARACTER", "yu", "Юля", dao.conversation(c.id)!!, provider, model, withState = true) }
+            while (extractions.isEmpty()) Thread.sleep(20)
+            dao.delete(reply)
+            gate!!.countDown()
+            run.await()
+        }
+        assertNull("Retry deleted it; marking it out of role must not bring it back", runBlocking { dao.message(reply.id) })
+    }
+
     // ---- C4: injection never ranks a memory higher --------------------------------------------------
     @Test fun beingInjectedLastTurnNeverDecidesTheRanking() {
         val now = System.currentTimeMillis()

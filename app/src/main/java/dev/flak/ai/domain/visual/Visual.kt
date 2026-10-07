@@ -413,8 +413,14 @@ constructor(
     suspend fun pendingProposal(conversationId: String, currentUserMessageId: String?): JSONObject? {
         val raw = runCatching { JSONObject(visual.state(conversationId)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
         if (raw.length() == 0) return null
-        val after = raw.optString("afterUserMessageId").ifBlank { null }
-        return if (after != null && after != currentUserMessageId) raw else null
+        val after = raw.optString("afterUserMessageId").ifBlank { null } ?: return null
+        if (currentUserMessageId == null || after == currentUserMessageId) return null
+        // Live for the very next user turn only, however that turn ended. Expiry used to run only
+        // after a completed, non-temporary turn, so a failed or stopped turn (or any turn of a
+        // temporary chat) left it standing, and a later «давай» replayed the blocked request.
+        val users = dao.recentHistory(conversationId, 80).filter { it.role == "user" }.map { it.id }
+        val i = users.indexOf(after)
+        return if (i >= 0 && users.getOrNull(i + 1) == currentUserMessageId) raw else null
     }
 
     /** Consuming read: the caller is about to act on it (retry), so it is cleared here and now. */
@@ -877,7 +883,10 @@ constructor(
                 .put("user_requested", true)
         }
         val effectiveToolArgs = offerArgs ?: toolArgs
-        val consumedProposal = if (replay == null && !userAction && scope is ConversationScope.CharacterChat)
+        // Only a turn the router judged as accepting the proposal takes it. A spontaneous photo call in
+        // an ordinary text turn also arrives with userAction=false, and it replayed the user's earlier
+        // blocked request past the character's photo limits.
+        val consumedProposal = if (replay == null && !userAction && routed.acceptPendingProposal && scope is ConversationScope.CharacterChat)
             pendingProposal(scope.conversation.id, user?.id)?.takeIf { it.optString("kind") !in setOf("IMAGE_OR_TEXT", "PHOTO_OFFER") }
                 ?.also { clearPendingProposal(scope.conversation.id) } else null
         val effectiveReplay = replay ?: if (routed.action == MediaAction.RETRY_IMAGE && !routed.acceptPendingProposal) recoveredSnapshot else consumedProposal?.optJSONObject("snapshot")

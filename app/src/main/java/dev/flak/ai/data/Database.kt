@@ -484,6 +484,9 @@ interface LumaDao {
 
     @Query("SELECT rowid FROM Message WHERE id=:id") suspend fun rowid(id: String): Long?
 
+    /** Changes a stored message's metadata only; a message deleted meanwhile stays deleted. */
+    @Query("UPDATE Message SET meta=:meta WHERE id=:id") suspend fun messageMeta(id: String, meta: String)
+
     /** Eligible turns only; the extra row at [recentCount] is the newest turn to summarize. */
     @Query("SELECT Message.*, Message.rowid AS seq FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY Message.rowid DESC LIMIT :limit")
     suspend fun summaryWindow(id: String, limit: Int): List<SummaryRow>

@@ -74,3 +74,31 @@ Each finding below was reproduced by a test that failed before its fix. The test
 Not changed:
 - Open topics of a character are still shared between that character's chats, like its memory and state.
 - `Relationship` still has no time decay, by design (`CharacterModel.kt`).
+
+### Phase 10: Web, tools and media
+Tests are in `CharacterMediaStabilizationTest`, except X4a. Each one was checked by reverting only its fix: the test then fails.
+
+| # | Finding | Root cause | Fix | Test |
+| --- | --- | --- | --- | --- |
+| X1 | The character's own photo during ordinary talk replayed the user's earlier blocked request, past the photo limits. | Any image call with `userAction=false` consumed the pending retry offer, and the offer's snapshot replaced the model's own arguments. | Only a turn the router judged as accepting the offer (`acceptPendingProposal`) takes it. | `aSpontaneousPhotoNeverReplaysTheUsersBlockedRequest` |
+| X2 | A retry offer outlived its turn. In temporary chats, and after a failed or stopped turn, a later «давай» replayed the blocked request. | Expiry ran only after a completed turn of a regular chat. | The offer is live only for the very next user turn, however that turn ended (`VisualEngine.pendingProposal`). | `aBlockedPhotoOfferLivesForTheNextUserTurnOnly` |
+| X4a | The character's video started even when its reply failed. | The reply catches its own failures and completes as a job; only cancellation was checked. | Only a committed (Completed) reply starts the video. | `CharacterVideoTest.aFailedReplyNeverStartsTheCharactersVideo` |
+| X5 | A photo in a temporary chat held back photos in the character's other chats («sent recently», «no new visual information»). | Photo decisions read the character's photos from every chat. | Photos of other temporary chats never count. | `aTemporaryChatsPhotoNeverHoldsBackAPhotoInAnotherChat` |
+
+### Phase 7: repetition and feedback loops (Retry)
+| # | Finding | Root cause | Fix | Test |
+| --- | --- | --- | --- | --- |
+| C3 | After Retry, the replaced reply's mood, tension, positions and topics still shaped the next replies. | Extraction applied them, and nothing took them back when the reply was deleted. | Extraction keeps what it changed on the reply (`continuityUndo`). Retry, and deleting a reply, restore the state as it was, remove the topics the reply opened and reopen the ones it closed (`ContinuityEngine.forgetReplies`). This happens only when nothing changed the state since. User facts stay. | `retryTakesBackTheStatePositionsAndTopicsOfTheReplacedReply` |
+| R1 | A reply deleted (Retry) while its extraction ran came back into the chat. | The out-of-role mark saved a copy of the reply with an upsert. Found while fixing C3. | The metadata update never creates a message (`LumaDao.messageMeta`). | `CharacterStabilizationTest.aReplyDeletedDuringExtractionIsNeverRecreated` |
+
+### Phase 6: token budget
+| # | Finding | Root cause | Fix | Test |
+| --- | --- | --- | --- | --- |
+| C5 | With a summary, turns after it were dropped for memories, file excerpts or open topics, so they were in neither the summary nor the request. | The budget fitted optional parts before the older turns, whatever the strategy. | With a summary, every turn here outranks retrieved parts (memory, knowledge, open topics), which can be retrieved again next turn. Without a summary the documented order stays. | `unsummarizedTurnsOutrankRetrievedMemoriesWhenThereIsASummary` |
+
+### Open, not changed in this audit
+- **X4b.** A character's own video, rendering for up to 30 minutes, is cancelled when the user sends the next message.
+  - Cause: the video and the chat's turns share one job registry per conversation, so `sendChat` stops it as «the previous request».
+  - Fixing it changes what the chat shows as running (Stop button, progress) and how Stop works, so it is a design change rather than a minimal fix.
+  - Proposal: register the character's own video under its own key, and keep Stop of the reply separate. **DEVICE-ONLY** check after the change.
+- **Concurrency of `afterAnswer` and `saveScene`.** Both read and rewrite `CharacterState` outside the extraction lock. The window is two DAO calls; no reproduction was found.

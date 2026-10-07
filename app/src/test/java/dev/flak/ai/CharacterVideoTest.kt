@@ -206,6 +206,26 @@ class CharacterVideoTest {
         assertTrue(JSONObject(video.meta).has("video"))
     }
 
+    /** Audit X4: the reply catches its own failure and completes as a job; the video started anyway. */
+    @Test fun aFailedReplyNeverStartsTheCharactersVideo() = runBlocking {
+        val (_, c) = character(CharacterVideoSettings(autonomous = true))
+        engine.networkRetryDelays = emptyList()
+        var offered = false
+        chatAnswer = { body ->
+            when {
+                body.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) && !offered -> { offered = true; toolCall("waves from the rooftop garden in the rain") }
+                body.contains("\"role\":\"tool\"") -> MockResponse().setResponseCode(500).setBody("""{"error":{"message":"upstream failed"}}""")
+                else -> null
+            }
+        }
+        textTurn(c, "розкажи, що ти зараз робиш")
+        assertTrue(offered)
+        withTimeout(15_000) { while (engine.active.value.isNotEmpty()) delay(20) }
+        delay(500)
+        assertEquals(GenerationState.Failed.name, dao.history(c.id).last { it.role == "assistant" }.status)
+        assertTrue("no video for a reply that failed", TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
+    }
+
     @Test fun withoutPermissionTheCharacterIsNeverOfferedTheVideoTool() = runBlocking {
         val (_, c) = character(CharacterVideoSettings(autonomous = false))
         val bodies = mutableListOf<String>()
