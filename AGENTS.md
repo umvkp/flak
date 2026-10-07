@@ -16,6 +16,14 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Changelog
 
+### 2.0.0-rc.10 (VERSION_CODE=70), 2026-10-07
+- Current candidate from `d528a2c`, 1049/1049. APK SHA-256 `01e559439b826bfad81922126581eedcd316d47f5ff7131448a7f814d343e92f`. RC9 (69) was an intermediate audit build. Evidence: `docs/CHARACTER_PIPELINE_AUDIT.md`.
+- Character stances (`StanceBook`, extraction, merge, decay, refusal filtering) are one pipeline for every character; never add per-character rules.
+  - The extractor sees the character's saved canon and profile. Reluctance in the character's voice against that profile, with no reason in the story, is out of role.
+  - Профіль → Стан → «Позиції» clears only stances. After a clear, replies written before it never give a position again (`stancesClearedAt`, source after RC10).
+- `MainActivity` is `singleTop`. In device scripts, launch FlaK with the launcher intent (`monkey -p dev.flak.ai -c android.intent.category.LAUNCHER 1`), never `am start -n`: under the old launch mode each such start stacked another copy of the chat.
+- Before judging a looping character, save its effective context, then compare it after the turns. Repetition that is not in stances, memory or summary comes from the history or the character's own instructions.
+
 ### 2.0.0-rc.8 (VERSION_CODE=68), 2026-10-06
 - Reply length and repetition come from what travels in every request, not from missing length rules. Never add a sentence or token limit or a style rule for this.
 - Stances: one per subject (`StanceBook.sameTopic` by word stems, `distinct` keeps the newest); a change's history is shown for `TRANSITION_HOURS` only.

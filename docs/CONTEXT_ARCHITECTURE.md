@@ -117,4 +117,10 @@ Every answer stores a `ContextReport`. The UI shows it under Більше дій
 - Excerpts are chosen by term overlap with the query, not by embeddings.
 - There is no explicit replacement of a memory. A contradicting new fact is a separate record; the dated, ordered rendering tells the model which one is current.
 - Character state (mood, relationship, stances) belongs to the character, so it is shared by all of that character's chats by design.
+- Stances (2.0.0-rc.10) follow the same rules for every character:
+  - extraction sees the character's saved canon and profile;
+  - a reply out of role, including reluctance in the character's voice against that profile, gives no stance;
+  - a restatement with no cause neither renews nor changes a position;
+  - momentary kinds fade.
+- Профіль → Стан → «Позиції» shows the positions and clears only them. After a clear, replies written before it never give a position again (`stancesClearedAt`, source after RC10). See `docs/CHARACTER_PIPELINE_AUDIT.md`.
 - A model can still invent past events against the instructions. On the device, ERNIE 4.5 VL did so in an empty chat. That is model behavior, not context leakage.

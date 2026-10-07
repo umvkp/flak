@@ -1,6 +1,14 @@
 # Тестування
 
-**Поточний стан (2026-10-06, `2.0.0-rc.8`):** повний JVM/Robolectric suite — **995/995** (RC8: `CharacterContinuityTest` +2 про перефразовані позиції, `ContextIsolationTest.anOpenLoopDoesNotComeBackOnOneEverydayWord`) (JDK 21). Нові набори 2.0:
+**Поточний стан (2026-10-07, `2.0.0-rc.10`):** повний JVM/Robolectric suite — **1049/1049** (JDK 21). Нові тести:
+- RC10:
+  - `RefusalContinuityTest`: відмова голосом персонажа проти профілю; очищені позиції не повертаються;
+  - `AppUiTest`: `oneOpenChatIsOneBackStepForPlainCharacterAndAgentChats`, `clearingACharactersPositionsKeepsEverythingElse`, `clearWebLearningAsksFirstAndKeepsEverythingElse`;
+  - `CleanupTest.clearWebLearningRemovesOnlyLearnedKnowledge`.
+- Після RC10 (лише source, 1050/1050): `RefusalContinuityTest.aClearedPositionIsNotRebornFromARepliesItShapedBeforeTheClear`.
+- Раніше (RC8, 995/995): `CharacterContinuityTest` +2 про перефразовані позиції, `ContextIsolationTest.anOpenLoopDoesNotComeBackOnOneEverydayWord`.
+
+Нові набори 2.0:
 - `CharacterWebTest`: ON = OFF + факти на трьох типах моделей, Web тільки на запит для моделі без tool calling, серверний `openrouter:web_search`;
 - `AssistantModeBehaviourTest`;
 - `PrivacyBoundaryTest`;

@@ -159,6 +159,8 @@ data class StateSnapshot(
     val note: String = "",
     /** What the character currently wants, thinks, feels or intends, and its firm limits ([StanceBook]). */
     val stances: List<Stance> = emptyList(),
+    /** When the user last cleared the positions: replies written before it never give a position again. */
+    val stancesClearedAt: Long = 0,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -171,6 +173,7 @@ data class StateSnapshot(
             .put("focus", focus)
             .put("note", note)
             .apply { if (stances.isNotEmpty()) put("stances", JSONArray(stances.map { it.toJson() })) }
+            .apply { if (stancesClearedAt > 0) put("stancesClearedAt", stancesClearedAt) }
 
     fun describe(): String =
         buildList {
@@ -237,6 +240,7 @@ data class StateSnapshot(
                 o.optString("focus"),
                 o.optString("note"),
                 StanceBook.parse(o.optJSONArray("stances")),
+                o.optLong("stancesClearedAt", 0),
             )
         }
     }

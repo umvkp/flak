@@ -1,6 +1,6 @@
 # Character Pipeline audit (2026-10-07)
 
-Source only, after RC8. Nothing here is in an APK, and nothing was checked on Pixel 10: this session runs in the cloud, without the device or an OpenRouter key.
+The findings below were made in the cloud from source after RC8. They shipped in RC9 (`2.0.0-rc.9`/69, an intermediate audit build) and RC10 (`2.0.0-rc.10`/70, the current candidate). The Pixel 10 check and the fixes it led to are in «Device check on Pixel 10» below.
 
 ## Final request: RC3, RC4, RC8 and HEAD
 
@@ -55,27 +55,54 @@ Web OFF and Web ON differ only by the capability line and the tool or plugin. Fo
 - **Fix.** In the character's own reply, an ambiguous word is masked only when the reply is also clearly sexual in other words. Plain obscenity is masked as before.
 - **Test.** `AdultWordsTest.offKeepsAffectionateAddressesInTheCharactersReply`.
 
-## «киць»
-The device runs RC8 or earlier. For a fresh chat, the RC8 request is the same as RC3 apart from the capability line. Finding 4 would have been a cause from HEAD onwards, and it is removed. In an existing chat on the device, the cause can only be in that character's own stored data: stances, memories or the summary. Finding 2 is a mechanism that keeps such data alive.
+## «киць» (cloud analysis before the device check)
+At the time of this analysis the device ran RC8 or earlier. For a fresh chat, the RC8 request is the same as RC3 apart from the capability line. Finding 4 would have been a cause from HEAD onwards, and it is removed. In an existing chat on the device, the cause can only be in that character's own stored data: stances, memories or the summary. Finding 2 is a mechanism that keeps such data alive.
 
 ## Stances already saved on the device
-No migration or cleanup was added. Without one, a character's saved stances recover as follows:
+This holds for stances made by the old merge. The device check found stances from a different source (reluctance in the character's voice). They were cleared with «Очистити позиції» by the user's decision; see below. No migration or cleanup was added. Without one, a character's saved stances recover as follows:
 - **A wish, intention, unease or uncertainty renewed by the old merge.** It fades on the time it was saved with (24 h, or 72 h for an intention), because echoes no longer renew it.
 - **A rewording stored as a «change» with no cause.** It stops travelling as «changed from» after `TRANSITION_HOURS` (6 h).
 - **A position whose wording is the last echo.** It is still the same thought, so it is kept as it is.
 
 No saved record shows reliably that it was made by an echo. Deleting or rewriting positions would therefore risk the character's normal state, which must not be changed. Test: `stateSavedByTheOldMergeHealsWithoutMigration` (a record shaped like the old merge's output, echoed for 23 turns). A cleanup is justified only if the device state shows a record that cannot heal this way, for example a permanent opinion such as «is real» or «always beside him» with no cause.
 
-## Device check: not done
-Building, signing, installing and the Pixel 10 check could not run in this session: it runs in the cloud, without a Mac, adb, the device, the GriM key or an OpenRouter key. To do on the Mac, from this branch's HEAD:
-1. Set `version.properties` to `2.0.0-rc.9`/69, run the tests, build the release APK signed with `flak-release-v2`, and install it with `adb install -r`. Do not clear data.
-2. Before the first message, in Юля's existing chat, save Профіль → Стан → «Переглянути ефективний контекст» in full, including «Where Юля stands now».
-3. Repeat the turns from the user's screenshots in the same chat, waiting for each turn to commit. Record whether «я справжня / я поруч / я твоя Юля / кохаю» and the pet names still repeat.
-4. Save the effective context again after 6 h (no «changed from» from echoes) and after 24–72 h (momentary positions gone).
-5. If the loop remains, compare the saved stances, memories and summary that reached the final request, and find which one carries the repetition, before changing any code.
+## Device check on Pixel 10 (2026-10-07, RC9 and RC10)
+RC9 `2.0.0-rc.9`/69 (APK SHA-256 `227d7ddc…a199`, an intermediate audit build) and RC10 `2.0.0-rc.10`/70 (`01e55943…e92f`, the current candidate) were signed with `flak-release-v2` and installed with `adb install -r`. `firstInstallTime` 2026-10-03 is unchanged.
 
-## What is still needed from the device
-The exact cause on the user's character can be confirmed only from its real request, through Профіль → Стан → «Переглянути ефективний контекст» (AGENTS rule). Check its «Where X stands now» list for restated positions about being real, being close or love, then retest on a new RC.
+**The character's real data before the test.** The effective context was saved in full before the first turn, on RC8 and again on RC9; apart from the local time the two are identical.
+- Memory, summary and open topics were empty. One chat had 4 user turns; the second chat was empty.
+- «Where … stands now» held two positions, both from 04:18 on RC8 and both made from one reply of the model (ERNIE 4.5 VL): unease about explicit topics and a preference for a gentler kind of closeness.
+- That reply was the model declining in the character's voice, while the character's profile lists the opposite among its likes.
+
+**Repeated in the same chat on RC9 (4 turns).**
+- A neutral question about what she is doing brought the closed topic back.
+- A question whether she is real got an assurance of being real, close and in love.
+- The same opening («I'm here») started 4 of 7 replies, and the same pet name started most of them.
+- After the turns the two positions still had their 04:18 time, so the RC9 merge no longer renews them. Nothing else in the request carried the loop.
+
+**Source 1: reluctance in the character's voice (fixed in RC10).**
+- The topic loop comes from the two positions. They were born from a model refusal that does not look like one, because it is in the character's voice.
+- The extractor never saw who the character is, so it could not tell. It now gets the saved canon, likes, dislikes, values and limits.
+- A reply that shies away from what the character likes, with no reason in the story, is out of role. A position born only from such a reply is marked resolved.
+- This holds for every character (`ContinuityEngine.extract`).
+
+**Not from positions, memory or summary.** The repeated opening and pet name come from the model echoing its own earlier replies in the history, plus the address list in the character's own instructions. Those are the user's text and were not changed.
+
+**Clearing on RC10.**
+- The user confirmed both positions as false, and they were cleared with Профіль → Стан → «Очистити позиції». Mood, relationship, instructions, canon and profile stayed identical.
+- After one neutral turn in the same chat, the old two positions were gone, and the reply did not return to the closed topic.
+
+**Source 2: rebirth from earlier replies (fixed after RC10, source only).**
+- That turn was the fourth since the last extraction, so the extractor ran over the last turns. It made three new positions.
+  - Two are ordinary reactions to the test turns: being upset when her being real is doubted, and missing him in the evening.
+  - The third re-states the cleared unease in other words. It was taken from a reply the model wrote while the cleared position was still in its context.
+- Fix: `clearStances` records `stancesClearedAt`.
+  - Character replies written before that time stay in the extraction window only as context, marked `[before positions were cleared]`.
+  - A window with no character reply after the clear gives no position at all.
+- Test: `RefusalContinuityTest.aClearedPositionIsNotRebornFromARepliesItShapedBeforeTheClear`. It fails without the fix.
+- Not in an APK yet. The reborn position is still in the character's data and was not touched: clearing it is the user's decision.
+
+**Back stack (RC10).** There were 8 `MainActivity` instances in one task. With RC10, two `am start -n` in a row keep one instance. For a plain, a character and an agent chat, one Back leaves FlaK.
 
 ## Test run
 Follow-up run: 1043 tests, 1038 pass in one run. Four `AppUiTest` cases pass when run separately, and `ImageSpeedBenchmarkTest` is the container benchmark.

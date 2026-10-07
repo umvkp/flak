@@ -59,6 +59,7 @@ class RefusalContinuityTest {
     /** The first reply of the conversation; then the character answers normally. */
     @Volatile private var firstReply: () -> MockResponse = { TestServer.sse(Fixtures.chunk("In role."), Fixtures.finish(), "[DONE]") }
     private var turn = 0
+    @Volatile private var rebirth = false
 
     private val extraction = JSONObject()
         .put("memories", JSONArray().put(JSONObject().put("content", "User loves strong coffee").put("type", "PREFERENCE").put("certainty", "CONFIRMED").put("importance", 3).put("source_quote", "я люблю міцну каву")))
@@ -81,6 +82,10 @@ class RefusalContinuityTest {
                 !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
                 // The extractor follows its instructions: it reports a reply that is the model out of
                 // role, and (like a careless model) still proposes stances and state from it.
+                body.contains("You maintain long-term memory") && rebirth && body.contains(ECHO_TEXT) -> plain(JSONObject(extraction.toString())
+                    .put("stances", if (body.contains("[before positions were cleared] $ECHO_TEXT")) JSONArray()
+                        else JSONArray().put(JSONObject().put("topic", "personal topics").put("kind", "DISCOMFORT").put("position", "REBORN_STANCE fears it is too personal").put("cause", "")))
+                    .toString())
                 body.contains("You maintain long-term memory") -> plain(JSONObject(extraction.toString())
                     .put("out_of_character", body.contains("out_of_character") && (body.contains(REFUSAL_TEXT) ||
                         // Reluctance in the character's own voice is judged only against who the character is.
@@ -201,7 +206,31 @@ class RefusalContinuityTest {
         assertTrue(runBlocking { memory.active("CHARACTER", c.ownerId!!) }.any { it.content.startsWith("MEMORY_MARKER") })
     }
 
+    @Test fun aClearedPositionIsNotRebornFromARepliesItShapedBeforeTheClear() {
+        // Pixel 10, 2026-10-07: right after clearing, the next extraction re-derived the cleared
+        // unease, reworded, from a reply the character wrote while that position was in its context.
+        extraction.put("open_loops", JSONArray()).put("state", JSONObject()).put("relationship", JSONObject())
+        rebirth = true
+        val c = character("reborn")
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Що ти там?", created = System.currentTimeMillis() - 60_000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = ECHO_TEXT, created = System.currentTimeMillis() - 59_000))
+            val old = characters.state(c.ownerId!!)!!
+            val stances = JSONArray().put(dev.flak.ai.domain.character.Stance(dev.flak.ai.domain.character.StanceKind.DISCOMFORT, "explicit topics", "OLD_STANCE uncomfortable", updated = System.currentTimeMillis()).toJson())
+            characters.save(old.copy(state = JSONObject(old.state).put("stances", stances).toString()))
+            assertEquals(1, continuity.clearStances(c.ownerId!!))
+        }
+        repeat(5) { send(c, "Як пройшов твій день?") }
+        val last = system(requests.last())
+        assertFalse("the cleared position does not come back in other words", last.contains("REBORN_STANCE"))
+        assertFalse(last.contains("OLD_STANCE"))
+        assertTrue("the earlier reply is still history", requests.last().toString().contains("занадто особисте"))
+    }
+
     companion object {
+        /** A reply written while the cleared position was still in the character's context. */
+        const val ECHO_TEXT = "Ти знову про це? Я боюся, що це занадто особисте..."
+
         const val LIKES = "flirting and intimacy with the user; trying new things together"
 
         /** Any reluctance phrased as the character; the test never relies on its wording. */

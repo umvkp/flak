@@ -1,6 +1,6 @@
 # Поточний аудит FlaK — 2026-10-06 (source `b49d1aa`; останній підписаний — RC12 `5234984`)
 
-> **Оновлення 2026-10-06:** поточний підписаний APK — **2.0.0-rc.8** (code 68, 995/995; природна довжина відповідей — `docs/RC8_LENGTH_VERIFICATION.md`), встановлений на Pixel 10. RC4–RC7: Web, режим асистента, межа приватності й веб-навчання персонажа (`docs/RC4_VERIFICATION.md`, `docs/RC7_VOICE_VERIFICATION.md`). Відкрито D1, D3, E1 (`plan.md`). Нижче — історичні знімки.
+> **Оновлення 2026-10-07:** поточний підписаний APK — **2.0.0-rc.10** (code 70, 1049/1049; аудит Character Pipeline — `docs/CHARACTER_PIPELINE_AUDIT.md`), встановлений на Pixel 10. RC8: природна довжина відповідей (`docs/RC8_LENGTH_VERIFICATION.md`). RC4–RC7: Web, режим асистента, межа приватності й веб-навчання персонажа (`docs/RC4_VERIFICATION.md`, `docs/RC7_VOICE_VERIFICATION.md`). Відкрито D1, D3, E1 (`plan.md`). Нижче — історичні знімки.
 
 ## Після RC12 — робочий план 2.0
 
