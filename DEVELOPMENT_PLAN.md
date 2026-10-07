@@ -87,6 +87,8 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
     - a pet name no longer makes an adult character a possible minor (`42ae93c`);
     - the Character Stabilization Audit closes 26 findings in state, stances, memory, summary, extraction, budget and media (`docs/CHARACTER_STABILIZATION_AUDIT.md`), 1090/1091 tests.
 
+    - Clears now also stop background work that read the old chat before the clear: memory extraction, state, summary and Web Learning (`ContextGeneration`, `ContextClearIsolationTest`). A new chat after «Очистити пам'ять і контекст» carries only the saved character.
+
     Open: X4b, the character's own video cancelled by the next message. All of this needs a new RC; the device checks are listed as DEVICE-ONLY in the audit.
 - **Tasks:** Finish compact photo/video request construction; preserve current user intent, visual scene summary and actual reference transport. Audit edit/continuation, parameters, errors, Stop/retry and final prompt display. Never attach whole chat/persona/memory automatically.
 - **Dependencies:** Blocks 2/3 privacy policy and block 5 capability routing.

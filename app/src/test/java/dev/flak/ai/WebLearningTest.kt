@@ -48,6 +48,9 @@ class WebLearningTest {
     private val learningRequests = java.util.Collections.synchronizedList(mutableListOf<String>())
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
+    @Volatile private var learningGate: java.util.concurrent.CountDownLatch? = null
+    private val learningStarted = java.util.concurrent.CountDownLatch(1)
+    @Inject lateinit var cleanup: dev.flak.ai.domain.CleanupRepository
     private val webOn = ChatSettings.resolve(mapOf("web" to "true"), ChatConfig(), canWeb = true)
 
     private val goodUrl = "https://astro.example.org/perseids"
@@ -72,6 +75,7 @@ class WebLearningTest {
                 !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
                 body.contains("WEB_LEARNING") -> {
                     learningRequests += body
+                    learningGate?.let { g -> learningStarted.countDown(); g.await(20, java.util.concurrent.TimeUnit.SECONDS) }
                     // A non-streamed completion, as the distillation requests it.
                     MockResponse().setHeader("Content-Type", "application/json").setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0)
                         .put("message", JSONObject().put("role", "assistant").put("content", learned.toString())).put("finish_reason", "stop"))).toString())
@@ -118,6 +122,19 @@ class WebLearningTest {
     }
 
     private fun system(body: JSONObject) = body.getJSONArray("messages").getJSONObject(0).getString("content")
+
+    /** «Очистити Web Learning» while a distillation was still running: it stores nothing after the clear. */
+    @Test
+    fun clearingWebLearningDuringADistillationStoresNothing() {
+        val ch = character("cleared")
+        learningGate = java.util.concurrent.CountDownLatch(1)
+        val turn = Thread { send(Conversation.character(ch), "When do the Perseids peak?") }.apply { start() }
+        assertTrue(learningStarted.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        runBlocking { cleanup.clearWebLearning() }
+        learningGate!!.countDown()
+        turn.join(30_000)
+        assertTrue(runBlocking { characters.knowledge(ch.id) }.isEmpty())
+    }
 
     @Test
     fun learnsOnlySourcedConfidentFactsFromTheTurnsOwnResults() {

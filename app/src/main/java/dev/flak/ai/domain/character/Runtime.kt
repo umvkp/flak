@@ -223,14 +223,25 @@ constructor(
     private val characters: CharacterDao,
     private val memory: MemoryDao,
     private val client: ProviderClient,
+    private val generation: dev.flak.ai.domain.context.ContextGeneration,
 ) {
+    /** Called before memory and context are cleared: work begun earlier writes nothing after it. */
+    fun forgetInFlight() = generation.bump()
+
+    fun generationNow(): Long = generation.current()
+
+    /** The work begun at [startedAt] may still write: no clear since, and its chat still exists. */
+    suspend fun stillCurrent(startedAt: Long, conversationId: String) = generation.current() == startedAt && dao.conversation(conversationId) != null
+
     /** Always-on, deterministic bookkeeping right after an answer. */
     suspend fun afterAnswer(scope: ConversationScope.CharacterChat, userAt: Long, now: Long = System.currentTimeMillis()) {
+        val startedAt = generation.current()
         val c = scope.character
         val profile = CharacterProfile.parse(c.profile)
         val old = characters.state(c.id)
         val snapshot = old.snapshot().decay(now - (old?.lastInteractionAt ?: now), profile.baselineEnergy, profile.baselineMood)
         val relationship = Relationship.parse(old?.relationship ?: "{}", profile.relationshipLabel).let { if (c.relationshipEnabled) it.afterInteraction() else it }
+        if (!stillCurrent(startedAt, scope.conversation.id)) return
         characters.save(
             CharacterState(
                 characterId = c.id,
@@ -320,6 +331,7 @@ constructor(
         withState: Boolean,
     ): Int {
         // The exchange only: tool rows (one per tool call) pushed the user's turn out of a window of 10.
+        val startedAt = generation.current()
         val history = dao.recentHistory(conversation.id, 40).filter { it.role == "user" || it.role == "assistant" }.takeLast(10)
         val recent = history.filterIndexed { index, message ->
             if (message.text.isBlank()) false
@@ -428,6 +440,8 @@ constructor(
         // The provider request and parsing above are outside Room. Apply the accepted facts,
         // resolved/open loops and state delta as one durable transition.
         database.withTransaction {
+            // Memory was cleared, or the chat deleted, while the provider call ran: what it read is gone.
+            if (!stillCurrent(startedAt, conversation.id)) return@withTransaction
             accepted.forEach {
                 val source = if (ownerType == "CHARACTER") CharacterMemoryAuthority.source(it, recent) else lastUser
                 memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
@@ -497,6 +511,11 @@ constructor(
      * memory, summaries, open topics, profile and chats stay. Returns how many were removed.
      */
     suspend fun clearStances(characterId: String): Int =
+        // After an extraction still running for this character, never before it: that run would
+        // merge positions from replies written before the clear into the cleared state.
+        extractionLocks.getOrPut("CHARACTER/$characterId") { kotlinx.coroutines.sync.Mutex() }.let { lock -> lock.lock(); try { clearStancesNow(characterId) } finally { lock.unlock() } }
+
+    private suspend fun clearStancesNow(characterId: String): Int =
         database.withTransaction {
             val old = characters.state(characterId) ?: return@withTransaction 0
             val snapshot = old.snapshot()

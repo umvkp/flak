@@ -147,10 +147,12 @@ constructor(
     private val dao: LumaDao,
     private val client: ProviderClient,
     private val prefs: Preferences,
+    private val generation: dev.flak.ai.domain.context.ContextGeneration,
 ) {
     /** Returns how many facts were stored or refreshed. */
     suspend fun afterAnswer(character: Character, conversation: Conversation, provider: ProviderEntity, model: ModelEntity, now: Long = System.currentTimeMillis()): Int {
         if (!character.webLearning || conversation.incognito) return 0
+        val startedAt = generation.current()
         val history = dao.recentHistory(conversation.id, 40)
         val userIndex = history.indexOfLast { it.role == "user" }
         if (userIndex < 0) return 0
@@ -177,6 +179,8 @@ constructor(
             .collect { if (it is StreamEvent.Text) out.append(it.value) }
         val json = runCatching { JSONObject(out.toString().substringAfter('{', "").let { "{$it" }.substringBeforeLast('}') + "}") }.getOrNull() ?: return 0
         val facts = WebLearningRules.validate(json.optJSONArray("facts") ?: JSONArray(), evidence, listOf(character.name))
+        // Web Learning (or memory) was cleared, or the chat deleted, while the distillation ran.
+        if (generation.current() != startedAt || dao.conversation(conversation.id) == null) return 0
         val existing = characters.knowledge(character.id)
         for ((fact, source, confidence) in facts) {
             val topic = fact.getString("topic")

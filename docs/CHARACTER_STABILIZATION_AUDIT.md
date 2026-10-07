@@ -156,3 +156,37 @@ To verify on Pixel 10 with a new signed RC, without clearing data:
 3. A temporary chat's photo does not hold back a photo in the regular chat.
 4. Memories recorded in English appear in «Переглянути ефективний контекст» for a Ukrainian message that matches them.
 5. Notifications and «Видалити всі чати» (from the previous commits).
+
+## Context isolation after a clear (2026-10-07)
+- **Symptom (Pixel 10).** After «Видалити всі чати» and «Очистити пам'ять і контекст», a new chat with Юля knew the quarrel of the previous chat («після вчорашнього», a refusal, a threat to leave).
+- **Reproduction.** `ContextClearIsolationTest` records the final request of the new chat.
+  - **Clear after the old chat's background work finished.** The request carried only the saved character: instructions, canon and profile. Every layer was empty: memory, topics, state, positions, relationship and summaries.
+  - **Clear while the old chat's memory extraction was still running.** The extraction is a slow provider call after the last reply. It wrote its result after the clear: «CONFLICT_MEMORY … threatened to leave» was back in memory and reached the new chat.
+- **Root cause.** Background work that had read the old chat before the clear wrote after it. Inserts, such as a new memory or topic row, cannot be undone by a delete that has already run. The same holds for:
+  - the after-answer state write;
+  - the summary refresh;
+  - Web Learning;
+  - an extraction finishing after «Очистити позиції».
+- **Fix.** `ContextGeneration` is raised by «Очистити пам'ять і контекст», «Видалити всі чати» and «Очистити Web Learning». Background work notes the generation when it starts. It writes nothing if the generation changed, or if its chat no longer exists:
+  - memory extraction, as one transaction: memories, topics, state, positions, relationship, the Retry undo record and the cursor;
+  - the after-answer state write;
+  - the summary refresh;
+  - Web Learning.
+
+  In addition:
+  - «Очистити пам'ять і контекст» stops running turns (a photo and its scene), as «Видалити всі чати» already did.
+  - «Очистити позиції» waits for an extraction still running for that character, so the extraction cannot merge positions into the cleared state.
+- **Tests.** Each test fails with only its guard reverted.
+
+  | Test | Checks |
+  | --- | --- |
+  | `ContextClearIsolationTest.clearingThenANewChatCarriesNothingOfTheOldChat` | Every layer is cleared. The new chat's request carries the saved character and nothing of the old chat: no memory, topic, mood, position, summary, line, tension or «time since the last exchange». |
+  | `clearingWhileTheOldChatIsStillBeingExtractedLeavesNoTrace` | Clear during the extraction. |
+  | `aChatDeletedWhileItIsExtractedLeavesNoTrace` | One chat deleted during its extraction. |
+  | `aSummaryRefreshRunningDuringTheClearWritesNothing` | Summary refresh running during the clear. |
+  | `clearingPositionsDuringAnExtractionLeavesNoPosition` | «Очистити позиції» during an extraction. |
+  | `WebLearningTest.clearingWebLearningDuringADistillationStoresNothing` | «Очистити Web Learning» during a distillation. |
+
+- **What survives a clear, by design.** The saved character definition: instructions, canon, profile, references and settings. Web Learning facts are cleared only by their own action.
+- **DEVICE-ONLY.** On a new RC, run «Видалити всі чати» and «Очистити пам'ять і контекст» right after a reply, then open a new chat. Профіль → Стан → «Переглянути ефективний контекст» must show only the saved character.
+- **Full suite.** 1097 tests. 1091 pass together. Five `AppUiTest` timing cases pass when run separately. `ImageSpeedBenchmarkTest` is the container benchmark.

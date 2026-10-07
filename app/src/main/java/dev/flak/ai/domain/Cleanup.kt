@@ -35,6 +35,7 @@ constructor(
     private val engine: ChatEngine,
     private val session: Session,
     private val preferences: Preferences,
+    private val continuity: dev.flak.ai.domain.character.ContinuityEngine,
 ) {
     suspend fun counts(): CleanupCounts =
         withContext(Dispatchers.IO) {
@@ -59,6 +60,7 @@ constructor(
 
     /** Deletes every conversation of every type (main, project, agent, character) with its messages. Owners stay. */
     suspend fun deleteAllChats(): Int {
+        continuity.forgetInFlight()
         val all = dao.conversations().first()
         all.forEach { engine.cancelAndJoin(it.id) }
         // Messages, visual state and snapshots cascade with their conversation. CharacterPhoto does
@@ -106,10 +108,16 @@ constructor(
      * Deletes everything Web Learning stored, for every character: the knowledge facts with their
      * sources. Chats, memory, state, context, characters and each character's Web Learning switch stay.
      */
-    suspend fun clearWebLearning(): Int =
-        database.withTransaction { database.openHelper.writableDatabase.delete("CharacterKnowledge", null, null) }
+    suspend fun clearWebLearning(): Int {
+        continuity.forgetInFlight()
+        return database.withTransaction { database.openHelper.writableDatabase.delete("CharacterKnowledge", null, null) }
+    }
 
     suspend fun clearMemoryAndContext() {
+        // Extraction still running for a chat read before this clear writes nothing after it, and a
+        // turn still running (a photo, its scene) is stopped like «Видалити всі чати» stops it.
+        continuity.forgetInFlight()
+        engine.active.value.toList().forEach { engine.cancelAndJoin(it) }
         database.withTransaction {
             val db = database.openHelper.writableDatabase
             listOf("MemoryRecord", "CharacterState", "OpenLoop", "CharacterPhoto", "VisualState", "VisualSnapshot").forEach { db.execSQL("DELETE FROM `$it`") }
