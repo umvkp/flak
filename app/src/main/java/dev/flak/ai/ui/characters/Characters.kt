@@ -513,6 +513,11 @@ constructor(
 
     fun resetState() = viewModelScope.launch { characters.resetState(id); notices.post("Стан скинуто до базового") }
 
+    fun clearStances() = viewModelScope.launch {
+        val n = continuity.clearStances(id)
+        notices.post(if (n == 0) "Позицій немає" else "Позиції очищено ($n)")
+    }
+
     fun setLoop(loop: OpenLoop, status: String) = viewModelScope.launch { characters.save(loop.copy(status = status, lastMentioned = System.currentTimeMillis())) }
 
     /**
@@ -1413,6 +1418,7 @@ private fun StateTab(vm: CharacterDetailViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val loops by vm.loops.collectAsStateWithLifecycle()
     var resetting by remember { mutableStateOf(false) }
+    var clearingStances by remember { mutableStateOf(false) }
     var raw by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<String?>(null) }
     val snapshot = state.snapshot()
@@ -1457,6 +1463,18 @@ private fun StateTab(vm: CharacterDetailViewModel) {
                 else "Остання взаємодія: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastInteractionAt))}" + "\n" + android.text.format.DateUtils.getRelativeTimeSpanString(s.lastInteractionAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS),
             )
         }
+        // The positions that travel in the character's requests ("Where … stands now"); faded ones are not shown.
+        val stances = StanceBook.current(snapshot.stances, System.currentTimeMillis())
+        item { SectionLabel("Позиції", Modifier.padding(0.dp)) }
+        if (stances.isEmpty()) item { Text("Немає поточних позицій", Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(stances, key = { "stance-" + it.kind + it.topic }) { s ->
+            ListItem(
+                headlineContent = { Text("${s.topic}: ${s.position}") },
+                supportingContent = { Text(stanceKindUa(s.kind) + (if (s.updated > 0) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.updated)) else "")) },
+            )
+        }
+        if (stances.isNotEmpty() || snapshot.stances.isNotEmpty())
+            item { OutlinedButton({ clearingStances = true }, Modifier.listTextInset()) { Text("Очистити позиції") } }
         item { SectionLabel("Відкриті теми", Modifier.padding(0.dp)) }
         if (loops.isEmpty()) item { Text("Немає незавершених тем", Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(loops, key = { it.id }) { l ->
@@ -1489,8 +1507,30 @@ private fun StateTab(vm: CharacterDetailViewModel) {
                 )
             }
     }
+    if (clearingStances)
+        ConfirmDialog(
+            "Очистити позиції?",
+            "Буде видалено поточні позиції персонажа: що він хоче, думає, відчуває, планує, і його межі. Пам’ять, підсумки розмов, профіль, канон, стосунки, настрій і чати не зміняться.",
+            "Очистити",
+            dismiss = { clearingStances = false },
+        ) {
+            clearingStances = false
+            vm.clearStances()
+        }
     if (resetting) ConfirmDialog("Скинути стан?", "Настрій, стосунки й сцена повернуться до базових значень. Пам’ять і канон не зміняться.", "Скинути", dismiss = { resetting = false }) { vm.resetState() }
 }
+
+private fun stanceKindUa(kind: StanceKind) =
+    when (kind) {
+        StanceKind.PREFERENCE -> "вподобання"
+        StanceKind.STRONG_PREFERENCE -> "сильне вподобання"
+        StanceKind.OPINION -> "думка"
+        StanceKind.DESIRE -> "бажання"
+        StanceKind.INTENTION -> "намір"
+        StanceKind.DISCOMFORT -> "дискомфорт"
+        StanceKind.UNCERTAINTY -> "вагання"
+        StanceKind.BOUNDARY -> "межа"
+    }
 
 private fun levelUa(v: Double) =
     when {

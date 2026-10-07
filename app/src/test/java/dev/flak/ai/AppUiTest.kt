@@ -14,6 +14,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
+import dev.flak.ai.domain.character.snapshot
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -52,6 +53,7 @@ class AppUiTest {
 
     @Inject lateinit var dao: LumaDao
     @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var memory: MemoryDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var session: Session
     @Inject lateinit var notices: Notices
@@ -605,6 +607,144 @@ class AppUiTest {
         compose.onNodeWithText("Провайдери").performClick()
         seen("Перевірити з’єднання")
         shot("16_providers")
+    }
+
+    @Test
+    fun clearWebLearningAsksFirstAndKeepsEverythingElse() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            characters.save(dev.flak.ai.data.Character(id = "wl", name = "Віра"))
+            characters.save(dev.flak.ai.data.CharacterKnowledge(characterId = "wl", topic = "t", content = "Learned fact", sourceUrl = "https://example.org", confidence = 0.8, retrievedAt = 1))
+            memory.save(dev.flak.ai.data.MemoryRecord(ownerType = "CHARACTER", ownerId = "wl", content = "a memory"))
+        }
+        launch()
+        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Очищення"))
+        compose.onNodeWithText("Очищення").performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Очистити Web Learning"))
+        seen("Знання, набуті персонажами з пошуку в інтернеті · 1")
+        compose.onNodeWithText("Очистити Web Learning").performClick()
+        seen("Очистити Web Learning?")
+        seen("Цю дію не можна скасувати.")
+        shot("59_clear_web_learning")
+        // Cancel keeps the knowledge.
+        compose.onNodeWithText("Скасувати").performClick()
+        assertEquals(1, runBlocking { characters.knowledge("wl") }.size)
+        compose.onNodeWithText("Очистити Web Learning").performClick()
+        compose.onNodeWithText("Очистити").performClick()
+        waitFor { runBlocking { characters.knowledge("wl") }.isEmpty() }
+        assertNotNull(runBlocking { characters.character("wl") })
+        assertEquals(1, runBlocking { memory.active("CHARACTER", "wl") }.size)
+    }
+
+    /**
+     * One open chat is one Back step, for plain, character and agent chats, however long the
+     * conversation. Device repro (Pixel 10, 2026-10-07): Back walked through the same chat many
+     * times. The chat is the NavHost root and opening any chat pops back to it, so the navigation
+     * never held two chat entries; the copies were whole MainActivity instances, one per launch
+     * that was not the launcher's, stacked in the task with the default launch mode.
+     */
+    @Test
+    fun oneOpenChatIsOneBackStepForPlainCharacterAndAgentChats() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val info = app.packageManager.getActivityInfo(android.content.ComponentName(app, MainActivity::class.java), 0)
+        assertEquals("a repeated launch reaches the running instance", android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions") && !r.body.clone().readUtf8().contains("\"stream\":false")) TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")
+            else MockResponse().setBody("""{"choices":[{"message":{"role":"assistant","content":"{}"}}]}""")
+        }
+        lateinit var agentChat: Conversation
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            characters.save(dev.flak.ai.data.Character(id = "back-c", name = "Віра"))
+            val agent = dev.flak.ai.data.Agent(id = "back-a", name = "Аналітик", instruction = "Коротко.").also { dao.save(it) }
+            agentChat = Conversation.agent(agent).copy(title = "Чат агента").also { dao.save(it) }
+        }
+        fun talk(n: Int) = repeat(n) { i ->
+            val before = runBlocking { session.current.value?.let { dao.history(it).size } ?: 0 }
+            compose.onNodeWithContentDescription("Повідомлення").performTextInput("Повідомлення $i")
+            compose.onNodeWithContentDescription("Надіслати").performClick()
+            waitFor { runBlocking { session.current.value?.let { id -> dao.history(id).let { h -> h.size >= before + 2 && h.last().status == "Completed" } } == true } }
+        }
+        fun backLeavesTheChat(kind: String) {
+            scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            var finishing = false
+            scenario!!.onActivity { finishing = it.isFinishing }
+            assertTrue("$kind: one Back leaves the chat instead of showing it again", finishing || scenario!!.state == androidx.lifecycle.Lifecycle.State.DESTROYED)
+            scenario!!.close()
+        }
+
+        // A plain chat.
+        launch()
+        talk(4)
+        backLeavesTheChat("plain chat")
+
+        // A character chat started from the Characters screen.
+        launch()
+        openDrawer()
+        compose.onNodeWithText("Персонажі").performClick()
+        compose.onNodeWithContentDescription("Почати чат із Віра").performClick()
+        waitFor { runBlocking { session.current.value?.let { dao.conversation(it)?.kind } } == ConversationType.CHARACTER }
+        talk(4)
+        backLeavesTheChat("character chat")
+
+        // An agent chat opened from the drawer.
+        launch()
+        openDrawer()
+        compose.onNodeWithText("Чат агента").performClick()
+        waitFor { session.current.value == agentChat.id }
+        talk(4)
+        backLeavesTheChat("agent chat")
+    }
+
+    @Test
+    fun clearingACharactersPositionsKeepsEverythingElse() {
+        val now = System.currentTimeMillis()
+        val stances = org.json.JSONArray()
+            .put(dev.flak.ai.domain.character.Stance(dev.flak.ai.domain.character.StanceKind.DISCOMFORT, "late calls", "STANCE_UI_ONE", updated = now).toJson())
+            .put(dev.flak.ai.domain.character.Stance(dev.flak.ai.domain.character.StanceKind.OPINION, "jazz music", "STANCE_UI_TWO", updated = now).toJson())
+        lateinit var chat: Conversation
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val ch = dev.flak.ai.data.Character(id = "st", name = "Ліна", canon = "Canon stays", profile = """{"likes":"jazz"}""")
+            characters.save(ch)
+            characters.save(dev.flak.ai.data.CharacterState("st", state = JSONObject().put("mood", "playful").put("stances", stances).toString(), relationship = """{"label":"friend","closeness":0.7}"""))
+            characters.save(dev.flak.ai.data.OpenLoop(characterId = "st", summary = "the trip plan"))
+            memory.save(dev.flak.ai.data.MemoryRecord(ownerType = "CHARACTER", ownerId = "st", content = "User likes tea"))
+            chat = Conversation.character(ch).also { dao.save(it) }
+            dao.save(Message(conversationId = chat.id, role = "user", text = "Привіт"))
+            prefs.set("summary.${chat.id}", "summary stays")
+        }
+        launch()
+        openDrawer()
+        compose.onNodeWithText("Персонажі").performClick()
+        compose.onAllNodesWithText("Ліна").onFirst().performClick()
+        seen("Хто це")
+        compose.onNodeWithText("Стан").performScrollTo().performClick()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Очистити позиції"))
+        seen("late calls: STANCE_UI_ONE")
+        seen("дискомфорт", substring = true)
+        shot("60_character_positions")
+        compose.onNodeWithText("Очистити позиції").performClick()
+        seen("Очистити позиції?")
+        compose.onNodeWithText("Скасувати").performClick()
+        assertEquals(2, runBlocking { characters.state("st") }.snapshot().stances.size)
+        compose.onNodeWithText("Очистити позиції").performClick()
+        compose.onNodeWithText("Очистити").performClick()
+        waitFor { runBlocking { characters.state("st") }.snapshot().stances.isEmpty() }
+        seen("Немає поточних позицій")
+        val state = runBlocking { characters.state("st")!! }
+        assertEquals("playful", state.snapshot().mood)
+        assertEquals(0.7, JSONObject(state.relationship).getDouble("closeness"), 1e-9)
+        runBlocking {
+            assertEquals(listOf("User likes tea"), memory.active("CHARACTER", "st").map { it.content })
+            assertEquals(1, characters.openLoops("st", 10).size)
+            assertEquals("Canon stays", characters.character("st")!!.canon)
+            assertEquals(1, dao.history(chat.id).size)
+            assertEquals("summary stays", prefs.values.first()["summary.${chat.id}"])
+        }
     }
 
     @Test

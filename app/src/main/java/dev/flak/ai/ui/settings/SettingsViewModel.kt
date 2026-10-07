@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class CleanupAction { CHATS, PROJECTS, AGENTS, CHARACTERS, MEMORY }
+enum class CleanupAction { CHATS, PROJECTS, AGENTS, CHARACTERS, MEMORY, WEB_LEARNING }
 
 data class StorageStats(val database: Long, val media: Long, val cache: Long, val messages: Int)
 
@@ -66,6 +66,7 @@ constructor(
                         cleanup.clearMemoryAndContext()
                         "Пам’ять і накопичений контекст очищено"
                     }
+                    CleanupAction.WEB_LEARNING -> "Web Learning очищено (${cleanup.clearWebLearning()})"
                 }
             notices.post(message)
             cleanupCounts.value = cleanup.counts()

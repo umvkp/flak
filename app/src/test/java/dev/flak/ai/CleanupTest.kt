@@ -163,4 +163,28 @@ class CleanupTest {
         // The user's per-chat memory choice stays; only extraction bookkeeping is reset.
         assertEquals("{\"mode\":\"OFF\"}", dao.conversation("cc")!!.memoryConfig)
     }
+
+    @Test
+    fun clearWebLearningRemovesOnlyLearnedKnowledge() = runBlocking {
+        characters.save(Character(id = "c2", name = "Other"))
+        characters.save(CharacterKnowledge(characterId = "c", topic = "weather", content = "Lviv gets rain in October", sourceUrl = "https://example.org/a", confidence = 0.8, retrievedAt = 1))
+        characters.save(CharacterKnowledge(characterId = "c2", topic = "film", content = "A film premiered in 2026", sourceUrl = "https://example.org/b", confidence = 0.7, retrievedAt = 2, status = "DISABLED"))
+        assertEquals(2, cleanup.counts().webKnowledge)
+        val before = cleanup.counts()
+
+        assertEquals(2, cleanup.clearWebLearning())
+
+        assertEquals(0, cleanup.counts().webKnowledge)
+        assertTrue(characters.knowledge("c").isEmpty())
+        // Everything else is untouched: chats, memory, state, open topics, scene context, characters.
+        assertEquals(before.copy(webKnowledge = 0), cleanup.counts())
+        assertEquals(setOf("main", "pc", "ac", "cc"), conversations())
+        assertEquals(listOf("auto memory about user"), memory.active("CHARACTER", "c").map { it.content })
+        assertEquals("{\"mood\":\"happy\"}", characters.state("c")!!.state)
+        assertEquals(1, characters.openLoops("c", 10).size)
+        assertNotNull(visual.state("cc"))
+        assertEquals("User-defined canon", characters.character("c")!!.canon)
+        assertNotNull(characters.character("c2"))
+        assertEquals("summary text", prefs.values.first()["summary.main"])
+    }
 }

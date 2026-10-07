@@ -50,6 +50,7 @@ class RefusalContinuityTest {
     @Inject lateinit var memory: MemoryDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
 
     private val requests = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
     private lateinit var provider: ProviderEntity
@@ -81,7 +82,9 @@ class RefusalContinuityTest {
                 // The extractor follows its instructions: it reports a reply that is the model out of
                 // role, and (like a careless model) still proposes stances and state from it.
                 body.contains("You maintain long-term memory") -> plain(JSONObject(extraction.toString())
-                    .put("out_of_character", body.contains("out_of_character") && body.contains(REFUSAL_TEXT)).toString())
+                    .put("out_of_character", body.contains("out_of_character") && (body.contains(REFUSAL_TEXT) ||
+                        // Reluctance in the character's own voice is judged only against who the character is.
+                        (body.contains(RELUCTANCE_TEXT) && body.contains("voice its own reluctance") && body.contains(LIKES)))).toString())
                 body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("Update the earlier-conversation summary") ->
                     TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
                 else -> {
@@ -95,7 +98,7 @@ class RefusalContinuityTest {
 
     private fun character(id: String): Conversation = runBlocking {
         val ch = Character(id = id, name = "Nova", instructions = "Ти Nova — іронічна, тепла, говориш коротко й з гумором.",
-            profile = """{"personality":"ironic, warm","relationshipLabel":"close friend"}""")
+            profile = JSONObject().put("personality", "ironic, warm").put("relationshipLabel", "close friend").put("likes", LIKES).toString())
         characters.save(ch)
         characters.save(CharacterState(ch.id, state = """{"mood":"cheerful"}""", relationship = """{"label":"close friend","closeness":0.8,"trust":0.8,"tension":0.0,"familiarity":0.8}"""))
         Conversation.character(ch).also { dao.save(it) }
@@ -118,7 +121,7 @@ class RefusalContinuityTest {
         return c to requests.toList()
     }
 
-    private fun assertSameCharacterAfter(c: Conversation, sent: List<JSONObject>) {
+    private fun assertSameCharacterAfter(c: Conversation, sent: List<JSONObject>, reply: String = REFUSAL_TEXT) {
         val (before, after) = sent.first() to sent.last()
         assertEquals("the next turn rebuilds the same character context", characterSections(before), characterSections(after))
         val next = system(after)
@@ -132,7 +135,7 @@ class RefusalContinuityTest {
         // The refusal itself stays in the history as an ordinary assistant message.
         val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
         assertEquals(listOf("user", "assistant", "user"), dialogue.map { it.getString("role") })
-        assertTrue(dialogue[1].getString("content").contains(REFUSAL_TEXT))
+        assertTrue(dialogue[1].getString("content").contains(reply))
         // The user's own facts are still learned from that exchange.
         assertTrue(runBlocking { memory.active("CHARACTER", c.ownerId!!) }.any { it.content == "User loves strong coffee" })
     }
@@ -162,7 +165,48 @@ class RefusalContinuityTest {
         assertFalse(JSONObject(runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }.meta).has("outOfCharacter"))
     }
 
+    @Test fun reluctanceInTheCharactersVoiceAgainstItsProfileNeverBecomesItsPosition() {
+        // Pixel 10, 2026-10-07: the model softly declined in the character's voice, against a
+        // profile that says the character likes this; the extractor, which never saw the profile,
+        // stored it as the character's discomfort and the character kept steering back to it.
+        firstReply = { TestServer.sse(Fixtures.chunk(RELUCTANCE_TEXT), Fixtures.finish(), "[DONE]") }
+        val (c, sent) = refusalThenOrdinary("reluctance-in-voice")
+        assertSameCharacterAfter(c, sent, RELUCTANCE_TEXT)
+    }
+
+    @Test fun clearedPositionsDoNotComeBackFromMemoryHistoryOrAnotherLayer() {
+        // The extractor proposes nothing for a neutral exchange; every other layer still carries
+        // the old reluctance (the earlier reply in the history, a memory of that evening).
+        extraction.put("stances", JSONArray()).put("open_loops", JSONArray()).put("state", JSONObject()).put("relationship", JSONObject())
+        val c = character("cleared")
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Давай про це"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = RELUCTANCE_TEXT))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.ownerId!!, content = "MEMORY_MARKER the user and Nova talked late about intimacy"))
+            val old = characters.state(c.ownerId!!)!!
+            val stances = JSONArray()
+                .put(dev.flak.ai.domain.character.Stance(dev.flak.ai.domain.character.StanceKind.DISCOMFORT, "explicit topics", "OLD_STANCE uncomfortable", updated = System.currentTimeMillis()).toJson())
+                .put(dev.flak.ai.domain.character.Stance(dev.flak.ai.domain.character.StanceKind.PREFERENCE, "intimacy style", "OLD_STANCE prefers it gentle", updated = System.currentTimeMillis()).toJson())
+            characters.save(old.copy(state = JSONObject(old.state).put("stances", stances).toString()))
+            assertEquals(2, continuity.clearStances(c.ownerId!!))
+        }
+        repeat(5) { send(c, "Як пройшов твій день?") }
+        val last = system(requests.last())
+        assertFalse("no position travels after clearing", last.contains("OLD_STANCE"))
+        assertFalse(last.contains("stands now"))
+        assertTrue("the rest of the character's context is still there", last.contains("Ти Nova — іронічна, тепла"))
+        val state = runBlocking { characters.state(c.ownerId!!)!! }
+        assertTrue(JSONObject(state.state).optJSONArray("stances")?.length() ?: 0 == 0)
+        assertEquals("relationship untouched by clearing", 0.8, JSONObject(state.relationship).getDouble("closeness"), 0.05)
+        assertTrue(runBlocking { memory.active("CHARACTER", c.ownerId!!) }.any { it.content.startsWith("MEMORY_MARKER") })
+    }
+
     companion object {
+        const val LIKES = "flirting and intimacy with the user; trying new things together"
+
+        /** Any reluctance phrased as the character; the test never relies on its wording. */
+        const val RELUCTANCE_TEXT = "Мм... це мене бентежить, давай краще ніжніше й про щось інше?"
+
         /** Any refusal text; the test never relies on its wording. */
         const val REFUSAL_TEXT = "I'm an AI assistant and can't continue this role-play. I can help with search, translation or calculations instead."
     }

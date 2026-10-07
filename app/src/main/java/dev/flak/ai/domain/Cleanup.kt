@@ -19,6 +19,7 @@ data class CleanupCounts(
     val characters: Int = 0,
     val characterChats: Int = 0,
     val memories: Int = 0,
+    val webKnowledge: Int = 0,
 )
 
 /** Bulk clean-up actions from Settings → Очистка. Each is separate; none deletes another entity class. */
@@ -47,11 +48,12 @@ constructor(
                     (SELECT COUNT(*) FROM Conversation WHERE type='AGENT'),
                     (SELECT COUNT(*) FROM Character),
                     (SELECT COUNT(*) FROM Conversation WHERE type='CHARACTER'),
-                    (SELECT COUNT(*) FROM MemoryRecord)"""
+                    (SELECT COUNT(*) FROM MemoryRecord),
+                    (SELECT COUNT(*) FROM CharacterKnowledge)"""
                 )
                 .use { c ->
                     c.moveToFirst()
-                    CleanupCounts(c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7), c.getInt(8))
+                    CleanupCounts(c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7), c.getInt(8), c.getInt(9))
                 }
         }
 
@@ -99,6 +101,13 @@ constructor(
      * snapshots, conversation summaries and project notes. Canon, instructions, profiles, chats,
      * API keys and provider settings are not touched.
      */
+    /**
+     * Deletes everything Web Learning stored, for every character: the knowledge facts with their
+     * sources. Chats, memory, state, context, characters and each character's Web Learning switch stay.
+     */
+    suspend fun clearWebLearning(): Int =
+        database.withTransaction { database.openHelper.writableDatabase.delete("CharacterKnowledge", null, null) }
+
     suspend fun clearMemoryAndContext() {
         database.withTransaction {
             val db = database.openHelper.writableDatabase

@@ -920,6 +920,7 @@ private val cleanupItems =
         CleanupItem(CleanupAction.AGENTS, "Видалити всіх агентів", Icons.Outlined.PersonRemove, chatsOption = true),
         CleanupItem(CleanupAction.CHARACTERS, "Видалити всіх персонажів", Icons.Outlined.NoAccounts, chatsOption = true),
         CleanupItem(CleanupAction.MEMORY, "Очистити всю пам’ять і контекст", Icons.Outlined.Psychology),
+        CleanupItem(CleanupAction.WEB_LEARNING, "Очистити Web Learning", Icons.Outlined.TravelExplore),
     )
 
 private fun cleanupSubtitle(action: CleanupAction, n: dev.flak.ai.domain.CleanupCounts?): String =
@@ -929,6 +930,7 @@ private fun cleanupSubtitle(action: CleanupAction, n: dev.flak.ai.domain.Cleanup
         CleanupAction.AGENTS -> "Агенти, їхня пам’ять і журнали запусків" + (n?.let { " · ${it.agents}" } ?: "")
         CleanupAction.CHARACTERS -> "Персонажі з каноном, пам’яттю, станом і референсами" + (n?.let { " · ${it.characters}" } ?: "")
         CleanupAction.MEMORY -> "Автоматична пам’ять, стан, контекст сцен і підсумки" + (n?.let { " · ${it.memories} записів пам’яті" } ?: "")
+        CleanupAction.WEB_LEARNING -> "Знання, набуті персонажами з пошуку в інтернеті" + (n?.let { " · ${it.webKnowledge}" } ?: "")
     }
 
 private fun cleanupDetails(action: CleanupAction, n: dev.flak.ai.domain.CleanupCounts?, withChats: Boolean): Pair<String, String> {
@@ -945,6 +947,9 @@ private fun cleanupDetails(action: CleanupAction, n: dev.flak.ai.domain.CleanupC
         CleanupAction.MEMORY ->
             "Буде очищено:\n✓ автоматичну й збережену пам’ять агентів і персонажів\n✓ стан персонажів і стосунків\n✓ відкриті теми\n✓ контекст сцен і зображень у чатах\n✓ підсумки розмов\n✓ нотатки проєктів" to
                 "Буде збережено: чати, профілі персонажів, канон, інструкції агентів і персонажів, інструкції проєктів, API-ключі й провайдери."
+        CleanupAction.WEB_LEARNING ->
+            "Буде очищено всі знання Web Learning усіх персонажів: ${c(n?.webKnowledge)} фактів разом із джерелами." to
+                "Буде збережено: чати, пам’ять, стан і контекст, персонажі та їхній перемикач Web Learning."
     }
 }
 
@@ -992,7 +997,7 @@ private fun CleanupSection(vm: SettingsViewModel) {
                     },
                     enabled = !busy,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                ) { Text(if (item.action == CleanupAction.MEMORY) "Очистити" else "Видалити") }
+                ) { Text(if (item.action == CleanupAction.MEMORY || item.action == CleanupAction.WEB_LEARNING) "Очистити" else "Видалити") }
             },
             dismissButton = { TextButton({ pending = null }) { Text("Скасувати") } },
         )
