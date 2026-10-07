@@ -359,7 +359,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
     }
 }
 
-class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, private val prefs: Preferences) : ContextProvider {
+class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, private val prefs: Preferences, private val dao: dev.flak.ai.data.LumaDao) : ContextProvider {
     companion object {
         /**
          * Ordinary chats have no owning entity of their own, unlike a Character/Agent — this is the
@@ -389,12 +389,17 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // Importance ranks retrieved facts; it does not make an unrelated past topic a
         // standing instruction on every turn. Explicitly pinned memories remain global.
         val terms = MemoryRanker.tokens(request.retrieval)
+        val active = memory.active(type, owner)
+        // A fact is also found by the user's own words it came from. Extraction often writes facts in
+        // English while the conversation is Ukrainian, and «хобі» never met "hobby", so such a memory
+        // never reached a request (LongDialogBacktest).
+        val sources = active.mapNotNull { it.sourceMessageId?.takeIf { id -> !id.startsWith("consolidated:") } }.distinct()
+            .chunked(500).flatMap { dao.messagesById(it) }.associate { it.id to it.text }
         fun relevant(record: dev.flak.ai.data.MemoryRecord): Boolean = terms.any { term ->
-            MemoryRanker.tokens(record.content).any { word ->
+            (MemoryRanker.tokens(record.content) + MemoryRanker.tokens(sources[record.sourceMessageId].orEmpty())).any { word ->
                 word.startsWith(term.take(5)) || term.startsWith(word.take(5))
             }
         }
-        val active = memory.active(type, owner)
         // Room's FTS can miss a newly inserted record before its index catches up. Match the
         // already-loaded active set as a fallback so a relevant durable fact survives restart.
         val related = (lexical + active).distinctBy { it.id }.filter(::relevant)

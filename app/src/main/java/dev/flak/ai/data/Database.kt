@@ -484,6 +484,8 @@ interface LumaDao {
 
     @Query("SELECT rowid FROM Message WHERE id=:id") suspend fun rowid(id: String): Long?
 
+    @Query("SELECT * FROM Message WHERE id IN (:ids)") suspend fun messagesById(ids: List<String>): List<Message>
+
     /** Changes a stored message's metadata only; a message deleted meanwhile stays deleted. */
     @Query("UPDATE Message SET meta=:meta WHERE id=:id") suspend fun messageMeta(id: String, meta: String)
 

@@ -273,9 +273,22 @@ constructor(
     }
 
     /** Extraction is due every few user turns, or when the user states something memorable. */
-    fun extractionDue(userTurnsSinceLast: Int, lastUserText: String): Boolean {
+    fun extractionDue(userTurnsSinceLast: Int, lastUserText: String, afterMediaFailure: Boolean = false): Boolean {
         val cue = Regex("(?iu)(запам.ятай|remember|мій улюблен|моя улюблен|my favou?rite|я люблю|i love|i like|мене звати|my name|я живу|i live|мій день народження|my birthday|я працюю|i work)")
-        return userTurnsSinceLast >= 4 || cue.containsMatchIn(lastUserText)
+        // The reply right after a failed or refused media action is judged while it is the latest
+        // reply and the failure is still in the window. Judged turns later, only the latest reply was
+        // checked for being out of role, the failure had left the window, and «I can't, it's against
+        // my principles» became the character's boundary (LongDialogBacktest).
+        return afterMediaFailure || userTurnsSinceLast >= 4 || cue.containsMatchIn(lastUserText)
+    }
+
+    /** The turn before [lastUser] ended in a failed or refused photo, or this reply's own photo failed. */
+    fun followsMediaFailure(history: List<Message>, lastUser: Message?): Boolean {
+        fun failed(m: Message) = runCatching { JSONObject(m.meta).let { it.has("imageFailure") || it.has("autonomousImageFailure") } }.getOrDefault(false)
+        val i = lastUser?.let { u -> history.indexOfFirst { it.id == u.id } } ?: -1
+        val before = if (i > 0) history.take(i).lastOrNull { it.role == "assistant" } else null
+        val after = if (i >= 0) history.drop(i + 1).lastOrNull { it.role == "assistant" } else null
+        return (before != null && failed(before)) || (after != null && runCatching { JSONObject(after.meta).has("autonomousImageFailure") }.getOrDefault(false))
     }
 
     private val extractionLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()

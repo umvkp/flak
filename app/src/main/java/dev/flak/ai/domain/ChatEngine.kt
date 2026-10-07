@@ -2244,7 +2244,7 @@ constructor(
                         try { webLearning.afterAnswer(scope.character, c, provider, model) }
                         catch (e: CancellationException) { throw e }
                         catch (_: Throwable) { }
-                        if (MemoryMode.of(scope.character.memoryMode) == MemoryMode.AUTOMATIC && config.optString("mode") != "OFF" && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
+                        if (MemoryMode.of(scope.character.memoryMode) == MemoryMode.AUTOMATIC && config.optString("mode") != "OFF" && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty(), continuity.followsMediaFailure(history, lastUser))) {
                             continuity.extract("CHARACTER", scope.character.id, scope.character.name, c, provider, model, withState = true)
                             dao.memoryConfig(c.id, config.put("lastExtraction", System.currentTimeMillis()).toString())
                         }

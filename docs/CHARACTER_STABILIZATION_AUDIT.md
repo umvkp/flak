@@ -102,3 +102,57 @@ Tests are in `CharacterMediaStabilizationTest`, except X4a. Each one was checked
   - Fixing it changes what the chat shows as running (Stop button, progress) and how Stop works, so it is a design change rather than a minimal fix.
   - Proposal: register the character's own video under its own key, and keep Stop of the reply separate. **DEVICE-ONLY** check after the change.
 - **Concurrency of `afterAnswer` and `saveScene`.** Both read and rewrite `CharacterState` outside the extraction lock. The window is two DAO calls; no reproduction was found.
+
+### Phase 11: long-dialog behavioural backtest
+`LongDialogBacktest.fortyTurnsKeepTheCharacterBoundedAndFreeOfDuplicates` runs 40 turns through the real engine, with a model and an extractor at their worst:
+- the reply echoes its own positions;
+- every turn is due for extraction;
+- every extraction re-reports the same closeness change, a reworded topic and a memory, and switches the kind of its echo;
+- a photo is refused by the provider on turn 20, and the turns after it are «давай» and «ок».
+
+It checks:
+- the persona text in every request;
+- that the standing context stays bounded;
+- one position per subject, never more than `MAX`, and no position taken from the refusal;
+- relationship values within bounds;
+- no duplicate memories, and recent facts reaching the request;
+- one topic for two wordings;
+- no photo counted as delivered.
+
+It found two more defects. The backtest fails with either fix reverted.
+
+| # | Finding | Root cause | Fix |
+| --- | --- | --- | --- |
+| B1 | The «I can't, it's against my principles» reply after a refused photo still became a boundary, a few turns later. | «давай» has no extraction cue, so the reply was extracted turns later. Only the latest reply is judged out of role, and by then the failed photo had left the window. | The turn right after a failed or refused media action is always due for extraction (`ContinuityEngine.followsMediaFailure`). |
+| B2 | Memories never reached a Ukrainian conversation. | Extraction writes facts in English («User loves …»), and retrieval matched words only against the fact itself, so «хобі» never met "hobby". | A fact is also found by the user's own message it came from (`sourceMessageId`). This works for memories already stored. |
+
+### Phases 2, 8 and 9: identity, contradictions, isolation
+- **Identity.** Extraction cannot write canon, profile or instructions. Checked by the reviewer, and in the backtest across 40 turns.
+- **Contradictions, deduplication and decay.**
+  - Closed: S1, S2, S4, M1, M3 and M5.
+  - Unchanged:
+    - stances keep one entry per subject;
+    - momentary kinds fade on the time they were set (fixed earlier in `3190f0f`/`e31b6a1`);
+    - state decays to its baseline;
+    - the relationship has no time decay, by design.
+- **Concurrency and isolation.**
+  - Closed: M4 (overlapping extractions), C1 (deleted chats' topics), X5 (temporary chats' photos), R1 (deleted reply re-created).
+  - Web knowledge is keyed by character and skips temporary chats; no leak was found.
+
+### Regression of earlier fixes
+`PolicyContaminationTest` (closed by `5265af1`) passes in the full suite, together with `MinorSignalTest`, `FailureSourceTest` and `RefusalContinuityTest`.
+
+## Result
+- Full JVM/Robolectric suite: 1091 tests, 1090 pass. The one failure is `ImageSpeedBenchmarkTest`, the known 4-core container timing benchmark.
+- 26 findings are closed (S1–S6, M1–M7, C1, C3–C5, X1, X2, X4a, X5, R1, B1, B2, P3), each with a test that fails without its fix.
+- Open: X4b.
+
+## DEVICE-ONLY
+To verify on Pixel 10 with a new signed RC, without clearing data:
+1. Юля's existing chat:
+   - «Малюк, скинь фото…» reaches the provider, and a provider refusal is shown as the provider's;
+   - after a refusal, «давай» and «ок» bring no «принципи» and no new boundary in Профіль → Стан → «Позиції».
+2. Retry after a reply that changed mood or positions: the positions view returns to its earlier state.
+3. A temporary chat's photo does not hold back a photo in the regular chat.
+4. Memories recorded in English appear in «Переглянути ефективний контекст» for a Ukrainian message that matches them.
+5. Notifications and «Видалити всі чати» (from the previous commits).

@@ -81,6 +81,13 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
   - The repeated address and opening come from history echo and the character's own instructions, not from stances, memory or summary.
   - RC10 adds Профіль → Стан → «Позиції» with «Очистити позиції», «Очистити Web Learning», and a single `MainActivity`, so Back no longer walks through copies of a chat.
   - After RC10, source only: a cleared position is not re-derived from replies written before the clear (`stancesClearedAt`); it needs a new RC for the device check.
+  - After RC10, source only (2026-10-07):
+    - a media refusal no longer becomes the character's principle (`5265af1`);
+    - FlaK's own check is attributed to FlaK (`3c5fc3c`);
+    - a pet name no longer makes an adult character a possible minor (`42ae93c`);
+    - the Character Stabilization Audit closes 26 findings in state, stances, memory, summary, extraction, budget and media (`docs/CHARACTER_STABILIZATION_AUDIT.md`), 1090/1091 tests.
+
+    Open: X4b, the character's own video cancelled by the next message. All of this needs a new RC; the device checks are listed as DEVICE-ONLY in the audit.
 - **Tasks:** Finish compact photo/video request construction; preserve current user intent, visual scene summary and actual reference transport. Audit edit/continuation, parameters, errors, Stop/retry and final prompt display. Never attach whole chat/persona/memory automatically.
 - **Dependencies:** Blocks 2/3 privacy policy and block 5 capability routing.
 - **Tests/verification:** Inspect final outbound bodies and reference bytes/roles for first photo, repeat, image-to-video, text-to-video and edit. Verify generated results on device without treating compile as image-quality evidence.
