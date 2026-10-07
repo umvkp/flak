@@ -278,6 +278,8 @@ constructor(
             // chat would otherwise leave its photo metadata behind forever (harmless no-op for a
             // non-character chat: the query simply matches nothing).
             characters.deletePhotosFor(c.id)
+            // Open topics of this chat go with it (no foreign key either); the character's own stay.
+            characters.deleteLoopsFor(c.id)
             // Deleting a conversation never deletes its owner (agent/character/project).
             dao.delete(c)
             if (session.current.value == c.id) session.open(null)

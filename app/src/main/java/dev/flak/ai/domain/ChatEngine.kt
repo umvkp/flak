@@ -2200,6 +2200,23 @@ constructor(
         return visual.route(scope, user, forceImage, textTarget, imageRoute)
     }
 
+    /**
+     * Called before a message is deleted. A summary that covers it still told its content (only a
+     * deleted last-covered message was noticed), so it is dropped and rebuilt from what survives.
+     */
+    suspend fun forgetSummaryCovering(message: Message) {
+        val key = "summaryState.${message.conversationId}"
+        val state = IncrementalSummary.decode(preferences.values.first()[key]) ?: return
+        val row = dao.rowid(message.id) ?: return
+        if (row <= state.cursor) preferences.set(key, "")
+    }
+
+    /** The extraction cursor, written on the chat's current settings: a copy read before the call lost a memory switch changed meanwhile. */
+    private suspend fun markExtracted(id: String) {
+        val fresh = dao.conversation(id) ?: return
+        dao.memoryConfig(id, runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject()).put("lastExtraction", System.currentTimeMillis()).toString())
+    }
+
     /** Continuity work is off the critical path: the answer is already visible. */
     private fun afterAnswer(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity) {
         background.update { it + 1 }

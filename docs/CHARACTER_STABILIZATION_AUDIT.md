@@ -30,3 +30,47 @@ Every finding is worked the same way: reproduce → root cause → failing regre
   - Pipeline: the photo reaches the provider with Adult Words ON and OFF; with an undefined age FlaK's check stops it, attributed to FlaK.
 
 ## Phases
+
+### Method
+The code was swept by four read-only reviewers, one per phase group:
+- identity, state, stances and relationship, with contradictions, deduplication and decay;
+- memory, summary and extraction;
+- context injection, token budget and repetition or feedback loops;
+- concurrency and isolation, Web, tools and media.
+
+Each finding below was reproduced by a test that failed before its fix. The tests are in `CharacterStabilizationTest` unless another class is named.
+
+### Phase 3: state, stances and relationships
+| # | Finding | Root cause | Fix | Test |
+| --- | --- | --- | --- | --- |
+| S1 | A boundary vanished when a new position touched two subjects («sending nude beach photos» vs «beach photos» / «nude photos strangers»). | `sameTopic` is not transitive; `distinct` kept only the newest of a matching pair, whatever its kind. | A boundary is set aside only for another boundary. | `aBoundaryIsNeverDroppedThroughATopicThatTouchesTwoSubjects` |
+| S2 | With 12 boundaries every new preference was dropped, and a 13th boundary evicted the oldest one. | Sorted boundaries first, then cut with `take(MAX)`. | Boundaries are never evicted by bookkeeping. Other positions fill the remaining slots, at least `MIN_OTHER` (4). | `aFullBookNeverEvictsABoundaryAndStillTakesNewPositions` |
+| S3 | A relationship label edited in the profile never took effect. | The stored label (written on every turn) won over the profile's. | The profile's label wins; the stored one only fills in when the profile has none. | `theProfilesRelationshipLabelWinsOverTheStoredOne` |
+| S6 | One emotional message raised closeness or tension on every extraction while it stayed in the window. | The window overlaps from run to run, and nothing told the extraction what it had already applied. | Lines before the cursor are marked `[already processed]`. With no new line, no state, relationship, position or topic change is applied. The cursor is written by the extraction itself. | `anExchangeAlreadyExtractedIsNotAppliedAgain` |
+
+### Phase 4: memory and summary
+| # | Finding | Root cause | Fix | Test |
+| --- | --- | --- | --- | --- |
+| M1 | «User is 26» was dropped as a duplicate of «User is 25», so the old fact stayed current. | Tokens skip words shorter than 3 characters, so the numbers never counted. | Facts with different numbers are never duplicates. | `aChangedNumberIsAnUpdateNotADuplicate` |
+| M3 | A consolidated memory was dated «now» and outranked newer facts («later-recorded is current»). | The merged record took the default timestamps. | It takes the earliest `created` and the latest `updated` of its sources. | `aConsolidatedMemoryKeepsTheDateOfItsSources` |
+| M5 | A memory the user disabled came back as a new active one. | Deduplication compared only against active memories. | Disabled memories also count as known. | `aMemoryTheUserDisabledIsNotLearnedAgain` |
+| M6 | A quote such as «a» passed as the user-message source of any fact. | There was no minimum length for the quote. | A quote needs at least 6 letters or digits. | `aTrivialQuoteIsNotASource` |
+| M7 | Deleting a message kept its content in the summary. | Only a deleted last-covered message was noticed. | Deleting any covered message drops the summary, which is then rebuilt (`ChatEngine.forgetSummaryCovering`, called from `ChatViewModel.delete`). | `deletingAMessageTheSummaryCoversDropsTheSummary` |
+
+### Phase 5: extraction
+| # | Finding | Root cause | Fix | Test |
+| --- | --- | --- | --- | --- |
+| M2 | A turn with many tool calls was never extracted. | The window counted tool rows, so the user's turn fell out of it. | The window is user and assistant messages only. | `toolRowsNeverPushTheUsersTurnOutOfTheExtractionWindow` |
+| M4 | Overlapping extractions stored the same memory and topic twice and applied the same state change twice. | Each answer starts an extraction; memories were read before the slow provider call. Also, the cursor was written on a stale copy of the chat settings, so a memory switch changed meanwhile was lost. | One extraction per owner at a time (mutex). The cursor is written on the chat's current settings. | `overlappingExtractionsStoreOneMemoryAndOneTopic` |
+| S4 | Two wordings of one open topic from the same extraction were both stored. | Deduplication compared only against stored topics. | It also compares against topics accepted from the same extraction. | `twoWordingsOfOneOpenTopicInOneExtractionAreOneTopic` |
+| S5 / C2 | Topics 21–30 were shown in the context but could never be resolved. | The context loaded 30 topics, the extraction 20. | One window for both (`OPEN_LOOP_WINDOW` = 30). | `anOpenTopicTheContextCanShowCanAlsoBeResolved` |
+
+### Phase 6: context injection and ranking
+| # | Finding | Root cause | Fix | Test |
+| --- | --- | --- | --- | --- |
+| C4 | Last turn's injected memories always outranked the rest, which never surfaced. | Ranking recency used `lastUsed`, which is set on every injection. | Recency comes from the fact's own `updated`. | `beingInjectedLastTurnNeverDecidesTheRanking` |
+| C1 | A deleted chat's open topics stayed and were shown in the character's other chats. | `OpenLoop` has no foreign key to `Conversation`. | Deleting a chat, and «Видалити всі чати», remove that chat's topics. The character's own topics stay. | `deletingAllChatsRemovesTheirOpenTopicsButKeepsTheCharacters` |
+
+Not changed:
+- Open topics of a character are still shared between that character's chats, like its memory and state.
+- `Relationship` still has no time decay, by design (`CharacterModel.kt`).

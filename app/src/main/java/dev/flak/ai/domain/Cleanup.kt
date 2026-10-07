@@ -67,6 +67,7 @@ constructor(
         database.withTransaction {
             all.forEach {
                 characters.deletePhotosFor(it.id)
+                characters.deleteLoopsFor(it.id)
                 dao.delete(it)
             }
         }

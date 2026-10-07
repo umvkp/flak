@@ -1177,6 +1177,7 @@ constructor(
         if (message.status in activeStates) engine.cancelAndJoin(message.conversationId)
         jobDao.deleteForMessage(message.id)
         val imageIds = runCatching { JSONArray(message.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        engine.forgetSummaryCovering(message)
         dao.delete(message)
         visual.forgetDeletedMessage(message.conversationId, message.id, imageIds)
     }

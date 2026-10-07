@@ -321,7 +321,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // asked it again. A loop comes back when the turn shares at least two words with it, or
             // half of a short loop ("Discuss a call" ← "What about the call?").
             val queryTerms = MemoryRanker.tokens(request.query)
-            val loops = if (queryTerms.isEmpty()) emptyList() else characters.openLoops(c.id, 30)
+            val loops = if (queryTerms.isEmpty()) emptyList() else characters.openLoops(c.id, dev.flak.ai.domain.character.OPEN_LOOP_WINDOW)
                 .filter { loop ->
                     val topicTerms = MemoryRanker.tokens(loop.summary)
                     val shared = topicTerms.count { topic -> queryTerms.any { query -> topic.startsWith(query.take(5)) || query.startsWith(topic.take(5)) } }

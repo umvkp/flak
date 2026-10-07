@@ -341,10 +341,14 @@ object StanceBook {
         return sx == sy || (shared >= 2 && shared * 2 >= smaller)
     }
 
-    /** One entry per subject: the newest position of each, so a reworded duplicate never travels twice. */
+    /**
+     * One entry per subject: the newest position of each, so a reworded duplicate never travels
+     * twice. A boundary is set aside only for another boundary: [sameTopic] is not transitive, and
+     * a position touching two subjects ("sending nude beach photos") hid an unrelated boundary.
+     */
     fun distinct(stances: List<Stance>): List<Stance> =
         stances.sortedByDescending { it.updated }.fold(mutableListOf<Stance>()) { kept, s ->
-            if (kept.none { sameTopic(it.topic, s.topic) }) kept += s
+            if (kept.none { sameTopic(it.topic, s.topic) && (s.kind != StanceKind.BOUNDARY || it.kind == StanceKind.BOUNDARY) }) kept += s
             kept
         }
 
@@ -384,8 +388,14 @@ object StanceBook {
                 )
             if (i >= 0) out[i] = next else out += next
         }
-        return out.sortedWith(compareByDescending<Stance> { it.kind == StanceKind.BOUNDARY }.thenByDescending { it.updated }).take(MAX)
+        // Bookkeeping never drops a boundary, and boundaries never take every slot: the newest other
+        // positions fill what is left, at least [MIN_OTHER] of them.
+        val (boundaries, others) = out.partition { it.kind == StanceKind.BOUNDARY }
+        return boundaries.sortedByDescending { it.updated } + others.sortedByDescending { it.updated }.take(maxOf(MAX - boundaries.size, MIN_OTHER))
     }
+
+    /** Slots kept for positions other than boundaries, however many boundaries there are. */
+    const val MIN_OTHER = 4
 
     /** Prompt text: one line per position, then what each kind present means. */
     fun render(stances: List<Stance>, now: Long = System.currentTimeMillis()): String =
@@ -467,7 +477,8 @@ data class Relationship(
         fun parse(raw: String, label: String = ""): Relationship {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             return Relationship(
-                o.optString("label").ifBlank { label },
+                // The profile's label is the user's own setting; the stored one only fills in when it is empty.
+                label.ifBlank { o.optString("label") },
                 o.optDouble("familiarity", 0.1),
                 o.optDouble("trust", 0.4),
                 o.optDouble("tension", 0.1),
@@ -504,7 +515,9 @@ object MemoryRanker {
             .map { m ->
                 val words = tokens(m.content)
                 val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> w.startsWith(t.take(5)) } }.toDouble() / terms.size
-                val ageDays = (now - maxOf(m.updated, m.lastUsed)).coerceAtLeast(0) / 86_400_000.0
+                // Recency of the fact itself. lastUsed is set whenever a memory is injected, so ranking by
+                // it kept last turn's memories in and the rest never surfaced.
+                val ageDays = (now - m.updated).coerceAtLeast(0) / 86_400_000.0
                 val recency = 1.0 / (1.0 + ageDays / 30.0)
                 val certainty = if (m.certainty in setOf("INFERENCE", "TEMPORARY")) -0.2 else 0.0
                 val score = overlap * 3.0 + m.importance / 5.0 + recency * 0.5 + (if (m.pinned) 2.0 else 0.0) + certainty
@@ -528,9 +541,12 @@ object MemoryRanker {
 fun isDuplicateMemory(candidate: String, existing: List<String>, threshold: Double = 0.6): Boolean {
     val a = MemoryRanker.tokens(candidate).toSet()
     if (a.isEmpty()) return true
+    // Tokens skip short words, so "25 years" and "26 years" met as one fact and the update was lost.
+    fun numbers(t: String) = Regex("\\d+").findAll(t).map { it.value }.toSet()
+    val n = numbers(candidate)
     return existing.any { e ->
         val b = MemoryRanker.tokens(e).toSet()
-        if (b.isEmpty()) false else a.intersect(b).size.toDouble() / a.union(b).size >= threshold
+        if (b.isEmpty() || numbers(e) != n) false else a.intersect(b).size.toDouble() / a.union(b).size >= threshold
     }
 }
 

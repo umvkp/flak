@@ -440,6 +440,9 @@ interface MemoryDao {
     @Query("SELECT * FROM MemoryRecord WHERE ownerType=:type AND ownerId=:owner AND status='ACTIVE'")
     suspend fun active(type: String, owner: String): List<MemoryRecord>
 
+    @Query("SELECT * FROM MemoryRecord WHERE ownerType=:type AND ownerId=:owner AND status='DISABLED'")
+    suspend fun disabled(type: String, owner: String): List<MemoryRecord>
+
     @Query(
         "SELECT MemoryRecord.* FROM MemoryRecord JOIN memory_fts ON MemoryRecord.rowid = memory_fts.rowid WHERE memory_fts MATCH :query AND ownerType=:type AND ownerId=:owner AND status='ACTIVE' LIMIT :limit"
     )

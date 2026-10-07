@@ -482,6 +482,8 @@ interface LumaDao {
     )
     suspend fun recentHistory(id: String, limit: Int): List<Message>
 
+    @Query("SELECT rowid FROM Message WHERE id=:id") suspend fun rowid(id: String): Long?
+
     /** Eligible turns only; the extra row at [recentCount] is the newest turn to summarize. */
     @Query("SELECT Message.*, Message.rowid AS seq FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY Message.rowid DESC LIMIT :limit")
     suspend fun summaryWindow(id: String, limit: Int): List<SummaryRow>
