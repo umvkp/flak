@@ -197,6 +197,8 @@ enum class ErrorKind(val title: String) {
     ImageDecodeFailed("Отримане зображення пошкоджене"),
     ImageSerializationFailed("Не вдалося зберегти зображення"),
     InternalError("Внутрішня помилка FlaK"),
+    /** FlaK's own check stopped the request before any provider call; never a provider's decision. */
+    LocalSafetyRefusal("FlaK не надіслав цей запит"),
     Unknown("Невідома помилка");
 
     companion object {

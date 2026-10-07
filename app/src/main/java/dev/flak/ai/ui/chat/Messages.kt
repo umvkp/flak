@@ -1042,6 +1042,14 @@ fun ToolCard(message: Message) {
     }
 }
 
+@Composable
+internal fun failureSourceLabel(view: dev.flak.ai.domain.FailureView): String = when (view.source) {
+    dev.flak.ai.domain.FailureSource.LOCAL -> stringResource(R.string.failure_source_local)
+    dev.flak.ai.domain.FailureSource.TRANSPORT -> stringResource(R.string.failure_source_transport)
+    dev.flak.ai.domain.FailureSource.PROVIDER -> view.downstream.ifBlank { view.provider }.takeIf { it.isNotBlank() }
+        ?.let { stringResource(R.string.failure_source_provider, it) } ?: stringResource(R.string.failure_source_provider_unnamed)
+}
+
 /** Compact failure: icon, short title, 1–2 lines, actions; technical details only on request. */
 @Composable
 fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null) {
@@ -1079,6 +1087,8 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                 Column(Modifier.weight(1f)) {
                     Text(view.title, style = MaterialTheme.typography.titleSmall)
                     if (view.explanation.isNotBlank()) Text(view.explanation, style = MaterialTheme.typography.bodySmall, color = palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Who decided: FlaK itself, the provider, or the connection — never one shown as another.
+                    if (!cancelled) Text(failureSourceLabel(view), Modifier.padding(top = 2.dp).testTag("failure-source"), style = MaterialTheme.typography.labelSmall, color = palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1103,6 +1113,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                         Text(
                             listOfNotNull(
                                 stringResource(R.string.chat_detail_operation, view.operation.label),
+                                failureSourceLabel(view),
                                 // The gateway only carried the request; the provider behind it decided.
                                 view.gateway.takeIf { it.isNotBlank() && view.downstream.isNotBlank() }?.let { "Gateway: $it" },
                                 if (view.downstream.isNotBlank()) "Provider: ${view.downstream}" else view.provider.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_provider, it) },

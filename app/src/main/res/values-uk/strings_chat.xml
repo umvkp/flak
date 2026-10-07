@@ -410,4 +410,8 @@
     <string name="privacy_reason_sensitive">чутливі особисті дані зі спогадів або попередніх повідомлень</string>
     <string name="privacy_reason_credential">пароль або ключ доступу</string>
     <string name="privacy_reason_destination">адреса, яку вказали не ви</string>
+    <string name="failure_source_local">FlaK · не надіслано провайдеру</string>
+    <string name="failure_source_provider">Від провайдера · %1$s</string>
+    <string name="failure_source_provider_unnamed">Від провайдера</string>
+    <string name="failure_source_transport">З’єднання · запит або відповідь не пройшли</string>
 </resources>

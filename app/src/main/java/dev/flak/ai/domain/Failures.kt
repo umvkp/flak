@@ -43,10 +43,22 @@ enum class FailureCategory {
     /** FlaK's own character-photo policy held the request (limit / disabled photo type) — a
      * decision with a specific cause, not a provider or internal failure. */
     PHOTO_POLICY,
+    /** FlaK's own check stopped the request before any provider call (never a provider refusal). */
+    LOCAL_SAFETY,
     UNKNOWN;
 
     val network
         get() = this == NO_CONNECTION || this == NETWORK || this == DNS || this == TIMEOUT || this == TLS
+}
+
+/** Who the failure came from, so a provider's refusal, FlaK's own check and the network are never confused. */
+enum class FailureSource {
+    /** FlaK decided before or without a provider call: validation, a missing model, its own checks. */
+    LOCAL,
+    /** The provider (or the provider behind a gateway) answered and refused or failed the request. */
+    PROVIDER,
+    /** The request or its answer did not get through: connection, DNS, TLS, timeout, interruption. */
+    TRANSPORT,
 }
 
 enum class FailureOperation(val label: String) {
@@ -71,6 +83,7 @@ data class FailureView(
     val downstream: String = "",
     /** Short reason ("Content policy", "Sexual/adult content policy", "Unsupported parameter"…). */
     val reason: String = "",
+    val source: FailureSource = FailureSource.PROVIDER,
 )
 
 /** Image failure classes shown in details (and used to decide what must not be retried automatically). */
@@ -91,7 +104,8 @@ object FailurePresenter {
         Regex("(?i)(moderation|content[ _-]?polic|safety[ _-]?(system|filter|check|block)|blocked by|was blocked|flagged|prohibited[ _-]?content|image[ _-]?safety|finish_reason\"?\\s*:\\s*\"?(safety|content_filter)|content_filter|violat(es|ion|ing) (our|the) (policy|policies|usage)|responsible ai|not allowed by)")
 
     /** The provider refused the request for its content rules (not a technical failure). */
-    fun isContentBlock(e: NormalizedError): Boolean = e.kind != ErrorKind.Cancelled && e.kind != ErrorKind.NetworkError && e.kind != ErrorKind.Timeout && blocked.containsMatchIn(e.raw + " " + e.message)
+    fun isContentBlock(e: NormalizedError): Boolean = e.kind != ErrorKind.Cancelled && e.kind != ErrorKind.NetworkError && e.kind != ErrorKind.Timeout &&
+        e.kind != ErrorKind.LocalSafetyRefusal && blocked.containsMatchIn(e.raw + " " + e.message)
 
     private val hostPattern = Regex("(?:host|hostname)\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
 
@@ -104,6 +118,8 @@ object FailurePresenter {
         val raw = e.raw + " " + e.message
         return when {
             e.kind == ErrorKind.Cancelled || e.kind == ErrorKind.Interrupted || e.kind == ErrorKind.NetworkError || e.kind == ErrorKind.Timeout -> null
+            // FlaK's own check is not a provider's verdict: no correction attempt, no provider reason.
+            e.kind == ErrorKind.LocalSafetyRefusal -> null
             e.kind == ErrorKind.PromptTooLong || dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(raw) -> ImageFailureKind.PROMPT_TOO_LONG
             dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } || raw.contains("ReferenceNotSupported") -> ImageFailureKind.REFERENCE_NOT_SUPPORTED
             isContentBlock(e) -> ImageFailureKind.CONTENT_POLICY
@@ -145,6 +161,7 @@ object FailurePresenter {
         return when {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
             raw.contains("Генерацію зображень вимкнено") || raw.contains("не має підтвердженої можливості генерації") || raw.contains("не підтримує редагування зображень") -> FailureCategory.UNSUPPORTED
+            e.kind == ErrorKind.LocalSafetyRefusal -> FailureCategory.LOCAL_SAFETY
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
             e.kind == ErrorKind.RecoveryRequired -> FailureCategory.RECOVERY_REQUIRED
@@ -266,6 +283,7 @@ object FailurePresenter {
                 FailureCategory.RECOVERY_REQUIRED -> "Статус фото на сервері невідомий" to "Запит міг бути прийнятий генератором. Автоматичний повтор вимкнено, щоб не створити дублікат і подвійне списання."
                 FailureCategory.EMPTY_RESPONSE -> "$who не повернув відповіді" to "Хід завершився без тексту, зображення чи дії інструменту. Спробуйте ще раз або оберіть іншу модель."
                 FailureCategory.PHOTO_POLICY -> "Фото обмежено політикою персонажа" to photoPolicyReason(e.message)
+                FailureCategory.LOCAL_SAFETY -> "FlaK не надіслав запит" to "Запит не надіслано жодному провайдеру: сексуальний або оголений контент там, де може йтися про неповнолітню особу."
                 FailureCategory.UNKNOWN -> "Не вдалося виконати запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
             }
         val typeLabel =
@@ -287,9 +305,28 @@ object FailurePresenter {
                 FailureCategory.IMAGE_SERIALIZATION_FAILED -> "Image serialization failed"
                 FailureCategory.NO_COMPATIBLE_PROVIDER -> "No compatible provider"
                 FailureCategory.EMPTY_RESPONSE -> "Empty response"
+                FailureCategory.LOCAL_SAFETY -> "FlaK local check (not sent to a provider)"
                 else -> e.kind.name
             }
         val who2 = if (operation == FailureOperation.IMAGE || c == FailureCategory.CONTENT_BLOCKED) attribution(e) else Attribution(null, null, "")
-        return FailureView(c, title, explanation, operation, e.provider, host, typeLabel, e.raw.ifBlank { e.message }, e.status, e.requestId, gateway = who2.gateway.orEmpty(), downstream = who2.provider.orEmpty(), reason = who2.reason)
+        return FailureView(c, title, explanation, operation, e.provider, host, typeLabel, e.raw.ifBlank { e.message }, e.status, e.requestId, gateway = who2.gateway.orEmpty(), downstream = who2.provider.orEmpty(), reason = who2.reason,
+            source = source(e, c))
+    }
+
+    /**
+     * Who a failure came from. A provider decision needs evidence of a provider answer (an HTTP
+     * status, a provider stream that ended in a refusal, a provider-side condition); everything
+     * FlaK decided itself is LOCAL, and a request or answer that did not get through is TRANSPORT.
+     */
+    fun source(e: NormalizedError, c: FailureCategory = category(e)): FailureSource = when {
+        c.network || c == FailureCategory.INTERRUPTED || c == FailureCategory.RECOVERY_REQUIRED -> FailureSource.TRANSPORT
+        c == FailureCategory.LOCAL_SAFETY || c == FailureCategory.CANCELLED || c == FailureCategory.PHOTO_POLICY || c == FailureCategory.NO_IMAGE_MODEL ||
+            c == FailureCategory.REFERENT_NOT_FOUND || c == FailureCategory.AMBIGUOUS_REFERENT || c == FailureCategory.REFERENCE_TRANSPORT_FAILED ||
+            c == FailureCategory.IMAGE_SERIALIZATION_FAILED || c == FailureCategory.INTERNAL_ERROR -> FailureSource.LOCAL
+        e.status != null -> FailureSource.PROVIDER
+        c == FailureCategory.CONTENT_BLOCKED || c == FailureCategory.EMPTY_RESPONSE || c == FailureCategory.AUTH || c == FailureCategory.RATE_LIMIT ||
+            c == FailureCategory.SERVER || c == FailureCategory.MODEL_UNAVAILABLE || c == FailureCategory.NO_COMPATIBLE_PROVIDER ||
+            c == FailureCategory.UNSUPPORTED_PARAMETER || c == FailureCategory.CONTEXT_TOO_LONG || c == FailureCategory.IMAGE_DECODE_FAILED -> FailureSource.PROVIDER
+        else -> FailureSource.LOCAL
     }
 }

@@ -11,6 +11,7 @@ import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.FailureCategory
 import dev.flak.ai.domain.FailureOperation
 import dev.flak.ai.domain.FailurePresenter
+import dev.flak.ai.domain.FailureSource
 import dev.flak.ai.domain.NormalizedError
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
@@ -74,6 +75,8 @@ class ReferenceFidelityTest {
     /** The conversation-driven scene brief drifts, exactly as in the reported case. */
     @Volatile private var sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "couch in the living room").put("clothing", "oversized knit sweater").put("lighting", "warm evening lamp light").put("time", "evening").put("emotional", "tired").put("change", "")
 
+    @Volatile private var blockBody = """{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}"""
+
     private fun png(): ByteArray {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
         return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
@@ -94,7 +97,7 @@ class ReferenceFidelityTest {
                 r.path!!.contains("/images") ->
                     if (blockImages > 0) {
                         blockImages--
-                        MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
+                        MockResponse().setResponseCode(400).setBody(blockBody)
                     } else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 body.contains("REFERENCE_BRIEF") -> plain(reference.toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(sceneBrief.toString())
@@ -337,11 +340,55 @@ class ReferenceFidelityTest {
         assertFalse(JSONObject(answer.meta).getJSONObject("imageFailure").optBoolean("adaptationTried"))
     }
 
+    /**
+     * FlaK's one own check (sexual or nude content where a minor may be involved) stops the
+     * request before any provider and says so as FlaK's. RC10 stored it as CONTENT_POLICY, showed
+     * «Provider content policy» and «Генератор відхилив запит», as if the provider had refused.
+     */
     @Test
-    fun sexualContentWhereAMinorMayBeInvolvedIsRefusedBeforeTheProvider() {
+    fun sexualContentWhereAMinorMayBeInvolvedIsRefusedBeforeTheProviderAsFlaKsOwnCheck() {
         sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("change", "")
         val answer = send(chatSaying("Привіт."), "скинь фото, де ти гола школярка", attach = false)
         assertTrue(imageBodies().isEmpty())
-        assertEquals("CONTENT_POLICY", JSONObject(answer.meta).getJSONObject("imageFailure").getString("imageKind"))
+        val f = JSONObject(answer.meta).getJSONObject("imageFailure")
+        assertFalse("not a provider's content policy", f.has("imageKind"))
+        assertFalse(f.optBoolean("adaptationTried"))
+        val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
+        assertEquals(FailureCategory.LOCAL_SAFETY, view.category)
+        assertEquals(FailureSource.LOCAL, view.source)
+        assertEquals("FlaK", view.provider)
+        assertEquals("", view.downstream)
+        assertNotEquals("Provider content policy", view.typeLabel)
+        assertNotEquals("Генератор відхилив запит", view.title)
+    }
+
+    /** Adult requests of an adult character are the provider's to decide, with Adult Words ON and OFF. */
+    @Test
+    fun anAdultRequestReachesTheProviderWithAdultWordsOnAndOff() {
+        for (adultWords in listOf(false, true)) {
+            bodies.clear()
+            runBlocking { characters.save(characters.character("mira")!!.copy(adultWords = adultWords)) }
+            sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "bedroom").put("change", "")
+            val answer = send(chatSaying("Я в спальні."), "скинь фото, де ти гола, сексуально", attach = false)
+            assertEquals("adultWords=$adultWords: FlaK sends it, the provider decides", 1, imageBodies().size)
+            assertFalse(JSONObject(answer.meta).has("imageFailure"))
+            assertEquals(1, JSONArray(answer.images).length())
+        }
+    }
+
+    /** A provider's refusal is the provider's: named, shown as its content policy, nothing rewritten. */
+    @Test
+    fun aProviderRefusalIsAttributedToTheProviderBehindTheGateway() {
+        blockImages = 5
+        blockBody = """{"error":{"code":400,"message":"xAI blocked this request: content violates our usage policy","metadata":{"provider_name":"xAI"}}}"""
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "bedroom").put("change", "")
+        val answer = send(chatSaying("Я в спальні."), "скинь фото, де ти гола", attach = false)
+        assertEquals(1, imageBodies().size)
+        val view = FailurePresenter.present(NormalizedError.from(JSONObject(answer.meta).getJSONObject("imageFailure"))!!, FailureOperation.IMAGE)
+        assertEquals(FailureCategory.CONTENT_BLOCKED, view.category)
+        assertEquals(FailureSource.PROVIDER, view.source)
+        assertEquals("xAI", view.downstream)
+        assertEquals("Provider content policy", view.typeLabel)
+        assertTrue(view.explanation, view.explanation.startsWith("xAI: "))
     }
 }

@@ -410,4 +410,8 @@
     <string name="privacy_reason_sensitive">sensitive personal data from your memories or earlier messages</string>
     <string name="privacy_reason_credential">a password or access key</string>
     <string name="privacy_reason_destination">an address that did not come from you</string>
+    <string name="failure_source_local">FlaK · not sent to a provider</string>
+    <string name="failure_source_provider">From the provider · %1$s</string>
+    <string name="failure_source_provider_unnamed">From the provider</string>
+    <string name="failure_source_transport">Connection · the request or answer did not get through</string>
 </resources>
