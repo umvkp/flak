@@ -65,7 +65,7 @@
 | 7 | Persistence & Migrations | Е12 | ✓ backup/restore: вкладені ID (розділ «Backup/restore»). Схема Room у Е2–Е11 не змінювалась (план агента — у `AgentRunStep`). Лишилось: upgrade path зі старого APK — DEVICE-ONLY |
 | 8 | Performance | Е12 | Recomposition/scroll/IME/startup/великі чати — лише виміряні проблеми; device-метрики DEVICE-ONLY |
 | 9 | Architecture | Е12 | Дублювання, dead code, main-thread blocking, обробка помилок, accessibility |
-| 10 | Production Readiness | Е12 | R8/ProGuard (`assembleRelease` без підпису в CI), upgrade path зі старих даних, lint |
+| 10 | Production Readiness | Е12 | ✓ R8 `assembleRelease` PASS (CI №21, ручний `release=true`); ✓ `lintDebug` 0 помилок (CI №23) — 3 помилки `LocalContextGetResourceValueCall` в `About.kt` з локалізації Е9 виправлено, lint тепер іде на кожен push окремою задачею. Лишилось: upgrade path зі старого APK (DEVICE-ONLY) |
 | 14 | Multi-Participant Chat | після Е5 | Лише архітектурний план групових чатів (`docs/MULTI_PARTICIPANT_PLAN.md`), без реалізації до погодження |
 
 ## Перевірка (з 2026-10-08, віддалена сесія)
@@ -74,9 +74,9 @@
 
 ## Точка продовження
 
-2026-10-08, після CI №20 (`977a2a0`, 1216/1216): Е1–Е11 закрито. Е12 у роботі: напрями 2 і 3 — зроблено (розділ «Outbound privacy…»); далі 10 (R8 + lint, `workflow_dispatch release=true`), 1 (timeout, перезапуск, process death), 8, 9, потім `3.0.0-rc.1` і повний CI. Підписаний APK і повний Device Audit усіх екранів, меню, кнопок і функцій на Pixel 10 (разом із повторною перевіркою фінального APK) — обов'язковий фінал; без нього FlaK 3.0 не завершено.
+2026-10-08, після CI №23 (`78b7c2b`, 1216/1216, lint 0 помилок; R8 PASS у №21): Е1–Е11 закрито. Е12 у роботі: напрями 2, 3, 10 — зроблено; далі 1 (timeout, перезапуск, process death), 8, 9, потім `3.0.0-rc.1` і повний CI. Підписаний APK і повний Device Audit усіх екранів, меню, кнопок і функцій на Pixel 10 (разом із повторною перевіркою фінального APK) — обов'язковий фінал; без нього FlaK 3.0 не завершено.
 
-## Стабілізація CI (прогони 10–17, 2026-10-08)
+## Стабілізація CI (прогони 10–23, 2026-10-08)
 
 Кожне падіння розібрано до причини; жоден тест не послаблено. Дефекти продукту — з регресійним тестом, PASS у прогоні 17.
 
@@ -87,6 +87,8 @@
 | Тимчасовий чат з'являвся двома рядками | Відкладене збереження draft і Send обидва створювали чат через `ensureConversation` (дефект; можливий і на пристрої) | `Mutex` на створення | `ConversationCreationRaceTest` (4 × 20) |
 | Кнопка меню / поле відсутні після запуску | `MainActivity` нічого не показує, доки не прочитано налаштування блокування з DataStore (навмисно); тест не чекав цього IO | Тег `app-starting`, тести чекають рішення | Діагностика дерев у `AppUiTest.launch`; `menuButtonAndMessageFieldAreSingleLabelledTalkBackNodes` |
 | «Надіслати» відсутня після Stop | Рядок `Failed` пишеться в тілі задачі, з `active` задача виходить після очищення; тест перевіряв у цьому вікні | Тест чекає завершення задачі й перевіряє, що Stop зник | `AppUiTest.stoppingACharacter…` |
+| Після запуску корінь порожній, 0×0 | Умова готовності «немає `app-starting`» виконувалась і до першої компоновки | Позитивна умова: розкладений корінь із вмістом | `AppUiTest`, `ModelNameUiTest`, `ModelPickerStabilityTest` |
+| Другий «швидкий» тап не знаходив «Надіслати» | Окремі дії чекають простою; на той час кнопка вже стала Stop | Два тапи однією інжекцією в ту саму кнопку | `focusedComposerFirstTapSendsOnce…` |
 | Рядки налаштувань 0–41dp | `boundsInRoot` обрізається краєм списку | Вимір за розміром вузла; межу повернуто до 56–64dp | `settingsRowsAreCompact` |
 | Підготовчі виклики фото «не паралельні» | Тест міряв час старту, що залежить від локального декодування | Рандеву на сервері: послідовний код його не пройде | `ImageSpeedBenchmarkTest` |
 
