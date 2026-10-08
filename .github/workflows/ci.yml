@@ -12,6 +12,10 @@ on:
         description: "Optional --tests filter (e.g. dev.flak.ai.CharacterVideoTest); empty runs the full suite"
         required: false
         default: ""
+      release:
+        description: "Also check the R8 release build (assembleRelease; debug-signed here, never published)"
+        required: false
+        default: "false"
 
 concurrency:
   group: ci-v2-${{ github.ref }}
@@ -77,3 +81,27 @@ jobs:
             app/build/test-results/testDebugUnitTest/*.xml
             app/build/reports/tests/testDebugUnitTest/
           retention-days: 7
+
+  release-r8:
+    # R8/ProGuard check only. Without FLAK_KEYSTORE the build is signed with the debug key and is not
+    # uploaded: distributable APKs are signed with the GriM v2 key on the maintainer's machine.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Release build (R8)
+        run: ./gradlew --no-daemon :app:assembleRelease
