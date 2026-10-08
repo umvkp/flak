@@ -93,7 +93,11 @@ class ImageSpeedBenchmarkTest {
 
     @Test
     fun preparationCallsRunTogetherBeforeTheImageRequest() {
-        val delayMs = 800L
+        // Each preparation call takes this long at the server. Run one after the other, the second
+        // would start only after the first returned; run together, they overlap. The gap between
+        // their starts is local work and varies with the machine (it failed at 400 ms on a 2-core
+        // CI runner), so overlap, not a fixed start window, is what is asserted.
+        val delayMs = 1500L
         val b64 = java.util.Base64.getEncoder().encodeToString(png(4, 4))
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
@@ -146,7 +150,7 @@ class ImageSpeedBenchmarkTest {
         val sequential = (maxOf(reference!!, scene!!) - start) + 2 * delayMs
         report.append("image preparation (2 prep calls × ${delayMs} ms): before (sequential, estimated) ≥ ${sequential} ms, after (measured, until the image request) ${prep} ms; prep calls started ${kotlin.math.abs(reference - scene)} ms apart\n")
         write()
-        assertTrue("both preparation calls start together", kotlin.math.abs(reference - scene) < delayMs / 2)
+        assertTrue("both preparation calls run together: the second starts before the first returns", kotlin.math.abs(reference - scene) < delayMs)
         assertTrue("preparation ≈ one call, not two ($prep ms)", prep < sequential - delayMs / 2)
     }
 
