@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -75,17 +74,10 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val sheetHeight = remember(configuration.orientation, configuration.screenWidthDp) { configuration.screenHeightDp.dp * 0.65f }
     // The sheet takes the height of its collapsed content (at most 65% of the screen), fixed at the
-    // first layout: no blank space under a short list, and expanding the presets scrolls inside
-    // the same height instead of moving the sheet.
+    // first layout: no blank space under a short list, and the presets open under the image row
+    // inside the same height (the rest scrolls) instead of moving the sheet.
     var contentHeight by remember(configuration.orientation, configuration.screenWidthDp) { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val presetsInView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    LaunchedEffect(imageConfigurationOpen) {
-        if (imageConfigurationOpen) {
-            kotlinx.coroutines.delay(240)
-            presetsInView.bringIntoView()
-        }
-    }
     fun pick(slot: String) {
         if (closing) return
         closing = true
@@ -164,7 +156,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                 enter = expandVertically(motion.quick(220)) + fadeIn(motion.quick(220)),
                 exit = shrinkVertically(motion.quick(180)) + fadeOut(motion.quick(120)),
             ) {
-                Column(Modifier.padding(horizontal = 24.dp).bringIntoViewRequester(presetsInView).testTag("image-tool-config-content")) {
+                Column(Modifier.padding(horizontal = 24.dp).testTag("image-tool-config-content")) {
                     Text(
                         stringResource(R.string.tools_image_preset),
                         style = MaterialTheme.typography.labelMedium,
