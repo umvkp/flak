@@ -1623,6 +1623,14 @@ constructor(
         val messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
         assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
         val agent = (scopeNow as? ConversationScope.AgentChat)?.agent
+        // The previous run stopped at the step limit: its plan and tool steps, so this run continues
+        // the task (history carries no tool results). Not on Retry, which redoes that answer.
+        if (agent != null && !regenerate) runs.latest(conversationId)?.let { last ->
+            dev.flak.ai.domain.agent.AgentProgress.continuation(last, runs.steps(last.id))?.let { note ->
+                messages.put(JSONObject().put("role", "system").put("content", note))
+                meta.put("continuesRun", last.id)
+            }
+        }
         val params =
             JSONObject(settings.rawParameters.ifBlank { "{}" })
                 .apply {
@@ -1863,7 +1871,7 @@ constructor(
         persist()
         val record = Message(conversationId = conversationId, role = "tool", text = toolRecord(call.name, call.arguments, "", "running"))
         dao.save(record)
-        val toolStep = agentRun?.let { AgentRunStep(runId = it.id, type = ToolRegistry.stepType(call.name), name = call.name, input = call.arguments.take(2000)).also { s -> runs.save(s) } }
+        val toolStep = agentRun?.let { AgentRunStep(runId = it.id, type = ToolRegistry.stepType(call.name), name = call.name, input = call.arguments.take(if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) 8000 else 2000)).also { s -> runs.save(s) } }
         var imageChild: GenerationJob? = null
         // The card keeps the full outcome; the model may get a plainer fact (device actions).
         var storedResult: String? = null
@@ -1934,6 +1942,7 @@ constructor(
                     storedResult = outcome.toJson().toString()
                     outcome.forModel()
                 } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
+                else if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) dev.flak.ai.domain.agent.AgentProgress.planResult(call.arguments)
                 else localTools.run(call, scopeNow.project?.id, agentConfig)
             } catch (e: CancellationException) {
                 imageChild?.let { cancelImageChild(it) }

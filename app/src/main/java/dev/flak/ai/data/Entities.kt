@@ -480,6 +480,8 @@ interface RunDao {
 
     @Query("SELECT * FROM AgentRunStep WHERE runId=:id ORDER BY started") suspend fun steps(id: String): List<AgentRunStep>
 
+    @Query("SELECT * FROM AgentRun WHERE conversationId=:id ORDER BY started DESC LIMIT 1") suspend fun latest(id: String): AgentRun?
+
     @Query("UPDATE AgentRun SET status='CANCELLED', finished=:time WHERE status='RUNNING'") suspend fun recover(time: Long)
 
     @Query("DELETE FROM AgentRun WHERE conversationId=:id") suspend fun deleteFor(id: String)
