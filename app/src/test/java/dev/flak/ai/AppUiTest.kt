@@ -190,6 +190,23 @@ class AppUiTest {
         compose.onNodeWithTag("drawer-more").assertDoesNotExist()
     }
 
+    /** FlaK 3.0 E10: the FlaK mark stands next to the name, and chat rows share the navigation rows' height. */
+    @Test
+    fun drawerHeaderHasTheLogoAndRowsShareOneProportion() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            dao.save(Conversation(id = "e10", title = "Рядок чату"))
+        }
+        launch()
+        openDrawer()
+        val logo = compose.onNodeWithTag("drawer-logo").fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithTag("drawer-title").fetchSemanticsNode().boundsInRoot
+        assertTrue("the logo is left of the name", logo.right <= title.left)
+        assertEquals("logo and name share one centre line", (logo.top + logo.bottom) / 2, (title.top + title.bottom) / 2, 2f * compose.density.density)
+        val chat = compose.onAllNodesWithTag("drawer-chat").onFirst().fetchSemanticsNode().boundsInRoot
+        assertEquals("a chat row is 40dp like a navigation row", 40f, chat.height / compose.density.density, 1f)
+    }
+
     @Test
     fun darkDrawerKeepsCompactNeutralNavigationAndRecentChats() {
         runBlocking {

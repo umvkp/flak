@@ -317,8 +317,8 @@ fun FlakApp(shell: ShellViewModel = hiltViewModel()) {
 private fun DrawerLabel(text: String) {
     Text(
         text,
-        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
-        style = MaterialTheme.typography.labelSmall,
+        Modifier.padding(start = 14.dp, top = 16.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -809,10 +809,13 @@ private fun DrawerContent(
                 .padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The FlaK mark next to the name (FlaK 3.0 E10).
+            dev.flak.ai.ui.components.FlakMark(Modifier.testTag("drawer-logo"), size = 28.dp)
+            Spacer(Modifier.width(10.dp))
             Text(
                 stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                modifier = Modifier.weight(1f).testTag("drawer-title"),
             )
             Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -925,7 +928,7 @@ private fun ChatRow(
             color = if (selected) selectedBg else Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(40.dp)
                 .testTag("drawer-chat")
                 .combinedClickable(
                     onClick = { onOpenChat(c) },
@@ -943,8 +946,9 @@ private fun ChatRow(
                     ConversationType.PROJECT -> Icons.Outlined.Folder
                     else -> Icons.Outlined.ChatBubbleOutline
                 }
-                Icon(chatIcon, null, Modifier.size(18.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
+                // One proportion with the navigation rows above: 40dp row, 20dp icon, 14dp gap.
+                Icon(chatIcon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(14.dp))
                 if (c.pinned) {
                     Icon(Icons.Outlined.PushPin, stringResource(R.string.shell_pinned), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(6.dp))
@@ -953,7 +957,9 @@ private fun ChatRow(
                     c.title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (selected) 1f else 0.85f),
                 )
             }
