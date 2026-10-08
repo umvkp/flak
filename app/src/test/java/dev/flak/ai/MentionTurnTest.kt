@@ -111,6 +111,25 @@ class MentionTurnTest {
         assertFalse("temporary chats leave no trace", body.contains("TEMP_CHAT_LINE"))
     }
 
+    /** `/clear` in her chat: nothing before the divider is sent again, also not as her data in another chat. */
+    @Test
+    fun linesBeforeAClearInHerChatNeverTravelWithHerData() {
+        val yu = Character(id = "yu-clear", name = "Юля")
+        runBlocking {
+            characters.save(yu)
+            val own = Conversation.character(yu).also { dao.save(it) }
+            dao.save(Message(conversationId = own.id, role = "user", text = "CLEARED_SECRET_LINE", created = 1_000))
+            dao.save(Message(conversationId = own.id, role = "assistant", text = "CLEARED_SECRET_REPLY", status = "Completed", created = 2_000))
+            dao.save(Message(conversationId = own.id, role = Message.CONTEXT_RESET, text = "Контекст очищено", created = 3_000))
+            dao.save(Message(conversationId = own.id, role = "user", text = "AFTER_CLEAR_LINE", created = 4_000))
+        }
+        val main = Conversation().also { runBlocking { dao.save(it) } }
+        send(main, "@Юля що нового?", Mention(Mention.CHARACTER, yu.id, yu.name))
+        val body = chatBodies().last()
+        assertTrue(body.contains("AFTER_CLEAR_LINE"))
+        assertFalse("lines before /clear stay cleared", body.contains("CLEARED_SECRET_LINE") || body.contains("CLEARED_SECRET_REPLY"))
+    }
+
     /** A fallback model rebuilds the request from the turns: the turn's notes must survive it. */
     @Test
     fun theFallbackModelGetsTheSameReadOnlyData() {

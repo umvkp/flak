@@ -114,4 +114,22 @@ class AgentStepLimitTest {
         send(c, "Дякую")
         assertFalse("a completed run is not carried on", system(chat.last()).contains("stopped at its step limit"))
     }
+
+    /** `/clear` after a run stopped at the limit: its plan and tool outputs are before the divider and are not sent again. */
+    @Test
+    fun aClearAfterTheStoppedRunDropsItsContinuation() {
+        val agent = Agent(id = "counter-clear", name = "Counter", instruction = "Count.", tools = "calculator", maxSteps = 2)
+        runBlocking { dao.save(agent) }
+        val c = Conversation.agent(agent).also { runBlocking { dao.save(it) } }
+        script.addAll(listOf("plan", "calc"))
+        send(c, "Порахуй 21*2 і звітуй")
+        assertEquals("STEP_LIMIT", runBlocking { runs.latest(c.id) }!!.status)
+        runBlocking { dao.save(Message(conversationId = c.id, role = Message.CONTEXT_RESET, text = "Контекст очищено")) }
+
+        script.add("Нова тема.")
+        send(c, "Продовж")
+        val body = chat.last().toString()
+        assertFalse(system(chat.last()), system(chat.last()).contains("stopped at its step limit"))
+        assertFalse("no tool output from before /clear", body.contains("21*2"))
+    }
 }

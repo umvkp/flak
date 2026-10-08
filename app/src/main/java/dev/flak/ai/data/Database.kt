@@ -484,6 +484,13 @@ interface LumaDao {
 
     @Query("SELECT rowid FROM Message WHERE id=:id") suspend fun rowid(id: String): Long?
 
+    /** Whether [messageId] follows the chat's last `/clear`, by the same rule as [recentHistory]. */
+    @Query(
+        "SELECT COUNT(*) FROM Message WHERE id=:messageId AND conversationId=:id AND rowid > " +
+            "COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0)"
+    )
+    suspend fun followsLastClear(id: String, messageId: String): Int
+
     @Query("SELECT * FROM Message WHERE id IN (:ids)") suspend fun messagesById(ids: List<String>): List<Message>
 
     /** Changes a stored message's metadata only; a message deleted meanwhile stays deleted. */

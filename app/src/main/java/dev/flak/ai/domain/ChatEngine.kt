@@ -1635,7 +1635,8 @@ constructor(
         val notes = buildList {
             // The previous run stopped at the step limit: its plan and tool steps, so this run continues
             // the task (history carries no tool results). Not on Retry, which redoes that answer.
-            if (agent != null && !regenerate) runs.latest(conversationId)?.takeIf { it.agentId == agent.id }?.let { last ->
+            // A run before the chat's last `/clear` is not carried on: nothing before the divider is sent again.
+            if (agent != null && !regenerate) runs.latest(conversationId)?.takeIf { it.agentId == agent.id && dao.followsLastClear(conversationId, it.messageId) > 0 }?.let { last ->
                 dev.flak.ai.domain.agent.AgentProgress.continuation(last, runs.steps(last.id))?.let { note ->
                     add(note)
                     meta.put("continuesRun", last.id)
