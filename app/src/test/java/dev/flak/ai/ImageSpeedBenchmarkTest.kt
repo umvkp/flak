@@ -93,11 +93,17 @@ class ImageSpeedBenchmarkTest {
 
     @Test
     fun preparationCallsRunTogetherBeforeTheImageRequest() {
-        // Each preparation call takes this long at the server. Run one after the other, the second
-        // would start only after the first returned; run together, they overlap. The gap between
-        // their starts is local work and varies with the machine (it failed at 400 ms on a 2-core
-        // CI runner), so overlap, not a fixed start window, is what is asserted.
-        val delayMs = 1500L
+        // Each preparation call waits at the server until the other one has arrived (a rendezvous).
+        // Run together, both arrive and both answer at once; run one after the other, the first would
+        // wait for a request that is sent only after it returns. This checks concurrency itself, so
+        // the local work before each call (image decoding, slow on a loaded CI runner) cannot fail it.
+        val rendezvousMs = 15_000L
+        val arrived = mapOf("scene" to java.util.concurrent.CountDownLatch(1), "reference" to java.util.concurrent.CountDownLatch(1))
+        val metOther = ConcurrentHashMap<String, Boolean>()
+        fun meet(self: String, other: String) {
+            arrived.getValue(self).countDown()
+            metOther[self] = arrived.getValue(other).await(rendezvousMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
         val b64 = java.util.Base64.getEncoder().encodeToString(png(4, 4))
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
@@ -109,11 +115,13 @@ class ImageSpeedBenchmarkTest {
                 }
                 body.contains("CHARACTER_SCENE_BRIEF") -> {
                     arrivals.putIfAbsent("scene", now)
-                    plain(JSONObject().put("photo_type", "SELFIE").toString()).setBodyDelay(delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    meet("scene", "reference")
+                    plain(JSONObject().put("photo_type", "SELFIE").toString())
                 }
                 body.contains("REFERENCE_BRIEF") -> {
                     arrivals.putIfAbsent("reference", now)
-                    plain(JSONObject().put("hair", "short dark").toString()).setBodyDelay(delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    meet("reference", "scene")
+                    plain(JSONObject().put("hair", "short dark").toString())
                 }
                 r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("Ок."), Fixtures.finish(), "[DONE]")
                 else -> MockResponse().setResponseCode(404)
@@ -132,7 +140,7 @@ class ImageSpeedBenchmarkTest {
                 dao.save(Message(conversationId = chat.id, role = "user", text = "Скинь фото в такому ж одязі", images = JSONArray().put("image/png|${photo.absolutePath}").toString()))
                 val started = System.currentTimeMillis()
                 arrivals["start"] = started
-                withTimeout(20_000) {
+                withTimeout(45_000) {
                     engine.generate(dao.conversation(chat.id)!!, provider, model, ChatSettings(forceImage = true))!!.join()
                     engine.background.first { it == 0 }
                 }
@@ -147,13 +155,10 @@ class ImageSpeedBenchmarkTest {
         assertNotNull("reference brief was requested", reference)
         assertNotNull("scene brief was requested", scene)
         val prep = image - start
-        val sequential = (maxOf(reference!!, scene!!) - start) + 2 * delayMs
-        report.append("image preparation (2 prep calls × ${delayMs} ms): before (sequential, estimated) ≥ ${sequential} ms, after (measured, until the image request) ${prep} ms; prep calls started ${kotlin.math.abs(reference - scene)} ms apart\n")
+        report.append("image preparation (2 prep calls, server rendezvous): measured until the image request ${prep} ms; prep calls started ${kotlin.math.abs(reference!! - scene!!)} ms apart\n")
         write()
-        assertTrue("both preparation calls run together: the second starts before the first returns", kotlin.math.abs(reference - scene) < delayMs)
-        // The overlap above is what makes preparation one call long instead of two. The time after the
-        // calls return is local work and depends on the machine (≈2 s on a 2-core CI runner), so it is
-        // reported, not asserted.
+        assertEquals("the scene brief was in flight when the reference brief arrived", true, metOther["scene"])
+        assertEquals("the reference brief was in flight when the scene brief arrived", true, metOther["reference"])
     }
 
     private inline fun measure(block: () -> Unit): Long {

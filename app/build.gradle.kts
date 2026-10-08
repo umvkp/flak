@@ -166,5 +166,7 @@ tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach { depe
 tasks.withType<Test>().configureEach {
     (project.findProperty("robolectricRepo") as String?)?.let { systemProperty("robolectric.dependency.repo.url", it) }
     maxHeapSize = "2g"
+    // Each test case's stdout in its own XML entry, so CI prints the output of the failed test only.
+    reports.junitXml.isOutputPerTestCase = true
     jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED")
 }

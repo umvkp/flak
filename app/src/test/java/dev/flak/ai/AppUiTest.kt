@@ -169,7 +169,7 @@ class AppUiTest {
         launch()
         seen("Привіт, М")
         shot("02_landing")
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         seen("Новий чат")
         seen("Порівняння API для стрімінгу")
         seen("Проєкти")
@@ -206,7 +206,7 @@ class AppUiTest {
         val title = compose.onNodeWithTag("drawer-title").fetchSemanticsNode().boundsInRoot
         assertTrue("the logo is left of the name", logo.right <= title.left)
         assertEquals("logo and name share one centre line", (logo.top + logo.bottom) / 2, (title.top + title.bottom) / 2, 2f * screenDensity())
-        val chat = compose.onAllNodesWithTag("drawer-chat").onFirst().fetchSemanticsNode().boundsInRoot
+        val chat = compose.onAllNodesWithTag("drawer-chat").onFirst().fetchSemanticsNode().size
         assertEquals("a chat row is 40dp like a navigation row", 40f, chat.height / screenDensity(), 1f)
     }
 
@@ -240,7 +240,7 @@ class AppUiTest {
     fun attachmentSheetRestoresCompactHistoricalActions() {
         runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
         launch()
-        compose.onNodeWithContentDescription("Додати файл, фото або вміст буфера").performClick()
+        clickDesc("Додати файл, фото або вміст буфера")
         listOf("Камера", "Галерея", "Файли", "Буфер").forEach(::seen)
         val positions = listOf("Камера", "Галерея", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.left }
         assertTrue("attachment actions should form the FlaK tile row", positions.zipWithNext().all { (a, b) -> b > a })
@@ -257,8 +257,9 @@ class AppUiTest {
         seen("Провайдери")
         val rows = compose.onAllNodesWithTag("settings-row").fetchSemanticsNodes()
         assertTrue("settings rows are shown", rows.isNotEmpty())
-        // At least the 56dp minimum, and well under the old 72dp rows (the theme's line heights decide the rest).
-        rows.forEach { val h = it.boundsInRoot.height / screenDensity(); assertTrue("row height $h dp is compact (the old rows were 72dp)", h >= 40f && h < 64f) }
+        // The node's own size, not boundsInRoot: the list clips rows at its edge (a prefetched row
+        // below the viewport has 0dp bounds). 56dp minimum, well under the old 72dp rows.
+        rows.forEach { val h = it.size.height / screenDensity(); assertTrue("row height $h dp is 56dp..64dp (the old rows were 72dp)", h >= 55.5f && h < 64f) }
     }
 
     @Test
@@ -461,7 +462,7 @@ class AppUiTest {
     fun projectCreationOpensProjectScreen() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithText("Проєкти").performClick()
         compose.onNodeWithText("Новий проєкт", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Назва").performTextInput("Ремонт квартири")
@@ -476,7 +477,7 @@ class AppUiTest {
     fun agentCreationAddsAgent() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithText("Агенти").performClick()
         compose.onNodeWithText("Новий агент", useUnmergedTree = true).performClick()
         waitFor { compose.onAllNodesWithText("Назва").fetchSemanticsNodes().isNotEmpty() }
@@ -499,7 +500,7 @@ class AppUiTest {
             if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Привіт! Я Оля."), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404)
         }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithText("Персонажі").performClick()
         seen("Персонажів поки немає")
         compose.onNodeWithText("Новий персонаж", useUnmergedTree = true).performClick()
@@ -537,7 +538,7 @@ class AppUiTest {
     fun characterSaveResetsDirtyBaselineAndLaterEditsWarnOnBack() {
         runBlocking { characterDao.save(dev.flak.ai.data.Character(id = "dirty-char", name = "Міра")) }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithText("Персонажі").performClick()
         seen("Міра")
         compose.onNodeWithText("Міра").performClick()
@@ -561,7 +562,7 @@ class AppUiTest {
     fun imageStudioShowsOnlySupportedParameters() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithText("Зображення").performClick()
         seen("Формат")
         shot("13_images")
@@ -580,7 +581,7 @@ class AppUiTest {
             else MockResponse().setResponseCode(404)
         }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithText("Зображення").performClick()
         compose.onNodeWithContentDescription("Запит зображення").performTextInput("Маяк на світанку, акварель")
         waitFor { runBlocking { prefs.values.first()["imageDraft"].orEmpty().contains("Маяк") } }
@@ -635,7 +636,7 @@ class AppUiTest {
     fun settingsProvidersScreen() {
         runBlocking { Fixtures.seedProvider(dao, prefs) }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithContentDescription("Налаштування").performClick()
         shot("15_settings")
         compose.onNodeWithText("Провайдери").performClick()
@@ -652,7 +653,7 @@ class AppUiTest {
             memory.save(dev.flak.ai.data.MemoryRecord(ownerType = "CHARACTER", ownerId = "wl", content = "a memory"))
         }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithContentDescription("Налаштування").performClick()
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Очищення"))
         compose.onNodeWithText("Очищення").performClick()
@@ -846,7 +847,7 @@ class AppUiTest {
             characters.save(dev.flak.ai.data.Character(id = "ch", name = "Персонаж"))
         }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithContentDescription("Налаштування").performClick()
         seen("Провайдери")
         shot("23_settings_grouped")
@@ -1068,13 +1069,13 @@ class AppUiTest {
         val input = compose.onNodeWithContentDescription("Повідомлення")
         input.performClick().performTextInput("Чернетка режиму")
         // Normal → Image through the outside control (Tools sheet → generator picker).
-        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        clickDesc("Інструменти і режими")
         compose.onAllNodesWithText("Створити зображення").onLast().performClick()
         compose.waitForIdle()
         waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasTestTag("model-row") and hasAnyDescendant(hasText("openai/gpt-image-2.5-flare")), useUnmergedTree = true).onFirst().performScrollTo().performClick()
         // Image mode active (the Tools radio shows it); no in-input chip remains; draft survives.
-        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        clickDesc("Інструменти і режими")
         compose.onNodeWithTag("tool-radio-image").assertIsSelected()
         compose.onNodeWithContentDescription("Вимкнути Зображення").assertDoesNotExist()
         input.assertTextEquals("Чернетка режиму")
@@ -1113,7 +1114,7 @@ class AppUiTest {
         }
         launch()
         // Entering IMAGE mode through the Tools sheet is a mode exit: the pending offer is abandoned.
-        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        clickDesc("Інструменти і режими")
         compose.onAllNodesWithText("Створити зображення").onLast().performClick()
         compose.waitForIdle()
         waitFor { compose.onAllNodesWithTag("model-list").fetchSemanticsNodes().isNotEmpty() }
@@ -1144,7 +1145,7 @@ class AppUiTest {
             prefs.set(ImageRoutingMode.KEY, ImageRoutingMode.PRIMARY_MODEL.name)
         }
         launch()
-        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        clickDesc("Інструменти і режими")
         seen("Генератор ·", substring = true)
         compose.onNodeWithTag("image-tool-config").performClick()
         compose.onNodeWithText("Пресет зображення").assertExists()
@@ -1160,7 +1161,7 @@ class AppUiTest {
             Conversation(title = "Preset UI").also { dao.save(it); session.open(it.id) }
         }
         launch()
-        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        clickDesc("Інструменти і режими")
         compose.onNodeWithTag("image-tool-config-content").assertDoesNotExist()
         assertNull("new chat inherits the automatic preset", runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset })
         shot("rc18_tools_presets_collapsed")
@@ -1190,7 +1191,7 @@ class AppUiTest {
             else TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]")
         }
         launch()
-        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        clickDesc("Інструменти і режими")
         compose.onNodeWithTag("image-tool-config").performClick()
         compose.onNodeWithTag("image-preset-CUSTOM-RAW_PHONE").performScrollTo().performClick()
         waitFor { runBlocking { dao.conversation(chat.id)?.config?.selectedImagePreset?.contains("RAW_PHONE") == true } }
@@ -1208,7 +1209,7 @@ class AppUiTest {
         }
         sendImage("Фото синього автомобіля", 1)
         assertTrue(runBlocking { dao.conversation(chat.id)!!.config.selectedImagePreset!!.contains("RAW_PHONE") })
-        compose.onNodeWithContentDescription("Інструменти і режими").performClick()
+        clickDesc("Інструменти і режими")
         shot("b2_tools_open")
         compose.onAllNodesWithText("Створити зображення").onLast().performClick()
         compose.waitForIdle()
@@ -1579,7 +1580,7 @@ class AppUiTest {
             prefs.set("searchBackend", "")
         }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onAllNodesWithText("Deep Research").onLast().performClick()
         seen("Досліджень ще немає")
         assertTrue("no search-key error", compose.onAllNodesWithTag("search-config-error").fetchSemanticsNodes().isEmpty())
@@ -1814,7 +1815,7 @@ class AppUiTest {
             referenceStore.add("mira", "biography.md", "# Біографія\nМіра народилася у Львові, працює реставраторкою.".toByteArray(), "text/markdown")
         }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithText("Персонажі").performClick()
         compose.onNodeWithText("Міра").performClick()
         compose.onNodeWithText("Зовнішність").performScrollTo().performClick()
@@ -1953,7 +1954,7 @@ class AppUiTest {
     fun imageSettingsOfferAdaptationAndFidelityModes() {
         runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
         launch()
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.onNodeWithContentDescription("Налаштування").performClick()
         seen("Провайдери")
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Модель і параметри за замовчуванням"))
@@ -2051,8 +2052,21 @@ class AppUiTest {
         (ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
 
     private fun openDrawer() {
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
+        clickDesc("Відкрити меню")
         compose.waitForIdle()
+    }
+
+    /**
+     * Clicks the one node with this content description in the merged (TalkBack) tree. When it is
+     * not there, both trees are printed first, so an intermittent CI failure shows the real screen.
+     */
+    private fun clickDesc(desc: String) {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().size != 1) {
+            println("clickDesc('$desc') merged tree:\n" + runCatching { compose.onAllNodes(isRoot()).printToString() }.getOrElse { it.toString() })
+            println("clickDesc('$desc') unmerged tree:\n" + runCatching { compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString() }.getOrElse { it.toString() })
+        }
+        compose.onNodeWithContentDescription(desc).performClick()
     }
 
     private fun top(text: String) = compose.onAllNodesWithText(text).onFirst().fetchSemanticsNode().boundsInRoot.top

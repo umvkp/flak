@@ -69,7 +69,9 @@ jobs:
                       print("::group::FAILURE " + failed[-1])
                       print(((bad.get("message") or "") + "\n" + (bad.text or ""))[:3000])
                       out_of = c.find("system-out")
-                      if out_of is not None and out_of.text: print("--- stdout ---\n" + out_of.text[-3000:])
+                      if out_of is not None and out_of.text:
+                          i = out_of.text.find("clickDesc(")
+                          print("--- stdout ---\n" + (out_of.text[i:i + 40000] if i >= 0 else out_of.text[-3000:]))
                       print("::endgroup::")
           line = f"TESTS total={t} failures={f} errors={e} skipped={s} passed={t-f-e-s}"
           print(line); [print("FAILED", x) for x in failed]
