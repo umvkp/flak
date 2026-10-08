@@ -337,7 +337,7 @@ fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
+                    Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
                 }
             }
             val surface = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface
@@ -386,7 +386,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(ChatSurfaceTokens.topControlSize).testTag("chat-header-menu-surface")) {
                 IconButton(open, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
-                    Icon(themedIcon("menu", Icons.Default.Menu), stringResource(R.string.chat_open_menu), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(themedIcon("menu", dev.flak.ai.ui.components.FlakIcons.menu), stringResource(R.string.chat_open_menu), tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
         } ?: Spacer(Modifier.size(ChatSurfaceTokens.topControlSize))
@@ -407,7 +407,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
             }
             Box {
                 IconButton({ menu = true }, modifier = Modifier.size(ChatSurfaceTokens.topControlSize)) {
-                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.Outlined.MoreVert, stringResource(R.string.chat_actions), tint = MaterialTheme.colorScheme.onSurface)
                 }
                 dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_settings), { menu = false; callbacks.openSettings() }, Icons.Outlined.Tune)

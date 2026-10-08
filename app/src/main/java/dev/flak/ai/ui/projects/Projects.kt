@@ -170,12 +170,12 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
     var archived by remember { mutableStateOf(false) }
     Scaffold(
         topBar = { ScreenTopBar("Проєкти", onBack) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.project_new_project)) }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.project_new_project)) }) },
     ) { padding ->
         val visible = projects.filter { it.archived == archived && (query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true)) }
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.project_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.project_search)) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = CircleShape)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(!archived, { archived = false }, { Text(stringResource(R.string.project_active)) })
                     FilterChip(archived, { archived = true }, { Text(stringResource(R.string.project_archive)) })
@@ -193,7 +193,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
                             if (p.description.isNotBlank()) Text(p.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(conversations.count { it.projectId == p.id }.let { n -> pluralStringResource(R.plurals.project_chats_count, n, n) }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(Icons.Default.ChevronRight, null)
+                        Icon(Icons.Outlined.ChevronRight, null)
                     }
                 }
             }
@@ -275,7 +275,7 @@ fun ProjectDetailRoute(
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з проєктом") }
+                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з проєктом") }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Редагувати") }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                             DropdownMenuItem({ Text(if (p.archived) "Повернути з архіву" else "Архівувати") }, { menu = false; vm.update { it.copy(archived = !it.archived) } }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
@@ -485,7 +485,7 @@ private fun ModelRefRow(label: String, ref: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(label) },
         supportingContent = { Text(dev.flak.ai.ui.models.modelRefLabel(ref, "Глобальний вибір")) },
-        trailingContent = { Icon(Icons.Default.ChevronRight, null) },
+        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
         modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick),
     )
 }

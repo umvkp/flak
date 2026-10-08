@@ -276,7 +276,7 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
                         Text(stringResource(R.string.research_open_full_report), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         Text("Прочитано джерел: ${counts.find { it.status == "READ" }?.count ?: 0}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
-                    Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
             if (compact) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -331,7 +331,7 @@ private fun Progress(r: Research, vm: ResearchViewModel) {
                 Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                     when {
                         active -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        done -> Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        done -> Icon(Icons.Outlined.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                         else -> Box(Modifier.size(6.dp).clip(CircleShape).then(Modifier))
                     }
                 }
@@ -360,7 +360,7 @@ private fun PlanEditorSheet(r: Research, dismiss: () -> Unit, start: (ResearchPl
                     IconButton({ questions.removeAt(i) }, enabled = questions.size > 1) { Icon(Icons.Outlined.Delete, "Прибрати підпитання") }
                 }
             }
-            item { TextButton({ questions.add("") }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Додати підпитання") } }
+            item { TextButton({ questions.add("") }) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Додати підпитання") } }
             item {
                 Text("Глибина", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -458,7 +458,7 @@ private fun NewResearchSheet(settings: Map<String, String>, dismiss: () -> Unit,
             }
             Text("Джерела: вебпошук. У чаті проєкту — також файли проєкту.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton({ advanced = !advanced }) {
-                Icon(if (advanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                 Spacer(Modifier.width(6.dp))
                 Text("Розширені налаштування")
             }
@@ -506,7 +506,7 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
                 ScreenTopBar(r.question, onBack, subtitle = statusLabel(r.state), actions = {
                     if (status == ResearchStatus.COMPLETED) IconButton({ vm.share(r, false) }) { Icon(Icons.Outlined.Share, "Поділитися звітом") }
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Ще") }
+                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Ще") }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Копіювати контент") }, { menu = false; vm.copy(r) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
                             DropdownMenuItem({ Text("Експорт Markdown") }, { menu = false; vm.share(r, false) }, leadingIcon = { Icon(Icons.Outlined.Description, null) })
@@ -637,7 +637,7 @@ private fun SourceRow(s: ResearchSource, vm: ResearchViewModel, onCite: () -> Un
         },
         trailingContent = {
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Дії з джерелом") }
+                IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з джерелом") }
                 dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     if (s.origin != "PROJECT_FILE") DropdownMenuItem({ Text("Відкрити сторінку") }, { menu = false; runCatching { uri.openUri(s.url) } })
                     DropdownMenuItem({ Text("Виключити джерело") }, { menu = false; vm.excludeSource(s.id) })

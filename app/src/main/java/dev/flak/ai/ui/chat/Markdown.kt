@@ -67,6 +67,8 @@ import io.noties.markwon.syntax.SyntaxHighlightPlugin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 
 /** One Markwon per theme; building it per message would dominate list scrolling cost. */
 class MarkdownRenderer(context: Context, dark: Boolean, textSizePx: Float) {
@@ -504,7 +506,7 @@ fun CodeBlock(language: String, code: String) {
                     copyToClipboard(context, code, language)
                     copied = true
                 }) {
-                    Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy, stringResource(if (copied) R.string.chat_copied else R.string.chat_copy_code), Modifier.size(18.dp))
+                    Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, stringResource(if (copied) R.string.chat_copied else R.string.chat_copy_code), Modifier.size(18.dp))
                 }
             }
             Box(Modifier.fillMaxWidth().clipToBounds().horizontalScroll(rememberScrollState()).testTag("code-body-viewport")) {

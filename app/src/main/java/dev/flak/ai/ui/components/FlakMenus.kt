@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.outlined.Check
 
 /**
  * FlaK menu design system: every popup/dropdown menu, bottom-sheet list and action row uses these
@@ -92,7 +93,7 @@ fun FlakMenuItem(
         onClick = onClick,
         modifier = modifier.heightIn(min = FlakMenuTokens.itemMinHeight).semantics { this.selected = selected },
         leadingIcon = icon?.let { { Icon(it, null, Modifier.size(FlakMenuTokens.iconSize), tint = if (destructive) color else MaterialTheme.colorScheme.onSurfaceVariant) } },
-        trailingIcon = if (selected) ({ Icon(Icons.Default.Check, null, Modifier.size(FlakMenuTokens.iconSize), tint = MaterialTheme.colorScheme.primary) }) else null,
+        trailingIcon = if (selected) ({ Icon(Icons.Outlined.Check, null, Modifier.size(FlakMenuTokens.iconSize), tint = MaterialTheme.colorScheme.primary) }) else null,
         enabled = enabled,
         contentPadding = PaddingValues(horizontal = FlakMenuTokens.horizontal),
     )

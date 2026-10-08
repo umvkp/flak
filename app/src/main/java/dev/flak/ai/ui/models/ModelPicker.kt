@@ -286,7 +286,7 @@ fun ModelPickerSheet(
                 val motion = LocalMotion.current
                 val angle =
                     if (refreshing && !motion.reduced) rememberInfiniteTransition(label = "r").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a").value else 0f
-                IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, stringResource(R.string.model_picker_refresh), Modifier.rotate(angle)) }
+                IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Outlined.Refresh, stringResource(R.string.model_picker_refresh), Modifier.rotate(angle)) }
             }
             if (onPicked == null)
                 SecondaryScrollableTabRow(selectedTabIndex = slots.indexOf(slot).coerceAtLeast(0), edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -297,8 +297,8 @@ fun ModelPickerSheet(
                 { query = it },
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("model-search"),
                 placeholder = { Text(stringResource(R.string.model_search_placeholder)) },
-                leadingIcon = { Icon(themedIcon("search", Icons.Default.Search), null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.model_search_clear)) } },
+                leadingIcon = { Icon(themedIcon("search", Icons.Outlined.Search), null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.model_search_clear)) } },
                 singleLine = true,
                 shape = CircleShape,
             )
@@ -459,7 +459,7 @@ private fun NoneRow(selected: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            if (selected) Icon(Icons.Outlined.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(12.dp))
         Text(stringResource(R.string.model_picker_none), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -487,7 +487,7 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            if (selected) Icon(Icons.Outlined.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             else Text(e.providerName.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
@@ -511,7 +511,7 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         StatusDot(status)
-                        if (e.entity.favorite) Icon(Icons.Default.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
+                        if (e.entity.favorite) Icon(Icons.Filled.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
                         // Up to four capability icons; the rest is counted, never silently dropped
                         // (all of them are in the tooltip and the model details).
                         caps.take(MAX_CAPABILITY_ICONS).forEach { (icon, _) -> Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)) }
@@ -538,13 +538,13 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
             if (identity.hasDisplayName) ModelIdText(identity.id, Modifier.testTag("model-id"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box {
-            IconButton({ menu = true }) { Icon(themedIcon("more", Icons.Default.MoreVert), stringResource(R.string.model_actions)) }
+            IconButton({ menu = true }) { Icon(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.model_actions)) }
             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.model_details)) }, { menu = false; onInfo() }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
                 DropdownMenuItem(
                     { Text(if (e.entity.favorite) stringResource(R.string.model_remove_favorite) else stringResource(R.string.model_add_favorite)) },
                     { menu = false; onFavorite() },
-                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Default.Star else Icons.Default.StarBorder, null) },
+                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Filled.Star else Icons.Outlined.StarBorder, null) },
                 )
             }
         }

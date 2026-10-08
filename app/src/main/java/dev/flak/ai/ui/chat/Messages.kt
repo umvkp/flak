@@ -481,8 +481,8 @@ fun UserBubble(
                 }
                 dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     val copyLabel = stringResource(R.string.chat_copy)
-                    dev.flak.ai.ui.components.FlakMenuItem(copyLabel, { copyToClipboard(context, message.text, copyLabel); menu = false }, themedIcon("copy", Icons.Default.ContentCopy))
-                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_edit), { onEdit(message); menu = false }, Icons.Default.Edit)
+                    dev.flak.ai.ui.components.FlakMenuItem(copyLabel, { copyToClipboard(context, message.text, copyLabel); menu = false }, themedIcon("copy", Icons.Outlined.ContentCopy))
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_edit), { onEdit(message); menu = false }, Icons.Outlined.Edit)
                     dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_branch_from_here), { onBranch(message); menu = false }, Icons.AutoMirrored.Filled.CallSplit)
                     LocalRememberMessage.current?.let { remember ->
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_remember), { remember(message); menu = false }, Icons.Outlined.BookmarkAdd)
@@ -1038,9 +1038,9 @@ fun ToolCard(message: Message) {
                 when (status) {
                     "running" -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     "failed" -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.chat_tool_error), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                    else -> Icon(Icons.Default.Check, stringResource(R.string.chat_done), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> Icon(Icons.Outlined.Check, stringResource(R.string.chat_done), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, stringResource(if (expanded) R.string.chat_collapse else R.string.chat_expand), Modifier.size(20.dp))
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, stringResource(if (expanded) R.string.chat_collapse else R.string.chat_expand), Modifier.size(20.dp))
             }
             if (expanded) {
                 Spacer(Modifier.height(8.dp))

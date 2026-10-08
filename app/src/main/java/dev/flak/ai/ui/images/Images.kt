@@ -285,7 +285,7 @@ fun ImagesRoute(
                 onSubtitleClick = if (identity != null) ({ modelDetails = true }) else pickModel,
                 subtitleClickLabel = if (identity != null) "Деталі моделі" else "Обрати модель",
                 actions = {
-                    AssistChip(onClick = pickModel, label = { Text(if (identity != null) "Модель" else "Обрати модель") }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) })
+                    AssistChip(onClick = pickModel, label = { Text(if (identity != null) "Модель" else "Обрати модель") }, trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null) })
                     Spacer(Modifier.width(8.dp))
                 },
             )
@@ -394,7 +394,7 @@ private fun ImageComposer(
                         Box {
                             AsyncImage(File(r.second.substringAfter('|')), r.first, Modifier.size(56.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)), contentScale = ContentScale.Crop)
                             Surface(onClick = { onRemoveReference(r) }, shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface, modifier = Modifier.align(Alignment.TopEnd).size(20.dp)) {
-                                Icon(Icons.Default.Close, "Прибрати референс", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+                                Icon(Icons.Outlined.Close, "Прибрати референс", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
                             }
                         }
                     }
@@ -412,7 +412,7 @@ private fun ImageComposer(
                     (info?.param("quality") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Якість", spec, params.optString("quality"), onParam) }
                     (info?.param("resolution") as? ParamSpec.Choice)?.let { spec -> QuickChoice("Роздільність", spec, params.optString("resolution"), onParam) }
                 }
-                if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(themedIcon("stop", Icons.Default.Stop), "Зупинити") }
+                if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(themedIcon("stop", Icons.Outlined.Stop), "Зупинити") }
                 else FilledIconButton(onGenerate, enabled = photoEnabled && prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(44.dp)) { Icon(themedIcon("image", Icons.Outlined.AutoAwesome), "Створити") }
             }
             if (!photoEnabled) Text(stringResource(R.string.image_module_disabled),
@@ -426,10 +426,10 @@ private fun ImageComposer(
 private fun QuickChoice(label: String, spec: ParamSpec.Choice, value: String, onParam: (String, Any?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilterChip(value.isNotBlank(), { open = true }, label = { Text(value.ifBlank { label }) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) })
+        FilterChip(value.isNotBlank(), { open = true }, label = { Text(value.ifBlank { label }) }, trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp)) })
         dev.flak.ai.ui.components.FlakDropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Text(stringResource(R.string.image_default)) }, { onParam(spec.name, null); open = false })
-            spec.values.forEach { v -> DropdownMenuItem({ Text(v) }, { onParam(spec.name, v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Default.Check, null) }) }
+            spec.values.forEach { v -> DropdownMenuItem({ Text(v) }, { onParam(spec.name, v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Outlined.Check, null) }) }
         }
     }
 }

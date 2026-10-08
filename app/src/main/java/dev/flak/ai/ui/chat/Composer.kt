@@ -248,7 +248,7 @@ private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
         onClick = onClose,
         label = { Text(label, maxLines = 1) },
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
-        trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.chat_chip_disable, label), Modifier.size(16.dp)) },
+        trailingIcon = { Icon(Icons.Outlined.Close, stringResource(R.string.chat_chip_disable, label), Modifier.size(16.dp)) },
         shape = CircleShape,
     )
 }
@@ -315,7 +315,7 @@ private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Mod
             color = MaterialTheme.colorScheme.inverseSurface,
             modifier = Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(22.dp),
         ) {
-            Icon(Icons.Default.Close, stringResource(R.string.chat_remove_attachment, a.name), Modifier.padding(4.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+            Icon(Icons.Outlined.Close, stringResource(R.string.chat_remove_attachment, a.name), Modifier.padding(4.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
         }
     }
 }
