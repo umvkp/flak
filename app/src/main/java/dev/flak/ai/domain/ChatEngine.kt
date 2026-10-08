@@ -59,6 +59,11 @@ data class ChatSettings(
     val forceImage: Boolean = false,
     /** When the user tapped Send / Retry (T0 of the time-to-first-token trace); 0 = unknown. */
     val requestedAt: Long = 0,
+    /**
+     * The chat set its own temperature. It then wins over an agent's temperature and the global
+     * raw JSON, which are otherwise merged after the typed value.
+     */
+    val ownTemperature: Boolean = false,
 ) {
     companion object {
         /**
@@ -79,6 +84,7 @@ data class ChatSettings(
                         webMaxResults = global["webResults"]?.toIntOrNull() ?: 5,
                     ),
                 stream = global["streaming"] != "false",
+                ownTemperature = chat.temperature != null,
             )
         }
     }
@@ -1673,6 +1679,7 @@ constructor(
                 .apply {
                     val extra = JSONObject(agent?.parameters?.ifBlank { "{}" } ?: "{}")
                     extra.keys().forEach { key -> put(key, extra.get(key)) }
+                    if (settings.ownTemperature) remove("temperature")
                 }
                 .toString()
         val webLocal = web == WebAccess.LOCAL_TOOL

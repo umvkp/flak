@@ -82,7 +82,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
                     listOf("" to stringResource(R.string.chat_settings_as_model), "none" to disabled) + info.reasoning.efforts.map { it to chatEffortLabel(it) },
                     config.reasoning,
                 ) { v -> update { it.copy(reasoning = v) } }
-            Temperature(config.temperature, global.temperature) { v -> update { it.copy(temperature = v) } }
+            Temperature(config.temperature, global.temperature, state.textDialect, info, state.model?.entity?.id.orEmpty()) { v -> update { it.copy(temperature = v) } }
             Instructions(config.system.orEmpty()) { v -> update { it.copy(system = v.takeIf { t -> t.isNotBlank() }) } }
 
             Text(stringResource(R.string.chat_mode_image), style = MaterialTheme.typography.titleMedium)
@@ -162,17 +162,29 @@ private fun Choice(title: String, globalLabel: String, options: List<Pair<String
 }
 
 @Composable
-private fun Temperature(value: Double?, global: Double?, onChange: (Double?) -> Unit) {
+private fun Temperature(value: Double?, global: Double?, dialect: dev.flak.ai.domain.Dialect?, info: dev.flak.ai.domain.ModelInfo?, model: String, onChange: (Double?) -> Unit) {
     var local by remember(value) { mutableFloatStateOf((value ?: global ?: 1.0).toFloat()) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val supported = dialect == null || dev.flak.ai.domain.TemperatureRule.supported(dialect, info, model)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("chat-temperature")) {
         Text(stringResource(R.string.chat_settings_temperature), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(value == null, { onChange(null) }, { Text(stringResource(R.string.chat_settings_global_value, global?.let { "%.1f".format(it) } ?: stringResource(R.string.chat_settings_effort_model_default))) })
             FilterChip(value != null, { onChange(value ?: global ?: 1.0) }, { Text(if (value != null) "%.1f".format(value) else stringResource(R.string.chat_settings_custom_value)) })
         }
-        if (value != null) Slider(local, { local = (it * 10).toInt() / 10f }, valueRange = 0f..2f, steps = 19, onValueChangeFinished = { onChange(local.toDouble()) })
+        if (value != null) Slider(local, { local = temperatureStep(it).toFloat() }, Modifier.testTag("chat-temperature-slider"), valueRange = 0f..2f, steps = 19,
+            onValueChangeFinished = { onChange(temperatureStep(local)) })
+        // The value is kept for this chat either way; only the request leaves out what the model rejects.
+        when {
+            !supported -> Text(stringResource(R.string.chat_settings_temperature_unsupported), Modifier.testTag("chat-temperature-unsupported"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            dialect == dev.flak.ai.domain.Dialect.ANTHROPIC -> Text(stringResource(R.string.chat_settings_temperature_anthropic), Modifier.testTag("chat-temperature-anthropic"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
+
+/** The slider's 0.1 step as an exact decimal: 0.7f is 0.699999988 as a Double and truncated to 0.6 before. */
+internal fun temperatureStep(value: Float): Double = Math.round(value * 10.0) / 10.0
 
 @Composable
 private fun Instructions(value: String, onSave: (String) -> Unit) {

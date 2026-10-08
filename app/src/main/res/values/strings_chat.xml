@@ -354,6 +354,8 @@
     <string name="chat_settings_memory_use">Use</string>
     <string name="chat_settings_memory_skip">Don\'t use</string>
     <string name="chat_settings_temperature">Temperature</string>
+    <string name="chat_settings_temperature_unsupported">This model does not take a temperature: it is not sent.</string>
+    <string name="chat_settings_temperature_anthropic">Anthropic takes 0–1: a higher value is sent as 1, and none is sent with reasoning on.</string>
     <string name="chat_settings_custom_value">Custom</string>
     <string name="chat_settings_instructions">Instructions for this chat</string>
     <string name="chat_settings_instructions_hint">Added to this chat\'s context only; they don\'t replace character or agent instructions.</string>

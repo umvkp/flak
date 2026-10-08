@@ -356,6 +356,8 @@
     <string name="chat_settings_memory_use">Использовать</string>
     <string name="chat_settings_memory_skip">Не использовать</string>
     <string name="chat_settings_temperature">Температура</string>
+    <string name="chat_settings_temperature_unsupported">Эта модель не принимает температуру: её не отправляем.</string>
+    <string name="chat_settings_temperature_anthropic">Anthropic принимает 0–1: большее значение отправляем как 1, а с рассуждением — не отправляем.</string>
     <string name="chat_settings_custom_value">Своя</string>
     <string name="chat_settings_instructions">Инструкции для этого чата</string>
     <string name="chat_settings_instructions_hint">Добавляются в контекст только этого чата; инструкции персонажа или агента не заменяют.</string>

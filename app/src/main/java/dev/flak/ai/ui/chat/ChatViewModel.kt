@@ -74,6 +74,8 @@ data class ChatUiState(
     val reasoning: String? = null,
     val web: Boolean = false,
     val canWeb: Boolean = false,
+    /** Wire dialect of the text model's provider (null without a model): what temperature it takes. */
+    val textDialect: Dialect? = null,
     val contextTokens: Int = 0,
     val projectName: String? = null,
     val agentName: String? = null,
@@ -358,6 +360,7 @@ constructor(
                     reasoning = (config.reasoning ?: settings["reasoning"])?.takeIf { it.isNotBlank() && info?.reasoning?.supported == true },
                     web = web && canWeb,
                     canWeb = canWeb,
+                    textDialect = text?.let { dialect(providerOf(it, extras.providers)) },
                     contextTokens = msgs.drop(msgs.indexOfLast { it.role == Message.CONTEXT_RESET } + 1).filter { it.role == "user" || it.role == "assistant" }.sumOf { estimateTokens(it.text) },
                     projectName = null,
                     agentName = null,

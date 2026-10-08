@@ -96,6 +96,39 @@ data class ChatRequest(
     val imageConfig: JSONObject? = null,
 )
 
+/**
+ * What a provider accepts as `temperature`. Every source of the value (chat, agent, global setting,
+ * global raw JSON) goes through [value], so no path can send what the API rejects.
+ */
+object TemperatureRule {
+    /** Anthropic accepts 0–1; OpenAI-compatible APIs and OpenRouter document 0–2. */
+    fun range(dialect: Dialect): ClosedFloatingPointRange<Double> =
+        if (dialect == Dialect.ANTHROPIC) 0.0..1.0 else 0.0..2.0
+
+    /**
+     * OpenAI reasoning models reject any temperature but the default ("Unsupported parameter").
+     * Used only when the provider published no parameter list (direct OpenAI); OpenRouter lists them.
+     */
+    private val openAiReasoning = Regex("^(openai/)?(o1|o3|o4-mini|o3-mini|o1-mini|o1-pro|o3-pro|gpt-5|gpt-5-mini|gpt-5-nano|gpt-5-pro)(-\\d{4}-\\d{2}-\\d{2})?$")
+
+    fun supported(dialect: Dialect, info: ModelInfo?, model: String): Boolean = when {
+        info != null && info.parametersKnown -> info.supports("temperature")
+        dialect == Dialect.ANTHROPIC -> true
+        else -> !openAiReasoning.matches(model.lowercase())
+    }
+
+    /**
+     * The value sent, or null to leave it out. Anthropic with extended thinking takes no temperature;
+     * a value above Anthropic's 1 is sent as 1. Other APIs get the value unchanged (some accept more than 2).
+     */
+    fun value(dialect: Dialect, info: ModelInfo?, model: String, requested: Double?, thinking: Boolean): Double? {
+        val t = requested?.takeIf { !it.isNaN() && !it.isInfinite() } ?: return null
+        if (!supported(dialect, info, model)) return null
+        if (dialect == Dialect.ANTHROPIC) return if (thinking) null else t.coerceIn(range(dialect))
+        return t.coerceAtLeast(0.0)
+    }
+}
+
 /** Pure request construction, shared by chat, agents, research and tests. */
 /** OpenRouter's web search server tool: the model decides whether and how often to search. */
 const val WEB_SERVER_TOOL = "openrouter:web_search"
@@ -112,6 +145,13 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
     if (request.stream) body.put("stream", true)
     val effort = o.reasoningEffort?.takeIf { it.isNotBlank() }
     val reasoningAllowed = info == null || info.reasoning.supported
+    // A temperature in the raw JSON (global raw parameters, an agent's parameters) wins over the
+    // typed one as before, but it goes through the same rule instead of being merged in unchecked.
+    val raw = JSONObject(request.rawParameters.ifBlank { "{}" })
+    val rawTemperature = (raw.opt("temperature") as? Number)?.toDouble()
+    if (rawTemperature != null) raw.remove("temperature")
+    val anthropicThinking = dialect == Dialect.ANTHROPIC && effort != null && effort != "none" && reasoningAllowed
+    val temperature = TemperatureRule.value(dialect, info, request.model, rawTemperature ?: o.temperature, anthropicThinking)
     if (dialect == Dialect.ANTHROPIC) {
         val conversation = JSONArray()
         val systems = mutableListOf<String>()
@@ -123,13 +163,13 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
         body.put("messages", conversation)
         if (systems.isNotEmpty()) body.put("system", systems.joinToString("\n\n"))
         var maxTokens = o.maxTokens ?: info?.maxOutput?.takeIf { it > 0 }?.coerceAtMost(32000) ?: 8192
-        val thinking = effort != null && effort != "none" && reasoningAllowed
+        val thinking = anthropicThinking
+        temperature?.let { body.put("temperature", it) }
         if (thinking) {
             val budget = GenerationOptions.anthropicBudget(effort!!)
             if (maxTokens <= budget) maxTokens = budget + 4096
             body.put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", budget))
         } else {
-            o.temperature?.let { body.put("temperature", it.coerceIn(0.0, 1.0)) }
             o.topP?.let { body.put("top_p", it) }
         }
         body.put("max_tokens", maxTokens)
@@ -154,7 +194,7 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
     } else {
         body.put("messages", request.messages)
         if (request.stream) body.put("stream_options", JSONObject().put("include_usage", true))
-        o.temperature?.takeIf { ok("temperature") }?.let { body.put("temperature", it) }
+        temperature?.let { body.put("temperature", it) }
         o.topP?.takeIf { ok("top_p") }?.let { body.put("top_p", it) }
         o.maxTokens?.let {
             val preferCompletion =
@@ -222,7 +262,7 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
             )
         if (tools.length() > 0) body.put("tools", tools)
     }
-    return mergeParameters(body, request.rawParameters)
+    return mergeParameters(body, raw.toString())
 }
 
 /**
