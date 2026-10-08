@@ -1166,8 +1166,9 @@ class AppUiTest {
         TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Відповідь"), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
         launch()
         compose.onNodeWithContentDescription("Повідомлення").performClick().performTextInput("Перший тап")
-        compose.onNodeWithContentDescription("Надіслати").performClick()
-        compose.onAllNodesWithContentDescription("Надіслати").onFirst().performClick()
+        // Two taps in one injection: the second lands on the same button before the screen can change
+        // (separate actions wait for idle, by then Send had become Stop and the second tap found nothing).
+        compose.onNodeWithContentDescription("Надіслати").performTouchInput { click(); advanceEventTime(40); click() }
         waitFor { runBlocking { dao.conversations().first().firstOrNull()?.let { c -> dao.history(c.id).count { it.role == "user" } == 1 } == true } }
         waitFor { lastAssistant()?.status == "Completed" }
         val c = runBlocking { dao.conversations().first().first() }
