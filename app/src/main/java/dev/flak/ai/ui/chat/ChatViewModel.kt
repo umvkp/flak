@@ -920,30 +920,17 @@ constructor(
     }
 
     private var speaking: kotlinx.coroutines.Job? = null
-    private var player: android.media.MediaPlayer? = null
+    private val clip = ClipPlayer()
 
     private fun play(messageId: String, path: String) {
-        val file = java.io.File(path)
-        player = runCatching {
-            android.media.MediaPlayer().apply {
-                setDataSource(path)
-                setOnCompletionListener { stopPlayer(); file.delete(); if (_readingMessageId.value == messageId) _readingMessageId.value = null }
-                setOnErrorListener { _, _, _ -> stopPlayer(); file.delete(); if (_readingMessageId.value == messageId) _readingMessageId.value = null; true }
-                prepare()
-                start()
-            }
-        }.getOrElse {
-            file.delete()
-            if (_readingMessageId.value == messageId) _readingMessageId.value = null
-            null
-        }
+        val started = clip.play(path) { if (_readingMessageId.value == messageId) _readingMessageId.value = null }
+        if (!started && _readingMessageId.value == messageId) _readingMessageId.value = null
     }
 
     private fun stopPlayer() {
         speaking?.cancel()
         speaking = null
-        player?.let { p -> runCatching { p.stop() }; p.release() }
-        player = null
+        clip.stop()
     }
 
     private fun systemSpeak(id: String, text: String) {

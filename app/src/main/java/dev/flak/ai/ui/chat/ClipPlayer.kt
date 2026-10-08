@@ -1,0 +1,40 @@
+package dev.flak.ai.ui.chat
+
+import android.media.MediaPlayer
+import java.io.File
+
+/**
+ * Plays one synthesized clip of «Озвучити». The clip is a cache file made for this playback only:
+ * it is removed when playback ends, fails or is stopped (Stop, another message, the chat closing),
+ * so an interrupted reading leaves nothing behind.
+ */
+internal class ClipPlayer(private val newPlayer: () -> MediaPlayer = ::MediaPlayer) {
+    private var player: MediaPlayer? = null
+    private var clip: File? = null
+
+    /** Starts [path]; [onDone] runs when it ends or fails. False when it could not start (the clip is removed). */
+    fun play(path: String, onDone: () -> Unit): Boolean {
+        stop()
+        clip = File(path)
+        player = runCatching {
+            newPlayer().apply {
+                setDataSource(path)
+                setOnCompletionListener { stop(); onDone() }
+                setOnErrorListener { _, _, _ -> stop(); onDone(); true }
+                prepare()
+                start()
+            }
+        }.getOrNull()
+        if (player == null) stop()
+        return player != null
+    }
+
+    val playing: Boolean get() = player != null
+
+    fun stop() {
+        player?.let { p -> runCatching { p.stop() }; p.release() }
+        player = null
+        clip?.delete()
+        clip = null
+    }
+}
