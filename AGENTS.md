@@ -26,7 +26,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 ## Changelog
 
 ### Current handoff (2026-10-08, FlaK 3.0)
-- Work happens only on `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)); never `main`, no new branches or PRs without the user. Version stays `2.0.0-rc.12`/72 until E12.
+- Work happens only on `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)); never `main`, no new branches or PRs without the user. Version `3.0.0-rc.1`/73 (source; no signed APK yet).
 - Without a local Android SDK (cloud sessions), verify through GitHub Actions (`.github/workflows/ci.yml`: compile, full JVM/Robolectric suite, `assembleDebug`, no signing). A stage is done only after a green CI run; Markdown-only pushes do not trigger CI.
 - Roadmap and stage state: `docs/FLAK3_PLAN.md` (E1–E12 plus the extra directions 1–14 mapped to stages); handoff: `HANDOFF.md`. Group chats: `docs/MULTI_PARTICIPANT_PLAN.md` is a plan only.
 - In new XML strings escape apostrophes (`\'`); aapt rejects a bare `'`.
@@ -36,6 +36,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Robolectric UI tests that launch `MainActivity` wait for the `app-starting` surface to go (the app-lock setting is read from DataStore first). Measure list rows by the node `size`, not the clipped `boundsInRoot`.
 - Notes added to a turn after the context (agent continuation, «@персонаж» data) are built before it, capped to a quarter of the model input and reserved through `ContextAssembler.Options.reserveNotes`. Anything carried from earlier turns honours `/clear` (`recentHistory`, `followsLastClear`).
 - Restore remaps every row id nested in stored JSON through `BackupRestore.NESTED_IDS`/`NESTED_ID_LISTS`; a new JSON key that names a row must be added there with a `BackupTest` case.
+- CI №31 (`878a64e`) 1263/1263, lint 0. Temperature from any source (chat, agent parameters, global setting, global raw JSON) goes through `TemperatureRule` in `buildChatBody`; precedence chat > agent > global. Never merge a raw temperature past it.
+- Video: one `VideoController` (MediaPlayer) per card, shared by the full-screen dialog; replay/loop seek the local file. Voice: `VoicePlayer`/`VoicePlayback`, waveform from decoded loudness (flat line if it cannot be decoded, never random). One medium plays at a time (`MediaFocus`). Downloads go through `MediaSaver` (MediaStore, application resolver, one save per file).
+- Tests that set global preferences reset them afterwards: the preferences file outlives the test class. Robolectric has a real `FakeMediaProvider`; read saved media back instead of registering streams. Reply prose is a TextView (not a Compose Text).
 
 ### FlaK 3.0 in progress (2026-10-08, `b5c8ce5`) — read `docs/FLAK3_PLAN.md` first
 - Keep the version 2.0.0-rc.12 until stage E12. Stages, user decisions, DEVICE-ONLY list and the exact next step are in `docs/FLAK3_PLAN.md`.
