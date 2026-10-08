@@ -9,11 +9,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -142,12 +142,12 @@ internal fun GeneratedVideo(value: String) {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { notices?.post(openFailedText) }
-                }) { Icon(Icons.Filled.Fullscreen, stringResource(R.string.video_fullscreen)) }
+                }) { Icon(Icons.Outlined.Fullscreen, stringResource(R.string.video_fullscreen)) }
                 IconButton(onClick = { save.launch("FLAK-${file.name}") }) {
-                    Icon(Icons.Filled.SaveAlt, stringResource(R.string.video_save))
+                    Icon(Icons.Outlined.SaveAlt, stringResource(R.string.video_save))
                 }
                 IconButton(onClick = { scope.launch { shareFile(context, file, "video/mp4") } }) {
-                    Icon(Icons.Filled.Share, stringResource(R.string.common_share))
+                    Icon(Icons.Outlined.Share, stringResource(R.string.common_share))
                 }
             }
         }

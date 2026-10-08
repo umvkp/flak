@@ -188,7 +188,7 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
             Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 shape = CircleShape, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 Row(Modifier.height(44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(themedIcon("search", Icons.Default.Search), null, Modifier.size(18.dp))
+                    Icon(themedIcon("search", Icons.Outlined.Search), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(12.dp))
                     androidx.compose.foundation.text.BasicTextField(
                         value = query, onValueChange = { query = it },
@@ -201,7 +201,7 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
                         } },
                     )
                     if (query.isNotEmpty()) IconButton({ query = "" }, Modifier.size(40.dp)) {
-                        Icon(Icons.Default.Close, stringResource(R.string.settings_search_clear), Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Close, stringResource(R.string.settings_search_clear), Modifier.size(18.dp))
                     }
                 }
             }
@@ -236,7 +236,7 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Default.SearchOff, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.SearchOff, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.height(12.dp))
                                 Text(stringResource(R.string.settings_search_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -259,7 +259,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
     Scaffold(
         topBar = { ScreenTopBar(title, onBack) },
         floatingActionButton = {
-            if (section == "providers") ExtendedFloatingActionButton(onClick = { addingProvider = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.settings_provider_add)) })
+            if (section == "providers") ExtendedFloatingActionButton(onClick = { addingProvider = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.settings_provider_add)) })
         },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -377,7 +377,7 @@ fun SettingText(label: String, key: String, settings: Map<String, String>, vm: S
             if (value != (settings[key] ?: default) && valid) IconButton({
                 dismissKeyboard()
                 vm.set(key, value)
-            }) { Icon(Icons.Default.Check, stringResource(R.string.settings_save)) }
+            }) { Icon(Icons.Outlined.Check, stringResource(R.string.settings_save)) }
         },
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
             if (valid) vm.set(key, value)
@@ -503,9 +503,9 @@ private fun ThemeListRow(id: String, name: String, subtitle: String, swatch: Col
             Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        if (selected) Icon(Icons.Outlined.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         if (imported) Box {
-            IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Default.MoreVert), stringResource(R.string.model_actions)) }
+            IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.model_actions)) }
             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.settings_theme_apply)) }, { menu = false; apply() })
                 DropdownMenuItem({ Text(stringResource(R.string.settings_theme_details)) }, { menu = false; details() })
@@ -531,7 +531,7 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
                 if (identity?.hasDisplayName == true) dev.flak.ai.ui.models.ModelIdText(identity.id)
             }
         },
-        trailingContent = { Icon(Icons.Default.ChevronRight, null) },
+        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
         modifier = Modifier.clickable { pickModel(slot) },
     )
 }
@@ -606,7 +606,7 @@ private fun GenerationEditor(settings: Map<String, String>, vm: SettingsViewMode
     if (shown("stop")) {
         var stop by remember(options.stop) { mutableStateOf(options.stop.joinToString("\n")) }
         OutlinedTextField(stop, { stop = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_stop_sequences)) }, minLines = 1, trailingIcon = {
-            if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Default.Check, stringResource(R.string.settings_save)) }
+            if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Outlined.Check, stringResource(R.string.settings_save)) }
         })
     }
     if (info?.reasoning?.supported == true) {
@@ -643,7 +643,7 @@ private fun NumberSetting(label: String, value: String, onChange: (Long?) -> Uni
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        trailingIcon = { if (text != value) IconButton({ onChange(text.toLongOrNull()) }) { Icon(Icons.Default.Check, stringResource(R.string.settings_save)) } },
+        trailingIcon = { if (text != value) IconButton({ onChange(text.toLongOrNull()) }) { Icon(Icons.Outlined.Check, stringResource(R.string.settings_save)) } },
     )
 }
 
@@ -720,7 +720,7 @@ private fun SearchKeyField(vm: SettingsViewModel) {
         singleLine = true,
         trailingIcon = {
             Row {
-                if (key.isNotBlank()) IconButton({ vm.saveSearchKey(key); key = "" }) { Icon(Icons.Default.Check, stringResource(R.string.e9_settings_save_key)) }
+                if (key.isNotBlank()) IconButton({ vm.saveSearchKey(key); key = "" }) { Icon(Icons.Outlined.Check, stringResource(R.string.e9_settings_save_key)) }
                 else if (hint.isNotBlank()) IconButton({ vm.saveSearchKey("") }) { Icon(Icons.Outlined.Delete, stringResource(R.string.e9_settings_delete_key)) }
             }
         },

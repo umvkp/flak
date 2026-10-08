@@ -157,7 +157,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                 IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = !importing) { Icon(Icons.Outlined.FileOpen, stringResource(R.string.char_import_character)) }
             })
         },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.char_new_character)) }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.char_new_character)) }) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (importing) item { LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = importDescription }) }
@@ -188,7 +188,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                         // opening the overflow menu or going through the character's own editor first.
                         IconButton({ start(c.id) }) { Icon(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.char_start_chat_with, c.name)) }
                         Box {
-                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.char_character_actions)) }
+                            IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.char_character_actions)) }
                             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text(stringResource(R.string.char_start_chat)) }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
                                 DropdownMenuItem({ Text(stringResource(R.string.char_copy_settings)) }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
@@ -749,7 +749,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                         }
                     }, enabled = dirty) { Text(stringResource(R.string.char_save)) }
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.e9_character_more)) }
+                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.e9_character_more)) }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text(newChatLabel) }, { menu = false; newChat(c0.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.char_export_no_memory)) }, { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
@@ -1096,11 +1096,11 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
             )
         }
         item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.e9_character_memory_search)) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = CircleShape)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.e9_character_memory_search)) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = CircleShape)
         }
         item {
             Row(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ adding = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.settings_add)) }
+                FilledTonalButton({ adding = true }) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.settings_add)) }
                 if (memories.count { it.status == "ACTIVE" } > 1) TextButton({ vm.consolidate() }) { Text(stringResource(R.string.e9_character_merge_similar)) }
                 if (memories.isNotEmpty()) TextButton({ clearing = true }) { Text(stringResource(R.string.char_clear_all)) }
             }
@@ -1221,7 +1221,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                     }
                     Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = useFileLabel })
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.e9_character_file_actions, r.name)) }
+                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.e9_character_file_actions, r.name)) }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                             if (!r.isDocument) {
                                 DropdownMenuItem({ Text(stringResource(R.string.e9_character_tags_notes)) }, { menu = false; editing = r }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
@@ -1231,7 +1231,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                             } else {
                                 Text(stringResource(R.string.e9_character_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                                 ContextFileRole.entries.forEach { role ->
-                                    DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Default.Check, null) })
+                                    DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
                                 }
                                 HorizontalDivider()
                             }
@@ -1582,7 +1582,7 @@ private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> U
     val chats by vm.chats.collectAsStateWithLifecycle()
     val newChatWithCharacterLabel = stringResource(R.string.chat_new_chat_with_character)
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { FilledTonalButton(newChat) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(newChatWithCharacterLabel) } }
+        item { FilledTonalButton(newChat) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text(newChatWithCharacterLabel) } }
         if (chats.isEmpty()) item { Text(stringResource(R.string.e9_character_no_chats), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(chats, key = { it.id }) { c ->
             ListItem(
@@ -1597,5 +1597,5 @@ private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> U
 
 @Composable
 private fun PickRow(label: String, value: String, onClick: () -> Unit) {
-    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Default.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick))
+    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick))
 }

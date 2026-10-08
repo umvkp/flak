@@ -16,8 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
@@ -123,7 +123,7 @@ fun FlakNotice(
                         style = MaterialTheme.typography.labelLarge, color = palette.action,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.image_close), Modifier.size(14.dp), tint = palette.secondary)
+                    Icon(Icons.Outlined.Close, stringResource(R.string.image_close), Modifier.size(14.dp), tint = palette.secondary)
                 }
             }
             if (notice.details.isNotBlank()) {

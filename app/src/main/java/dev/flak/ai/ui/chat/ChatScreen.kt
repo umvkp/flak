@@ -478,7 +478,7 @@ internal fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion:
                                 Spacer(Modifier.width(8.dp))
                                 Text(dev.flak.ai.ui.models.ModelIdentity.of(state.model).title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 260.dp))
-                                Icon(Icons.Filled.ArrowDropDown, stringResource(R.string.landing_change_model), Modifier.size(20.dp))
+                                Icon(Icons.Outlined.ArrowDropDown, stringResource(R.string.landing_change_model), Modifier.size(20.dp))
                             }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

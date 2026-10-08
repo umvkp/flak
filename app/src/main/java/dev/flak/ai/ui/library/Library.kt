@@ -23,8 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.InsertDriveFile
@@ -244,7 +244,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
             if (selecting)
                 TopAppBar(
                     title = { Text(stringResource(R.string.lib_selected_count, selection.size)) },
-                    navigationIcon = { IconButton({ vm.clearSelection() }) { Icon(Icons.Filled.Close, stringResource(R.string.lib_clear_selection)) } },
+                    navigationIcon = { IconButton({ vm.clearSelection() }) { Icon(Icons.Outlined.Close, stringResource(R.string.lib_clear_selection)) } },
                     actions = { IconButton({ confirmDelete = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.lib_delete_selected)) } },
                 )
             else

@@ -22,8 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -128,7 +128,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                                 modifier = Modifier.size(32.dp).testTag("image-tool-config"),
                             ) {
                                 Icon(
-                                    if (imageConfigurationOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    if (imageConfigurationOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                                     stringResource(R.string.tools_image_configuration),
                                     modifier = Modifier.size(18.dp),
                                 )
