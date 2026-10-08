@@ -25,6 +25,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Current handoff (2026-10-08, FlaK 3.0)
+- Work happens only on `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)); never `main`, no new branches or PRs without the user. Version stays `2.0.0-rc.12`/72 until E12.
+- Without a local Android SDK (cloud sessions), verify through GitHub Actions (`.github/workflows/ci.yml`: compile, full JVM/Robolectric suite, `assembleDebug`, no signing). A stage is done only after a green CI run; Markdown-only pushes do not trigger CI.
+- Roadmap and stage state: `docs/FLAK3_PLAN.md` (E1–E12 plus the extra directions 1–14 mapped to stages); handoff: `HANDOFF.md`. Group chats: `docs/MULTI_PARTICIPANT_PLAN.md` is a plan only.
+- In new XML strings escape apostrophes (`\'`); aapt rejects a bare `'`.
+
 ### FlaK 3.0 in progress (2026-10-08, `b5c8ce5`) — read `docs/FLAK3_PLAN.md` first
 - Keep the version 2.0.0-rc.12 until stage E12. Stages, user decisions, DEVICE-ONLY list and the exact next step are in `docs/FLAK3_PLAN.md`.
 - A style the user names is the photo's style (`RequestedStyle`); never let a character's default style line contradict it.
