@@ -169,7 +169,7 @@ class ShellNewChatRaceTest {
             session, engine, characters, notices, gate, appInfo, incognitoChats, updates,
             dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
         shell.newChat(ShellViewModel.Target.Character("deleted-character"))
-        withTimeout(5_000) { while (!session.isOwnerChatUnavailable()) delay(20) }
+        withTimeout(5_000) { while (session.target() != Session.Target.Unavailable) delay(20) }
         val before = dao.conversations().first().map { it.id }.toSet()
         val vm = chatViewModel()
         vm.draft.value = "do not send globally"

@@ -200,10 +200,6 @@ class Session @Inject constructor(private val preferences: Preferences) {
             ?: if (ownerChatUnavailable) Target.Unavailable else Target.None
     }
 
-    fun hasPendingOwnerChat(): Boolean = synchronized(selectionLock) { creatingOwnerChat != null }
-
-    fun isOwnerChatUnavailable(): Boolean = synchronized(selectionLock) { ownerChatUnavailable }
-
     fun completeOwnerChat(pending: kotlinx.coroutines.CompletableDeferred<Conversation?>, conversation: Conversation?) {
         val incognito = synchronized(selectionLock) {
             if (creatingOwnerChat !== pending) return
