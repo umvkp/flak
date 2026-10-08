@@ -26,9 +26,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools platforms;android-37"
+      - name: Android SDK
+        run: |
+          # ubuntu-latest ships an Android SDK; add the platform this project compiles against.
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --list 2>/dev/null | grep -E "platforms;android-3[6-9]" | head -20 || true
+          "$SDKM" "platforms;android-37" || "$SDKM" "platforms;android-37.0"
+          ls "$ANDROID_HOME/platforms"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile
         run: ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugUnitTestKotlin
@@ -55,7 +62,7 @@ jobs:
               out.write(line + "\n\n" + "\n".join("- " + x for x in failed) + "\n")
           PY
       - name: Debug build
-        if: always()
+        if: success() || failure()
         run: ./gradlew --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         if: always()

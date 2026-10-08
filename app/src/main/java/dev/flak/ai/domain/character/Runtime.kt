@@ -101,6 +101,9 @@ data class MemoryCandidate(val content: String, val type: String, val certainty:
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
 const val OPEN_LOOP_WINDOW = 30
 
+/** Message states of a reply still being written. */
+private val IN_FLIGHT = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking")
+
 /** Message meta key: what one extraction applied from that reply, so it can be taken back. */
 const val CONTINUITY_UNDO = "continuityUndo"
 
@@ -364,6 +367,8 @@ constructor(
             }
         }
         if (recent.none { it.role == "user" }) return 0
+        // A reply still being written is not read here; the cursor stops before it.
+        val coveredUntil = history.filterNot { it.role == "assistant" && it.status in IN_FLIGHT }.maxOf { it.created }
         // What an earlier extraction already applied. The window overlaps from run to run (a cue
         // phrase makes every turn due), and the same exchange nudged mood and closeness each time.
         fun configOf(c: Conversation?) = runCatching { JSONObject(c?.memoryConfig.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
@@ -491,8 +496,10 @@ constructor(
                 }
             }
             if (accepted.isNotEmpty()) consolidate(ownerType, ownerId)
-            // The cursor is written with what it covers, under the same lock.
-            dao.conversation(conversation.id)?.let { c -> dao.memoryConfig(c.id, configOf(c).put("lastExtraction", System.currentTimeMillis()).toString()) }
+            // The cursor is written with what it covers, under the same lock: the latest line this
+            // extraction read. «Now» covered an exchange written during the provider call, which then
+            // never made an extraction due and was shown as [already processed] (ExtractionCursorTest).
+            dao.conversation(conversation.id)?.let { c -> dao.memoryConfig(c.id, configOf(c).put("lastExtraction", maxOf(since, coveredUntil)).toString()) }
         }
         return accepted.size
     }
