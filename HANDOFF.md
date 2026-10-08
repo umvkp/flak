@@ -7,6 +7,7 @@
 - RC11 (`2.0.0-rc.11`/71, з `18eda5f`; APK SHA-256 `cdce0ebd2cc94e1b053bdd64a35b0adbaa2c8fe635e411e1e2294e79cf6f1256`): Character Stabilization Audit, `stancesClearedAt`, `ContextGeneration`. Тести й device-аудит RC11 не проводились.
 - Підписаний APK RC12 (SHA-256 `a5aa26519c0f5052f0f850d5cfeaefe259c3b9e651117dffadc063114962d0df`, 2026-10-07 18:12) зібрано з проміжного незакоміченого стану: `ChatEngine.kt`, `Photos.kt`, `strings_engine.xml` і тести змінено пізніше. Він **не відповідає** `074e180`; не видавати його за збірку цього source. Обидва APK підписано GriM v2 (cert `ca144524…f8a4`) і лежать у `/Users/grim/Desktop/FLAK-GIT/releases/`.
 - Який APK зараз на Pixel 10 — невідомо (останній задокументований — RC10). 2026-10-08 Pixel 10 не підключено: device-аудит відкладено.
+- Після `a0a2ec7`, лише source: Cloudflare Workers AI через OpenAI-compatible — каталог з `ai/models/search` замість неіснуючого `ai/v1/models` (причина «Unsupported endpoint»), текст помилок Cloudflare, `reasoning_content` окремо від відповіді. 1139/1139. Живий запит до Cloudflare з цього source не виконувався.
 - Далі: підписаний RC13 (code 73) з коміту → device-аудит змін RC11–RC13 (зокрема `stancesClearedAt`, «Лише на прохання», технічний стан порожнього ходу, рішення щодо відродженої позиції Юлі) → D1, D3, E1.
 
 # Попередній стан — FlaK 2.0.0-RC-10 (2026-10-07)

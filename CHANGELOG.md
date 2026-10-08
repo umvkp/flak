@@ -4,7 +4,13 @@
 
 ## [Unreleased] - 2026-10-08
 
-Лише source після `0fe4734`, у жодному APK. 1131/1131, `assembleDebug` PASS, `lintDebug` без помилок. На Pixel 10 не перевірено.
+Лише source після `0fe4734`, у жодному APK. 1139/1139, `assembleDebug` PASS, `lintDebug` без помилок. На Pixel 10 не перевірено.
+
+### Виправлено: Cloudflare Workers AI (OpenAI-compatible)
+- **«Unsupported endpoint» при робочому чаті.** Перевірка підключення й каталог запитували `…/ai/v1/models`, а Workers AI цього шляху не має (OpenAI-сумісні лише `chat/completions`, `embeddings`, `responses`); 404 показувався як «Unsupported endpoint», і без каталогу модель не можна було вибрати. Для бази `https://api.cloudflare.com/client/v4/accounts/{id}/ai/v1` каталог тепер читається з `…/accounts/{id}/ai/models/search` (усі сторінки): моделі Text Generation — для чату, Text Embeddings — для ембедингів, з `context_window`. Явно заданий шлях моделей користувача поважається; інші OpenAI-compatible провайдери не змінились.
+- **Помилки Cloudflare** (`{"errors":[{"message"}]}`) тепер показують текст провайдера замість загального «Провайдер повернув помилку».
+- `reasoning_content` (стрім і звичайна відповідь) іде окремим каналом міркувань і ніколи не потрапляє в текст відповіді — підтверджено тестами для формату Workers AI.
+- Тести: `CloudflareWorkersAiTest` (8). 1139/1139.
 
 ### Виправлено: застарілий контекст (`docs/AUDIT_2_0.md`, друга хвиля)
 - **Видалене повідомлення не повертається через summary**, навіть якщо компакція вже прочитала його до видалення: summary пам'ятає, скільки ходів покрив, і відкидається, коли їх стало менше. Старі збережені summary сумісні.

@@ -25,6 +25,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Cloudflare Workers AI (source after `a0a2ec7`, 2026-10-08)
+- An OpenAI-compatible base `…/accounts/{id}/ai/v1` lists models through `…/ai/models/search` (`CloudflareWorkersAi`), never `…/ai/v1/models`, which does not exist. Keep a user-set models path. Reasoning fields (`reasoning`, `reasoning_content`, `reasoning_details`) stay out of the answer text. `CloudflareWorkersAiTest`.
+
 ### Stale context (source after `36a1727`, 2026-10-08)
 - A summary is valid only while every turn it was built from exists: `IncrementalSummary.coveredCount` is checked at read time and before a refresh extends it. Never trust a cursor alone.
 - Removing messages (delete, edit) goes through the same forgetting: `forgetReplies` for character state, `forgetDeletedMessage` for visual references. Retry keeps its proposal on purpose.

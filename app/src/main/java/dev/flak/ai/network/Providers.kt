@@ -428,6 +428,13 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     }
 
     override suspend fun models(config: ProviderEntity): List<CatalogModel> {
+        // Cloudflare Workers AI speaks OpenAI only for chat/completions, embeddings and responses:
+        // `…/ai/v1/models` does not exist, its 404 read as «Unsupported endpoint», and with no
+        // catalog no model could be chosen although chat itself answered 200. Its models are
+        // listed by the account's own search API. A path the user set explicitly is respected.
+        CloudflareWorkersAi.accountBase(config.baseUrl)?.takeIf { config.modelsPath == "models" }?.let { account ->
+            return CloudflareWorkersAi.catalog { page -> get(config, CloudflareWorkersAi.searchUrl(account, page)) }.map { normalizeModel(it) }
+        }
         val openRouter = config.baseUrl.contains("openrouter.ai")
         // OpenRouter lists models without a key; /key proves the key itself is valid.
         if (openRouter) get(config, "key")
@@ -787,6 +794,66 @@ fun redactHeader(name: String, value: String): String =
     else "••••••••"
 
 /** Kept for compatibility; delegates to [ModelInfo]. */
+/**
+ * Cloudflare Workers AI through its OpenAI-compatible base
+ * (`https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1`).
+ */
+object CloudflareWorkersAi {
+    const val PAGE_SIZE = 100
+    private const val MAX_PAGES = 20
+
+    /** `…/accounts/{account}` for a Workers AI OpenAI-compatible base URL; null for anything else. */
+    fun accountBase(baseUrl: String): String? {
+        val uri = runCatching { java.net.URI(baseUrl.trim()) }.getOrNull() ?: return null
+        if (!uri.host.orEmpty().equals("api.cloudflare.com", ignoreCase = true)) return null
+        val path = uri.path.orEmpty().trimEnd('/')
+        val match = Regex("^(/client/v4/accounts/[^/]+)/ai/v1$").find(path) ?: return null
+        return "${uri.scheme}://${uri.rawAuthority}" + match.groupValues[1]
+    }
+
+    fun searchUrl(account: String, page: Int) = "$account/ai/models/search?per_page=$PAGE_SIZE&page=$page"
+
+    /**
+     * Every model the OpenAI-compatible endpoints can run: text generation through
+     * chat/completions, embeddings through embeddings. Other tasks (image, speech, translation…)
+     * have no endpoint there, so they are not offered for this provider.
+     */
+    suspend fun catalog(fetch: suspend (Int) -> JSONObject): List<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        for (page in 1..MAX_PAGES) {
+            val response = fetch(page)
+            if (response.has("success") && !response.optBoolean("success"))
+                throw ApiFailure("ProviderError", response.toString())
+            val result = response.optJSONArray("result") ?: JSONArray()
+            for (i in 0 until result.length()) model(result.optJSONObject(i) ?: continue)?.let(out::add)
+            if (result.length() < PAGE_SIZE) break
+        }
+        return out.distinctBy { it.optString("id") }
+    }
+
+    /** One search result as the catalog shape FlaK reads; null for a task with no OpenAI endpoint. */
+    fun model(o: JSONObject): JSONObject? {
+        val id = o.optString("name").ifBlank { return null }
+        val task = (o.optJSONObject("task")?.optString("name") ?: o.optString("task")).lowercase()
+        val api = when {
+            task.contains("text generation") -> "chat"
+            task.contains("embedding") -> "embeddings"
+            else -> return null
+        }
+        val properties = o.optJSONArray("properties")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            .associate { it.optString("property_id") to it.opt("value")?.toString().orEmpty() }
+        return JSONObject()
+            .put("id", id)
+            .put("name", id)
+            .put("description", o.optString("description"))
+            .put("_api", api)
+            .put("architecture", JSONObject()
+                .put("input_modalities", JSONArray().put("text"))
+                .put("output_modalities", JSONArray().put(if (api == "chat") "text" else "embeddings")))
+            .apply { properties["context_window"]?.toIntOrNull()?.let { put("context_length", it) } }
+    }
+}
+
 fun normalizeModel(o: JSONObject, image: Boolean = false): CatalogModel {
     val info = ModelInfo.parse(o, image)
     return CatalogModel(info.id, info.name, info.description, info.context, info.capabilities, o.toString())

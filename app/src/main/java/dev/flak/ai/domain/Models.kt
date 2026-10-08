@@ -325,7 +325,10 @@ fun providerMessage(raw: String): String =
                         error.optJSONObject("metadata")?.optString("raw").orEmpty()
                     }
                 is String -> error
-                else -> o.optString("message")
+                // Cloudflare's API envelope: {"success":false,"errors":[{"code":…,"message":…}]}.
+                else -> o.optString("message").ifBlank {
+                    o.optJSONArray("errors")?.let { e -> (0 until e.length()).mapNotNull { e.optJSONObject(it)?.optString("message")?.takeIf(String::isNotBlank) }.joinToString("; ") }.orEmpty()
+                }
             }
         }
         .getOrDefault("")
