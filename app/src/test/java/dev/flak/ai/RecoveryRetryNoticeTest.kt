@@ -87,7 +87,8 @@ class RecoveryRetryNoticeTest {
         jobDao.save(GenerationJob(conversationId = chat.id, messageId = card.id, requestMessageId = user.id, kind = GenerationJob.KIND_IMAGE, state = "RECOVERY_REQUIRED"))
         val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
 
-        val notice = async { withTimeout(10_000) { notices.events.first() } }
+        // Subscribed before the retry: a notice posted at once by the engine's thread was missed otherwise.
+        val notice = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { notices.events.first() } }
         vm.retryPhoto(card)
 
         assertTrue(notice.await().text.contains("повтор заблоковано"))

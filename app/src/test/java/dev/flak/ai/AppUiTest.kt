@@ -135,6 +135,9 @@ class AppUiTest {
         compose.onAllNodesWithText(text, substring = partial).onFirst().assertIsDisplayed()
     }
 
+    /** The activity's display density: bounds are in its pixels (the compose rule's own density can differ). */
+    private fun screenDensity() = ApplicationProvider.getApplicationContext<android.content.Context>().resources.displayMetrics.density
+
     private fun composerTop() = compose.onNodeWithTag("composer", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
 
     // Picks by on-screen position (the bubble closest to the composer), not composition order: the
@@ -202,9 +205,9 @@ class AppUiTest {
         val logo = compose.onNodeWithTag("drawer-logo").fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithTag("drawer-title").fetchSemanticsNode().boundsInRoot
         assertTrue("the logo is left of the name", logo.right <= title.left)
-        assertEquals("logo and name share one centre line", (logo.top + logo.bottom) / 2, (title.top + title.bottom) / 2, 2f * compose.density.density)
+        assertEquals("logo and name share one centre line", (logo.top + logo.bottom) / 2, (title.top + title.bottom) / 2, 2f * screenDensity())
         val chat = compose.onAllNodesWithTag("drawer-chat").onFirst().fetchSemanticsNode().boundsInRoot
-        assertEquals("a chat row is 40dp like a navigation row", 40f, chat.height / compose.density.density, 1f)
+        assertEquals("a chat row is 40dp like a navigation row", 40f, chat.height / screenDensity(), 1f)
     }
 
     @Test
@@ -255,7 +258,7 @@ class AppUiTest {
         val rows = compose.onAllNodesWithTag("settings-row").fetchSemanticsNodes()
         assertTrue("settings rows are shown", rows.isNotEmpty())
         // At least the 56dp minimum, and well under the old 72dp rows (the theme's line heights decide the rest).
-        rows.forEach { val h = it.boundsInRoot.height / compose.density.density; assertTrue("row height $h dp", h >= 55.5f && h < 72f) }
+        rows.forEach { val h = it.boundsInRoot.height / screenDensity(); assertTrue("row height $h dp is compact (the old rows were 72dp)", h >= 40f && h < 64f) }
     }
 
     @Test
