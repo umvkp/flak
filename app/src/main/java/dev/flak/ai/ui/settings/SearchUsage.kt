@@ -119,7 +119,7 @@ fun SearchRoute(onBack: () -> Unit, openChat: (String) -> Unit, navigate: (Strin
          val researchGroup = stringResource(R.string.search_group_research)
          val imagesGroup = stringResource(R.string.search_group_images)
          LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Form, top = 0.dp, bottom = 32.dp, minSide = 0.dp)) {
-if (query.isNotBlank() && results.empty) item { EmptyState("Нічого не знайдено", "Спробуйте інше слово.") }
+if (query.isNotBlank() && results.empty) item { EmptyState(stringResource(R.string.search_empty_title), stringResource(R.string.search_empty_hint)) }
               if (results.messages.isNotEmpty()) {
                   item(key = "h:$messagesGroup") { SectionLabel("$messagesGroup · ${results.messages.size}") }
                   items(results.messages.size, key = { "$messagesGroup:$it" }) { idx ->
@@ -254,13 +254,14 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
             }
         }
     val total = remember(rows) { summarize(rows) }
+    val noProjectLabel = stringResource(R.string.char_no_project)
     val groups =
         remember(rows, breakdown, projects) {
             rows.groupBy {
                     when (breakdown) {
                         0 -> it.provider
                         1 -> it.model
-                        else -> projects.find { p -> p.id == it.projectId }?.name ?: "Без проєкту"
+                        else -> projects.find { p -> p.id == it.projectId }?.name ?: noProjectLabel
                     }
                 }
                 .mapValues { summarize(it.value) }
@@ -274,20 +275,20 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tile("Запити", total.requests.toString(), Modifier.weight(1f))
-                    Tile("Вхід", formatTokens(total.input.toInt()), Modifier.weight(1f))
-                    Tile("Вихід", formatTokens(total.output.toInt()), Modifier.weight(1f))
+                    Tile(stringResource(R.string.e9_settings_usage_requests), total.requests.toString(), Modifier.weight(1f))
+                    Tile(stringResource(R.string.agent_input), formatTokens(total.input.toInt()), Modifier.weight(1f))
+                    Tile(stringResource(R.string.agent_output), formatTokens(total.output.toInt()), Modifier.weight(1f))
                 }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tile("Вартість", total.cost?.let { "$" + "%.4f".format(it) } ?: "—", Modifier.weight(1f))
-                    Tile("Сер. затримка", if (total.avgLatency > 0) "${total.avgLatency} мс" else "—", Modifier.weight(1f))
-                    Tile("Сер. TTFT", if (total.avgTtft > 0) "${total.avgTtft} мс" else "—", Modifier.weight(1f))
+                    Tile(stringResource(R.string.chat_cost), total.cost?.let { "$" + "%.4f".format(it) } ?: "—", Modifier.weight(1f))
+                    Tile(stringResource(R.string.e9_settings_usage_avg_latency), if (total.avgLatency > 0) stringResource(R.string.e9_settings_ms_format, total.avgLatency) else "—", Modifier.weight(1f))
+                    Tile(stringResource(R.string.e9_settings_usage_avg_ttft), if (total.avgTtft > 0) stringResource(R.string.e9_settings_ms_format, total.avgTtft) else "—", Modifier.weight(1f))
                 }
             }
-            if (total.reasoning > 0) item { Text("Reasoning токени: ${formatTokens(total.reasoning.toInt())}", style = MaterialTheme.typography.bodyMedium) }
-            item { Text("Вартість показується лише коли її повернув провайдер; застосунок ціни не вигадує.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (total.reasoning > 0) item { Text(stringResource(R.string.e9_settings_usage_reasoning_tokens, formatTokens(total.reasoning.toInt())), style = MaterialTheme.typography.bodyMedium) }
+            item { Text(stringResource(R.string.e9_settings_usage_cost_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
 val breakdownByProvider = stringResource(R.string.usage_by_provider)
                  val breakdownByModel = stringResource(R.string.usage_by_model)
@@ -312,7 +313,7 @@ val breakdownByProvider = stringResource(R.string.usage_by_provider)
                     }
                 }
             }
-            if (rows.isEmpty()) item { EmptyState("Даних ще немає", "Тут з’являться токени, затримки й вартість, коли провайдер їх повертає.") }
+            if (rows.isEmpty()) item { EmptyState(stringResource(R.string.e9_settings_usage_empty_title), stringResource(R.string.e9_settings_usage_empty_hint)) }
         }
     }
 }

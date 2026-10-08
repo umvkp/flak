@@ -76,6 +76,8 @@ class CharacterEffectiveContextPreviewTest {
     @Before
     fun setUp() {
         hilt.inject()
+        // The preview's notices are app strings; this test reads the Ukrainian ones.
+        dev.flak.ai.data.AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), dev.flak.ai.data.AppLanguage.UKRAINIAN)
         // Deterministic stand-in for the real main Looper: runs posted continuations eagerly on
         // whichever thread resumes them, so a ViewModel's viewModelScope.launch never depends on a
         // real Android message loop being pumped (Robolectric's is not, by default).

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.flak.ai.R
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.CatalogRefreshWorker
 import dev.flak.ai.domain.theme.ThemeFormatException
@@ -58,15 +59,15 @@ constructor(
         try {
             val message =
                 when (action) {
-                    CleanupAction.CHATS -> "Усі чати видалено (${cleanup.deleteAllChats()})"
-                    CleanupAction.PROJECTS -> "Усі проєкти видалено (${cleanup.deleteAllProjects()})"
-                    CleanupAction.AGENTS -> "Усіх агентів видалено (${cleanup.deleteAllAgents(deleteChats)})"
-                    CleanupAction.CHARACTERS -> "Усіх персонажів видалено (${cleanup.deleteAllCharacters(deleteChats)})"
+                    CleanupAction.CHATS -> AppLanguageSettings.text(context, R.string.e9_settings_cleanup_chats_done, cleanup.deleteAllChats())
+                    CleanupAction.PROJECTS -> AppLanguageSettings.text(context, R.string.e9_settings_cleanup_projects_done, cleanup.deleteAllProjects())
+                    CleanupAction.AGENTS -> AppLanguageSettings.text(context, R.string.e9_settings_cleanup_agents_done, cleanup.deleteAllAgents(deleteChats))
+                    CleanupAction.CHARACTERS -> AppLanguageSettings.text(context, R.string.e9_settings_cleanup_characters_done, cleanup.deleteAllCharacters(deleteChats))
                     CleanupAction.MEMORY -> {
                         cleanup.clearMemoryAndContext()
-                        "Пам’ять і накопичений контекст очищено"
+                        AppLanguageSettings.text(context, R.string.e9_settings_cleanup_memory_done)
                     }
-                    CleanupAction.WEB_LEARNING -> "Web Learning очищено (${cleanup.clearWebLearning()})"
+                    CleanupAction.WEB_LEARNING -> AppLanguageSettings.text(context, R.string.e9_settings_cleanup_web_learning_done, cleanup.clearWebLearning())
                 }
             notices.post(message)
             cleanupCounts.value = cleanup.counts()
@@ -103,29 +104,29 @@ constructor(
     fun set(key: String, value: String) = launch { prefs.set(key, value) }
 
     fun selectTheme(id: String) = launch {
-        if (!themes.select(id)) notices.post("Цю тему не знайдено; залишено поточну")
+        if (!themes.select(id)) notices.post(AppLanguageSettings.text(context, R.string.e9_settings_theme_not_found))
     }
 
     fun deleteTheme(id: String) = launch {
-        if (themes.delete(id)) notices.post("Імпортовану тему видалено")
-        else notices.post("Вбудовану або відсутню тему видалити не можна")
+        if (themes.delete(id)) notices.post(AppLanguageSettings.text(context, R.string.e9_settings_theme_deleted))
+        else notices.post(AppLanguageSettings.text(context, R.string.e9_settings_theme_cannot_delete))
     }
 
     fun importTheme(uri: Uri, replace: Boolean = false, done: (ThemeImportResult) -> Unit) = launch {
         try {
             val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
-            } ?: throw ThemeFormatException("Не вдалося прочитати назву файлу теми")
-            val stream = context.contentResolver.openInputStream(uri) ?: throw ThemeFormatException("Не вдалося відкрити файл теми")
+            } ?: throw ThemeFormatException(AppLanguageSettings.text(context, R.string.e9_settings_theme_name_read_failed))
+            val stream = context.contentResolver.openInputStream(uri) ?: throw ThemeFormatException(AppLanguageSettings.text(context, R.string.e9_settings_theme_open_failed))
             val result = themes.import(stream, name, replace)
             done(result)
             when (result) {
-                is ThemeImportResult.Installed -> notices.post(if (result.updated) "Тему оновлено" else "Тему імпортовано — торкніться її, щоб застосувати")
-                is ThemeImportResult.Unchanged -> notices.post("Ця версія теми вже встановлена")
+                is ThemeImportResult.Installed -> notices.post(AppLanguageSettings.text(context, if (result.updated) R.string.e9_settings_theme_updated else R.string.e9_settings_theme_imported))
+                is ThemeImportResult.Unchanged -> notices.post(AppLanguageSettings.text(context, R.string.e9_settings_theme_already_installed))
                 is ThemeImportResult.Duplicate -> Unit
             }
         } catch (e: ThemeFormatException) {
-            notices.post(e.message ?: "Не вдалося імпортувати тему")
+            notices.post(e.message ?: AppLanguageSettings.text(context, R.string.e9_settings_theme_import_failed))
         }
     }
 
@@ -144,8 +145,8 @@ constructor(
     suspend fun hasHeaders(providerId: String) = withContext(Dispatchers.IO) { credentials.get("$providerId.headers").let { it.isNotBlank() && it != "{}" } }
 
     fun saveProvider(p: ProviderEntity, key: String, headers: String?, test: Boolean, done: () -> Unit) = launch {
-        require(p.name.isNotBlank()) { "Вкажіть назву" }
-        require(p.baseUrl.startsWith("https://") && p.baseUrl.length > 10) { "Base URL має бути HTTPS" }
+        require(p.name.isNotBlank()) { AppLanguageSettings.text(context, R.string.e9_settings_provider_name_required) }
+        require(p.baseUrl.startsWith("https://") && p.baseUrl.length > 10) { AppLanguageSettings.text(context, R.string.e9_settings_provider_https_required) }
         if (headers != null) JSONObject(headers.ifBlank { "{}" })
         withContext(Dispatchers.IO) {
             if (key.isNotBlank()) credentials.put(p.id, key.trim())
@@ -163,7 +164,7 @@ constructor(
             results.update { it + (p.id to result) }
             notices.post(
                 when (result.status) {
-                    ConnectionStatus.Connected -> "${p.name}: Connected · ${result.models} моделей"
+                    ConnectionStatus.Connected -> "${p.name}: " + AppLanguageSettings.text(context, R.string.e9_settings_connected_models, result.models)
                     else -> "${p.name}: ${result.status.label}"
                 },
                 result.detail,
@@ -181,13 +182,13 @@ constructor(
             credentials.remove(p.id + ".headers")
         }
         ModelSlot.entries.forEach { slot -> if (prefs.values.first()[slot.key]?.startsWith(p.id + "|") == true) prefs.set(slot.key, "") }
-        notices.post("Провайдера ${p.name} видалено разом із ключем і каталогом")
+        notices.post(AppLanguageSettings.text(context, R.string.e9_settings_provider_deleted, p.name))
     }
 
     fun saveSearchKey(key: String) = launch {
         withContext(Dispatchers.IO) { if (key.isBlank()) credentials.remove("search") else credentials.put("search", key.trim()) }
         searchKeyHint.value = mask(key.trim())
-        notices.post(if (key.isBlank()) "Ключ пошуку видалено" else "Ключ пошуку збережено")
+        notices.post(AppLanguageSettings.text(context, if (key.isBlank()) R.string.e9_settings_search_key_deleted else R.string.e9_settings_search_key_saved))
     }
 
     fun saveManualModel(providerId: String, id: String, vision: Boolean, image: Boolean, tools: Boolean, reasoning: Boolean, embeddings: Boolean, context: Int, parameters: String) = launch {
@@ -209,17 +210,17 @@ constructor(
                 )
                 .put("supported_parameters", JSONArray(supported.toList()))
         dao.saveModels(listOf(ModelEntity(providerId, id, id, raw.toString(), image)))
-        notices.post("Модель $id додано")
+        notices.post(AppLanguageSettings.text(this@SettingsViewModel.context, R.string.e9_settings_model_added, id))
     }
 
     fun backup(uri: Uri) = launch {
         backup.export(uri)
-        notices.post("Резервну копію збережено (без API-ключів)")
+        notices.post(AppLanguageSettings.text(context, R.string.e9_settings_backup_saved))
     }
 
     fun restore(uri: Uri) = launch {
         val count = restore.restore(uri)
-        notices.post("Імпортовано $count чатів. Для імпортованих провайдерів введіть ключі повторно.")
+        notices.post(AppLanguageSettings.text(context, R.string.e9_settings_restore_done, count))
     }
 
     fun loadStorage() = launch {
@@ -239,11 +240,11 @@ constructor(
         withContext(Dispatchers.IO) { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
         client.clearInspections()
         loadStorage()
-        notices.post("Кеш очищено")
+        notices.post(AppLanguageSettings.text(context, R.string.e9_settings_cache_cleared))
     }
 
     fun clearCatalogs() = launch {
         providers.value.forEach { dao.clearCatalog(it.id) }
-        notices.post("Кеш каталогів моделей очищено. Оновіть каталог у виборі моделі.")
+        notices.post(AppLanguageSettings.text(context, R.string.e9_settings_catalogs_cleared))
     }
 }

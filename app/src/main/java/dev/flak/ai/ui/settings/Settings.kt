@@ -325,7 +325,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                 items(providerPresets) { p ->
                     ListItem(
                         headlineContent = { Text(p.name) },
-                        supportingContent = { Text(p.baseUrl.takeIf { it != "https://" } ?: "Власний base URL та endpoints") },
+                        supportingContent = { Text(p.baseUrl.takeIf { it != "https://" } ?: stringResource(R.string.e9_settings_provider_custom_base_url)) },
                         modifier = Modifier.clickable {
                             addingProvider = false
                             providerEditor = p.copy(id = uid())
@@ -418,14 +418,14 @@ private fun LazyListScope.appearance(settings: Map<String, String>, vm: Settings
     item {
         SectionLabel(stringResource(R.string.settings_theme_label))
         Row(Modifier.listTextInset().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("System" to "Системна", "Light" to "Світла", "Dark" to "Темна").forEach { (v, l) ->
+            listOf("System" to stringResource(R.string.e9_settings_theme_system), "Light" to stringResource(R.string.e9_settings_theme_light), "Dark" to stringResource(R.string.e9_settings_theme_dark)).forEach { (v, l) ->
                 FilterChip((settings["theme"] ?: "System") == v, { vm.set("theme", v) }, { Text(l) })
             }
         }
     }
-    item { SwitchRow("Динамічні кольори", "Кольори з шпалер (Android 12+). Вимкнено — фірмова палітра FlaK.", settings["dynamic"] == "true") { vm.set("dynamic", it.toString()) } }
+    item { SwitchRow(stringResource(R.string.e9_settings_dynamic_colors), stringResource(R.string.e9_settings_dynamic_colors_hint), settings["dynamic"] == "true") { vm.set("dynamic", it.toString()) } }
     item { AppearanceThemes(settings["palette"] ?: "Default", vm) }
-    item { Hint("Анімації автоматично вимикаються, якщо в системі ввімкнено «Вимкнути анімації» (Спеціальні можливості).") }
+    item { Hint(stringResource(R.string.e9_settings_animations_hint)) }
 }
 
 @Composable
@@ -438,15 +438,16 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importTheme(uri) { result -> if (result is ThemeImportResult.Duplicate) duplicate = uri to result }
     }
+    val importedLabel = stringResource(R.string.e9_settings_theme_imported_label)
     SectionLabel(stringResource(R.string.settings_themes_label))
     Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("theme-list")) {
         Column(Modifier.padding(vertical = 4.dp)) {
-            ThemeListRow("Default", "Типова FlaK", "Вбудована", Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
-            ThemeListRow("Mint", "FlaK Mint", "Вбудована · темна", Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
+            ThemeListRow("Default", stringResource(R.string.e9_settings_theme_default_name), stringResource(R.string.e9_settings_theme_builtin), Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
+            ThemeListRow("Mint", "FlaK Mint", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
             installed.values.sortedWith(compareBy<ThemeSpec> { it.name.lowercase() }.thenBy { it.id }).forEach { theme ->
                 key(theme.id) {
                     val swatch = theme.preview["primary"] ?: theme.colors["primary"] ?: "#82D5C8"
-                    ThemeListRow(theme.id, theme.name, theme.author.ifBlank { "Імпортована" }, Color((swatch.substring(1).toLong(16) or 0xFF000000L).toInt()), selected == theme.id, true,
+                    ThemeListRow(theme.id, theme.name, theme.author.ifBlank { importedLabel }, Color((swatch.substring(1).toLong(16) or 0xFF000000L).toInt()), selected == theme.id, true,
                         { vm.selectTheme(theme.id) }, { details = theme }, { deleting = theme })
                 }
             }
@@ -454,7 +455,7 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
     }
     Spacer(Modifier.height(metrics.sectionSpacing))
     OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.listTextInset().testTag("theme-import")) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.settings_theme_import)) }
-    if (selected == "Mint") Hint("FlaK Mint має лише темну палітру; у світлій темі або з динамічними кольорами діє типова палітра.")
+    if (selected == "Mint") Hint(stringResource(R.string.e9_settings_theme_mint_hint))
     duplicate?.let { (uri, result) ->
         AlertDialog(
             onDismissRequest = { duplicate = null },
@@ -468,7 +469,7 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
         AlertDialog(
             onDismissRequest = { details = null },
             title = { Text(theme.name) },
-            text = { Text("${theme.author.ifBlank { stringResource(R.string.settings_theme_author_unknown) }} · ${theme.version}\n${theme.description.ifBlank { stringResource(R.string.settings_theme_no_description) }}\nID: ${theme.id}\nСхема 1 · ${theme.capabilities.sorted().joinToString()}") },
+            text = { Text("${theme.author.ifBlank { stringResource(R.string.settings_theme_author_unknown) }} · ${theme.version}\n${theme.description.ifBlank { stringResource(R.string.settings_theme_no_description) }}\nID: ${theme.id}\n${stringResource(R.string.e9_settings_theme_schema)} 1 · ${theme.capabilities.sorted().joinToString()}") },
             confirmButton = { TextButton({ details = null; vm.selectTheme(theme.id) }) { Text(stringResource(R.string.settings_theme_apply)) } },
             dismissButton = { TextButton({ details = null }) { Text(stringResource(R.string.settings_theme_close)) } },
         )
@@ -521,7 +522,7 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
             // Name · provider, then the exact id: similar models differ only at the end of the id.
             val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
             Column {
-                Text(identity?.let { "${it.title} · ${it.provider}" } ?: if (ref.isNotBlank()) ref.substringAfter('|') + " (немає в каталозі)" else "Не вибрано")
+                Text(identity?.let { "${it.title} · ${it.provider}" } ?: if (ref.isNotBlank()) stringResource(R.string.e9_settings_model_not_in_catalog, ref.substringAfter('|')) else stringResource(R.string.model_picker_none))
                 if (identity?.hasDisplayName == true) dev.flak.ai.ui.models.ModelIdText(identity.id)
             }
         },
@@ -536,42 +537,42 @@ private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsView
     // unless they set their own image model. A per-chat pick (chatVm.chooseImageModel) updates
     // only that chat's config and never overwrites the global value.
     ModelSlot.entries.filter { it != ModelSlot.EMBEDDING && it.enabled(settings) }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
-    item { Hint("Embeddings необов’язкові: без них пошук у файлах проєктів працює повнотекстово (FTS).") }
-    item { SwitchRow("Автооновлення каталогів", "Раз на добу через Wi-Fi; каталог кешується на пристрої", settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
-    item { OutlinedButton(onManual, Modifier.listTextInset()) { Text("Додати модель вручну / задати можливості") } }
-    item { Hint("Для API без метаданих (власні endpoint-и) можливості моделі можна вказати за документацією провайдера. Інтерфейс адаптується до них.") }
+    item { Hint(stringResource(R.string.e9_settings_embeddings_hint)) }
+    item { SwitchRow(stringResource(R.string.e9_settings_catalog_auto_refresh), stringResource(R.string.e9_settings_catalog_auto_refresh_hint), settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
+    item { OutlinedButton(onManual, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_add_model_manually)) } }
+    item { Hint(stringResource(R.string.e9_settings_manual_capabilities_hint)) }
 }
 
 private fun LazyListScope.chat(settings: Map<String, String>, vm: SettingsViewModel) {
-    item { SwitchRow("Streaming", "Показувати відповідь по мірі генерації", settings["streaming"] != "false") { vm.set("streaming", it.toString()) } }
+    item { SwitchRow("Streaming", stringResource(R.string.e9_settings_streaming_hint), settings["streaming"] != "false") { vm.set("streaming", it.toString()) } }
     item {
         SwitchRow(
-            "Пам'ять між звичайними чатами",
-            "Коли увімкнено, звичайні чати (не персонажі й не агенти) можуть використовувати релевантні факти з інших звичайних чатів. Вимкнення не стирає вже збережене й не впливає на розуміння поточної розмови — лише зупиняє підтягування фактів з ІНШИХ чатів.",
+            stringResource(R.string.e9_settings_cross_chat_memory),
+            stringResource(R.string.e9_settings_cross_chat_memory_hint),
             settings["ordinaryChatMemory"] == "true",
         ) { vm.set("ordinaryChatMemory", it.toString()) }
     }
     item {
-        SectionLabel("Стратегія контексту")
+        SectionLabel(stringResource(R.string.e9_settings_context_strategy))
         FlowRow(Modifier.listTextInset().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("FULL" to "Уся історія", "LAST_N_MESSAGES" to "Останні N", "TOKEN_WINDOW" to "Вікно токенів", "SUMMARY_PLUS_RECENT" to "Підсумок + останні").forEach { (v, l) ->
+            listOf("FULL" to stringResource(R.string.e9_settings_context_full), "LAST_N_MESSAGES" to stringResource(R.string.e9_settings_context_last_n), "TOKEN_WINDOW" to stringResource(R.string.e9_settings_context_token_window), "SUMMARY_PLUS_RECENT" to stringResource(R.string.e9_settings_context_summary_recent)).forEach { (v, l) ->
                 FilterChip((settings["context"] ?: dev.flak.ai.domain.DEFAULT_CONTEXT_STRATEGY.name) == v, { vm.set("context", v) }, { Text(l) })
             }
         }
         SettingText(
-            if ((settings["context"] ?: "") == "TOKEN_WINDOW") "Ліміт приблизних токенів" else "Кількість останніх повідомлень",
+            stringResource(if ((settings["context"] ?: "") == "TOKEN_WINDOW") R.string.e9_settings_context_token_limit else R.string.e9_settings_context_message_count),
             "contextLimit",
             settings,
             vm,
             "40",
             number = true,
-            hint = "Оригінали повідомлень завжди лишаються локально, навіть якщо не входять у запит",
+            hint = stringResource(R.string.e9_settings_context_hint),
         )
     }
-    item { SectionLabel("Параметри генерації") }
+    item { SectionLabel(stringResource(R.string.e9_settings_generation_params)) }
     item { GenerationEditor(settings, vm) }
     item { SectionLabel("Raw parameters") }
-    item { SettingText("JSON, що мерджиться в кожен запит", "rawParams", settings, vm, "{}", json = true, hint = "Перевіряється; model/messages/stream змінити не можна") }
+    item { SettingText(stringResource(R.string.e9_settings_raw_params_label), "rawParams", settings, vm, "{}", json = true, hint = stringResource(R.string.e9_settings_raw_params_hint)) }
 }
 
 @Composable
@@ -586,32 +587,32 @@ private fun GenerationEditor(settings: Map<String, String>, vm: SettingsViewMode
     }
     val known = info?.parametersKnown == true
     Hint(
-        if (info == null) "Оберіть текстову модель, щоб бачити лише підтримувані параметри."
-        else if (known) "Показано параметри, які ${info.name} підтримує за даними провайдера."
-        else "Провайдер не публікує список параметрів для ${info.name}; показано загальні. Непідтримувані провайдер відхилить з поясненням."
+        if (info == null) stringResource(R.string.e9_settings_generation_pick_model)
+        else if (known) stringResource(R.string.e9_settings_generation_known, info.name)
+        else stringResource(R.string.e9_settings_generation_unknown, info.name)
     )
     fun shown(p: String) = info == null || !known || info.supports(p)
     if (shown("temperature")) SliderSetting("Temperature", options.temperature, 0f..2f) { v -> save { if (v == null) it.remove("temperature") else it.put("temperature", v) } }
     if (shown("top_p")) SliderSetting("Top P", options.topP, 0f..1f) { v -> save { if (v == null) it.remove("top_p") else it.put("top_p", v) } }
     if (shown("frequency_penalty")) SliderSetting("Frequency penalty", options.frequencyPenalty, -2f..2f) { v -> save { if (v == null) it.remove("frequency_penalty") else it.put("frequency_penalty", v) } }
     if (shown("presence_penalty")) SliderSetting("Presence penalty", options.presencePenalty, -2f..2f) { v -> save { if (v == null) it.remove("presence_penalty") else it.put("presence_penalty", v) } }
-    NumberSetting("Max tokens (порожньо — типово)", options.maxTokens?.toString().orEmpty()) { v -> save { if (v == null) it.remove("max_tokens") else it.put("max_tokens", v) } }
+    NumberSetting(stringResource(R.string.e9_settings_max_tokens), options.maxTokens?.toString().orEmpty()) { v -> save { if (v == null) it.remove("max_tokens") else it.put("max_tokens", v) } }
     if (shown("seed")) NumberSetting("Seed", options.seed?.toString().orEmpty()) { v -> save { if (v == null) it.remove("seed") else it.put("seed", v) } }
     if (shown("stop")) {
         var stop by remember(options.stop) { mutableStateOf(options.stop.joinToString("\n")) }
-        OutlinedTextField(stop, { stop = it }, Modifier.fillMaxWidth(), label = { Text("Stop sequences (по одній на рядок)") }, minLines = 1, trailingIcon = {
-            if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Default.Check, "Зберегти") }
+        OutlinedTextField(stop, { stop = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_stop_sequences)) }, minLines = 1, trailingIcon = {
+            if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Default.Check, stringResource(R.string.settings_save)) }
         })
     }
     if (info?.reasoning?.supported == true) {
-        SectionLabel("Міркування (за замовчуванням)")
+        SectionLabel(stringResource(R.string.e9_settings_reasoning_default))
         Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (listOf("") + (if (info.reasoning.mandatory) emptyList() else listOf("none")) + info.reasoning.efforts).distinct().forEach { e ->
                 FilterChip((settings["reasoning"] ?: "") == e, { vm.set("reasoning", e) }, { Text(dev.flak.ai.ui.chat.effortLabel(e.ifBlank { null })) })
             }
         }
     }
-    NumberSetting("Результатів веб-пошуку на запит", settings["webResults"] ?: "5") { v -> vm.set("webResults", (v ?: 5).toString()) }
+    NumberSetting(stringResource(R.string.e9_settings_web_results), settings["webResults"] ?: "5") { v -> vm.set("webResults", (v ?: 5).toString()) }
 }
 
 @Composable
@@ -620,7 +621,7 @@ private fun SliderSetting(label: String, value: Double?, range: ClosedFloatingPo
     Column(Modifier.listTextInset()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f))
-            Text(local?.let { "%.2f".format(it) } ?: "типово", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            Text(local?.let { "%.2f".format(it) } ?: stringResource(R.string.e9_settings_default_value), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             Switch(local != null, { on -> local = if (on) (range.start + range.endInclusive) / 2f else null; onChange(local?.toDouble()) }, Modifier.padding(start = 8.dp))
         }
         local?.let { v -> Slider(v, { local = it }, valueRange = range, onValueChangeFinished = { onChange(local?.let { Math.round(it * 100) / 100.0 }) }) }
@@ -637,24 +638,24 @@ private fun NumberSetting(label: String, value: String, onChange: (Long?) -> Uni
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        trailingIcon = { if (text != value) IconButton({ onChange(text.toLongOrNull()) }) { Icon(Icons.Default.Check, "Зберегти") } },
+        trailingIcon = { if (text != value) IconButton({ onChange(text.toLongOrNull()) }) { Icon(Icons.Default.Check, stringResource(R.string.settings_save)) } },
     )
 }
 
 private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit) {
     item { ModelSlotRow(vm, ModelSlot.RESEARCH, settings, pickModel) }
-    item { SectionLabel("За замовчуванням") }
+    item { SectionLabel(stringResource(R.string.settings_default)) }
     item {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val options = listOf("QUICK" to "Швидке", "STANDARD" to "Стандартне", "DEEP" to "Глибоке")
+            val options = listOf("QUICK" to stringResource(R.string.e9_settings_research_quick), "STANDARD" to stringResource(R.string.e9_settings_research_standard), "DEEP" to stringResource(R.string.e9_settings_research_deep))
             options.forEachIndexed { i, (key, label) ->
                 SegmentedButton((settings["researchDepth"] ?: "STANDARD") == key, { vm.set("researchDepth", key) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) }
             }
         }
     }
-    item { SwitchRow("Почати одразу після плану", "Без окремого підтвердження плану", settings["researchAutoStart"] == "true") { vm.set("researchAutoStart", it.toString()) } }
-    item { SwitchRow("Файли проєкту як джерела", "У чатах проєкту", settings["researchProjectFiles"] != "false") { vm.set("researchProjectFiles", it.toString()) } }
-    item { SectionLabel("Пошуковий backend") }
+    item { SwitchRow(stringResource(R.string.e9_settings_research_auto_start), stringResource(R.string.e9_settings_research_auto_start_hint), settings["researchAutoStart"] == "true") { vm.set("researchAutoStart", it.toString()) } }
+    item { SwitchRow(stringResource(R.string.e9_settings_research_project_files), stringResource(R.string.e9_settings_research_project_files_hint), settings["researchProjectFiles"] != "false") { vm.set("researchProjectFiles", it.toString()) } }
+    item { SectionLabel(stringResource(R.string.e9_settings_search_backend)) }
     item {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
@@ -664,7 +665,7 @@ private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsVi
                 "Serper" to "https://google.serper.dev/search",
                 "Custom" to "",
             ).forEach { (name, url) ->
-                val label = if (name == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) "DuckDuckGo (без ключа)" else name
+                val label = if (name == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) stringResource(R.string.e9_settings_duckduckgo_no_key) else name
                 FilterChip((settings["searchBackend"] ?: dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) == name, {
                     vm.set("searchBackend", name)
                     if (url.isNotBlank()) vm.set("searchEndpoint", url)
@@ -674,18 +675,18 @@ private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsVi
     }
     val ddgSelected = (settings["searchBackend"] ?: dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO
     if (ddgSelected) {
-        item { Hint("DuckDuckGo вбудований і не потребує API-ключа — використовується вже зараз. Tavily/Brave/Serper — альтернативи з власним ключем, точнішим ранжуванням і вищими лімітами швидкості.") }
+        item { Hint(stringResource(R.string.e9_settings_duckduckgo_hint)) }
     } else {
         item { SettingText("Endpoint", "searchEndpoint", settings, vm, "https://api.tavily.com/search", hint = "Custom: POST {query, max_results} → {results:[{title,url,content}]}") }
         item { SearchKeyField(vm) }
     }
-    item { Hint("Модель OpenRouter/Anthropic може шукати і нативно (перемикач «Веб» у чаті). Deep Research використовує цей backend, щоб контролювати кожне джерело й цитату.") }
-    item { SectionLabel("Параметри дослідження") }
-    item { SettingText("Максимум пошукових кроків", "researchSteps", settings, vm, "6", number = true) }
-    item { SettingText("Максимум джерел", "maxSources", settings, vm, "12", number = true) }
-    item { SettingText("Паралельне читання сторінок", "researchParallelism", settings, vm, "2", number = true) }
-    item { SettingText("Бюджет токенів", "researchBudget", settings, vm, "32000", number = true, hint = "Використовуються реальні токени з відповіді провайдера, інакше — оцінка") }
-    item { SettingText("Тайм-аут, хвилин", "researchTimeout", settings, vm, "15", number = true) }
+    item { Hint(stringResource(R.string.e9_settings_native_search_hint)) }
+    item { SectionLabel(stringResource(R.string.e9_settings_research_params)) }
+    item { SettingText(stringResource(R.string.e9_settings_research_max_steps), "researchSteps", settings, vm, "6", number = true) }
+    item { SettingText(stringResource(R.string.e9_settings_research_max_sources), "maxSources", settings, vm, "12", number = true) }
+    item { SettingText(stringResource(R.string.e9_settings_research_parallel), "researchParallelism", settings, vm, "2", number = true) }
+    item { SettingText(stringResource(R.string.e9_settings_research_budget), "researchBudget", settings, vm, "32000", number = true, hint = stringResource(R.string.e9_settings_research_budget_hint)) }
+    item { SettingText(stringResource(R.string.e9_settings_research_timeout), "researchTimeout", settings, vm, "15", number = true) }
     item { ResearchCostEstimate(settings, vm) }
 }
 
@@ -696,8 +697,8 @@ private fun ResearchCostEstimate(settings: Map<String, String>, vm: SettingsView
     val budget = settings["researchBudget"]?.toIntOrNull() ?: 32000
     val price = info?.pricing?.let { p -> if (p.prompt != null && p.completion != null) (p.prompt * 0.8 + p.completion * 0.2) * budget else null }
     Hint(
-        if (price != null) "Орієнтовна максимальна вартість одного дослідження: ≈ $${"%.3f".format(price)} (бюджет $budget токенів × ціни ${info.name}). Фактична вартість — у розділі «Використання»."
-        else "Оцінка вартості недоступна: провайдер не публікує ціни для вибраної моделі."
+        if (price != null) stringResource(R.string.e9_settings_research_cost_estimate, "%.3f".format(price), budget, info?.name.orEmpty())
+        else stringResource(R.string.e9_settings_research_cost_unavailable)
     )
 }
 
@@ -709,13 +710,13 @@ private fun SearchKeyField(vm: SettingsViewModel) {
         key,
         { key = it },
         Modifier.fillMaxWidth(),
-        label = { Text(if (hint.isNotBlank()) "API-ключ пошуку · збережено $hint" else "API-ключ пошуку") },
+        label = { Text(if (hint.isNotBlank()) stringResource(R.string.e9_settings_search_key_saved_label, hint) else stringResource(R.string.e9_settings_search_key_label)) },
         visualTransformation = PasswordVisualTransformation(),
         singleLine = true,
         trailingIcon = {
             Row {
-                if (key.isNotBlank()) IconButton({ vm.saveSearchKey(key); key = "" }) { Icon(Icons.Default.Check, "Зберегти ключ") }
-                else if (hint.isNotBlank()) IconButton({ vm.saveSearchKey("") }) { Icon(Icons.Outlined.Delete, "Видалити ключ") }
+                if (key.isNotBlank()) IconButton({ vm.saveSearchKey(key); key = "" }) { Icon(Icons.Default.Check, stringResource(R.string.e9_settings_save_key)) }
+                else if (hint.isNotBlank()) IconButton({ vm.saveSearchKey("") }) { Icon(Icons.Outlined.Delete, stringResource(R.string.e9_settings_delete_key)) }
             }
         },
     )
@@ -727,8 +728,8 @@ private fun ProvidersList(vm: SettingsViewModel, edit: (ProviderEntity) -> Unit)
     val testing by vm.testing.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Hint("Ключі шифруються ключем Android Keystore, не потрапляють у журнали, резервні копії чи експорт і після збереження показуються лише останніми 4 символами.")
-        if (providers.isEmpty()) EmptyState("Немає провайдерів", "Додайте OpenRouter чи інший API. Рекомендуємо OpenRouter: один ключ — сотні моделей і генерація зображень.")
+        Hint(stringResource(R.string.e9_settings_keys_encrypted_hint))
+        if (providers.isEmpty()) EmptyState(stringResource(R.string.e9_settings_no_providers), stringResource(R.string.e9_settings_no_providers_hint))
         providers.forEach { p ->
             val result = results[p.id]
             Surface(onClick = { edit(p) }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
@@ -745,7 +746,7 @@ private fun ProvidersList(vm: SettingsViewModel, edit: (ProviderEntity) -> Unit)
                         Spacer(Modifier.height(8.dp))
                         val ok = r.status == ConnectionStatus.Connected
                         Badge(
-                            if (ok) "Connected · ${r.models} моделей" else r.status.label,
+                            if (ok) stringResource(R.string.e9_settings_connected_models, r.models) else r.status.label,
                             if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
                             if (ok) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                         )
@@ -784,20 +785,20 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
         // Fields scroll; the action row stays pinned above the keyboard.
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (existing) p.name else "Новий провайдер", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Назва") }, singleLine = true)
+            Text(if (existing) p.name else stringResource(R.string.settings_new_provider), style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_name)) }, singleLine = true)
             OutlinedTextField(url, { url = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Base URL (HTTPS)") }, singleLine = true, isError = !urlValid)
             OutlinedTextField(
                 key,
                 { key = it },
                 Modifier.fillMaxWidth(),
-                label = { Text(if (keyHint.isNotBlank()) "API key · збережено $keyHint (порожньо — без змін)" else "API key") },
+                label = { Text(if (keyHint.isNotBlank()) stringResource(R.string.e9_settings_api_key_saved, keyHint) else "API key") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
             )
-            TextButton({ advanced = !advanced }) { Text(if (advanced) "Сховати розширені" else "Розширені: протокол, endpoints, заголовки") }
+            TextButton({ advanced = !advanced }) { Text(stringResource(if (advanced) R.string.e9_settings_hide_advanced else R.string.e9_settings_show_advanced)) }
             if (advanced) {
-                Text("Сумісність API", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.e9_settings_api_compatibility), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(protocol == "OPENAI", { protocol = "OPENAI"; if (chat == "messages") chat = "chat/completions" }, { Text("OpenAI-compatible") })
                     FilterChip(protocol == "ANTHROPIC", { protocol = "ANTHROPIC"; if (chat == "chat/completions") chat = "messages" }, { Text("Anthropic Messages") })
@@ -805,13 +806,13 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
                 OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("Models endpoint") }, singleLine = true)
                 OutlinedTextField(chat, { chat = it }, Modifier.fillMaxWidth(), label = { Text("Chat endpoint") }, singleLine = true)
                 OutlinedTextField(images, { images = it }, Modifier.fillMaxWidth(), label = { Text("Image endpoint") }, singleLine = true)
-                OutlinedTextField(org, { org = it }, Modifier.fillMaxWidth(), label = { Text("Organization ID (необов’язково)") }, singleLine = true)
-                OutlinedTextField(project, { project = it }, Modifier.fillMaxWidth(), label = { Text("Project ID (необов’язково)") }, singleLine = true)
+                OutlinedTextField(org, { org = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_organization_id)) }, singleLine = true)
+                OutlinedTextField(project, { project = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_project_id)) }, singleLine = true)
                 OutlinedTextField(
                     headers ?: "",
                     { headers = it },
                     Modifier.fillMaxWidth(),
-                    label = { Text(if (hasHeaders) "Custom headers JSON · збережено (порожньо — без змін)" else "Custom headers JSON · шифруються") },
+                    label = { Text(stringResource(if (hasHeaders) R.string.e9_settings_headers_saved else R.string.e9_settings_headers_encrypted)) },
                     isError = !headersValid,
                     visualTransformation = PasswordVisualTransformation(),
                 )
@@ -819,7 +820,7 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
         }
             val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (existing) TextButton({ deleting = true }) { Text("Видалити", color = MaterialTheme.colorScheme.error) }
+                if (existing) TextButton({ deleting = true }) { Text(stringResource(R.string.settings_delete), color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.weight(1f))
                 Button(
                     {
@@ -833,11 +834,11 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
                         )
                     },
                     enabled = name.isNotBlank() && urlValid && headersValid,
-                ) { Text("Зберегти й перевірити") }
+                ) { Text(stringResource(R.string.e9_settings_save_and_test)) }
             }
         }
     }
-    if (deleting) ConfirmDialog("Видалити ${p.name}?", "Буде видалено ключ, заголовки й кеш моделей цього провайдера.", dismiss = { deleting = false }) {
+    if (deleting) ConfirmDialog(stringResource(R.string.e9_settings_delete_provider_title, p.name), stringResource(R.string.e9_settings_delete_provider_body), dismiss = { deleting = false }) {
         vm.deleteProvider(p)
         close()
     }
@@ -857,13 +858,13 @@ private fun ManualModelSheet(vm: SettingsViewModel, close: () -> Unit) {
     var params by remember { mutableStateOf("temperature,top_p,max_tokens") }
     dev.flak.ai.ui.components.FlakBottomSheet(close) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Модель вручну", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.e9_settings_manual_model), style = MaterialTheme.typography.titleLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 providers.forEach { p -> FilterChip(provider == p.id, { provider = p.id }, { Text(p.name) }) }
             }
-            OutlinedTextField(id, { id = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Точний model ID") }, singleLine = true)
-            OutlinedTextField(context, { context = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), label = { Text("Контекст, токенів") }, singleLine = true)
-            listOf("Приймає зображення (vision)" to vision, "Генерує зображення" to image, "Tool calling" to tools, "Reasoning" to reasoning, "Embeddings" to embeddings).forEachIndexed { i, (label, value) ->
+            OutlinedTextField(id, { id = it.trim() }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_exact_model_id)) }, singleLine = true)
+            OutlinedTextField(context, { context = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_context_tokens)) }, singleLine = true)
+            listOf(stringResource(R.string.e9_settings_accepts_images) to vision, stringResource(R.string.e9_settings_generates_images) to image, "Tool calling" to tools, "Reasoning" to reasoning, "Embeddings" to embeddings).forEachIndexed { i, (label, value) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(value, { v ->
                         when (i) {
@@ -877,11 +878,11 @@ private fun ManualModelSheet(vm: SettingsViewModel, close: () -> Unit) {
                     Text(label)
                 }
             }
-            OutlinedTextField(params, { params = it }, Modifier.fillMaxWidth(), label = { Text("Підтримувані параметри, через кому") })
+            OutlinedTextField(params, { params = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_supported_params)) })
             Button({
                 vm.saveManualModel(provider, id, vision, image, tools, reasoning, embeddings, context.toIntOrNull() ?: 0, params)
                 close()
-            }, enabled = provider.isNotBlank() && id.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text("Зберегти") }
+            }, enabled = provider.isNotBlank() && id.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.settings_save)) }
         }
     }
 }
@@ -895,57 +896,60 @@ private fun StorageSection(vm: SettingsViewModel) {
     fun mb(bytes: Long) = "%.1f MB".format(bytes / 1024.0 / 1024.0)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         stats?.let {
-            Text("База даних: ${mb(it.database)} · ${it.messages} повідомлень", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-            Text("Медіа (вкладення, зображення): ${mb(it.media)}", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-            Text("Кеш: ${mb(it.cache)}", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.e9_settings_storage_database, mb(it.database), it.messages), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.e9_settings_storage_media, mb(it.media)), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.e9_settings_storage_cache, mb(it.cache)), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
         }
-        OutlinedButton(vm::clearCache, Modifier.listTextInset()) { Text("Очистити кеш") }
-        SectionLabel("Резервна копія")
-        Button({ backup.launch("FlaK-backup.zip") }, Modifier.listTextInset()) { Text("Експортувати резервну копію") }
-        OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.listTextInset()) { Text("Імпортувати резервну копію") }
-        Hint("Чати, проєкти, агенти, дослідження, налаштування та медіафайли. API-ключі не включаються. Імпорт додає копії й не замінює наявні дані.")
+        OutlinedButton(vm::clearCache, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_clear_cache)) }
+        SectionLabel(stringResource(R.string.settings_backup))
+        Button({ backup.launch("FlaK-backup.zip") }, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_export_backup)) }
+        OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_import_backup)) }
+        Hint(stringResource(R.string.e9_settings_backup_hint))
     }
 }
 
-private data class CleanupItem(val action: CleanupAction, val title: String, val icon: ImageVector, val chatsOption: Boolean = false)
+private data class CleanupItem(val action: CleanupAction, @androidx.annotation.StringRes val titleRes: Int, val icon: ImageVector, val chatsOption: Boolean = false)
 
 private val cleanupItems =
     listOf(
-        CleanupItem(CleanupAction.CHATS, "Видалити всі чати", Icons.Outlined.DeleteSweep),
-        CleanupItem(CleanupAction.PROJECTS, "Видалити всі проєкти", Icons.Outlined.FolderDelete),
-        CleanupItem(CleanupAction.AGENTS, "Видалити всіх агентів", Icons.Outlined.PersonRemove, chatsOption = true),
-        CleanupItem(CleanupAction.CHARACTERS, "Видалити всіх персонажів", Icons.Outlined.NoAccounts, chatsOption = true),
-        CleanupItem(CleanupAction.MEMORY, "Очистити всю пам’ять і контекст", Icons.Outlined.Psychology),
-        CleanupItem(CleanupAction.WEB_LEARNING, "Очистити Web Learning", Icons.Outlined.TravelExplore),
+        CleanupItem(CleanupAction.CHATS, R.string.e9_settings_cleanup_chats, Icons.Outlined.DeleteSweep),
+        CleanupItem(CleanupAction.PROJECTS, R.string.e9_settings_cleanup_projects, Icons.Outlined.FolderDelete),
+        CleanupItem(CleanupAction.AGENTS, R.string.e9_settings_cleanup_agents, Icons.Outlined.PersonRemove, chatsOption = true),
+        CleanupItem(CleanupAction.CHARACTERS, R.string.e9_settings_cleanup_characters, Icons.Outlined.NoAccounts, chatsOption = true),
+        CleanupItem(CleanupAction.MEMORY, R.string.e9_settings_cleanup_memory, Icons.Outlined.Psychology),
+        CleanupItem(CleanupAction.WEB_LEARNING, R.string.e9_settings_cleanup_web_learning, Icons.Outlined.TravelExplore),
     )
 
+@Composable
 private fun cleanupSubtitle(action: CleanupAction, n: dev.flak.ai.domain.CleanupCounts?): String =
     when (action) {
-        CleanupAction.CHATS -> "Усі розмови всіх типів: звичайні, проєктні, з агентами й персонажами" + (n?.let { " · ${it.chats}" } ?: "")
-        CleanupAction.PROJECTS -> "Проєкти, їхні чати й файли" + (n?.let { " · ${it.projects}" } ?: "")
-        CleanupAction.AGENTS -> "Агенти, їхня пам’ять і журнали запусків" + (n?.let { " · ${it.agents}" } ?: "")
-        CleanupAction.CHARACTERS -> "Персонажі з каноном, пам’яттю, станом і референсами" + (n?.let { " · ${it.characters}" } ?: "")
-        CleanupAction.MEMORY -> "Автоматична пам’ять, стан, контекст сцен і підсумки" + (n?.let { " · ${it.memories} записів пам’яті" } ?: "")
-        CleanupAction.WEB_LEARNING -> "Знання, набуті персонажами з пошуку в інтернеті" + (n?.let { " · ${it.webKnowledge}" } ?: "")
+        CleanupAction.CHATS -> stringResource(R.string.e9_settings_cleanup_chats_sub) + (n?.let { " · ${it.chats}" } ?: "")
+        CleanupAction.PROJECTS -> stringResource(R.string.e9_settings_cleanup_projects_sub) + (n?.let { " · ${it.projects}" } ?: "")
+        CleanupAction.AGENTS -> stringResource(R.string.e9_settings_cleanup_agents_sub) + (n?.let { " · ${it.agents}" } ?: "")
+        CleanupAction.CHARACTERS -> stringResource(R.string.e9_settings_cleanup_characters_sub) + (n?.let { " · ${it.characters}" } ?: "")
+        CleanupAction.MEMORY -> stringResource(R.string.e9_settings_cleanup_memory_sub) + (n?.let { " · " + stringResource(R.string.e9_settings_cleanup_memory_records, it.memories) } ?: "")
+        CleanupAction.WEB_LEARNING -> stringResource(R.string.e9_settings_cleanup_web_learning_sub) + (n?.let { " · ${it.webKnowledge}" } ?: "")
     }
 
+@Composable
 private fun cleanupDetails(action: CleanupAction, n: dev.flak.ai.domain.CleanupCounts?, withChats: Boolean): Pair<String, String> {
-    fun c(v: Int?) = v?.toString() ?: "усі"
+    val all = stringResource(R.string.e9_settings_cleanup_all)
+    fun c(v: Int?) = v?.toString() ?: all
     return when (action) {
-        CleanupAction.CHATS -> "Розмов до видалення: ${c(n?.chats)} (усіх типів). Разом із повідомленнями, контекстом зображень і підсумками." to "Залишаться: проєкти, агенти, персонажі, пам’ять, згенеровані зображення в галереї, налаштування."
-        CleanupAction.PROJECTS -> "Проєктів до видалення: ${c(n?.projects)}. Разом із ними: проєктні чати (${c(n?.projectChats)}) і файли знань (${c(n?.projectFiles)})." to "Агенти й персонажі з проєктів залишаться — без прив’язки до проєкту."
+        CleanupAction.CHATS -> stringResource(R.string.e9_settings_cleanup_chats_what, c(n?.chats)) to stringResource(R.string.e9_settings_cleanup_chats_kept)
+        CleanupAction.PROJECTS -> stringResource(R.string.e9_settings_cleanup_projects_what, c(n?.projects), c(n?.projectChats), c(n?.projectFiles)) to stringResource(R.string.e9_settings_cleanup_projects_kept)
         CleanupAction.AGENTS ->
-            ("Агентів до видалення: ${c(n?.agents)}. Разом з їхньою пам’яттю, інструментами й журналами запусків" + if (withChats) " і їхні розмови (${c(n?.agentChats)})." else ".") to
-                "Персонажі, проєкти й звичайні чати залишаться."
+            (stringResource(R.string.e9_settings_cleanup_agents_what, c(n?.agents)) + if (withChats) " " + stringResource(R.string.e9_settings_cleanup_agents_with_chats, c(n?.agentChats)) else ".") to
+                stringResource(R.string.e9_settings_cleanup_agents_kept)
         CleanupAction.CHARACTERS ->
-            ("Персонажів до видалення: ${c(n?.characters)}. Разом із ними: профіль, канон, інструкції, пам’ять, стан стосунків, відкриті теми, стан сцени, референси (копії в застосунку) і метадані фото" + if (withChats) " і розмови з ними (${c(n?.characterChats)})." else ".") to
-                "Проєкти, агенти й звичайні чати залишаться. Файли поза застосунком не видаляються."
+            (stringResource(R.string.e9_settings_cleanup_characters_what, c(n?.characters)) + if (withChats) " " + stringResource(R.string.e9_settings_cleanup_characters_with_chats, c(n?.characterChats)) else ".") to
+                stringResource(R.string.e9_settings_cleanup_characters_kept)
         CleanupAction.MEMORY ->
-            "Буде очищено:\n✓ автоматичну й збережену пам’ять агентів і персонажів\n✓ стан персонажів і стосунків\n✓ відкриті теми\n✓ контекст сцен і зображень у чатах\n✓ підсумки розмов\n✓ нотатки проєктів" to
-                "Буде збережено: чати, профілі персонажів, канон, інструкції агентів і персонажів, інструкції проєктів, API-ключі й провайдери."
+            stringResource(R.string.e9_settings_cleanup_memory_what) to
+                stringResource(R.string.e9_settings_cleanup_memory_kept)
         CleanupAction.WEB_LEARNING ->
-            "Буде очищено всі знання Web Learning усіх персонажів: ${c(n?.webKnowledge)} фактів разом із джерелами." to
-                "Буде збережено: чати, пам’ять, стан і контекст, персонажі та їхній перемикач Web Learning."
+            stringResource(R.string.e9_settings_cleanup_web_what, c(n?.webKnowledge)) to
+                stringResource(R.string.e9_settings_cleanup_web_kept)
     }
 }
 
@@ -956,11 +960,11 @@ private fun CleanupSection(vm: SettingsViewModel) {
     LaunchedEffect(Unit) { vm.loadCleanupCounts() }
     var pending by remember { mutableStateOf<CleanupItem?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Hint("Кожна дія окрема й незворотна. Перед очищенням можна зробити резервну копію в розділі «Сховище».")
+        Hint(stringResource(R.string.e9_settings_cleanup_hint))
         Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 cleanupItems.forEach { item ->
-                    SettingsTileRow(item.title, cleanupSubtitle(item.action, counts), item.icon, MaterialTheme.colorScheme.error, enabled = !busy) { pending = item }
+                    SettingsTileRow(stringResource(item.titleRes), cleanupSubtitle(item.action, counts), item.icon, MaterialTheme.colorScheme.error, enabled = !busy) { pending = item }
                 }
             }
         }
@@ -972,7 +976,7 @@ private fun CleanupSection(vm: SettingsViewModel) {
         AlertDialog(
             onDismissRequest = { pending = null },
             icon = { Icon(item.icon, null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(item.title + "?") },
+            title = { Text(stringResource(item.titleRes) + "?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(what)
@@ -980,9 +984,9 @@ private fun CleanupSection(vm: SettingsViewModel) {
                     if (item.chatsOption)
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { withChats = !withChats }) {
                             Checkbox(withChats, { withChats = it })
-                            Text("Також видалити їхні розмови")
+                            Text(stringResource(R.string.e9_settings_cleanup_also_chats))
                         }
-                    Text("Цю дію не можна скасувати.", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.char_confirm_delete_body), style = MaterialTheme.typography.labelLarge)
                 }
             },
             confirmButton = {
@@ -993,9 +997,9 @@ private fun CleanupSection(vm: SettingsViewModel) {
                     },
                     enabled = !busy,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                ) { Text(if (item.action == CleanupAction.MEMORY || item.action == CleanupAction.WEB_LEARNING) "Очистити" else "Видалити") }
+                ) { Text(stringResource(if (item.action == CleanupAction.MEMORY || item.action == CleanupAction.WEB_LEARNING) R.string.settings_clear else R.string.settings_delete)) }
             },
-            dismissButton = { TextButton({ pending = null }) { Text("Скасувати") } },
+            dismissButton = { TextButton({ pending = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
 }
@@ -1012,13 +1016,13 @@ private fun PrivacySection(vm: SettingsViewModel) {
             stringResource(if (hasDeviceLock) R.string.app_lock_setting_hint else R.string.app_lock_requires_device_lock),
             settings["appLockEnabled"] == "true",
         ) { enabled -> if (!enabled || hasDeviceLock) vm.set("appLockEnabled", enabled.toString()) }
-        Text("Без аналітики, реклами й прихованої телеметрії.", Modifier.listTextInset(), style = MaterialTheme.typography.titleMedium)
-        Hint("Дані покидають пристрій лише на endpoint-и, які ви налаштували:")
+        Text(stringResource(R.string.e9_settings_privacy_no_tracking), Modifier.listTextInset(), style = MaterialTheme.typography.titleMedium)
+        Hint(stringResource(R.string.e9_settings_privacy_endpoints))
         providers.forEach { Text("• ${it.name}: ${it.baseUrl}", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium) }
-        Text("• Пошук: ${settings["searchEndpoint"] ?: "https://api.tavily.com/search"} (лише якщо задано ключ)", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-        Text("• Сторінки-джерела: читаються напряму за HTTPS під час Deep Research і інструмента url_reader", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-        Hint("Застосунок не додає модерації, класифікаторів чи прихованих системних промптів. Текст повідомлення надсилається вибраній моделі без змін. Кожен запит видно в Network Inspector (недоступно лише в STABLE-релізі) із замаскованими ключами.")
-        Hint("Android backup застосунку вимкнено: ключі та історія не копіюються в хмару системою.")
+        Text(stringResource(R.string.e9_settings_privacy_search, settings["searchEndpoint"] ?: "https://api.tavily.com/search"), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.e9_settings_privacy_sources), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+        Hint(stringResource(R.string.e9_settings_privacy_no_moderation))
+        Hint(stringResource(R.string.e9_settings_privacy_no_backup))
     }
 }
 
@@ -1038,11 +1042,11 @@ private fun DeveloperSection(vm: SettingsViewModel) {
             // without needing a different build.
             var diagnosticsOn by remember { mutableStateOf(dev.flak.ai.domain.background.JobLog.enabled) }
             var inspectorOn by remember { mutableStateOf(vm.client.inspecting) }
-            SwitchRow(stringResource(R.string.about_diagnostics), "Лог подій завдань (FlaK/Job): id, стани, провайдер і модель — без вмісту.", diagnosticsOn) {
+            SwitchRow(stringResource(R.string.about_diagnostics), stringResource(R.string.e9_settings_job_log_hint), diagnosticsOn) {
                 diagnosticsOn = it
                 dev.flak.ai.domain.background.JobLog.enabled = it
             }
-            SwitchRow("Network Inspector", "Останні запити/відповіді в пам’яті процесу для перегляду нижче.", inspectorOn) {
+            SwitchRow("Network Inspector", stringResource(R.string.e9_settings_inspector_hint), inspectorOn) {
                 inspectorOn = it
                 vm.client.inspecting = it
             }
@@ -1051,21 +1055,21 @@ private fun DeveloperSection(vm: SettingsViewModel) {
         // own label wrapped and the button collapsed vertically; FlowRow wraps whole buttons onto a
         // second line instead, so no single button is ever narrower than its label needs.
         FlowRow(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(vm.client::clearInspections) { Text("Очистити журнал") }
-            OutlinedButton(vm::clearCache) { Text("Очистити кеш") }
-            OutlinedButton(vm::clearCatalogs) { Text("Скинути каталоги") }
+            OutlinedButton(vm.client::clearInspections) { Text(stringResource(R.string.e9_settings_clear_log)) }
+            OutlinedButton(vm::clearCache) { Text(stringResource(R.string.e9_settings_clear_cache)) }
+            OutlinedButton(vm::clearCatalogs) { Text(stringResource(R.string.e9_settings_reset_catalogs)) }
             if (diagnosticsAllowed)
                 OutlinedButton({
                     scope.launch {
                         val text = devLogExport(vm, inspections)
                         dev.flak.ai.ui.components.shareText(context, text, "flak-log-${System.currentTimeMillis()}.md") { vm.notify(it) }
                     }
-                }) { Text("Експортувати журнал") }
+                }) { Text(stringResource(R.string.e9_settings_export_log)) }
         }
-        if (!diagnosticsAllowed) Hint("Network Inspector недоступний у цій збірці (лише в STABLE-релізі).")
+        if (!diagnosticsAllowed) Hint(stringResource(R.string.e9_settings_inspector_unavailable))
         else {
             SectionLabel("Network Inspector")
-            Hint("Останні ${inspections.size} запитів у пам’яті процесу. Секрети завжди замасковано.")
+            Hint(stringResource(R.string.e9_settings_inspector_recent, inspections.size))
             inspections.forEach { i ->
                 Surface(onClick = { open = i }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -1075,7 +1079,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
                             Text("${i.method} · ${i.provider}${if (i.model.isNotBlank()) " · ${i.model}" else ""}", style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         Text(i.endpoint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${i.duration} мс · ${java.text.DateFormat.getTimeInstance().format(java.util.Date(i.time))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${stringResource(R.string.e9_settings_ms_format, i.duration)} · ${java.text.DateFormat.getTimeInstance().format(java.util.Date(i.time))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -1085,7 +1089,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
         dev.flak.ai.ui.components.FlakBottomSheet({ open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${i.method} ${i.endpoint}", style = MaterialTheme.typography.titleSmall)
-                Text("Статус ${i.status} · ${i.duration} мс · ${i.provider} ${i.model}", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.e9_settings_inspection_status, i.status, i.duration, i.provider, i.model), style = MaterialTheme.typography.labelMedium)
                 Text("Request headers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 SelectionContainer { Text(i.requestHeaders, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 Text("Request body", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -1137,7 +1141,7 @@ private fun ChoiceGroup(title: String, info: String, options: List<Triple<String
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("choice-$title")) {
         Row(Modifier.padding(start = ListTextInset), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            IconButton({ explain = true }) { Icon(Icons.Outlined.Info, "Що це: $title", Modifier.size(20.dp)) }
+            IconButton({ explain = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.e9_settings_what_is_this, title), Modifier.size(20.dp)) }
         }
         Column(Modifier.selectableGroup()) {
             options.forEach { (key, label, hint) ->
@@ -1155,5 +1159,5 @@ private fun ChoiceGroup(title: String, info: String, options: List<Triple<String
             }
         }
     }
-    if (explain) AlertDialog(onDismissRequest = { explain = false }, title = { Text(title) }, text = { Text(info) }, confirmButton = { TextButton({ explain = false }) { Text("Зрозуміло") } })
+    if (explain) AlertDialog(onDismissRequest = { explain = false }, title = { Text(title) }, text = { Text(info) }, confirmButton = { TextButton({ explain = false }) { Text(stringResource(R.string.about_got_it)) } })
 }

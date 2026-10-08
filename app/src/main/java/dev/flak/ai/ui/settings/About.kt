@@ -50,7 +50,7 @@ fun AboutSection(vm: SettingsViewModel) {
         OutlinedButton(
             {
                 copyToClipboard(context, build.short, "FlaK version")
-                vm.notify("Версію скопійовано: ${build.short}")
+                vm.notify(context.getString(R.string.e9_settings_version_copied, build.short))
             },
         ) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
@@ -66,7 +66,7 @@ fun AboutSection(vm: SettingsViewModel) {
             }
         }
         Text(
-            "Універсальний BYOK AI-клієнт. Незалежний застосунок; не пов’язаний з Google, OpenAI, Anthropic чи іншими провайдерами. Власної модерації немає: повідомлення в чаті передаються вибраній моделі як є, відмови й помилки провайдера показуються без підміни. Запити на зображення можна уточнювати («Зображення» → «Адаптація запиту»).",
+            stringResource(R.string.e9_settings_about_disclaimer),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -100,7 +100,7 @@ fun DiagnosticsSection(vm: SettingsViewModel) {
         Button({
             scope.launch {
                 copyToClipboard(context, vm.diagnostics.text(), "FlaK diagnostics")
-                vm.notify("Діагностику скопійовано (без ключів, запитів і вмісту файлів)")
+                vm.notify(context.getString(R.string.e9_settings_diagnostics_copied))
             }
         }) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
@@ -131,9 +131,9 @@ private fun UpdatesCard(vm: SettingsViewModel) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.about_updates), style = MaterialTheme.typography.titleMedium)
             listOf(
-                    "Поточна версія" to "${s.current} (${s.currentCode})",
-                    "Остання доступна" to (s.latest?.versionName ?: if (s.configured) "—" else "джерело не налаштовано"),
-                    "Остання перевірка" to (s.checkedAt.takeIf { it > 0 }?.let { java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: "ще не перевірялось"),
+                    stringResource(R.string.e9_settings_update_current) to "${s.current} (${s.currentCode})",
+                    stringResource(R.string.e9_settings_update_latest) to (s.latest?.versionName ?: if (s.configured) "—" else stringResource(R.string.e9_settings_update_source_not_set)),
+                    stringResource(R.string.e9_settings_update_last_check) to (s.checkedAt.takeIf { it > 0 }?.let { java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: stringResource(R.string.e9_settings_update_never_checked)),
                 )
                 .forEach { (k, v) ->
                     Row {
@@ -151,7 +151,7 @@ private fun UpdatesCard(vm: SettingsViewModel) {
                         Button({
                             // The browser downloads the APK; Android itself asks to confirm the installation.
                             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                .onFailure { vm.notify("Не вдалося відкрити посилання: $link") }
+                                .onFailure { vm.notify(context.getString(R.string.e9_settings_open_link_failed, link)) }
                         }) { Text(stringResource(R.string.about_download_update)) }
                 }
                 if (notes) SelectionContainer { Text(latest.notes, style = MaterialTheme.typography.bodySmall) }
@@ -172,7 +172,7 @@ private fun UpdatesCard(vm: SettingsViewModel) {
                             vm.updates.setSource(source)
                             state = vm.updates.state()
                         }
-                    }) { Text("Зберегти") }
+                    }) { Text(stringResource(R.string.about_save)) }
                 TextButton(
                     {
                         scope.launch {
@@ -183,11 +183,11 @@ private fun UpdatesCard(vm: SettingsViewModel) {
                         }
                     },
                     enabled = !checking && source.isNotBlank(),
-                ) { Text(if (checking) "Перевіряю…" else "Перевірити зараз") }
+                ) { Text(stringResource(if (checking) R.string.e9_settings_update_checking else R.string.e9_settings_update_check_now)) }
             }
             if (!s.configured)
                 Text(
-                    "У FlaK немає власного сервера оновлень. Вкажіть, де публікуються збірки: репозиторій GitHub (owner/repo) або HTTPS-посилання на JSON-маніфест. Автоматично — не частіше разу на добу; нічого не встановлюється без вашого підтвердження.",
+                    stringResource(R.string.e9_settings_update_source_help),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
