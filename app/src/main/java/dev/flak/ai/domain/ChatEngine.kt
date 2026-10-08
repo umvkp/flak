@@ -37,6 +37,9 @@ private const val MAX_COMPACTION_ROUNDS = 5
  * Character chat, where the plugin still searches every message (model without tool calling):
  * results are optional reference. Plain facts only, no word about voice or persona.
  */
+/** Message meta: this answer was given by an agent named with «@» in another chat. */
+const val AS_AGENT_META = "asAgent"
+
 internal const val CHARACTER_WEB_PROMPT =
     "Web search results for the latest message follow. Use them only if the message asks for something they answer; otherwise ignore them. Name a source only when you use it."
 
@@ -116,6 +119,7 @@ constructor(
     private val confirmations: dev.flak.ai.domain.android.ConfirmationGate,
     private val webLearning: dev.flak.ai.domain.character.CharacterWebLearning,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+    private val mentionContext: MentionContext,
 ) {
     /** Assistant-authored fallback lines follow the resolved app language like any other visible text. */
     private fun ui(id: Int, vararg args: Any): String = dev.flak.ai.data.AppLanguageSettings.text(appContext, id, *args)
@@ -1505,8 +1509,15 @@ constructor(
     /** Resolves owner and media route. Null when the turn was already answered without a model call. */
     private suspend fun Turn.route(provider: ProviderEntity, model: ModelEntity, settings: ChatSettings): TurnRoute? {
         meta.put("contextStage", "RESOLVE_SCOPE")
-        val scopeNow = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
-        check(scopeNow !is ConversationScope.Orphaned) { "Chat owner is unavailable; no provider request was sent." }
+        val resolved = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
+        check(resolved !is ConversationScope.Orphaned) { "Chat owner is unavailable; no provider request was sent." }
+        // «@агент» in the user's message: this one turn runs as that agent (its instruction, tools,
+        // parameters) on this chat's history, and its answer stays in this chat.
+        val mentionedAgent = Mention.of(dao.recentHistory(conversationId, 6).lastOrNull { it.role == "user" }?.meta)
+            ?.takeIf { it.type == Mention.AGENT }?.let { dao.agent(it.id) }
+        val scopeNow = mentionedAgent?.takeIf { (resolved as? ConversationScope.AgentChat)?.agent?.id != it.id }
+            ?.let { a -> ConversationScope.AgentChat(resolved.conversation, a, a.projectId?.let { dao.project(it) }) } ?: resolved
+        if (scopeNow !== resolved) meta.put(AS_AGENT_META, JSONObject().put("id", mentionedAgent!!.id).put("name", mentionedAgent.name))
         scopeRef = scopeNow
         // Immutable model policy/target for THIS turn. A picker change while this job is
         // running affects the next turn only; text and image work share this snapshot.
@@ -1625,7 +1636,7 @@ constructor(
         val agent = (scopeNow as? ConversationScope.AgentChat)?.agent
         // The previous run stopped at the step limit: its plan and tool steps, so this run continues
         // the task (history carries no tool results). Not on Retry, which redoes that answer.
-        if (agent != null && !regenerate) runs.latest(conversationId)?.let { last ->
+        if (agent != null && !regenerate) runs.latest(conversationId)?.takeIf { it.agentId == agent.id }?.let { last ->
             dev.flak.ai.domain.agent.AgentProgress.continuation(last, runs.steps(last.id))?.let { note ->
                 messages.put(JSONObject().put("role", "system").put("content", note))
                 meta.put("continuesRun", last.id)
@@ -1647,6 +1658,13 @@ constructor(
         // The character may start a video itself only when its own video settings allow it.
         val videoAvailable = scopeNow is ConversationScope.CharacterChat &&
             dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, ToolRegistry.CHARACTER_VIDEO_TOOL, false) && characterVideoTarget(scopeNow) != null
+        // «@персонаж»: read-only data of that character for this turn (never its instructions).
+        Mention.of(r.lastUser?.meta)?.takeIf { m -> m.type == Mention.CHARACTER && (scopeNow as? ConversationScope.CharacterChat)?.character?.id != m.id }?.let { m ->
+            mentionContext.character(m.id)?.let { data ->
+                messages.put(JSONObject().put("role", "system").put("content", data))
+                meta.put("mentionedCharacter", JSONObject().put("id", m.id).put("name", m.name))
+            }
+        }
         val selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable, videoAvailable)
         val agentConfig = selection.agentConfig
         val options =
@@ -2285,8 +2303,9 @@ constructor(
                             continuity.extract("CHARACTER", scope.character.id, scope.character.name, c, provider, model, withState = true, stillDue = { due(mediaAware = true) })
                         }
                     }
+                    // An agent named with «@» in another chat learns nothing from that chat.
                     is ConversationScope.AgentChat ->
-                        if (MemoryMode.of(scope.agent.memoryMode) == MemoryMode.AUTOMATIC && c.config.memory != false && due(mediaAware = false)) {
+                        if (scope.conversation.ownerId == scope.agent.id && MemoryMode.of(scope.agent.memoryMode) == MemoryMode.AUTOMATIC && c.config.memory != false && due(mediaAware = false)) {
                             continuity.extract("AGENT", scope.agent.id, scope.agent.name, c, provider, model, withState = false, stillDue = { due(mediaAware = false) })
                         }
                     // ORDINARY_CHAT_MEMORY (section 24-25): only written when the user has opted in

@@ -346,6 +346,8 @@ class MessageMeta(raw: String) {
     val context = dev.flak.ai.domain.context.ContextReport.from(o.optJSONObject("context"))
     val quality = o.optJSONArray("quality")?.strings() ?: emptyList()
     val imageFailure = NormalizedError.from(o.optJSONObject("imageFailure"))
+    /** Name of the agent that answered when it was named with «@» in this chat. */
+    val asAgent: String = o.optJSONObject(dev.flak.ai.domain.AS_AGENT_META)?.optString("name").orEmpty()
     val noImageModel = o.optJSONObject("imageFailure")?.optBoolean("noImageModel") == true
     val adaptationTried = o.optJSONObject("imageFailure")?.optBoolean("adaptationTried") == true
     /** Image runtime inspector: resolved intent, subject, references, model, compiled prompt. */
@@ -566,7 +568,7 @@ fun AssistantMessage(
         // Keep the actions below the result free of a second copy of the name.
         if (identity.title.isNotBlank() && (shown.isNotBlank() || meta.mode in setOf("image", "video") || active || message.audio.isNotBlank())) {
             Text(
-                identity.title.substringAfterLast('/'),
+                (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/'),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

@@ -414,4 +414,6 @@
     <string name="failure_source_provider">Від провайдера · %1$s</string>
     <string name="failure_source_provider_unnamed">Від провайдера</string>
     <string name="failure_source_transport">З’єднання · запит або відповідь не пройшли</string>
+    <string name="mention_kind_agent">Агент</string>
+    <string name="mention_kind_character">Персонаж</string>
 </resources>

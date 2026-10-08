@@ -89,6 +89,8 @@ data class ChatUiState(
     val config: ChatConfig = ChatConfig(),
     val selectedPresetMode: dev.flak.ai.domain.visual.ImagePresetState = dev.flak.ai.domain.visual.ImagePresetState.AUTO,
     val globalImagePreset: dev.flak.ai.domain.visual.ImagePresetState = dev.flak.ai.domain.visual.ImagePresetState.AUTO,
+    /** Agents and characters «@ім'я» can name in this chat. */
+    val mentionables: List<dev.flak.ai.domain.Mentions.Candidate> = emptyList(),
 )
 
 /** Ephemeral viewport for returning from the media viewer to the same conversation. */
@@ -247,6 +249,12 @@ constructor(
 
     private val overrides: Flow<Map<ModelSlot, String>> = owner.map { it.overrides }
 
+    private val mentionCandidates: Flow<List<dev.flak.ai.domain.Mentions.Candidate>> =
+        combine(dao.agents(), characters.characters()) { agents, chars ->
+            agents.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.AGENT, it.id, it.name) } +
+                chars.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.CHARACTER, it.id, it.name) }
+        }.distinctUntilChanged()
+
     /** Chat-level choices: the open chat's own, or those made in a chat that is not created yet. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val chatChoices: Flow<Pair<ChatConfig, String>> =
@@ -355,6 +363,7 @@ constructor(
             }
             .combine(owner) { s, o -> s.copy(projectName = o.projectName, agentName = o.name, ownerType = o.type, ownerAvatar = o.avatar, ownerId = o.id) }
             .combine(presetSelectionPending) { s, pending -> s.copy(selectedPresetMode = pending[s.conversation?.id] ?: s.selectedPresetMode) }
+            .combine(mentionCandidates) { s, m -> s.copy(mentionables = m) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatUiState())
 
     private data class ComposerExtras(
@@ -640,6 +649,13 @@ constructor(
     }
 
     private suspend fun textModel(): Pair<ProviderEntity, ModelEntity> = model(ModelSlot.TEXT) ?: error(str(R.string.chat_vm_no_text_model))
+
+    /** An agent named with «@» answers with its own model; without one, with this chat's model. */
+    private suspend fun agentModel(agentId: String): Pair<ProviderEntity, ModelEntity>? {
+        val agent = dao.agent(agentId)?.takeIf { it.model.isNotBlank() } ?: return null
+        val scope = dev.flak.ai.domain.context.ConversationScope.AgentChat(Conversation.agent(agent), agent, agent.projectId?.let { dao.project(it) })
+        return modelResolver.text(scope)?.let { it.provider to it.model }
+    }
 
     /** Effective model via [dev.flak.ai.domain.context.ModelResolver]: conversation → owner → app default. */
     private suspend fun model(slot: ModelSlot): Pair<ProviderEntity, ModelEntity>? {
@@ -995,7 +1011,11 @@ constructor(
 
     private suspend fun sendChat(text: String, files: List<Attachment>) {
         if (files.isEmpty() && isClearCommand(text)) return clearContext()
-        val (provider, model) = textModel()
+        // «@агент» / «@персонаж»: kept on the user turn, so the engine and Retry see the same one.
+        // The agent of this very chat needs no mention.
+        val mention = dev.flak.ai.domain.Mentions.find(text, mentionCandidates.first())
+            ?.takeIf { !(it.type == dev.flak.ai.domain.Mention.AGENT && state.value.ownerType == ConversationType.AGENT && state.value.ownerId == it.id) }
+        val (provider, model) = mention?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }?.let { agentModel(it.id) } ?: textModel()
         val c = ensureConversation()
         if (c.id in engine.active.value) {
             engine.cancelAndJoin(c.id)
@@ -1019,6 +1039,7 @@ constructor(
                 meta = JSONObject().apply {
                     if (documents.isNotEmpty()) put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size) }))
                     put(dev.flak.ai.domain.visual.ImagePresetState.KEY, preset.encode())
+                    mention?.let { put(dev.flak.ai.domain.Mention.KEY, it.toJson()) }
                 }.toString(),
             )
         )

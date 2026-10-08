@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -94,6 +96,27 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
         }
     }
     val currentDraftGeneration = rememberUpdatedState(draftGeneration)
+    // The field keeps its own value (caret, IME composition). [draft] reaches it only when it is a
+    // change from outside (Send, voice, «@» completion): a [draft] still catching up with what was
+    // typed is one of [typed] and is ignored, so no keystroke is ever replaced by a stale copy.
+    var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
+    val typed = remember { ArrayDeque<String>() }
+    LaunchedEffect(draftGeneration) {
+        typed.clear()
+        if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
+    }
+    LaunchedEffect(draft) {
+        if (draft != field.text && draft !in typed) field = TextFieldValue(draft, TextRange(draft.length))
+    }
+    fun edit(value: TextFieldValue) {
+        field = value
+        if (value.text != draft) {
+            typed.addLast(value.text)
+            while (typed.size > 64) typed.removeFirst()
+        }
+        actions.onDraft(value.text)
+    }
+    val mentionSuggestions = remember(field.text, state.mentionables) { dev.flak.ai.domain.Mentions.suggestions(field.text, state.mentionables) }
     fun sendKeepingFocus() = actions.onSend()
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
@@ -115,8 +138,32 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     }
                 }
             }
+            // «@ім'я»: agents and characters that complete what is being typed.
+            if (mentionSuggestions.isNotEmpty())
+                LazyRow(Modifier.testTag("mention-suggestions"), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(mentionSuggestions, key = { it.type + it.id }) { c ->
+                        Surface(
+                            onClick = {
+                                val completed = dev.flak.ai.domain.Mentions.complete(field.text, c.name)
+                                edit(TextFieldValue(completed, TextRange(completed.length)))
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.heightIn(min = 32.dp).testTag("mention-${c.id}"),
+                        ) {
+                            Text(
+                                "@" + c.name + " · " + stringResource(if (c.type == dev.flak.ai.domain.Mention.AGENT) R.string.mention_kind_agent else R.string.mention_kind_character),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                if (draft.isEmpty())
+                if (field.text.isEmpty())
                     Text(
                         when (state.mode) {
                             ComposerMode.IMAGE -> stringResource(R.string.chat_placeholder_image)
@@ -131,8 +178,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 // previous draft generation instead of recreating the focused field.
                 val fieldDescription = stringResource(R.string.chat_message_field)
                 BasicTextField(
-                    draft,
-                    { value -> if (draftGeneration == currentDraftGeneration.value) actions.onDraft(value) },
+                    field,
+                    { value -> if (draftGeneration == currentDraftGeneration.value) edit(value) },
                     Modifier.fillMaxWidth()
                         // Short windows (landscape + keyboard) keep most of the height for the chat.
                         .heightIn(min = 24.dp, max = if (LocalWindowInfo.current.containerSize.height < 1400) 96.dp else 200.dp)

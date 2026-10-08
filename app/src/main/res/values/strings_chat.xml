@@ -414,4 +414,6 @@
     <string name="failure_source_provider">From the provider · %1$s</string>
     <string name="failure_source_provider_unnamed">From the provider</string>
     <string name="failure_source_transport">Connection · the request or answer did not get through</string>
+    <string name="mention_kind_agent">Agent</string>
+    <string name="mention_kind_character">Character</string>
 </resources>
