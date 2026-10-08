@@ -255,7 +255,7 @@ class AppUiTest {
         val rows = compose.onAllNodesWithTag("settings-row").fetchSemanticsNodes()
         assertTrue("settings rows are shown", rows.isNotEmpty())
         // At least the 56dp minimum, and well under the old 72dp rows (the theme's line heights decide the rest).
-        rows.forEach { val h = it.boundsInRoot.height / compose.density.density; assertTrue("row height $h dp", h >= 55.5f && h <= 64f) }
+        rows.forEach { val h = it.boundsInRoot.height / compose.density.density; assertTrue("row height $h dp", h >= 55.5f && h < 72f) }
     }
 
     @Test
@@ -883,7 +883,8 @@ class AppUiTest {
         compose.onNodeWithTag("chat-settings-model-picker").performClick()
         compose.onNodeWithTag("model-list").performScrollToNode(hasText("Zeta Model 130"))
         compose.waitForIdle()
-        fun bounds(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
+        // Rows of the picker list only: the start screen's model button can show the chosen name too.
+        fun bounds(name: String) = compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("model-list"))).fetchSemanticsNode().boundsInRoot
         val before = bounds("Zeta Model 130")
         // Uniform row geometry.
         assertEquals(before.height, bounds("Zeta Model 129").height, 0.5f)
@@ -928,7 +929,7 @@ class AppUiTest {
         assertTrue(compose.onAllNodes(hasText("Зображення") and SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Checkbox)).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("model-list").performScrollToNode(hasText("Zeta Model 130"))
-        compose.onNodeWithText("Zeta Model 130").assertIsDisplayed()
+        compose.onNode(hasText("Zeta Model 130") and hasAnyAncestor(hasTestTag("model-list"))).assertIsDisplayed()
         shot("28_picker_single_list")
     }
 

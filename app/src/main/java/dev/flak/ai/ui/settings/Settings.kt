@@ -142,10 +142,10 @@ private fun SettingsTileRow(title: String, subtitle: String, icon: ImageVector, 
             .padding(horizontal = 4.dp)
             .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
             .clickable(enabled = enabled, onClick = onClick)
+            .testTag("settings-row")
             // FlaK 3.0 E9: compact rows — 56dp, a 34dp tile, one line of description.
             .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .testTag("settings-row"),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsIconTile(icon, accent, size = 34.dp)
