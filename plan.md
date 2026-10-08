@@ -6,7 +6,7 @@
 
 Порядок: критичні баги й архітектура → функціонал → UI/UX → device-аудит і реліз → фінальна перевірка. Кожен пункт: реалізація → тести → перевірка → `[x]`.
 
-**2026-10-08: source FlaK 2.0.0-RC-12 (`074e180`, 1099/1099); device-аудит відкладено.**
+**2026-10-08: source FlaK 2.0.0-RC-12 після технічного аудиту 2.0 (`36a1727`, 1123/1123; RC12 `074e180` — 1099/1099); device-аудит відкладено.**
 - Після `b34b53d`, лише source: технічний аудит 2.0 — 14 виправлених дефектів (Privacy Boundary на Anthropic, App lock, гонки Retry/`/clear`/витягу, fallback агента, backup Web Learning, Deep Research, TTS, SSE), 1123/1123 (`docs/AUDIT_2_0.md`).
 - Після `0fe4734`, лише source (1109/1109): мова відповіді йде за мовою розмови, а не інтерфейсу; пам'ять, позиції, теми й summary пишуться мовою розмови без примусової англійської; старі записи не перекладаються (`ConversationLanguageTest`, `CHANGELOG.md` → Unreleased).
 - Source `074e180` на `claude/laughing-mendel-j7bwnn` (запушено, [PR #1](https://github.com/umvkp/flak/pull/1)): `version.properties` `2.0.0-rc.12`/72. Повний JVM/Robolectric прогін **1099/1099**, `assembleDebug` PASS (JDK 21: `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=~/Library/Android/sdk`).
@@ -80,7 +80,7 @@ Device (Pixel 10, 2026-10-05): чат персонажа з Trinity Large Thinki
   - веб-навчання та повторне використання знань.
 
   Три знайдені дефекти виправлено, голос перевірено на трьох моделях (`docs/RC4_VERIFICATION.md`, `docs/RC7_VOICE_VERIFICATION.md`). Межу приватності на пристрої не перевірено: у сценаріях не було вихідних даних.
-- [ ] **D3. Git/PR.** Усе закомічено й запушено. Робоча гілка — `claude/laughing-mendel-j7bwnn`, на ній RC10, виправлення після RC10 і вся документація. Гілка `claude/rc11-release-device-check-4db31f` — допоміжна, її востаннє синхронізовано на `22a0461` (RC7). PR у `main`: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1). Лишилося оновити його назву й опис під 2.0 (RC10).
+- [ ] **D3. Git/PR.** Усе закомічено й запушено. Робоча гілка — `claude/laughing-mendel-j7bwnn`, на ній RC10–RC12, виправлення після них, технічний аудит 2.0 і вся документація. Гілка `claude/rc11-release-device-check-4db31f` — допоміжна, її востаннє синхронізовано на `22a0461` (RC7). PR у `main`: [umvkp/flak#1](https://github.com/umvkp/flak/pull/1). Назву й опис оновлено 2026-10-08 під 2.0 на стан `36a1727` (65 комітів, без конфліктів із `main`); оновити ще раз перед злиттям, якщо гілка зміниться.
 
 ### Етап E — фінальна перевірка
 - [ ] **E1.** Повні тести й release build. Звірити цей план: не повинно лишитися невиконаних пунктів, окрім реальних блокерів з причиною.
