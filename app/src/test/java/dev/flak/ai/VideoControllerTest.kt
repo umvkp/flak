@@ -90,7 +90,7 @@ class VideoControllerTest {
     @Test
     fun loopStartsAgainWithoutStopping() {
         val c = playing("v4", 1_000)
-        c.setLoop(true)
+        c.changeLoop(true)
         val seeks = c.seeks
         idle(1_500)
         assertEquals(State.PLAYING, c.state)
@@ -127,7 +127,7 @@ class VideoControllerTest {
     @Test
     fun speedSoundAndHoldForDoubleSpeed() {
         val c = playing("v7")
-        c.setSpeed(0.5f)
+        c.changeSpeed(0.5f)
         assertEquals(0.5f, c.speed)
         c.holdFast(true)
         assertEquals(VideoController.FAST, c.speed)
@@ -135,7 +135,7 @@ class VideoControllerTest {
         c.holdFast(false)
         assertEquals("the chosen speed returns on release", 0.5f, c.speed)
         assertFalse(c.holdingFast)
-        c.setMuted(true)
+        c.changeMuted(true)
         assertTrue(c.muted)
         assertEquals(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f), VideoController.SPEEDS)
         c.release()
@@ -146,7 +146,7 @@ class VideoControllerTest {
         val (path, _) = video("v8")
         val first = VideoController(path)
         first.play(); idle()
-        first.setSpeed(1.5f); first.setMuted(true); first.setLoop(true)
+        first.changeSpeed(1.5f); first.changeMuted(true); first.changeLoop(true)
         first.seekTo(12_000); idle(0)
         VideoResumeStore.put(path, first.snapshot(playing = true))
         first.release()

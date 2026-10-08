@@ -393,7 +393,7 @@ private fun BottomControls(
             if (controller.speed != 1f && !controller.holdingFast) Text(videoSpeedLabel(controller.speed), color = Color.White,
                 style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 8.dp))
             Spacer(Modifier.weight(1f))
-            IconButton({ controller.setMuted(!controller.muted) }, Modifier.testTag("video-mute")) {
+            IconButton({ controller.changeMuted(!controller.muted) }, Modifier.testTag("video-mute")) {
                 Icon(if (controller.muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
                     stringResource(if (controller.muted) R.string.video_unmute else R.string.video_mute), tint = Color.White)
             }
@@ -430,7 +430,7 @@ private fun VideoMenu(controller: VideoController, file: File) {
                     leadingIcon = { Icon(Icons.Outlined.Replay, null) }, modifier = Modifier.testTag("video-menu-replay"))
                 DropdownMenuItem({ Text(stringResource(R.string.video_speed_value, videoSpeedLabel(controller.speed))) }, { speeds = true },
                     leadingIcon = { Icon(Icons.Outlined.Speed, null) }, modifier = Modifier.testTag("video-menu-speed"))
-                DropdownMenuItem({ Text(stringResource(R.string.video_loop)) }, { controller.setLoop(!controller.loop) },
+                DropdownMenuItem({ Text(stringResource(R.string.video_loop)) }, { controller.changeLoop(!controller.loop) },
                     leadingIcon = { Icon(Icons.Outlined.Repeat, null) },
                     trailingIcon = { if (controller.loop) Icon(Icons.Outlined.Check, null) }, modifier = Modifier.testTag("video-menu-loop"))
                 DropdownMenuItem({ Text(stringResource(R.string.video_open_external)) }, {
@@ -439,7 +439,7 @@ private fun VideoMenu(controller: VideoController, file: File) {
                     if (!openVideo(context, file)) notices?.post(openFailed)
                 }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) })
             } else VideoController.SPEEDS.forEach { value ->
-                DropdownMenuItem({ Text(videoSpeedLabel(value)) }, { controller.setSpeed(value); speeds = false; open = false },
+                DropdownMenuItem({ Text(videoSpeedLabel(value)) }, { controller.changeSpeed(value); speeds = false; open = false },
                     trailingIcon = { if (controller.speed == value) Icon(Icons.Outlined.Check, null) },
                     modifier = Modifier.testTag("video-speed-${videoSpeedLabel(value)}"))
             }

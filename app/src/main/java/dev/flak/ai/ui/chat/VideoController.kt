@@ -120,7 +120,7 @@ internal class VideoController(private val path: String, private val newPlayer: 
     /** Double tap: ±10 s, kept inside the clip. */
     @Synchronized fun seekBy(deltaMs: Int) = seekTo(positionMs() + deltaMs)
 
-    @Synchronized fun setSpeed(value: Float) {
+    @Synchronized fun changeSpeed(value: Float) {
         heldFrom = null
         speed = value
         applySpeed()
@@ -140,12 +140,12 @@ internal class VideoController(private val path: String, private val newPlayer: 
 
     val holdingFast get() = heldFrom != null
 
-    @Synchronized fun setMuted(value: Boolean) {
+    @Synchronized fun changeMuted(value: Boolean) {
         muted = value
         player?.let { runCatching { it.setVolume(if (value) 0f else 1f, if (value) 0f else 1f) } }
     }
 
-    @Synchronized fun setLoop(value: Boolean) {
+    @Synchronized fun changeLoop(value: Boolean) {
         loop = value
     }
 
