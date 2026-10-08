@@ -63,8 +63,14 @@ jobs:
               r = ET.parse(p).getroot()
               t += int(r.get("tests", 0)); f += int(r.get("failures", 0)); e += int(r.get("errors", 0)); s += int(r.get("skipped", 0))
               for c in r.iter("testcase"):
-                  if c.find("failure") is not None or c.find("error") is not None:
+                  bad = c.find("failure") if c.find("failure") is not None else c.find("error")
+                  if bad is not None:
                       failed.append(f"{c.get('classname')}.{c.get('name')}")
+                      print("::group::FAILURE " + failed[-1])
+                      print(((bad.get("message") or "") + "\n" + (bad.text or ""))[:3000])
+                      out_of = c.find("system-out")
+                      if out_of is not None and out_of.text: print("--- stdout ---\n" + out_of.text[-3000:])
+                      print("::endgroup::")
           line = f"TESTS total={t} failures={f} errors={e} skipped={s} passed={t-f-e-s}"
           print(line); [print("FAILED", x) for x in failed]
           with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as out:

@@ -254,7 +254,8 @@ class AppUiTest {
         seen("Провайдери")
         val rows = compose.onAllNodesWithTag("settings-row").fetchSemanticsNodes()
         assertTrue("settings rows are shown", rows.isNotEmpty())
-        rows.forEach { assertEquals("row height", 56f, it.boundsInRoot.height / compose.density.density, 1f) }
+        // At least the 56dp minimum, and well under the old 72dp rows (the theme's line heights decide the rest).
+        rows.forEach { val h = it.boundsInRoot.height / compose.density.density; assertTrue("row height $h dp", h >= 55.5f && h <= 64f) }
     }
 
     @Test

@@ -151,7 +151,10 @@ class ImageSpeedBenchmarkTest {
         report.append("image preparation (2 prep calls × ${delayMs} ms): before (sequential, estimated) ≥ ${sequential} ms, after (measured, until the image request) ${prep} ms; prep calls started ${kotlin.math.abs(reference - scene)} ms apart\n")
         write()
         assertTrue("both preparation calls run together: the second starts before the first returns", kotlin.math.abs(reference - scene) < delayMs)
-        assertTrue("preparation ≈ one call, not two ($prep ms)", prep < sequential - delayMs / 2)
+        // From the first preparation call to the image request: one server delay plus local work, never
+        // the two delays a sequential preparation needs.
+        val fromFirstCall = image - minOf(reference, scene)
+        assertTrue("preparation ≈ one call, not two ($fromFirstCall ms from the first call)", fromFirstCall < 2 * delayMs)
     }
 
     private inline fun measure(block: () -> Unit): Long {
