@@ -202,9 +202,9 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     attachSheet = true
                 }) {
-                    Icon(themedIcon("attach", Icons.Default.Add), stringResource(R.string.chat_attach_description))
+                    Icon(themedIcon("attach", dev.flak.ai.ui.components.FlakIcons.attach), stringResource(R.string.chat_attach_description))
                 }
-                IconButton({ toolsRequested = true }) { Icon(Icons.Outlined.Tune, stringResource(R.string.chat_tools_and_modes)) }
+                IconButton({ toolsRequested = true }) { Icon(dev.flak.ai.ui.components.FlakIcons.tools, stringResource(R.string.chat_tools_and_modes)) }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // In-input Image/Deep Research/Web chips removed: the Tools sheet (Tune) selects
                     // those modes, and web search is switched in the chat settings sheet.
@@ -273,14 +273,14 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
             transitionSpec = { (scaleIn(motion.spring(stiffness = 800f)) + fadeIn(motion.quick(120))).togetherWith(scaleOut(motion.quick(120)) + fadeOut(motion.quick(120))) },
             label = "send",
         ) { isRunning ->
-            if (isRunning) Icon(themedIcon("stop", Icons.Default.Stop), stringResource(R.string.chat_stop_generation), Modifier.size(20.dp))
+            if (isRunning) Icon(themedIcon("stop", dev.flak.ai.ui.components.FlakIcons.stop), stringResource(R.string.chat_stop_generation), Modifier.size(20.dp))
             else
                 Icon(
                     when (mode) {
                         ComposerMode.IMAGE -> themedIcon("image", Icons.Outlined.AutoAwesome)
                         ComposerMode.VIDEO -> Icons.Outlined.Videocam
                         ComposerMode.RESEARCH -> Icons.AutoMirrored.Filled.ArrowForward
-                        ComposerMode.CHAT -> themedIcon("send", Icons.Default.ArrowUpward)
+                        ComposerMode.CHAT -> themedIcon("send", dev.flak.ai.ui.components.FlakIcons.send)
                     },
                     stringResource(
                         when (mode) {

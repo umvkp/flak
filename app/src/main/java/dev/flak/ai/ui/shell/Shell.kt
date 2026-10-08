@@ -819,19 +819,19 @@ private fun DrawerContent(
             )
             Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(themedIcon("search", Icons.Outlined.Search), stringResource(R.string.shell_search), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(themedIcon("search", dev.flak.ai.ui.components.FlakIcons.search), stringResource(R.string.shell_search), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
         // Primary navigation block: Зображення, Бібліотека, Проекти, Персонажі, Агенти, …
         // 8dp vertical gap between rows (ChatGPT's drawer is tight), no card backgrounds.
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            NavRow(Icons.Outlined.Image, stringResource(R.string.shell_images), route.startsWith("image")) { onNavigate("images") }
-            NavRow(dev.flak.ai.ui.components.ReferenceGlyphs.library, stringResource(R.string.shell_library), route == "library") { onNavigate("library") }
-            NavRow(Icons.Outlined.Folder, stringResource(R.string.shell_projects), route.startsWith("project")) { onNavigate("projects") }
-            NavRow(themedIcon("character", Icons.Outlined.Face), stringResource(R.string.shell_characters), route.startsWith("character")) { onNavigate("characters") }
-            NavRow(Icons.Outlined.SmartToy, stringResource(R.string.shell_agents), route.startsWith("agent")) { onNavigate("agents") }
-            NavRow(Icons.Outlined.TravelExplore, stringResource(R.string.shell_deep_research), route.startsWith("research")) { onNavigate("research") }
+            NavRow(themedIcon("images", dev.flak.ai.ui.components.FlakIcons.image), stringResource(R.string.shell_images), route.startsWith("image")) { onNavigate("images") }
+            NavRow(dev.flak.ai.ui.components.FlakIcons.library, stringResource(R.string.shell_library), route == "library") { onNavigate("library") }
+            NavRow(dev.flak.ai.ui.components.FlakIcons.projects, stringResource(R.string.shell_projects), route.startsWith("project")) { onNavigate("projects") }
+            NavRow(themedIcon("character", dev.flak.ai.ui.components.FlakIcons.characters), stringResource(R.string.shell_characters), route.startsWith("character")) { onNavigate("characters") }
+            NavRow(dev.flak.ai.ui.components.FlakIcons.agents, stringResource(R.string.shell_agents), route.startsWith("agent")) { onNavigate("agents") }
+            NavRow(dev.flak.ai.ui.components.FlakIcons.research, stringResource(R.string.shell_deep_research), route.startsWith("research")) { onNavigate("research") }
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         // Chat list: pinned group + a single flat "Recent" group, like ChatGPT's single Recent
@@ -881,7 +881,7 @@ private fun DrawerContent(
                     onLongClick = onNewIncognito, onLongClickLabel = stringResource(R.string.shell_new_temporary_chat)),
             ) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Outlined.EditNote, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    Icon(dev.flak.ai.ui.components.FlakIcons.newChat, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.shell_new_chat), style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimary)
                 }
@@ -892,7 +892,7 @@ private fun DrawerContent(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.QueryStats, stringResource(R.string.shell_usage), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(dev.flak.ai.ui.components.FlakIcons.usage, stringResource(R.string.shell_usage), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
             Surface(
@@ -901,7 +901,7 @@ private fun DrawerContent(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(themedIcon("settings", Icons.Outlined.Settings), stringResource(R.string.shell_settings), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(themedIcon("settings", dev.flak.ai.ui.components.FlakIcons.settings), stringResource(R.string.shell_settings), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
@@ -941,10 +941,10 @@ private fun ChatRow(
         ) {
             Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 val chatIcon = when (c.kind) {
-                    ConversationType.AGENT -> Icons.Outlined.SmartToy
-                    ConversationType.CHARACTER -> Icons.Outlined.Face
-                    ConversationType.PROJECT -> Icons.Outlined.Folder
-                    else -> Icons.Outlined.ChatBubbleOutline
+                    ConversationType.AGENT -> dev.flak.ai.ui.components.FlakIcons.agents
+                    ConversationType.CHARACTER -> dev.flak.ai.ui.components.FlakIcons.characters
+                    ConversationType.PROJECT -> dev.flak.ai.ui.components.FlakIcons.projects
+                    else -> dev.flak.ai.ui.components.FlakIcons.chat
                 }
                 // One proportion with the navigation rows above: 40dp row, 20dp icon, 14dp gap.
                 Icon(chatIcon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
