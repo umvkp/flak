@@ -16,7 +16,9 @@ import dev.flak.ai.ui.chat.ChatViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -82,7 +84,7 @@ class ConversationCreationRaceTest {
             session.leave.value?.let(session::leaveConfirmed) // leaving the previous round's temporary chat
             val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
             val before = dao.conversations().first().map { it.id }.toSet()
-            val made = (1..4).map { kotlinx.coroutines.async(Dispatchers.Default) { vm.ensureConversation() } }.map { it.await() }
+            val made = coroutineScope { (1..4).map { async(Dispatchers.Default) { vm.ensureConversation() } }.awaitAll() }
             assertEquals("round $round: every caller got the same chat", 1, made.map { it.id }.distinct().size)
             val created = dao.conversations().first().filter { it.id !in before }
             assertEquals("round $round: one row was created", 1, created.size)
