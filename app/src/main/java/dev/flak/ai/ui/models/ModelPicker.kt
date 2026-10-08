@@ -423,6 +423,9 @@ internal fun capabilityIconKeys(info: ModelInfo): List<Pair<androidx.compose.ui.
 internal fun capabilityIcons(info: ModelInfo): List<Pair<androidx.compose.ui.graphics.vector.ImageVector, String>> =
     capabilityIconKeys(info).map { it.first to stringResource(it.second) }
 
+/** Capability icons shown on a model row before «+N». */
+internal const val MAX_CAPABILITY_ICONS = 4
+
 /** Minimum row height; rows with long names or ids grow (their content never changes while open). */
 private val ROW_HEIGHT = 64.dp
 
@@ -478,7 +481,7 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
         Modifier.fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClickLabel = "Вибрати ${identity.title}", onClick = onClick)
+            .clickable(onClickLabel = stringResource(R.string.model_pick_action, identity.title), onClick = onClick)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
             .testTag("model-row"),
         verticalAlignment = Alignment.CenterVertically,
@@ -492,7 +495,7 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
             ModelTitleText(identity, style = MaterialTheme.typography.bodyLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    e.providerName + if (local) " · локальна" else "",
+                    e.providerName + if (local) " · " + stringResource(R.string.model_local) else "",
                     Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -509,7 +512,12 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
                     ) {
                         StatusDot(status)
                         if (e.entity.favorite) Icon(Icons.Default.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
-                        caps.take(3).forEach { (icon, _) -> Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)) }
+                        // Up to four capability icons; the rest is counted, never silently dropped
+                        // (all of them are in the tooltip and the model details).
+                        caps.take(MAX_CAPABILITY_ICONS).forEach { (icon, _) -> Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)) }
+                        if (caps.size > MAX_CAPABILITY_ICONS)
+                            Text("+${caps.size - MAX_CAPABILITY_ICONS}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("model-capabilities-more"))
                         if (info.declaresAdultContent()) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),

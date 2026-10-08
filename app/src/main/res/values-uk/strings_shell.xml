@@ -1250,4 +1250,6 @@
     <string name="model_picker_all_models">Усі моделі</string>
     <string name="model_picker_no_providers_hint">Додайте провайдера й ключ. Каталог моделей завантажується з API провайдера та кешується на пристрої.</string>
     <string name="model_picker_providers">Провайдери</string>
+    <string name="model_pick_action">Вибрати %1$s</string>
+    <string name="model_local">локальна</string>
 </resources>

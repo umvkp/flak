@@ -1244,4 +1244,6 @@
     <string name="model_picker_all_models">All models</string>
     <string name="model_picker_no_providers_hint">Add a provider and its key. The model catalog is loaded from the provider\'s API and cached on the device.</string>
     <string name="model_picker_providers">Providers</string>
+    <string name="model_pick_action">Choose %1$s</string>
+    <string name="model_local">local</string>
 </resources>
