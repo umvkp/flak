@@ -98,9 +98,9 @@ class GeneratedVideoUiTest {
         compose.waitForIdle()
         compose.onNodeWithTag("video-fullscreen").assertExists()
         compose.onAllNodesWithTag("video-download").assertCountEquals(2)
-        compose.onAllNodesWithTag("video-time")[1].assertTextContains("0:10", substring = true)
-        compose.onAllNodesWithTag("video-play")[1].assertContentDescriptionEquals(app.getString(R.string.video_pause))
-        compose.onAllNodesWithTag("video-fullscreen-toggle")[1].performClick()
+        compose.onNode(hasTestTag("video-time") and hasAnyAncestor(hasTestTag("video-fullscreen"))).assertTextContains("0:10", substring = true)
+        compose.onNode(hasTestTag("video-play") and hasAnyAncestor(hasTestTag("video-fullscreen"))).assertContentDescriptionEquals(app.getString(R.string.video_pause))
+        compose.onNode(hasTestTag("video-fullscreen-toggle") and hasAnyAncestor(hasTestTag("video-fullscreen"))).performClick()
         compose.waitForIdle()
         compose.onAllNodesWithTag("video-fullscreen").assertCountEquals(0)
         compose.onNodeWithTag("video-play").assertContentDescriptionEquals(app.getString(R.string.video_pause))
@@ -110,11 +110,11 @@ class GeneratedVideoUiTest {
     fun downloadSavesTheOriginalOnce() {
         val file = show("ui5")
         val resolver = shadowOf(app.contentResolver)
-        resolver.setNextDatabaseIdForInserts(5)
+        resolver.setNextDatabaseIdForInserts(4) // inserted id is ++next = 5
         val out = ByteArrayOutputStream()
         resolver.registerOutputStream(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 5), out)
         compose.onNodeWithTag("video-download").performClick()
-        compose.waitUntil(5_000) { resolver.updateStatements.isNotEmpty() }
+        compose.waitUntil(5_000) { resolver.updateStatements.isNotEmpty() && dev.flak.ai.ui.components.MediaSaver.progress.isEmpty() }
         compose.waitForIdle()
         assertArrayEquals(file.readBytes(), out.toByteArray())
         assertEquals(1, resolver.insertStatements.size)

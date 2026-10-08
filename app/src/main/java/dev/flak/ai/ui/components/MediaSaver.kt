@@ -59,7 +59,8 @@ object MediaSaver {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, kind.folder)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val resolver = context.contentResolver
+            // The application's resolver: a save outlives the screen that started it.
+            val resolver = context.applicationContext.contentResolver
             val uri = resolver.insert(kind.collection, values) ?: error(AppLanguageSettings.text(context, R.string.common_mediastore_unavailable))
             try {
                 val total = file.length()

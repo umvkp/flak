@@ -29,6 +29,7 @@ import org.robolectric.annotation.Config
 class MediaSaverTest {
     private val context get() = ApplicationProvider.getApplicationContext<android.content.Context>()
     private val resolver get() = shadowOf(context.contentResolver)
+    // Robolectric returns `++next` as the inserted id: set N-1 to get N.
 
     private fun original(name: String, size: Int = 300_000) =
         File(context.filesDir, "media/$name").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(size) { (it % 251).toByte() }) }
@@ -36,7 +37,7 @@ class MediaSaverTest {
     @Test
     fun theOriginalVideoIsWrittenToMoviesAndFinalized() = runBlocking {
         val file = original("clip.mp4")
-        resolver.setNextDatabaseIdForInserts(41)
+        resolver.setNextDatabaseIdForInserts(40)
         val target = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 41)
         val out = ByteArrayOutputStream()
         resolver.registerOutputStream(target, out)
@@ -59,7 +60,7 @@ class MediaSaverTest {
     @Test
     fun aVoiceMessageGoesToMusic() = runBlocking {
         val file = original("voice.mp3", 4_000)
-        resolver.setNextDatabaseIdForInserts(7)
+        resolver.setNextDatabaseIdForInserts(6)
         resolver.registerOutputStream(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, 7), ByteArrayOutputStream())
         assertTrue(MediaSaver.save(context, file, "audio/mpeg", SavedMedia.AUDIO) is MediaSaver.Result.Saved)
         assertEquals("Music/FlaK", resolver.insertStatements.single().contentValues.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
@@ -68,7 +69,7 @@ class MediaSaverTest {
     @Test
     fun aFailedWriteRemovesTheHalfEntry() = runBlocking {
         val file = original("broken.mp4")
-        resolver.setNextDatabaseIdForInserts(9)
+        resolver.setNextDatabaseIdForInserts(8)
         resolver.registerOutputStream(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 9), object : OutputStream() {
             override fun write(b: Int) = throw java.io.IOException("disk full")
             override fun write(b: ByteArray, off: Int, len: Int) = throw java.io.IOException("disk full")
@@ -88,7 +89,7 @@ class MediaSaverTest {
     @Test
     fun aSecondTapWhileSavingDoesNothing() {
         val file = original("twice.mp4")
-        resolver.setNextDatabaseIdForInserts(11)
+        resolver.setNextDatabaseIdForInserts(10)
         val writing = CountDownLatch(1)
         val release = CountDownLatch(1)
         resolver.registerOutputStream(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 11), object : OutputStream() {
