@@ -47,10 +47,11 @@ fun AboutSection(vm: SettingsViewModel) {
                 }
             }
         }
+        val versionCopied = stringResource(R.string.e9_settings_version_copied, build.short)
         OutlinedButton(
             {
                 copyToClipboard(context, build.short, "FlaK version")
-                vm.notify(context.getString(R.string.e9_settings_version_copied, build.short))
+                vm.notify(versionCopied)
             },
         ) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
@@ -97,10 +98,11 @@ fun DiagnosticsSection(vm: SettingsViewModel) {
                 }
             }
         }
+        val diagnosticsCopied = stringResource(R.string.e9_settings_diagnostics_copied)
         Button({
             scope.launch {
                 copyToClipboard(context, vm.diagnostics.text(), "FlaK diagnostics")
-                vm.notify(context.getString(R.string.e9_settings_diagnostics_copied))
+                vm.notify(diagnosticsCopied)
             }
         }) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
@@ -147,11 +149,12 @@ private fun UpdatesCard(vm: SettingsViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (latest.notes.isNotBlank()) OutlinedButton({ notes = !notes }) { Text(stringResource(R.string.about_whats_new)) }
                     val link = latest.downloadUrl.ifBlank { latest.pageUrl }
+                    val openFailed = stringResource(R.string.e9_settings_open_link_failed, link)
                     if (link.isNotBlank())
                         Button({
                             // The browser downloads the APK; Android itself asks to confirm the installation.
                             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                .onFailure { vm.notify(context.getString(R.string.e9_settings_open_link_failed, link)) }
+                                .onFailure { vm.notify(openFailed) }
                         }) { Text(stringResource(R.string.about_download_update)) }
                 }
                 if (notes) SelectionContainer { Text(latest.notes, style = MaterialTheme.typography.bodySmall) }
