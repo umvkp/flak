@@ -53,12 +53,12 @@ sealed interface DrivePickerKind {
 
     data object Docs : DrivePickerKind {
         override val titleRes: Int = R.string.connectors_picker_docs_title
-        override val mimeQuery: String? = "mimeType='application/vnd.google-apps.document'"
+        override val mimeQuery: String? = GoogleApiClient.mimeIs("application/vnd.google-apps.document")
     }
 
     data object Sheets : DrivePickerKind {
         override val titleRes: Int = R.string.connectors_picker_sheets_title
-        override val mimeQuery: String? = "mimeType='application/vnd.google-apps.spreadsheet'"
+        override val mimeQuery: String? = GoogleApiClient.mimeIs("application/vnd.google-apps.spreadsheet")
     }
 }
 
@@ -95,7 +95,7 @@ class DrivePickerViewModel @Inject constructor(
     fun search(kind: DrivePickerKind) {
         val q = _query.value.trim()
         val base = kind.mimeQuery
-        val combined = if (q.isBlank()) base else listOfNotNull(base, "name contains '$q'".let { "($it)" }).joinToString(" and ")
+        val combined = driveSearchQuery(base, q)
         _state.value = PickerState.Loading
         viewModelScope.launch {
             val result = api.listDriveFiles(query = combined)
@@ -116,6 +116,19 @@ class DrivePickerViewModel @Inject constructor(
     }
 }
 
+/** The Drive `q` for a picker search: the kind's filter and the typed name, escaped (a «'» broke the query). */
+internal fun driveSearchQuery(base: String?, typed: String): String? =
+    if (typed.isBlank()) base else listOfNotNull(base, "(" + GoogleApiClient.nameContains(typed.trim()) + ")").joinToString(" and ")
+
+/** What an agent needs to use a picked file: its name, kind and ID (agents read Google files by ID). */
+internal fun agentReference(file: DriveFile): String = "${file.name} (Google ${googleKind(file.mimeType)}, ID: ${file.id})"
+
+private fun googleKind(mime: String) = when (mime) {
+    "application/vnd.google-apps.document" -> "Docs"
+    "application/vnd.google-apps.spreadsheet" -> "Sheets"
+    else -> "Drive"
+}
+
 sealed interface PickerState {
     data object Loading : PickerState
     data object Loaded : PickerState
@@ -127,9 +140,10 @@ sealed interface PickerState {
 fun DrivePickerRoute(
     kind: DrivePickerKind,
     onBack: () -> Unit,
-    onPick: (DriveFile) -> Unit,
     vm: DrivePickerViewModel = hiltViewModel(),
 ) {
+    var picked by remember { mutableStateOf<DriveFile?>(null) }
+    picked?.let { file -> PickedFileDialog(file, onDismiss = { picked = null }) }
     val files by vm.files.collectAsState()
     val query by vm.query.collectAsState()
     val state by vm.state.collectAsState()
@@ -142,7 +156,31 @@ fun DrivePickerRoute(
         onBack = onBack,
         onQueryChange = vm::setQuery,
         onSubmit = { vm.search(kind) },
-        onPick = onPick,
+        onPick = { picked = it },
+    )
+}
+
+/** A picked file: open it in Google, or copy the reference an agent reads it by. */
+@Composable
+private fun PickedFileDialog(file: DriveFile, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = { Text(stringResource(R.string.connectors_picker_pick_body, file.id)) },
+        confirmButton = {
+            TextButton(onClick = {
+                copyToClipboard(context, agentReference(file), "Google")
+                android.widget.Toast.makeText(context, R.string.connectors_picker_copied, android.widget.Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }) { Text(stringResource(R.string.connectors_picker_copy_for_agent)) }
+        },
+        dismissButton = {
+            file.webViewLink?.takeIf { it.startsWith("https://") }?.let { link ->
+                TextButton(onClick = { runCatching { uri.openUri(link) }; onDismiss() }) { Text(stringResource(R.string.connectors_picker_open)) }
+            } ?: TextButton(onClick = onDismiss) { Text(stringResource(R.string.connectors_picker_close)) }
+        },
     )
 }
 

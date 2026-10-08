@@ -687,21 +687,18 @@ private fun Shell(shell: ShellViewModel) {
                         DrivePickerRoute(
                             kind = DrivePickerKind.Drive,
                             onBack = { nav.popBackStack() },
-                            onPick = { /* TODO: attach to context */ nav.popBackStack() },
                         )
                     }
                     composable("settings/connectors/google/docs") {
                         DrivePickerRoute(
                             kind = DrivePickerKind.Docs,
                             onBack = { nav.popBackStack() },
-                            onPick = { nav.popBackStack() },
                         )
                     }
                     composable("settings/connectors/google/sheets") {
                         DrivePickerRoute(
                             kind = DrivePickerKind.Sheets,
                             onBack = { nav.popBackStack() },
-                            onPick = { nav.popBackStack() },
                         )
                     }
                 }

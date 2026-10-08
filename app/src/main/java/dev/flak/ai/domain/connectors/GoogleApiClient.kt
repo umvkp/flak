@@ -27,6 +27,7 @@ class GoogleApiClient internal constructor(
     private val accessToken: suspend () -> String?,
     private val sheetsBaseUrl: String,
     private val docsBaseUrl: String = "https://docs.googleapis.com/v1/documents",
+    private val driveBaseUrl: String = "https://www.googleapis.com/drive/v3/files",
 ) {
     @Inject constructor(http: OkHttpClient, auth: GoogleAuth) : this(http, { auth.validAccessToken() }, "https://sheets.googleapis.com/v4/spreadsheets")
     /**
@@ -39,7 +40,7 @@ class GoogleApiClient internal constructor(
         pageSize: Int = 100,
     ): Result<List<DriveFile>> = runApi {
         val q = query?.let { " and $it" } ?: ""
-        val url = "https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder()
+        val url = driveBaseUrl.toHttpUrl().newBuilder()
             .addQueryParameter("pageSize", pageSize.toString())
             .addQueryParameter("fields", "files(id,name,mimeType,modifiedTime,size,webViewLink,iconLink,thumbnailLink)")
             .addQueryParameter("q", "trashed = false$q")
@@ -100,8 +101,9 @@ class GoogleApiClient internal constructor(
 
     /** Reads a range from a Google Sheet. `range` uses A1 notation (e.g. "Sheet1!A1:C10"). */
     suspend fun readSheet(fileId: String, range: String): Result<List<List<String>>> = runApi {
-        val url = "https://sheets.googleapis.com/v4/spreadsheets/$fileId/values/${java.net.URLEncoder.encode(range, "UTF-8")}"
-            .toHttpUrl()
+        require(fileId.matches(ID)) { "Invalid spreadsheet ID" }
+        require(range.isNotBlank() && range.length <= 200) { "Invalid A1 range" }
+        val url = sheetsBaseUrl.toHttpUrl().newBuilder().addPathSegment(fileId).addPathSegment("values").addPathSegment(range).build()
         val request = Request.Builder().url(url).bearer().build()
         val text = call(request)
         val body = JSONObject(text)
@@ -114,8 +116,8 @@ class GoogleApiClient internal constructor(
 
     /** Returns the spreadsheet's default sheet + first row (used to offer useful ranges). */
     suspend fun sheetMetadata(fileId: String): Result<SheetMetadata> = runApi {
-        val url = "https://sheets.googleapis.com/v4/spreadsheets/$fileId"
-            .toHttpUrl().newBuilder()
+        require(fileId.matches(ID)) { "Invalid spreadsheet ID" }
+        val url = sheetsBaseUrl.toHttpUrl().newBuilder().addPathSegment(fileId)
             .addQueryParameter("fields", "sheets(properties(title,sheetId,gridProperties(rowCount,columnCount)))")
             .build()
         val request = Request.Builder().url(url).bearer().build()
@@ -159,6 +161,15 @@ class GoogleApiClient internal constructor(
             }
         }
         JSONObject(response ?: error("Missing Sheets response"))
+    }
+
+    companion object {
+        private val ID = Regex("[A-Za-z0-9_-]{1,200}")
+
+        /** A Drive `q` clause for a name search, quotes and backslashes escaped as Drive requires. */
+        fun nameContains(text: String): String = "name contains '" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+        fun mimeIs(mime: String): String = "mimeType = '" + mime.replace("\\", "\\\\").replace("'", "\\'") + "'"
     }
 
     private suspend fun Request.Builder.bearer(): Request.Builder {

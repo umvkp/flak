@@ -72,4 +72,9 @@
     <!-- Settings: Connectors entry -->
     <string name="settings_connectors_title">Connectors</string>
     <string name="settings_connectors_subtitle">Google, and more</string>
+    <string name="connectors_picker_pick_body">Agents with Google tools enabled read this file by its ID: %1$s</string>
+    <string name="connectors_picker_copy_for_agent">Copy for an agent</string>
+    <string name="connectors_picker_copied">Copied: name and ID</string>
+    <string name="connectors_picker_open">Open in Google</string>
+    <string name="connectors_picker_close">Close</string>
 </resources>

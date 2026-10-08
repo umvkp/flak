@@ -1986,7 +1986,7 @@ constructor(
                 action.name in dev.flak.ai.domain.character.CharacterPermissions.OUTBOUND_ACTIONS))
         if (!outbound) return null
         val decision = dev.flak.ai.domain.character.ToolPrivacyBoundary.check(call.name, call.arguments, privacySources(x.messages))
-        val ownConfirmation = action != null || call.name.startsWith("google_sheets_")
+        val ownConfirmation = action != null || call.name in dev.flak.ai.domain.connectors.GoogleSheetsTools.writeNames
         meta.put("privacy", (meta.optJSONArray("privacy") ?: JSONArray()).put(JSONObject().put("tool", call.name).put("decision", decision.javaClass.simpleName)))
         dev.flak.ai.domain.background.JobLog.event("PRIVACY_BOUNDARY", jobId, "tool=${call.name} decision=${decision.javaClass.simpleName}")
         return when (decision) {

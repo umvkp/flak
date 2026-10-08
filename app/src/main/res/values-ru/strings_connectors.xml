@@ -63,4 +63,9 @@
 
     <string name="settings_connectors_title">Коннекторы</string>
     <string name="settings_connectors_subtitle">Google и другие</string>
+    <string name="connectors_picker_pick_body">Агенты с включёнными инструментами Google читают этот файл по его ID: %1$s</string>
+    <string name="connectors_picker_copy_for_agent">Копировать для агента</string>
+    <string name="connectors_picker_copied">Скопировано: название и ID</string>
+    <string name="connectors_picker_open">Открыть в Google</string>
+    <string name="connectors_picker_close">Закрыть</string>
 </resources>

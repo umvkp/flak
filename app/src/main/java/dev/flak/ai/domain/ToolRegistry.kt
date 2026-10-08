@@ -57,6 +57,7 @@ object ToolRegistry {
     ): Selection {
         if (!info.capabilities.tools) return Selection(emptyList(), JSONObject())
         return when (scope) {
+            // Google (Drive, Docs, Sheets) is offered to agents only, and only the tools the agent enabled.
             is ConversationScope.AgentChat -> {
                 val config = JSONObject(scope.agent.config.ifBlank { "{}" }).put("id", scope.agent.id)
                 val names = scope.agent.tools.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
@@ -72,7 +73,6 @@ object ToolRegistry {
                 if (imageAvailable) tools += local.specs(null).filter { it.name == "generate_image" }
                 if (videoAvailable) tools += characterVideoSpec
                 if (webLocal) tools += local.specs(null).filter { it.name in setOf("web_search", "url_reader") }
-                tools += local.specs(null).filter { it.name in dev.flak.ai.domain.connectors.GoogleSheetsTools.names }
                 // Assistant mode: read-only helpers the character may use on its own. Decided from
                 // the character's saved settings only (never its mood or relationship state);
                 // project files only when the character's profile already shares that project.
@@ -86,7 +86,6 @@ object ToolRegistry {
                     if (webLocal) addAll(listOf("web_search", "url_reader"))
                     // Image generation is automatic in every chat once an image model exists.
                     if (imageAvailable) add("generate_image")
-                    addAll(dev.flak.ai.domain.connectors.GoogleSheetsTools.names)
                 }
                 Selection(local.specs(scope.project?.id).filter { it.name in names }, JSONObject())
             }

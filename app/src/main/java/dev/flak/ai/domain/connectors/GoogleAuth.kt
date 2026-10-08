@@ -65,7 +65,9 @@ class GoogleAuth @Inject constructor(
         return granted
     }
 
-    fun hasSheetsGrant(): Boolean = credentials.account(Connector.Google().id)?.scopes?.contains(GoogleConnectorConfig.SHEETS_WRITE) == true
+    fun hasSheetsGrant(): Boolean = hasScope(GoogleConnectorConfig.SHEETS_WRITE)
+
+    fun hasScope(scope: String): Boolean = credentials.account(Connector.Google().id)?.scopes?.contains(scope) == true
 
     suspend fun validAccessToken(): String? {
         if (credentials.account(Connector.Google().id) == null) return null
