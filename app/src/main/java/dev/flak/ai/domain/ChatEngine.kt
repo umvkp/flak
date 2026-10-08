@@ -1649,10 +1649,10 @@ constructor(
                 }
             }
         }
-        val context = if (notes.isEmpty()) assembled else assembled.copy(turns = assembled.turns + notes.map { Turn("system", it) })
+        val withNotes = if (notes.isEmpty()) assembled else assembled.copy(turns = assembled.turns + notes.map { dev.flak.ai.domain.Turn("system", it) })
         val dialect = dialect(activeProvider)
         val serializationStarted = System.nanoTime()
-        val messages = turnsJson(context.turns, dialect == Dialect.ANTHROPIC)
+        val messages = turnsJson(withNotes.turns, dialect == Dialect.ANTHROPIC)
         assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
         val params =
             JSONObject(settings.rawParameters.ifBlank { "{}" })
@@ -1690,7 +1690,7 @@ constructor(
         val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
         // The plugin searched without the model asking; Web learning keeps only what the answer used.
         if (options.webSearch && !options.webAsTool && dialect == Dialect.OPENROUTER) meta.put("webForced", true)
-        val x = TextTurn(r, context, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
+        val x = TextTurn(r, withNotes, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
             dialect, messages, selection, tools, options, info)
         if (agent != null || tools.isNotEmpty()) {
             agentRun = AgentRun(agentId = agent?.id, conversationId = conversationId, messageId = answer.id, model = model.id)

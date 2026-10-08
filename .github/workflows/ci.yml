@@ -38,7 +38,11 @@ jobs:
           ls "$ANDROID_HOME/platforms"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Work happens on one feature branch: let it write the cache, not only main.
+          cache-read-only: false
       - name: Compile
+        id: compile
         run: ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugUnitTestKotlin
       - name: Unit tests
         run: |
@@ -63,7 +67,7 @@ jobs:
               out.write(line + "\n\n" + "\n".join("- " + x for x in failed) + "\n")
           PY
       - name: Debug build
-        if: success() || failure()
+        if: (success() || failure()) && steps.compile.outcome == 'success'
         run: ./gradlew --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         if: always()

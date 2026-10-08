@@ -80,8 +80,10 @@ class GoogleSheetsToolsTest {
 
     @Test fun docsReadReturnsTextAndMarksATruncatedDocument() = test { server, tools, _ ->
         val long = "a".repeat(GoogleSheetsTools.MAX_DOC_CHARS + 10)
-        server.enqueue(MockResponse().setBody(JSONObject().put("body", JSONObject().put("content", JSONArray().put(JSONObject().put("paragraph",
-            JSONObject().put("elements", JSONArray().put(JSONObject().put("textRun", JSONObject().put("content", long))))))))).toString()))
+        val run = JSONObject().put("textRun", JSONObject().put("content", long))
+        val paragraph = JSONObject().put("paragraph", JSONObject().put("elements", JSONArray().put(run)))
+        val doc = JSONObject().put("body", JSONObject().put("content", JSONArray().put(paragraph)))
+        server.enqueue(MockResponse().setBody(doc.toString()))
         val args = JSONObject().put("document_id", "doc_1")
         val result = JSONObject(tools.run(call("google_docs_read", args), args))
         assertTrue(result.getBoolean("truncated"))
