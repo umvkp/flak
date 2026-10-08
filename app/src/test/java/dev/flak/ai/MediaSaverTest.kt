@@ -71,8 +71,8 @@ class MediaSaverTest {
         val file = original("broken.mp4")
         resolver.setNextDatabaseIdForInserts(8)
         resolver.registerOutputStream(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 9), object : OutputStream() {
-            override fun write(b: Int) = throw java.io.IOException("disk full")
-            override fun write(b: ByteArray, off: Int, len: Int) = throw java.io.IOException("disk full")
+            override fun write(b: Int) { throw java.io.IOException("disk full") }
+            override fun write(b: ByteArray, off: Int, len: Int) { throw java.io.IOException("disk full") }
         })
         assertTrue(MediaSaver.save(context, file, "video/mp4", SavedMedia.VIDEO) is MediaSaver.Result.Failed)
         assertEquals(1, resolver.deleteStatements.size)
