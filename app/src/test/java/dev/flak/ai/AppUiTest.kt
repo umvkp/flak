@@ -274,7 +274,7 @@ class AppUiTest {
         assertEquals("one merged node carries the menu label", 1, menu.size)
         val button = menu.single().config
         assertTrue("the labelled node is the clickable one", androidx.compose.ui.semantics.SemanticsActions.OnClick in button)
-        assertEquals(androidx.compose.ui.semantics.Role.Button, button.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Role))
+        assertEquals(androidx.compose.ui.semantics.Role.Button, button.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Role) { null })
         compose.onNodeWithContentDescription("Відкрити меню").assertIsDisplayed().assertIsEnabled()
         val field = compose.onAllNodesWithContentDescription("Повідомлення").fetchSemanticsNodes()
         assertEquals("one merged node carries the field label", 1, field.size)
