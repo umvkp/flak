@@ -125,7 +125,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 // copied unchanged, they pointed at providers and photos that no longer exist.
                                 if (row.has("chatConfig")) {
                                     val config = runCatching { JSONObject(row.optString("chatConfig", "{}").ifBlank { "{}" }) }.getOrDefault(JSONObject())
-                                    listOf("imageModel", "videoModel", "researchModel").forEach { f ->
+                                    listOf("imageModel", "videoModel", "researchModel", "speechModel").forEach { f ->
                                         config.optString(f).takeIf { config.has(f) && !config.isNull(f) && it.isNotBlank() }?.let { value ->
                                             modelRef(value).let { mapped -> if (mapped.isBlank()) config.remove(f) else config.put(f, mapped) }
                                         }
@@ -161,6 +161,17 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                     }
                                 }
                                 optionalText(meta, "researchId", "Research")
+                                // «@агент» / «@персонаж» (FlaK 3.0 E5) name rows by id; a mention whose target is
+                                // not in the archive keeps its name for display and resolves to nothing.
+                                meta.optJSONObject(dev.flak.ai.domain.Mention.KEY)?.let { m ->
+                                    val table = when (m.optString("type")) {
+                                        dev.flak.ai.domain.Mention.AGENT -> "Agent"
+                                        dev.flak.ai.domain.Mention.CHARACTER -> "Character"
+                                        else -> null
+                                    }
+                                    if (table != null) optionalText(m, "id", table)
+                                }
+                                meta.optJSONObject(dev.flak.ai.domain.AS_AGENT_META)?.let { optionalText(it, "id", "Agent") }
                                 if (row.has("meta")) row.put("meta", meta.toString())
                                 if (row.getString("status") in setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking"))
                                     row.put("status", "Cancelled")

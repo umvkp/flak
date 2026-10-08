@@ -8,6 +8,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
+import dev.flak.ai.domain.Mention
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import java.io.File
@@ -134,6 +135,38 @@ class BackupTest {
         assertNull("a choice naming a provider that is not in the archive falls back to the default", config.researchModel)
         val newReference = characters.references(character).single().id
         assertEquals(listOf(newReference), config.references)
+    }
+
+    /** FlaK 3.0 E5/E10: a restore gives rows new ids; the chat's voice choice and the mentions in messages follow them. */
+    @Test
+    fun roundTripRemapsTheSpeechChoiceAndMentionedAgentsAndCharacters() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        dao.save(Agent(id = "a", name = "Дослідник", instruction = "Шукай джерела."))
+        characters.save(Character(id = "c", name = "Юля"))
+        val chat = Conversation(id = "chat", title = "Звичайний", chatConfig = ChatConfig(speechModel = "or|openai/gpt-4o-mini-tts", speechVoice = "alloy").toJson())
+        dao.save(chat)
+        dao.save(Message(conversationId = chat.id, role = "user", text = "@Дослідник знайди", created = 1,
+            meta = JSONObject().put(Mention.KEY, Mention(Mention.AGENT, "a", "Дослідник").toJson()).toString()))
+        dao.save(Message(conversationId = chat.id, role = "assistant", text = "Знайшов.", status = "Done", created = 2,
+            meta = JSONObject().put(dev.flak.ai.domain.AS_AGENT_META, JSONObject().put("id", "a").put("name", "Дослідник")).toString()))
+        dao.save(Message(conversationId = chat.id, role = "user", text = "@Юля привіт", created = 3,
+            meta = JSONObject().put(Mention.KEY, Mention(Mention.CHARACTER, "c", "Юля").toJson()).toString()))
+
+        val file = File(context.cacheDir, "backup-mentions.zip")
+        backup.export(Uri.fromFile(file))
+        restore.restore(Uri.fromFile(file))
+
+        val provider = dao.providers().first().single { it.id != "or" }.id
+        val agent = dao.agents().first().single { it.id != "a" }.id
+        val character = characters.characters().first().single { it.id != "c" }.id
+        val restored = dao.conversations().first().single { it.id != chat.id && it.title == "Звичайний" }
+        val config = ChatConfig.of(restored)
+        assertEquals("$provider|openai/gpt-4o-mini-tts", config.speechModel)
+        assertEquals("alloy", config.speechVoice)
+        val history = dao.history(restored.id)
+        assertEquals(agent, Mention.of(history[0].meta)!!.id)
+        assertEquals(agent, JSONObject(history[1].meta).getJSONObject(dev.flak.ai.domain.AS_AGENT_META).getString("id"))
+        assertEquals(character, Mention.of(history[2].meta)!!.id)
     }
 
     @Test
