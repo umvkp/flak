@@ -111,7 +111,7 @@ internal fun GeneratedVideo(value: String) {
     }
     val path = file.absolutePath
     val info by produceState<VideoInfo?>(null, path) {
-        value = withContext(Dispatchers.IO) {
+        this.value = withContext(Dispatchers.IO) {
             runCatching {
                 MediaMetadataRetriever().use { r ->
                     r.setDataSource(path)
