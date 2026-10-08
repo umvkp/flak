@@ -778,8 +778,11 @@ constructor(
                 visual.save(state.copy(characterId = character.id, scene = scene.toJson().toString(), updated = System.currentTimeMillis()))
             }
             SceneContinuity.SHARED -> {
-                val state = characters.state(character.id) ?: CharacterState(characterId = character.id)
-                characters.save(state.copy(visualScene = scene.toJson().toString(), updated = System.currentTimeMillis()))
+                // One column, one statement: the mood, relationship and positions in the same row
+                // belong to extraction and are never rewritten from a copy read before it.
+                val now = System.currentTimeMillis()
+                if (characters.updateVisualScene(character.id, scene.toJson().toString(), now) == 0)
+                    characters.save(CharacterState(characterId = character.id, visualScene = scene.toJson().toString(), updated = now))
             }
         }
     }

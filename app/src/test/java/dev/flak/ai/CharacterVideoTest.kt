@@ -34,6 +34,7 @@ class CharacterVideoTest {
     @Inject lateinit var visual: VisualDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var jobDao: GenerationJobDao
 
     /** Wan 3.0 as OpenRouter's `/videos/models` lists it. */
     private val wanRaw = """{"id":"alibaba/wan-3.0","name":"Alibaba: Wan 3.0","_api":"videos","supported_resolutions":["480p","720p","1080p"],"supported_aspect_ratios":["16:9","4:3","1:1","3:4","9:16"],"supported_durations":[2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],"supported_frame_images":["first_frame"]}"""
@@ -53,8 +54,11 @@ class CharacterVideoTest {
     private fun video(r: RecordedRequest): MockResponse = when {
         r.method == "POST" -> postAnswers.poll() ?: MockResponse().setResponseCode(202).setBody("""{"id":"job_char","status":"pending"}""")
         r.path!!.contains("/content") -> MockResponse().setHeader("Content-Type", "video/mp4").setBody(okio.Buffer().write(byteArrayOf(0, 0, 0, 24) + "ftypisom0000".toByteArray()))
-        else -> MockResponse().setBody("""{"status":"completed"}""")
+        else -> MockResponse().setBody("""{"status":"$videoStatus"}""")
     }
+
+    /** What polling a video job reports; "in_progress" keeps it rendering. */
+    @Volatile private var videoStatus = "completed"
 
     @Before fun setUp() {
         hilt.inject()
@@ -204,6 +208,43 @@ class CharacterVideoTest {
         val video = history.last { it.role == "assistant" }
         assertEquals(GenerationState.Completed.name, video.status)
         assertTrue(JSONObject(video.meta).has("video"))
+    }
+
+    /**
+     * X4b: the character's own video renders for up to 30 minutes beside the chat. The user's next
+     * message used to stop it as «the previous request» (one registry entry per conversation).
+     */
+    @Test fun theCharactersOwnVideoKeepsRenderingWhenTheUserWritesNext() = runBlocking {
+        val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "NATURAL")
+        videoStatus = "in_progress"
+        var offered = false
+        chatAnswer = { body ->
+            if (body.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) && !offered) { offered = true; toolCall("waves from the rooftop garden in the rain") }
+            else null
+        }
+        textTurn(c, "розкажи, що ти зараз робиш")
+        val own = dev.flak.ai.domain.ChatEngine.ownVideoKey(c.id)
+        withTimeout(15_000) { while (own !in engine.active.value) delay(20) }
+        // ChatViewModel stops «the previous request» only when the chat itself is busy.
+        assertFalse("the chat is free for the next message", c.id in engine.active.value)
+
+        textTurn(c, "а що ще плануєш на вечір?")
+        assertTrue("the next message left the video rendering", own in engine.active.value)
+
+        // The reply's Stop leaves the video alone, in the registry and in the job table.
+        engine.cancel(c.id)
+        delay(200)
+        assertTrue(own in engine.active.value)
+        val row = jobDao.unfinished().single { it.kind == GenerationJob.KIND_VIDEO }
+        assertTrue(GenerationJob.isOwnVideo(row))
+        assertNotEquals(JobState.CANCEL_REQUESTED.name, row.state)
+
+        // Its own Stop ends it.
+        engine.cancel(own)
+        withTimeout(15_000) { while (own in engine.active.value) delay(20) }
+        val video = dao.history(c.id).last { runCatching { JSONObject(it.meta).optBoolean("ownVideo") }.getOrDefault(false) }
+        assertNotEquals(GenerationState.Completed.name, video.status)
+        videoStatus = "completed"
     }
 
     /** Audit X4: the reply catches its own failure and completes as a job; the video started anyway. */

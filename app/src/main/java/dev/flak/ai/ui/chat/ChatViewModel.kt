@@ -1087,6 +1087,9 @@ constructor(
 
     fun dismissAlternative() { alternative.value = null }
 
+    /** Stops a video the character started itself, leaving the chat's own turn alone (X4b). */
+    fun stopOwnVideo(message: Message) = engine.cancel(dev.flak.ai.domain.ChatEngine.ownVideoKey(message.conversationId))
+
     private suspend fun sendImage(prompt: String, files: List<Attachment>) {
         require(prompt.isNotBlank()) { str(R.string.chat_placeholder_image) }
         val (provider, model) = textModel()

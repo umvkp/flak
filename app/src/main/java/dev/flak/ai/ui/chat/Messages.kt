@@ -255,6 +255,8 @@ class PhotoActions(
     val useModel: (String, Message) -> Unit = { _, _ -> },
     /** «Запропонувати альтернативу» for an image the provider refused; nothing is sent until confirmed. */
     val alternative: (Message) -> Unit = {},
+    /** Stop of a video the character started itself; the chat's Stop is for the reply (X4b). */
+    val stopVideo: (Message) -> Unit = {},
 )
 
 /** Image actions available on generated images (long press / viewer): follow-ups refer to the chosen one. */
@@ -687,8 +689,13 @@ fun AssistantMessage(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.video_generating), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.video_generating), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The character's own video runs beside the chat; it has its own Stop.
+                if (runCatching { JSONObject(message.meta).optBoolean("ownVideo") }.getOrDefault(false))
+                    LocalPhotoActions.current?.let { a -> TextButton({ a.stopVideo(message) }, Modifier.testTag("stop-own-video")) { Text(stringResource(R.string.video_stop)) } }
+            }
         }
         // One failure chain → one compact card. The error that ended the turn wins; an image
         // failure is its operation context, not a second card.

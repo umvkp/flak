@@ -155,6 +155,12 @@ constructor(
     private val jobs = mutableMapOf<String, Job>()
     private val cancellingJobs = mutableSetOf<Job>()
     private val jobStateMutex = Mutex()
+    companion object {
+        /** Registry key suffix of a video the character started itself (X4b). */
+        const val OWN_VIDEO_KEY = "#own-video"
+        fun ownVideoKey(conversationId: String) = conversationId + OWN_VIDEO_KEY
+    }
+
     private val _active = MutableStateFlow<Set<String>>(emptySet())
 
     /**
@@ -834,6 +840,12 @@ constructor(
         }
     }
 
+    /** Everything this conversation runs: its turn and a video its character started (the notification's «Скасувати»). */
+    fun cancelAll(conversationId: String) {
+        cancel(conversationId)
+        cancel(ownVideoKey(conversationId))
+    }
+
     fun cancel(id: String) {
         val job = synchronized(this) {
             jobs[id]?.takeIf { !it.isCompleted && cancellingJobs.add(it) }
@@ -851,8 +863,12 @@ constructor(
         }
     }
 
-    private suspend fun requestCancellation(conversationId: String) {
-        val count = jobStateMutex.withLock { jobDao.requestCancel(conversationId, System.currentTimeMillis()) }
+    private suspend fun requestCancellation(id: String) {
+        val conversationId = id.removeSuffix(OWN_VIDEO_KEY)
+        val count = jobStateMutex.withLock {
+            if (id.endsWith(OWN_VIDEO_KEY)) jobDao.requestCancelOwnVideo(conversationId, System.currentTimeMillis())
+            else jobDao.requestCancel(conversationId, System.currentTimeMillis())
+        }
         dev.flak.ai.domain.background.JobLog.event("CANCEL_REQUESTED", detail = "conversation=$conversationId rows=$count")
     }
 
@@ -889,28 +905,34 @@ constructor(
         return job
     }
 
-    /** A video uses the same application-scoped ownership and Stop registry as text/images. */
+    /**
+     * A video uses the same application-scoped ownership and Stop registry as text/images. A video
+     * the character started itself ([own]) is registered under [ownVideoKey]: it renders for up to
+     * 30 minutes and used to be stopped as «the previous request» by the user's next message (X4b).
+     * Its Stop is its own; the reply's Stop and the next message leave it running.
+     */
     @Synchronized
     fun generateVideo(conversation: Conversation, provider: ProviderEntity, model: ModelEntity,
-        user: Message?, resume: GenerationJob? = null): Job? {
-        if (jobs[conversation.id] != null) return null
+        user: Message?, resume: GenerationJob? = null, own: Boolean = resume?.let(GenerationJob::isOwnVideo) ?: false): Job? {
+        val key = if (own) ownVideoKey(conversation.id) else conversation.id
+        if (jobs[key] != null) return null
         require(resume == null || resume.remoteJobId.isNotBlank())
-        val job = scope.launch(start = CoroutineStart.LAZY) { runVideo(conversation, provider, model, user, resume) }
-        register(conversation.id, job)
+        val job = scope.launch(start = CoroutineStart.LAZY) { runVideo(conversation, provider, model, user, resume, own) }
+        register(key, job)
         job.start()
         return job
     }
 
     private suspend fun runVideo(conversation: Conversation, provider: ProviderEntity, model: ModelEntity,
-        user: Message?, resume: GenerationJob?) {
+        user: Message?, resume: GenerationJob?, own: Boolean = false) {
         var answer = resume?.let { dao.message(it.messageId) } ?: Message(conversationId = conversation.id,
             role = "assistant", model = model.id, provider = provider.name, status = GenerationState.Connecting.name,
             meta = "{\"mode\":\"video\"}")
         var record = resume?.copy(state = JobState.GENERATING.name, error = "", notified = false)
             ?: GenerationJob(conversationId = conversation.id, messageId = answer.id, requestMessageId = user?.id.orEmpty(),
                 kind = GenerationJob.KIND_VIDEO, providerId = provider.id, provider = provider.name,
-                model = model.id, prompt = user?.text.orEmpty().take(500))
-        val meta = JSONObject(answer.meta).apply { remove("error") }
+                model = model.id, prompt = user?.text.orEmpty().take(500), arguments = if (own) GenerationJob.OWN_VIDEO_ARGUMENTS else "")
+        val meta = JSONObject(answer.meta).apply { remove("error"); if (own) put("ownVideo", true) }
         var destination: File? = null
         var saved = false
         try {
@@ -2037,7 +2059,7 @@ constructor(
             }
             val conversation = dao.conversation(conversationId) ?: return@launch
             // The reply's registry entry is released by its own completion handler.
-            repeat(50) { if (generateVideo(conversation, target.first, target.second, request) != null) return@launch; delay(100) }
+            repeat(50) { if (generateVideo(conversation, target.first, target.second, request, own = true) != null) return@launch; delay(100) }
             dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SKIPPED", jobId, "reason=conversation_busy")
         }
         return "A video is being generated and will arrive as a separate message in a few minutes. Do not say it was already sent or recorded; you may say it is on its way."

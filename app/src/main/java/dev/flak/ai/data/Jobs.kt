@@ -92,6 +92,9 @@ data class GenerationJob(
         const val KIND_IMAGE = "IMAGE"
         const val KIND_VOICE = "VOICE"
         const val KIND_VIDEO = "VIDEO"
+        /** In [arguments] of a video the character started itself (X4b): it runs beside the chat's turns. */
+        const val OWN_VIDEO_ARGUMENTS = "{\"initiator\":\"character\"}"
+        fun isOwnVideo(job: GenerationJob) = job.kind == KIND_VIDEO && job.arguments.contains("\"initiator\":\"character\"")
     }
 }
 
@@ -100,8 +103,12 @@ interface GenerationJobDao {
     @Upsert suspend fun save(job: GenerationJob)
 
     /** Atomic, idempotent STOP marker for the parent and any active image child. */
-    @Query("UPDATE GenerationJob SET state='CANCEL_REQUESTED', status='Скасовую…', updated=:now WHERE conversationId=:conversationId AND state NOT IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED','CANCEL_REQUESTED')")
+    @Query("UPDATE GenerationJob SET state='CANCEL_REQUESTED', status='Скасовую…', updated=:now WHERE conversationId=:conversationId AND state NOT IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED','CANCEL_REQUESTED') AND NOT (kind='VIDEO' AND arguments LIKE '%\"initiator\":\"character\"%')")
     suspend fun requestCancel(conversationId: String, now: Long): Int
+
+    /** STOP of the video a character started itself; the chat's own turn is not touched (X4b). */
+    @Query("UPDATE GenerationJob SET state='CANCEL_REQUESTED', status='Скасовую…', updated=:now WHERE conversationId=:conversationId AND kind='VIDEO' AND arguments LIKE '%\"initiator\":\"character\"%' AND state NOT IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED','CANCEL_REQUESTED')")
+    suspend fun requestCancelOwnVideo(conversationId: String, now: Long): Int
 
     @Query("SELECT * FROM GenerationJob WHERE id=:id") suspend fun job(id: String): GenerationJob?
 

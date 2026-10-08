@@ -670,7 +670,7 @@ class GenerationActionReceiver : BroadcastReceiver() {
             // One tap on the shared notification cancels every job it currently represents, not just one.
             conversationIds.forEach { id ->
                 JobLog.event("CANCEL_CLICKED", detail = "conversation=$id source=notification")
-                runCatching { engine.cancel(id) }
+                runCatching { engine.cancelAll(id) }
                     .onFailure { JobLog.event("CANCEL_FROM_NOTIFICATION_FAILED", detail = "${it.javaClass.simpleName}: conversation=$id") }
             }
         } catch (e: Exception) {

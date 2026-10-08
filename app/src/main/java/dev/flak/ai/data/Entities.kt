@@ -408,6 +408,10 @@ interface CharacterDao {
 
     @Upsert suspend fun save(value: CharacterState)
 
+    /** Only the shared scene column: a whole-row save here overwrote a concurrent extraction's state and stances. */
+    @Query("UPDATE CharacterState SET visualScene=:scene, updated=:now WHERE characterId=:id")
+    suspend fun updateVisualScene(id: String, scene: String, now: Long): Int
+
     @Query("DELETE FROM CharacterState WHERE characterId=:id") suspend fun resetState(id: String)
 
     @Query("SELECT * FROM CharacterReference WHERE characterId=:id ORDER BY sortOrder, created") suspend fun references(id: String): List<CharacterReference>
