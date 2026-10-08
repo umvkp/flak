@@ -337,6 +337,22 @@ class ContextIsolationTest {
         assertTrue(inspected.request.contains("Preserve this saved rule."))
     }
 
+    /** FlaK 3.0 E7 (13): a model chosen in this chat's settings wins over the character's; without it the character's applies again. */
+    @Test
+    fun aChatsOwnModelWinsOverTheCharactersAndClearingItReturnsToTheCharacters() = runBlocking {
+        val character = Character(id = "switch-owner", name = "Owner", textModel = "${provider.id}|${model.id}")
+        characters.save(character)
+        val c = Conversation.character(character).copy(modelOverride = "${provider.id}|google/gemini-3.8-flash")
+        dao.save(c)
+        val chosen = modelResolver.text(resolver.resolve(c.id))!!
+        assertEquals("conversation", chosen.source)
+        assertEquals("google/gemini-3.8-flash", chosen.model.id)
+        dao.save(c.copy(modelOverride = ""))
+        val back = modelResolver.text(resolver.resolve(c.id))!!
+        assertEquals("character", back.source)
+        assertEquals(model.id, back.model.id)
+    }
+
     @Test
     fun missingCharacterModelNeverFallsThroughToTheGlobalModel() = runBlocking {
         val character = Character(id = "model-owner", name = "Owner", textModel = "${provider.id}|removed-model")
