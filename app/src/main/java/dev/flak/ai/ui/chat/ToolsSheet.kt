@@ -209,6 +209,15 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
                 },
             )
 
+            // ── Audio: the speech model «Озвучити» uses in this chat ──────────
+            if (state.audioModuleEnabled) ToolCard(
+                icon = ToolGlyph.AUDIO,
+                title = stringResource(R.string.tools_audio),
+                subtitle = state.speechLabel ?: stringResource(R.string.tools_audio_system),
+                trailing = null,
+                onClick = { pick("audio") },
+            )
+
             // ── Deep Research (last; the most disruptive tool) ─────────────
             ToolCard(
                 icon = ToolGlyph.RESEARCH,

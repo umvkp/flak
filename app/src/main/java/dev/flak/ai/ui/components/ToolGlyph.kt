@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 /** One original 24-unit, 1.8-unit outline family for Tools and attachments. */
-enum class ToolGlyph { CAMERA, GALLERY, FILES, CLIPBOARD, RESEARCH, IMAGE, VIDEO, WEB, REASONING, MODEL }
+enum class ToolGlyph { CAMERA, GALLERY, FILES, CLIPBOARD, RESEARCH, IMAGE, VIDEO, WEB, REASONING, MODEL, AUDIO }
 
 @Composable
 fun ToolGlyphIcon(glyph: ToolGlyph, modifier: Modifier = Modifier) {
@@ -89,6 +89,12 @@ fun ToolGlyphIcon(glyph: ToolGlyph, modifier: Modifier = Modifier) {
                 path(8.8f, 8f, 11f, 15f)
                 path(15.2f, 8f, 13f, 15f)
                 path(9f, 7f, 15f, 7f)
+            }
+            ToolGlyph.AUDIO -> {
+                // A speaker with two sound waves.
+                path(4f, 9f, 8f, 9f, 13f, 5f, 13f, 19f, 8f, 15f, 4f, 15f, 4f, 9f)
+                path(16f, 9.5f, 17f, 11f, 17f, 13f, 16f, 14.5f)
+                path(18.5f, 7f, 20.5f, 10f, 20.5f, 14f, 18.5f, 17f)
             }
             ToolGlyph.MODEL -> {
                 box(4f, 4f, 16f, 16f, 3f)

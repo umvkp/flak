@@ -89,6 +89,8 @@ data class ChatUiState(
     val config: ChatConfig = ChatConfig(),
     val selectedPresetMode: dev.flak.ai.domain.visual.ImagePresetState = dev.flak.ai.domain.visual.ImagePresetState.AUTO,
     val globalImagePreset: dev.flak.ai.domain.visual.ImagePresetState = dev.flak.ai.domain.visual.ImagePresetState.AUTO,
+    /** «Аудіо» of this chat: "Model · Voice", or null for the system voice. */
+    val speechLabel: String? = null,
     /** Agents and characters «@ім'я» can name in this chat. */
     val mentionables: List<dev.flak.ai.domain.Mentions.Candidate> = emptyList(),
 )
@@ -171,6 +173,7 @@ constructor(
     private val deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor,
     private val continuity: dev.flak.ai.domain.character.ContinuityEngine,
     @ApplicationContext private val context: Context,
+    private val speech: dev.flak.ai.domain.ChatSpeech,
 ) : ViewModel() {
     private val chatViewports = mutableMapOf<String, ChatViewport>()
 
@@ -248,6 +251,17 @@ constructor(
         }
 
     private val overrides: Flow<Map<ModelSlot, String>> = owner.map { it.overrides }
+
+    private val speechLabel: Flow<String?> =
+        combine(conversation, session.pending, speech.candidates) { c, pending, _ -> c?.config ?: pending.config }
+            .map { config -> speech.choice(config)?.let { "${it.entry.displayName} · ${it.voice.label}" } }
+            .distinctUntilChanged()
+
+    /** Speech models and voices for the «Аудіо» picker. */
+    val speechCandidates = speech.candidates.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** «Аудіо»: a speech model and voice for this chat, or null for the system voice. */
+    fun chooseSpeech(entry: CatalogEntry?, voice: String?) = updateConfig { it.copy(speechModel = entry?.ref, speechVoice = voice?.takeIf { entry != null }) }
 
     private val mentionCandidates: Flow<List<dev.flak.ai.domain.Mentions.Candidate>> =
         combine(dao.agents(), characters.characters()) { agents, chars ->
@@ -364,6 +378,7 @@ constructor(
             .combine(owner) { s, o -> s.copy(projectName = o.projectName, agentName = o.name, ownerType = o.type, ownerAvatar = o.avatar, ownerId = o.id) }
             .combine(presetSelectionPending) { s, pending -> s.copy(selectedPresetMode = pending[s.conversation?.id] ?: s.selectedPresetMode) }
             .combine(mentionCandidates) { s, m -> s.copy(mentionables = m) }
+            .combine(speechLabel) { s, label -> s.copy(speechLabel = label) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatUiState())
 
     private data class ComposerExtras(
@@ -873,6 +888,59 @@ constructor(
         }
         val id = message.id
         _readingMessageId.value = id
+        stopPlayer()
+        // «Аудіо» of this chat: the provider's speech model; without one, the system voice below.
+        val config = session.current.value?.let { cid -> state.value.conversation?.takeIf { it.id == cid }?.config } ?: session.pending.value.config
+        if (config.speechModel != null) {
+            speaking = launch {
+                val choice = speech.choice(config)
+                if (choice == null) {
+                    notices.post(str(R.string.chat_vm_speech_model_missing))
+                    systemSpeak(id, text)
+                    return@launch
+                }
+                val asset = runCatching { speech.synthesize(choice, text) }.getOrElse { failure ->
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    notices.post(str(R.string.chat_vm_speech_failed, choice.entry.displayName, failure.message.orEmpty().take(160)))
+                    if (_readingMessageId.value == id) _readingMessageId.value = null
+                    return@launch
+                }
+                if (_readingMessageId.value != id) { java.io.File(asset.path).delete(); return@launch }
+                play(id, asset.path)
+            }
+            return
+        }
+        systemSpeak(id, text)
+    }
+
+    private var speaking: kotlinx.coroutines.Job? = null
+    private var player: android.media.MediaPlayer? = null
+
+    private fun play(messageId: String, path: String) {
+        val file = java.io.File(path)
+        player = runCatching {
+            android.media.MediaPlayer().apply {
+                setDataSource(path)
+                setOnCompletionListener { stopPlayer(); file.delete(); if (_readingMessageId.value == messageId) _readingMessageId.value = null }
+                setOnErrorListener { _, _, _ -> stopPlayer(); file.delete(); if (_readingMessageId.value == messageId) _readingMessageId.value = null; true }
+                prepare()
+                start()
+            }
+        }.getOrElse {
+            file.delete()
+            if (_readingMessageId.value == messageId) _readingMessageId.value = null
+            null
+        }
+    }
+
+    private fun stopPlayer() {
+        speaking?.cancel()
+        speaking = null
+        player?.let { p -> runCatching { p.stop() }; p.release() }
+        player = null
+    }
+
+    private fun systemSpeak(id: String, text: String) {
         val engine = tts
         if (engine == null) {
             tts =
@@ -902,11 +970,13 @@ constructor(
     }
 
     fun stopReadingAloud() {
+        stopPlayer()
         tts?.stop()
         _readingMessageId.value = null
     }
 
     override fun onCleared() {
+        stopPlayer()
         tts?.shutdown()
         tts = null
     }

@@ -39,6 +39,10 @@ data class ChatConfig(
     val memory: Boolean? = null,
     /** Character reference photos chosen for this chat's generations; null = the character's default set. */
     val references: List<String>? = null,
+    /** «Аудіо»: speech (TTS) model for «Озвучити» in this chat ("providerId|modelId"); null = system TTS. */
+    val speechModel: String? = null,
+    /** Voice of [speechModel]. */
+    val speechVoice: String? = null,
 ) {
     val inheritsEverything get() = this == ChatConfig()
 
@@ -60,6 +64,8 @@ data class ChatConfig(
                 tools?.let { put("tools", it) }
                 memory?.let { put("memory", it) }
                 references?.let { put("references", JSONArray(it)) }
+                speechModel?.let { put("speechModel", it) }
+                speechVoice?.let { put("speechVoice", it) }
             }
             .toString()
 
@@ -84,6 +90,8 @@ data class ChatConfig(
                 tools = bool("tools"),
                 memory = bool("memory"),
                 references = o.optJSONArray("references")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },
+                speechModel = str("speechModel")?.takeIf { it.isNotBlank() },
+                speechVoice = str("speechVoice")?.takeIf { it.isNotBlank() },
             )
         }
 

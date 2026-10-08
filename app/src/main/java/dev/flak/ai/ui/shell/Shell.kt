@@ -409,6 +409,7 @@ private fun Shell(shell: ShellViewModel) {
     var chatImagePicker by remember { mutableStateOf(false) }
     var chatVideoPicker by remember { mutableStateOf(false) }
     var chatResearchPicker by remember { mutableStateOf(false) }
+    var chatSpeechPicker by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Conversation?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
     LaunchedEffect(Unit) {
@@ -525,6 +526,7 @@ private fun Shell(shell: ShellViewModel) {
                                         slot == "photo" || slot == "image" -> chatImagePicker = true
                                         slot == "video" -> chatVideoPicker = true
                                         slot == "research" -> chatResearchPicker = true
+                                        slot == "audio" -> chatSpeechPicker = true
                                         ModelSlot.of(slot) == ModelSlot.TEXT -> chatPicker = true
                                         else -> picker = ModelSlot.of(slot)
                                     }
@@ -747,6 +749,7 @@ private fun Shell(shell: ShellViewModel) {
             chatResearchPicker = false
             go("settings/providers")
         }) { chatResearchPicker = false }
+    if (chatSpeechPicker) dev.flak.ai.ui.chat.SpeechPickerSheet(chatVm) { chatSpeechPicker = false }
     renaming?.let { c ->
         EditTextDialog(stringResource(R.string.shell_chat_title), c.title, dismiss = { renaming = null }) {
             shell.rename(c, it)

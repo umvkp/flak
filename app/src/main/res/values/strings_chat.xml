@@ -416,4 +416,10 @@
     <string name="mention_kind_agent">Agent</string>
     <string name="mention_kind_character">Character</string>
     <string name="chat_connect_provider_short">OpenRouter, OpenAI, Gemini and more · the key is encrypted</string>
+    <string name="chat_vm_speech_model_missing">This chat's speech model is no longer available; the system voice reads it.</string>
+    <string name="chat_vm_speech_failed">%1$s could not read it aloud: %2$s</string>
+    <string name="tools_audio">Audio</string>
+    <string name="tools_audio_system">System voice</string>
+    <string name="tools_audio_system_hint">The device's text-to-speech, free and offline</string>
+    <string name="tools_audio_none">No speech models in the connected providers. OpenRouter lists them among its models.</string>
 </resources>

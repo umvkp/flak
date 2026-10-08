@@ -83,6 +83,7 @@ class ShellNewChatRaceTest {
     @Inject lateinit var jobDao: GenerationJobDao
     @Inject lateinit var deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor
     @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
+    @Inject lateinit var speech: dev.flak.ai.domain.ChatSpeech
 
     private val mainDispatcher = UnconfinedTestDispatcher()
 
@@ -114,7 +115,7 @@ class ShellNewChatRaceTest {
     }
 
     private fun chatViewModel() =
-        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext())
+        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
 
     @Test fun toolbarNewChatKeepsTheCurrentOwner() {
         val character = Character(id = "yulia", name = "Юлія", textModel = "video-provider|text-model")
