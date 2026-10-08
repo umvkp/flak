@@ -113,7 +113,9 @@ class ModelNameUiTest {
         // MainActivity shows nothing until the app-lock setting is read from DataStore (IO).
         compose.waitUntil(15_000) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
-            compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() &&
+                // …and the app is on screen: a laid-out root with content (an empty 0×0 root also has no app-starting).
+                compose.onAllNodes(isRoot()).fetchSemanticsNodes().any { it.children.isNotEmpty() && it.size.height > 0 }
         }
         compose.waitForIdle()
     }

@@ -107,7 +107,9 @@ class AppUiTest {
         compose.waitForIdle()
         // MainActivity shows nothing until the app-lock setting is read from DataStore (IO); idle
         // Compose does not wait for that read, so a loaded CI runner reached the screen before it.
-        waitFor(15_000) { compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() }
+        waitFor(15_000) { compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() &&
+                // …and the app is on screen: a laid-out root with content (an empty 0×0 root also has no app-starting).
+                compose.onAllNodes(isRoot()).fetchSemanticsNodes().any { it.children.isNotEmpty() && it.size.height > 0 } }
         compose.waitForIdle()
         // Diagnostics only: CI intermittently found launch-time controls in the unmerged tree but
         // not in the merged (TalkBack) one. Print both trees when that happens; nothing is waited for.
