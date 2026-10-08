@@ -153,6 +153,23 @@ private data class PickerSnapshot(val key: List<Any>, val sections: List<Pair<St
 internal fun matches(e: CatalogEntry, query: String) =
     query.isBlank() || e.info.name.contains(query, true) || e.entity.id.contains(query, true) || e.providerName.contains(query, true)
 
+/** One provider tab of the picker: its models for this slot that match the search. */
+internal data class ProviderTab(val id: String?, val name: String, val count: Int)
+
+/**
+ * «Усі моделі» first (every provider; the search is global there), then each provider with the
+ * number of its models for [slot] that match [query]. Providers without a match are left out,
+ * except the [selected] one, so the open tab never disappears under the finger.
+ */
+internal fun providerTabs(catalog: List<CatalogEntry>, slot: ModelSlot, query: String, allLabel: String, selected: String? = null): List<ProviderTab> {
+    val visible = catalog.filter { slot.accepts(it.info) && matches(it, query) }
+    val names = catalog.associate { it.entity.providerId to it.providerName }
+    val counts = visible.groupingBy { it.entity.providerId }.eachCount()
+    val ids = (counts.keys + listOfNotNull(selected)).distinct()
+    return listOf(ProviderTab(null, allLabel, visible.size)) +
+        ids.map { ProviderTab(it, names[it] ?: it, counts[it] ?: 0) }.sortedBy { it.name.lowercase() }
+}
+
 private fun buildSnapshot(
     key: List<Any>,
     catalog: List<CatalogEntry>,
@@ -163,10 +180,11 @@ private fun buildSnapshot(
     favoritesTitle: String,
     recentTitle: String,
     status: (CatalogEntry) -> ModelAvailability,
+    provider: String? = null,
 ): PickerSnapshot {
     val visible =
         catalog.filter { e ->
-            slot.accepts(e.info) && matches(e, query) &&
+            slot.accepts(e.info) && matches(e, query) && (provider == null || e.entity.providerId == provider) &&
                 when (filter) {
                     PickerFilter.ALL -> true
                     PickerFilter.AVAILABLE -> status(e) == ModelAvailability.Available
@@ -221,6 +239,8 @@ fun ModelPickerSheet(
     LaunchedEffect(pager, slots) { snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { slot = slots.getOrElse(it) { slots.first() } } }
     LaunchedEffect(slots) { if (slot !in slots) pager.scrollToPage(0) }
     var query by remember { mutableStateOf("") }
+    // Provider tab: null is «Усі моделі».
+    var providerTab by remember { mutableStateOf<String?>(null) }
     val filter = PickerFilter.ALL
     var details by remember { mutableStateOf<CatalogEntry?>(null) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -282,15 +302,32 @@ fun ModelPickerSheet(
                 singleLine = true,
                 shape = CircleShape,
             )
+            val allLabel = stringResource(R.string.model_picker_all_models)
+            val tabs = remember(catalog, slot, query, providerTab) { catalog?.let { providerTabs(it, slot, query, allLabel, providerTab) }.orEmpty() }
+            if (tabs.size > 2)
+                androidx.compose.foundation.lazy.LazyRow(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("provider-tabs"),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(tabs, key = { it.id ?: "all" }) { tab ->
+                        FilterChip(
+                            selected = tab.id == providerTab,
+                            onClick = { providerTab = tab.id },
+                            label = { Text(tab.name + " · " + tab.count, maxLines = 1) },
+                            modifier = Modifier.testTag("provider-tab-${tab.id ?: "all"}"),
+                        )
+                    }
+                }
             HorizontalPager(pager, Modifier.weight(1f)) { page ->
                 val pageSlot = slots[page]
                 // Membership is frozen across background status changes; only a user-driven
                 // query/filter/slot change or explicit catalog refresh rebuilds this page.
-                val snapshotKey = listOf(pageSlot, query, filter, catalogVersion, loaded)
+                val snapshotKey = listOf(pageSlot, query, filter, catalogVersion, loaded, providerTab ?: "")
                 val favoritesTitle = stringResource(R.string.model_favorites_title)
                 val recentTitle = stringResource(R.string.model_recent_title)
                 val snapshot = remember(snapshotKey) {
-                     if (catalog == null) null else buildSnapshot(snapshotKey, catalog, pageSlot, query, filter, local, favoritesTitle, recentTitle) { vm.status(it, health, runtime) }
+                     if (catalog == null) null else buildSnapshot(snapshotKey, catalog, pageSlot, query, filter, local, favoritesTitle, recentTitle, { vm.status(it, health, runtime) }, providerTab)
                 }
                 val pageSelectedRef = selections?.get(pageSlot).orEmpty()
                 val list = rememberLazyListState()
@@ -299,7 +336,7 @@ fun ModelPickerSheet(
                 !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { LinearProgressIndicator(Modifier.padding(top = 24.dp).width(120.dp)) }
                 catalog!!.isEmpty() ->
                     Box(Modifier.fillMaxSize()) {
-                        EmptyState(stringResource(R.string.model_picker_empty), "Додайте провайдера й ключ. Каталог моделей завантажується з API провайдера та кешується на пристрої.", action = { Button(onManageProviders) { Text("Провайдери") } })
+                        EmptyState(stringResource(R.string.model_picker_empty), stringResource(R.string.model_picker_no_providers_hint), action = { Button(onManageProviders) { Text(stringResource(R.string.model_picker_providers)) } })
                     }
                 snapshot == null || snapshot.isEmpty -> Box(Modifier.fillMaxSize()) { EmptyState(stringResource(R.string.model_picker_empty), stringResource(R.string.model_picker_empty_hint)) }
                 else ->

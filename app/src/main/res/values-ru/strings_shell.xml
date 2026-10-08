@@ -1247,4 +1247,7 @@
     <string name="char_short_description">Краткое описание (для списка)</string>
     <string name="char_who_is_this">Кто это</string>
     <string name="network_inspector_request_truncated">Запрос обрезан в журнале из-за большого объёма медиаданных</string>
+    <string name="model_picker_all_models">Все модели</string>
+    <string name="model_picker_no_providers_hint">Добавьте провайдера и ключ. Каталог моделей загружается из API провайдера и кешируется на устройстве.</string>
+    <string name="model_picker_providers">Провайдеры</string>
 </resources>

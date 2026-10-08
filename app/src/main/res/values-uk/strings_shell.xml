@@ -1247,4 +1247,7 @@
     <string name="char_short_description">Короткий опис (для списку)</string>
     <string name="char_who_is_this">Хто це</string>
     <string name="network_inspector_request_truncated">Запит обрізано в журналі через великий обсяг медіаданих</string>
+    <string name="model_picker_all_models">Усі моделі</string>
+    <string name="model_picker_no_providers_hint">Додайте провайдера й ключ. Каталог моделей завантажується з API провайдера та кешується на пристрої.</string>
+    <string name="model_picker_providers">Провайдери</string>
 </resources>
