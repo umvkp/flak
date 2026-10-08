@@ -113,3 +113,19 @@ jobs:
           cache-read-only: false
       - name: Release build (R8)
         run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Lint
+        if: success() || failure()
+        run: ./gradlew --no-daemon :app:lintDebug
+      - name: Lint summary
+        if: success() || failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for p in glob.glob("app/build/reports/lint-results-debug.xml"):
+              issues = ET.parse(p).getroot().findall("issue")
+              errors = [i for i in issues if i.get("severity") in ("Error", "Fatal")]
+              print(f"LINT issues={len(issues)} errors={len(errors)}")
+              for i in errors[:50]:
+                  loc = i.find("location")
+                  print("ERROR", i.get("id"), (loc.get("file") if loc is not None else ""), (loc.get("line") if loc is not None else ""), i.get("message"))
+          PY
