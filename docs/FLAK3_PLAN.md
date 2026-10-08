@@ -32,10 +32,10 @@
 ## Етапи і стан
 
 - [x] **Е1. Медіа (2):** знайдено й виправлено дві причини втрати задуму (названий стиль перекривався RAW-стилем персонажа; уточнення обрізалось на 200 символах); «Запропонувати альтернативу»; мертвий код прибрано; режими/точність/маршрутизація й розділ «Зображення» локалізовано. Також (запит користувача): хибна «неоднозначність» для «Юль, скинь фото…». 1155/1155. DEVICE-ONLY: вікно діалогу альтернативи.
-- [~] **Е2. Персонажі (3):** частково.
-  - [x] X4b (`b5c8ce5`): власне відео персонажа — під ключем `ChatEngine.ownVideoKey(conversationId)`; наступне повідомлення і Stop відповіді його не скасовують; своя кнопка «Зупинити відео» на картці (meta `ownVideo`); `GenerationJob.OWN_VIDEO_ARGUMENTS`, `requestCancel` виключає його, `requestCancelOwnVideo`; нотифікація — `cancelAll`; відновлення після перезапуску зберігає ключ. Тест `CharacterVideoTest.theCharactersOwnVideoKeepsRenderingWhenTheUserWritesNext` (падає без виправлення), клас 18/18.
-  - [ ] `saveScene` (SHARED) → `CharacterDao.updateVisualScene` (оновлення лише стовпця): **код записано в `b5c8ce5`, але НЕ скомпільовано й не протестовано** — сесію перервано. Перший крок наступної сесії.
-  - [ ] Аудит петель/дрейфу персонажа на тестових сценаріях (`LongDialogBacktest`, `PolicyContaminationTest`, `RefusalContinuityTest`) — лише підтверджені дефекти, без масового очищення даних.
+- [x] **Е2. Персонажі (3):** завершено (перевірка — GitHub Actions, див. «Перевірка»).
+  - [x] X4b (`b5c8ce5`): власне відео персонажа — під ключем `ChatEngine.ownVideoKey(conversationId)`; наступне повідомлення і Stop відповіді його не скасовують; своя кнопка «Зупинити відео» на картці (meta `ownVideo`); `GenerationJob.OWN_VIDEO_ARGUMENTS`, `requestCancel` виключає його, `requestCancelOwnVideo`; нотифікація — `cancelAll`; відновлення після перезапуску зберігає ключ. Тест `CharacterVideoTest.theCharactersOwnVideoKeepsRenderingWhenTheUserWritesNext`.
+  - [x] `saveScene` (SHARED) → `CharacterDao.updateVisualScene` (один `UPDATE` стовпця) + `insertStateIfAbsent` (`INSERT … IGNORE`) для відсутнього рядка (`e066134`). Тест `SharedSceneUpdateTest` (3). Тест фіксує контракт (інші стовпці не змінюються, наявний рядок не замінюється); саму гонку детерміновано не відтворено.
+  - [x] Аудит петель/дрейфу/контексту (`8e6c83a`). Знайдено й виправлено **EC1**: курсор `lastExtraction` = «зараз» після виклику провайдера покривав обмін, написаний під час виклику → його стан/позиції/теми губились. Курсор = останній прочитаний рядок. Тест `ExtractionCursorTest` (без виправлення падає на перевірці курсора). Закрито відкритий пункт `docs/CHARACTER_STABILIZATION_AUDIT.md` «конкурентність `afterAnswer`/`saveScene`»: `afterAnswer` уже в транзакції, `saveScene` тепер — один UPDATE. Перевірено без змін: петлі відмов (B1, P1), повтори (`QualityChecker` лише звітує — за `docs/CONTENT_POLICY.md`), out-of-role у контексті (`OUT_OF_ROLE_NOTE`), стабільність позицій (S1–S6). Повтори звертань із інструкцій користувача — не дефект FlaK (рішення RC10).
 - [ ] **Е3. Google (6):** лише агенти; інструменти читання Drive/Docs/Sheets для агентів; тести `GoogleSheetsTools`; пікер Drive.
 - [ ] **Е4. Агенти (4):** план і прогрес багатокрокових завдань; тест ліміту кроків; продовження після ліміту.
 - [ ] **Е5. `@ім'я` (5):** розбір і автодоповнення в головному чаті, чатах персонажів і агентів; запуск агента з його налаштуваннями; результат у поточний чат; read-only доступ до переписки/пам'яті/стану персонажа.
@@ -47,13 +47,34 @@
 - [ ] **Е11. Іконки (9):** `FlakIcons`, власні гліфи.
 - [ ] **Е12. Фінал:** повний аудит; `3.0.0-rc.1`; повний набір тестів, lint, збірка; підписаний APK (GriM v2); Pixel 10 або DEVICE-ONLY; документація; commit/push; чернетка GitHub Release (публікація — після погодження).
 
+## Додаткові напрями (запит користувача 2026-10-08) → етапи
+
+Доповнення до 11 напрямів, не новий запуск. Кожен підтверджений дефект: reproduce → root cause → regression test → fix → PASS. Справну логіку не змінювати, обмежень не додавати, дані й сумісність зберігати. Уже виконане (`Ambiguous image referent`, адаптація фото Е1, аудити `docs/CHARACTER_STABILIZATION_AUDIT.md`, `docs/AUDIT_2_0.md`) не повторюється.
+
+| # | Напрям | Етап | Що додається (лише відсутнє) |
+|---|---|---|---|
+| 11 | Відомі регресії | Е2/Е6/Е12 | Звірити з тестами: provider refusals у stances/memory (P1, B1 — є), очищення контексту (`ContextClearIsolationTest` — є), зациклення (Е2 — закрито). Перевірити й за потреби виправити: запуск Seedream на текстовий запит (маршрутизація), витік службових промптів у відповідь/історію (Е12), мерехтіння клавіатури (Е6; DEVICE-ONLY підтвердження) |
+| 3 | Context & Memory | Е2 ✓, Е12 | Е2: курсор екстракції (EC1). Е12: перевірка накопичення (summary, knowledge, open loops) на довгому чаті |
+| 4 | Providers & Routing | Е7 | Разом із вибором моделей: capabilities, fallback, rate limit/`Retry-After`, помилки API; Cloudflare `stream_options` (живий запит — DEVICE-ONLY) |
+| 13 | Моделі | Е7 | Маркери 18+, іконки можливостей, дублікати вибору, перемикання через Chat Settings і профіль персонажа |
+| 5 | Chat Renderer | Е6 | Markdown/таблиці/код/цитати/списки/посилання/Unicode, копіювання, виділення, форматування під час streaming — тести на відсутнє |
+| 6 | Files & Attachments | Е6 | MIME, PDF/документи/архіви, великі й пошкоджені файли; вкладення не йдуть провайдеру випадково |
+| 12 | Відео | Е6 | Preview/seek/playback/download; тривалість до 20 с для сумісних моделей |
+| 1 | Stability & Reliability | Е12 (+ кожен етап) | Stop/Retry/timeout/паралельні чати/відновлення після перезапуску, lifecycle, process death |
+| 2 | Outbound Privacy Firewall | Е12 | Аудит фактичних запитів (LLM, image/video/audio, Web, tools, attachments), мінімізація, ключі API; outbound-тести там, де їх немає |
+| 7 | Persistence & Migrations | Е12 | Room-міграції, backup/restore нових даних FlaK 3.0 (план агента — у `AgentRunStep`, без змін схеми) |
+| 8 | Performance | Е12 | Recomposition/scroll/IME/startup/великі чати — лише виміряні проблеми; device-метрики DEVICE-ONLY |
+| 9 | Architecture | Е12 | Дублювання, dead code, main-thread blocking, обробка помилок, accessibility |
+| 10 | Production Readiness | Е12 | R8/ProGuard (`assembleRelease` без підпису в CI), upgrade path зі старих даних, lint |
+| 14 | Multi-Participant Chat | після Е5 | Лише архітектурний план групових чатів (`docs/MULTI_PARTICIPANT_PLAN.md`), без реалізації до погодження |
+
+## Перевірка (з 2026-10-08, віддалена сесія)
+
+Хмарне середовище не має доступу до `dl.google.com` (політика мережі), тож Android SDK і AGP локально недоступні. Компіляція, повний JVM/Robolectric набір і `assembleDebug` виконуються в GitHub Actions (`.github/workflows/ci.yml`, без ключів підпису) на кожен push у `claude/laughing-mendel-j7bwnn`. Етап вважається завершеним лише після зеленого CI. Підпис, APK і Pixel 10 — лише на Mac (Е12).
+
 ## Точка продовження
 
-Стан на `b5c8ce5` (2026-10-08, сесію перервано користувачем для перенесення у віддалену сесію). Версія — `2.0.0-rc.12`/72, не змінювати до Е12.
-
-1. **Перше:** `./gradlew :app:compileDebugKotlin` (JDK 21: `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=~/Library/Android/sdk`). Перевірити `Photos.saveScene` / `CharacterDao.updateVisualScene`. Додати тест: SHARED-сцена оновлює лише `visualScene`, стан і позиції в тому ж рядку лишаються (напр. у `CharacterContinuityTest` або новий). Прогнати `CharacterVideoTest`, `CharacterContinuityTest`, `CharacterStabilizationTest`, `ReferenceFidelityTest`, потім повний набір (останній повний — 1155/1155 на `329bda1`; після X4b повний набір не запускався, лише `CharacterVideoTest` 18/18).
-2. Закрити Е2 (аудит петель), оновити цей файл, CHANGELOG (розділ Unreleased, підрозділ про X4b ще не написано), HANDOFF.
-3. Далі Е3 → Е12 за таблицею вище; рішення користувача — у розділі «Рішення».
+Див. чекбокси етапів вище; поточний етап — перший незакритий.
 
 ## Відомі нестабільні тести (під навантаженням повного прогону, окремо проходять)
 - `AppUiTest`: `clearCommandResetsTheChatContextWithoutSendingIt`, `characterSaveResetsDirtyBaselineAndLaterEditsWarnOnBack`, `clearingACharactersPositionsKeepsEverythingElse`, `imagePresetConfigurationStaysCompactAndPersistsWhenPickerCollapses`; `ModelNameUiTest.narrowPickerAtDoubleFontScaleStillShowsWholeIds`.
