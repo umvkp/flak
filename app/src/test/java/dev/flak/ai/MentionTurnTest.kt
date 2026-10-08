@@ -110,4 +110,28 @@ class MentionTurnTest {
         assertFalse("never her instructions or canon", body.contains("CHAR_INSTRUCTION_SECRET") || body.contains("CHAR_CANON_SECRET"))
         assertFalse("temporary chats leave no trace", body.contains("TEMP_CHAT_LINE"))
     }
+
+    /** A fallback model rebuilds the request from the turns: the turn's notes must survive it. */
+    @Test
+    fun theFallbackModelGetsTheSameReadOnlyData() {
+        val yu = Character(id = "yu2", name = "Юля", description = "Подруга.")
+        runBlocking {
+            characters.save(yu)
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = yu.id, content = "MEMORY_FALLBACK_X"))
+        }
+        val agent = Agent(id = "fb", name = "Helper", instruction = "Допомагай.", tools = "calculator", fallbackModel = "${provider.id}|${model.id}")
+        runBlocking { dao.save(agent) }
+        val chat = Conversation.agent(agent).also { runBlocking { dao.save(it) } }
+        val failedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += body
+            if (!body.contains("You maintain long-term memory") && failedOnce.compareAndSet(false, true)) okhttp3.mockwebserver.MockResponse().setResponseCode(503).setBody("""{"error":{"message":"overloaded"}}""")
+            else TestServer.sse(Fixtures.chunk("Відповідь."), Fixtures.finish(), "[DONE]")
+        }
+        send(chat, "@Юля що вона любить?", Mention(Mention.CHARACTER, yu.id, yu.name))
+        val chats = chatBodies()
+        assertTrue("the first model failed and the fallback answered: ${chats.size}", chats.size >= 2)
+        assertTrue("the fallback request carries the data too", chats.last().contains("MEMORY_FALLBACK_X"))
+    }
 }

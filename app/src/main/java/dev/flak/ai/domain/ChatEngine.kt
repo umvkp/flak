@@ -1629,19 +1629,31 @@ constructor(
         trace.mark(RequestTrace.CONTEXT_READY)
         (scopeNow as? ConversationScope.CharacterChat)?.let { meta.put("instructionVersion", it.character.instructionVersion) }
         (scopeNow as? ConversationScope.AgentChat)?.let { meta.put("instructionVersion", it.agent.instructionVersion) }
-        val dialect = dialect(activeProvider)
-        val serializationStarted = System.nanoTime()
-        val messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
-        assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
         val agent = (scopeNow as? ConversationScope.AgentChat)?.agent
-        // The previous run stopped at the step limit: its plan and tool steps, so this run continues
-        // the task (history carries no tool results). Not on Retry, which redoes that answer.
-        if (agent != null && !regenerate) runs.latest(conversationId)?.takeIf { it.agentId == agent.id }?.let { last ->
-            dev.flak.ai.domain.agent.AgentProgress.continuation(last, runs.steps(last.id))?.let { note ->
-                messages.put(JSONObject().put("role", "system").put("content", note))
-                meta.put("continuesRun", last.id)
+        // Notes for this turn only, kept in the turns themselves so a fallback model rebuilding the
+        // request from them gets the same notes.
+        val notes = buildList {
+            // The previous run stopped at the step limit: its plan and tool steps, so this run continues
+            // the task (history carries no tool results). Not on Retry, which redoes that answer.
+            if (agent != null && !regenerate) runs.latest(conversationId)?.takeIf { it.agentId == agent.id }?.let { last ->
+                dev.flak.ai.domain.agent.AgentProgress.continuation(last, runs.steps(last.id))?.let { note ->
+                    add(note)
+                    meta.put("continuesRun", last.id)
+                }
+            }
+            // «@персонаж»: read-only data of that character for this turn (never its instructions).
+            Mention.of(r.lastUser?.meta)?.takeIf { m -> m.type == Mention.CHARACTER && (scopeNow as? ConversationScope.CharacterChat)?.character?.id != m.id }?.let { m ->
+                mentionContext.character(m.id)?.let { data ->
+                    add(data)
+                    meta.put("mentionedCharacter", JSONObject().put("id", m.id).put("name", m.name))
+                }
             }
         }
+        val context = if (notes.isEmpty()) assembled else assembled.copy(turns = assembled.turns + notes.map { Turn("system", it) })
+        val dialect = dialect(activeProvider)
+        val serializationStarted = System.nanoTime()
+        val messages = turnsJson(context.turns, dialect == Dialect.ANTHROPIC)
+        assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
         val params =
             JSONObject(settings.rawParameters.ifBlank { "{}" })
                 .apply {
@@ -1658,13 +1670,6 @@ constructor(
         // The character may start a video itself only when its own video settings allow it.
         val videoAvailable = scopeNow is ConversationScope.CharacterChat &&
             dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, ToolRegistry.CHARACTER_VIDEO_TOOL, false) && characterVideoTarget(scopeNow) != null
-        // «@персонаж»: read-only data of that character for this turn (never its instructions).
-        Mention.of(r.lastUser?.meta)?.takeIf { m -> m.type == Mention.CHARACTER && (scopeNow as? ConversationScope.CharacterChat)?.character?.id != m.id }?.let { m ->
-            mentionContext.character(m.id)?.let { data ->
-                messages.put(JSONObject().put("role", "system").put("content", data))
-                meta.put("mentionedCharacter", JSONObject().put("id", m.id).put("name", m.name))
-            }
-        }
         val selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable, videoAvailable)
         val agentConfig = selection.agentConfig
         val options =
@@ -1685,7 +1690,7 @@ constructor(
         val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
         // The plugin searched without the model asking; Web learning keeps only what the answer used.
         if (options.webSearch && !options.webAsTool && dialect == Dialect.OPENROUTER) meta.put("webForced", true)
-        val x = TextTurn(r, assembled, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
+        val x = TextTurn(r, context, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
             dialect, messages, selection, tools, options, info)
         if (agent != null || tools.isNotEmpty()) {
             agentRun = AgentRun(agentId = agent?.id, conversationId = conversationId, messageId = answer.id, model = model.id)
