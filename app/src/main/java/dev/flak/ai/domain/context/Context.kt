@@ -1064,13 +1064,11 @@ constructor(
             "ru" -> "Russian"
             else -> "English"
         }
-        // Rendered right after the owner's instructions (see PartKind order), so the character's
-        // "configured response language" anchor resolves to a concrete name immediately.
+        // The reply follows the dialogue, not the interface: the app's language is only the fallback
+        // (ConversationLanguage). Rendered right after the owner's instructions (see PartKind order).
+        val dialogueLanguage = ConversationLanguage.detect(history.asReversed().filter { it.role == "user" }.map { dev.flak.ai.domain.HiddenBlocks.visible(it.text) })
         parts += ContextPart(PartKind.DEFAULT_LANGUAGE,
-            if (scope is ConversationScope.CharacterChat)
-                "The configured response language is $defaultLanguage. The character's saved language instructions and the user's current request take precedence; otherwise respond in $defaultLanguage. Keep the character's saved voice and style."
-            else
-                "The configured response language is $defaultLanguage. Respond in $defaultLanguage by default. Use a different language when the owner instructions or user request specify it.",
+            ConversationLanguage.instruction(dialogueLanguage, defaultLanguage, character = scope is ConversationScope.CharacterChat),
             0, required = true)
         // The chat's own instructions follow the owner's (character/agent/project) instructions;
         // PartKind order enforces the final placement after budget fitting.

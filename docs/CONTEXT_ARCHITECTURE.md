@@ -16,7 +16,7 @@ This page describes how FlaK builds the request a text model receives. It is bas
 | Part | Source | Can be dropped by the budget? |
 | --- | --- | --- |
 | Character instructions / project instructions / agent instructions | Owner entity (`CharacterContextProvider`, `ProjectContextProvider`, `AgentContextProvider`) | Never |
-| Default response language | App language (uk/ru, otherwise English) | Never |
+| Default response language | Language of the user's latest messages (`ConversationLanguage`); the app language (uk/ru, otherwise English) only as fallback | Never |
 | Chat instructions | Chat settings | Never |
 | Character canon, core profile, current state, user-established world | Character entity, `CharacterState`, `VisualState.world` | Never |
 | Character capabilities (`## Capabilities`, since 2.0.0-rc.4; facts only since rc.7) | `CharacterCapabilities.render` from this turn's `WebAccess`, Assistant mode and whether the request offers tools. It states what is available, when to use it and that outbound actions need confirmation; never voice, tone, personality, feelings or relationship. Absent when nothing is available, so ON = OFF | Never |

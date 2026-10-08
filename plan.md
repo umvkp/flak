@@ -7,6 +7,7 @@
 Порядок: критичні баги й архітектура → функціонал → UI/UX → device-аудит і реліз → фінальна перевірка. Кожен пункт: реалізація → тести → перевірка → `[x]`.
 
 **2026-10-08: source FlaK 2.0.0-RC-12 (`074e180`, 1099/1099); device-аудит відкладено.**
+- Після `0fe4734`, лише source (1109/1109): мова відповіді йде за мовою розмови, а не інтерфейсу; пам'ять, позиції, теми й summary пишуться мовою розмови без примусової англійської; старі записи не перекладаються (`ConversationLanguageTest`, `CHANGELOG.md` → Unreleased).
 - Source `074e180` на `claude/laughing-mendel-j7bwnn` (запушено, [PR #1](https://github.com/umvkp/flak/pull/1)): `version.properties` `2.0.0-rc.12`/72. Повний JVM/Robolectric прогін **1099/1099**, `assembleDebug` PASS (JDK 21: `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=~/Library/Android/sdk`).
 - RC12 (source): «Лише на прохання» — жорсткий guard медіа персонажа (`CharacterMediaGuard`); жодної локальної цензури (`docs/CONTENT_POLICY.md`: без маскування відповіді, переписування медіа-запиту й «м'якших» повторів після модерації; лишається guard неповнолітніх); усі розділи ролі йдуть у кожен запит; відмова провайдера не повторюється як репліка персонажа; FlaK не вкладає персонажу запасних реплік — порожній хід стає технічним станом `Failed`. Деталі — `CHANGELOG.md`.
 - RC11 (`2.0.0-rc.11`/71, з `18eda5f`; APK SHA-256 `cdce0ebd2cc94e1b053bdd64a35b0adbaa2c8fe635e411e1e2294e79cf6f1256`): Character Stabilization Audit, `stancesClearedAt`, `ContextGeneration`. Тести й device-аудит RC11 не проводились.

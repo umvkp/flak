@@ -93,7 +93,7 @@ class CharacterImmersionContextTest {
         // identity block, before canon/profile/memories, and the name must be concrete.
         val language = system.indexOf("## Default response language")
         assertTrue("the language section is named", language > 0)
-        assertTrue("the language section names the resolved language", system.contains("The configured response language is "))
+        assertTrue("the language section names the dialogue's language", system.contains("Reply in the language of the user's latest message (Ukrainian)"))
         val canon = system.indexOf("## Character profile").takeIf { it >= 0 } ?: system.length
         assertTrue("language follows the identity block, not the memories/summary tail", language < canon)
     }
@@ -122,7 +122,7 @@ class CharacterImmersionContextTest {
         dao.save(Message(conversationId = conv.id, role = "user", text = "Hello"))
         val system = assembler.assemble(conv.id, ContextAssembler.Options(model = "test")).system
         assertTrue(system.contains("Always respond in Polish."))
-        assertTrue(system.contains("The character's saved language instructions and the user's current request take precedence"))
+        assertTrue(system.contains("A language the character's saved instructions set, or one the user asks for, comes first."))
     }
 
     /** Intensity belongs to the saved character definition and current conversation. */

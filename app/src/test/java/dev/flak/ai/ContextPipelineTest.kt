@@ -117,7 +117,7 @@ class ContextPipelineTest {
         val c = Conversation.main()
         runBlocking { seed(c, 6) }
         val body = send(c, "What did we say first?")
-        assertTrue(system(body).contains("configured response language"))
+        assertTrue(system(body).contains("## Default response language\nReply in the language of the user's latest message"))
         val dialogue = dialogue(body)
         assertEquals(listOf("user", "assistant", "user", "assistant", "user", "assistant", "user"), dialogue.map { it.getString("role") })
         assertEquals((0 until 6).map { "chat line $it" } + "What did we say first?", dialogue.map { it.getString("content") })

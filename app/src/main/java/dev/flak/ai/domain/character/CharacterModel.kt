@@ -313,11 +313,33 @@ object StanceBook {
     private val filler = setOf(
         "her", "him", "his", "hers", "she", "they", "them", "their", "user", "user's", "users", "the", "and", "with", "from", "into", "over", "via",
         "about", "being", "even", "any", "anyone", "other", "than", "that", "this", "for", "between", "who", "what", "when", "how", "its",
+        // Topics are written in the conversation's language now (no forced English), so the same
+        // function words in Ukrainian and Russian.
+        "користувач", "користувача", "користувачем", "користувачу", "щодо", "від", "між", "коли", "який", "яка", "яке", "які", "через", "після", "своє", "свою", "своїх",
+        "пользователь", "пользователя", "пользователем", "пользователю", "между", "когда", "который", "которая", "которое", "которые", "через", "после", "его", "она", "они", "свою", "своих",
     )
 
-    /** Word stems of a topic: the extraction writes topics freely, so "selling her body" and "selling her body / working…" must meet. */
+    private val latinWord = Regex("[\\p{IsLatin}\\p{N}]+")
+
+    /**
+     * Word stems of a topic: the extraction writes topics freely, so "selling her body" and "selling her body / working…" must meet.
+     * A Latin word is cut to five letters as always; other words stay whole and meet by [sameWord].
+     */
     private fun stems(text: String) = Regex("[\\p{L}\\p{N}]{3,}").findAll(text.lowercase()).map { it.value }
-        .filter { it !in filler && it !in MemoryRanker.stopWords }.map { it.take(5) }.toSet()
+        .filter { it !in filler && it !in MemoryRanker.stopWords }.map { if (latinWord.matches(it)) it.take(5) else it }.toSet()
+
+    /**
+     * One word in two forms. Latin words: the same five-letter stem, exactly as before. Ukrainian and
+     * Russian change the ending by case («кава», «каву», «кавою»; «міцна», «міцну»), which a fixed
+     * five-letter cut does not catch: the words meet when they differ only in the last letter or two.
+     */
+    private fun sameWord(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (latinWord.matches(a) && latinWord.matches(b)) return false
+        if (a.take(5) == b.take(5)) return true
+        val prefix = a.commonPrefixWith(b).length
+        return prefix >= 3 && prefix >= minOf(a.length, b.length) - 1
+    }
 
     /**
      * Same subject in other words. Extraction phrases topics anew every time, so exact or
@@ -333,12 +355,14 @@ object StanceBook {
         val sx = stems(x)
         val sy = stems(y)
         if (sx.isEmpty() || sy.isEmpty()) return false
-        val shared = sx.intersect(sy).size
-        val smaller = minOf(sx.size, sy.size)
+        val (small, large) = if (sx.size <= sy.size) sx to sy else sy to sx
+        val shared = small.count { w -> large.any { sameWord(w, it) } }
+        val smaller = small.size
+        val same = sx.all { w -> sy.any { sameWord(w, it) } } && sy.all { w -> sx.any { sameWord(w, it) } }
         // One shared word is never enough, even when it is the whole of a one-word topic: "food"
         // ("loves Italian food") met "spicy food" ("can't stand it"), and the newer position
         // replaced the other.
-        return sx == sy || (shared >= 2 && shared * 2 >= smaller)
+        return same || (shared >= 2 && shared * 2 >= smaller)
     }
 
     /**

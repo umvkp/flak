@@ -25,6 +25,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Language of the dialogue (source after `0fe4734`, 2026-10-08)
+- The interface, the dialogue and the stored context keep separate languages. The reply follows the user's latest messages (`ConversationLanguage`); the app language is only the fallback. Never tell the model to answer in the interface language.
+- Stored free text (memories, open loops, focus, stance topics/positions/causes, summary) is written in the conversation's language. JSON keys, enum values and the one-word `mood` stay English. Never force English in a prompt that writes into the character's context; never translate or clear existing records.
+- `StanceBook.sameTopic` meets Cyrillic case endings; Latin words keep the exact five-letter stems. Tests: `ConversationLanguageTest`.
+
 ### 2.0.0-rc.12 (VERSION_CODE=72), source `074e180`, 2026-10-08
 - Source 1099/1099, `assembleDebug` PASS. Build and test with `JAVA_HOME=/opt/homebrew/opt/openjdk@21` and `ANDROID_HOME=~/Library/Android/sdk`; the Mac has no system Java.
 - `CharacterMediaGuard` is the one hard gate for «Лише на прохання»: check every model media call before any pipeline and again at execution. Never add a second, route-specific media gate.
