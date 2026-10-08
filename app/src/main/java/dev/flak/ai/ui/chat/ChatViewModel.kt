@@ -465,12 +465,15 @@ constructor(
             }
         }
 
+    /** Only one caller creates the chat: the draft saver and Send each found none and made two. */
+    private val creatingConversation = Mutex()
+
     /** The open chat, or a new one carrying what was already chosen in it (temporary, settings, model). */
-    private suspend fun ensureConversation(): Conversation {
+    internal suspend fun ensureConversation(): Conversation = creatingConversation.withLock {
         // One consistent read of the selection: the current chat, an owner chat still being made, or none.
         when (val target = session.target()) {
-            is Session.Target.Current -> dao.conversation(target.id)?.let { return it }
-            is Session.Target.Pending -> return target.chat.await() ?: error("The requested owner chat is unavailable")
+            is Session.Target.Current -> dao.conversation(target.id)?.let { return@withLock it }
+            is Session.Target.Pending -> return@withLock target.chat.await() ?: error("The requested owner chat is unavailable")
             Session.Target.Unavailable -> error("The requested owner chat is unavailable")
             Session.Target.None -> Unit
         }
@@ -479,7 +482,7 @@ constructor(
         dao.save(c)
         loadedDraftFor = c.id
         session.opened(c)
-        return c
+        c
     }
 
     /** Changes this chat's own settings; other chats and the global defaults stay as they are. */
