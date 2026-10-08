@@ -44,6 +44,7 @@ class BackupTest {
     @Inject lateinit var backup: Backup
     @Inject lateinit var restore: BackupRestore
     @Inject lateinit var db: LumaDatabase
+    @Inject lateinit var visual: VisualDao
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
@@ -167,6 +168,73 @@ class BackupTest {
         assertEquals(agent, Mention.of(history[0].meta)!!.id)
         assertEquals(agent, JSONObject(history[1].meta).getJSONObject(dev.flak.ai.domain.AS_AGENT_META).getString("id"))
         assertEquals(character, Mention.of(history[2].meta)!!.id)
+    }
+
+    /**
+     * Ids nested in stored JSON follow their rows. Restored next to the originals, a stale id named the
+     * ORIGINAL row: a retry went to the chat's current generator instead of the failed one, «Запропонувати
+     * альтернативу» found no request, the character's own photo was not its own, and an open photo
+     * proposal was dropped.
+     */
+    @Test
+    fun roundTripRemapsIdsNestedInMessageImageAndVisualMetadata() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        characters.save(Character(id = "c", name = "Alice"))
+        val media = File(context.filesDir, "media/nested-ref.png").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
+        characters.save(CharacterReference(id = "ref", characterId = "c", path = media.absolutePath, role = "PRIMARY"))
+        val chat = Conversation.character(characters.character("c")!!).copy(id = "chat")
+        dao.save(chat)
+        val user = Message(id = "u", conversationId = chat.id, role = "user", text = "сфоткайся", created = 1)
+        val trace = JSONObject().put("primaryReferenceId", "ref").put("referenceIds", JSONArray().put("ref").put("attached")).put("providerId", "or")
+        val failed = Message(id = "f", conversationId = chat.id, role = "assistant", text = "", status = "Failed", created = 2,
+            meta = JSONObject().put("imageFailure", JSONObject().put("userMessageId", "u").put("imageProviderId", "or").put("imageModel", "openai/gpt-image-2.5-flare")
+                .put("request", JSONObject().put("providerPayload", JSONObject().put("providerId", "or").put("modelId", "openai/gpt-image-2.5-flare")))
+                .put("trace", trace)).toString())
+        val photoFile = File(context.filesDir, "media/nested-photo.png").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val photo = Message(id = "p", conversationId = chat.id, role = "assistant", text = "", status = "Completed", created = 3,
+            images = JSONArray().put("image/png|${photoFile.absolutePath}").toString(),
+            meta = JSONObject().put("visual", JSONObject().put("characterId", "c").put("conversationId", "chat").put("messageId", "p")
+                .put("canonicalReferenceIds", JSONArray().put("ref")).put("previousShotId", "img")).toString())
+        listOf(user, failed, photo).forEach { dao.save(it) }
+        dao.save(GeneratedImage(id = "img", path = photoFile.absolutePath, prompt = "p", model = "m", providerId = "or",
+            metadata = JSONObject().put("turnId", "p").put("characterId", "c").toString(), references = JSONArray().put("ref").put("attached").toString()))
+        visual.save(VisualState(conversationId = chat.id, characterId = "c",
+            pendingProposal = JSONObject().put("kind", "PHOTO_OFFER").put("afterUserMessageId", "u").put("failedMessageId", "f").toString()))
+        dao.save(Research(id = "r", question = "q", providerId = "or", model = "x",
+            config = JSONObject().put("plannerModel", "or|anthropic/claude-opus-5.5").put("fallbackModel", "gone|y").toString()))
+
+        val file = File(context.cacheDir, "backup-nested.zip")
+        backup.export(Uri.fromFile(file))
+        restore.restore(Uri.fromFile(file))
+
+        val provider = dao.providers().first().single { it.id != "or" }.id
+        val character = characters.characters().first().single { it.id != "c" }.id
+        val reference = characters.references(character).single().id
+        val restored = dao.conversations().first().single { it.id != chat.id && it.kind == ConversationType.CHARACTER }
+        val history = dao.history(restored.id)
+        val (u, f, p) = Triple(history[0], history[1], history[2])
+        val failure = JSONObject(f.meta).getJSONObject("imageFailure")
+        assertEquals(u.id, failure.getString("userMessageId"))
+        assertEquals(provider, failure.getString("imageProviderId"))
+        assertEquals(provider, failure.getJSONObject("request").getJSONObject("providerPayload").getString("providerId"))
+        assertEquals(reference, failure.getJSONObject("trace").getString("primaryReferenceId"))
+        assertEquals(listOf(reference, "attached"), failure.getJSONObject("trace").getJSONArray("referenceIds").let { a -> (0 until a.length()).map(a::getString) })
+        val evidence = JSONObject(p.meta).getJSONObject("visual")
+        assertEquals(character, evidence.getString("characterId"))
+        assertEquals(restored.id, evidence.getString("conversationId"))
+        assertEquals(p.id, evidence.getString("messageId"))
+        assertEquals(reference, evidence.getJSONArray("canonicalReferenceIds").getString(0))
+        val image = dao.images().first().single { it.id != "img" }
+        assertEquals(image.id, evidence.getString("previousShotId"))
+        assertEquals(p.id, JSONObject(image.metadata).getString("turnId"))
+        assertEquals(character, JSONObject(image.metadata).getString("characterId"))
+        assertEquals(listOf(reference, "attached"), JSONArray(image.references).let { a -> (0 until a.length()).map(a::getString) })
+        val proposal = JSONObject(visual.state(restored.id)!!.pendingProposal)
+        assertEquals(u.id, proposal.getString("afterUserMessageId"))
+        assertEquals(f.id, proposal.getString("failedMessageId"))
+        val config = JSONObject(dao.research().first().single { it.id != "r" }.config)
+        assertEquals("$provider|anthropic/claude-opus-5.5", config.getString("plannerModel"))
+        assertEquals("a role model naming a provider that is not in the archive falls back to the research's own", "", config.getString("fallbackModel"))
     }
 
     @Test

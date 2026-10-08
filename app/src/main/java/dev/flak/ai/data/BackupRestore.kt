@@ -81,6 +81,40 @@ constructor(@ApplicationContext private val context: Context, private val databa
                     if (value.isNotEmpty()) row.put(field, ref(table, value).orEmpty())
                 }
                 val ownerTable = mapOf("PROJECT" to "Project", "AGENT" to "Agent", "CHARACTER" to "Character")
+                /**
+                 * Row ids nested in JSON (message metadata, image metadata, a pending visual proposal)
+                 * follow their rows. An id that is not in the archive is cleared: left as it was, it
+                 * would name the original row when the archive is restored next to it. Labels in a
+                 * reference list ("attached", "previous_shot") are kept.
+                 */
+                fun remapNested(o: JSONObject) {
+                    for (key in o.keys().asSequence().toList()) {
+                        val value = o.get(key)
+                        val scalar = NESTED_IDS[key]
+                        val list = NESTED_ID_LISTS[key]
+                        when {
+                            scalar != null && value is String -> { if (value.isNotEmpty()) o.put(key, ref(scalar, value).orEmpty()) }
+                            list != null && value is JSONArray -> {
+                                val mapped = JSONArray()
+                                for (i in 0 until value.length()) {
+                                    val v = value.optString(i)
+                                    (ref(list, v) ?: v.takeIf { it in REFERENCE_LABELS })?.let(mapped::put)
+                                }
+                                o.put(key, mapped)
+                            }
+                            value is JSONObject -> remapNested(value)
+                            value is JSONArray -> for (i in 0 until value.length()) value.optJSONObject(i)?.let(::remapNested)
+                        }
+                    }
+                }
+                fun remapNestedText(row: JSONObject, field: String) {
+                    if (!row.has(field) || row.isNull(field)) return
+                    val raw = row.getString(field)
+                    if (raw.isBlank()) return
+                    val json = runCatching { JSONObject(raw) }.getOrNull() ?: return
+                    remapNested(json)
+                    row.put(field, json.toString())
+                }
                 rows.forEach { (table, records) ->
                     records.retainAll { row ->
                         if (table in ids) row.put("id", ids.getValue(table).getValue(row.getString("id")))
@@ -172,6 +206,9 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                     if (table != null) optionalText(m, "id", table)
                                 }
                                 meta.optJSONObject(dev.flak.ai.domain.AS_AGENT_META)?.let { optionalText(it, "id", "Agent") }
+                                // Image failures, visual evidence and traces: retry, «Запропонувати альтернативу»
+                                // and the photo referents read these ids.
+                                remapNested(meta)
                                 if (row.has("meta")) row.put("meta", meta.toString())
                                 if (row.getString("status") in setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking"))
                                     row.put("status", "Cancelled")
@@ -181,6 +218,12 @@ constructor(@ApplicationContext private val context: Context, private val databa
                             "Document" -> required(row, "projectId", "Project")
                             "Research" -> {
                                 optional(row, "agentId", "Agent")
+                                if (row.has("config")) runCatching { JSONObject(row.optString("config", "{}").ifBlank { "{}" }) }.getOrNull()?.let { config ->
+                                    listOf("plannerModel", "readerModel", "synthesisModel", "fallbackModel").forEach { f ->
+                                        config.optString(f).takeIf { it.isNotBlank() }?.let { config.put(f, modelRef(it)) }
+                                    }
+                                    row.put("config", config.toString())
+                                }
                                 optionalText(row, "providerId", "ProviderEntity")
                                 optional(row, "projectId", "Project")
                                 optional(row, "conversationId", "Conversation")
@@ -211,6 +254,11 @@ constructor(@ApplicationContext private val context: Context, private val databa
                             "GeneratedImage" -> {
                                 row.put("path", mediaPath(row.getString("path")))
                                 optionalText(row, "providerId", "ProviderEntity")
+                                remapNestedText(row, "metadata")
+                                if (row.has("references")) row.put("references", JSONArray(row.optString("references", "[]").ifBlank { "[]" }).let { refs ->
+                                    // Reference ids, or labels of attached images, which stay as they are.
+                                    JSONArray((0 until refs.length()).map { refs.optString(it) }.map { ref("CharacterReference", it) ?: it })
+                                }.toString())
                                 true
                             }
                             "LibraryItem" -> {
@@ -281,6 +329,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 optional(row, "characterId", "Character")
                                 optionalText(row, "activeImageId", "GeneratedImage")
                                 optionalText(row, "activeSnapshotId", "VisualSnapshot")
+                                remapNestedText(row, "pendingProposal")
                                 row.put("activeImage", row.optString("activeImage").takeIf { it.isNotBlank() }?.let { runCatching { attachment(it) }.getOrNull() }.orEmpty())
                                 required(row, "conversationId", "Conversation")
                             }
@@ -404,6 +453,22 @@ constructor(@ApplicationContext private val context: Context, private val databa
     }
 
     companion object {
+        /** JSON keys (at any depth of stored metadata) that hold the id of a row in this table. */
+        private val NESTED_IDS = mapOf(
+            "userMessageId" to "Message", "failedMessageId" to "Message", "afterUserMessageId" to "Message",
+            "derivedFromMessageId" to "Message", "messageId" to "Message", "requestMessageId" to "Message", "turnId" to "Message",
+            "conversationId" to "Conversation", "referentOwnerConversationId" to "Conversation", "previousShotConversationId" to "Conversation",
+            "characterId" to "Character", "previousShotCharacterId" to "Character",
+            "primaryReferenceId" to "CharacterReference",
+            "providerId" to "ProviderEntity", "imageProviderId" to "ProviderEntity",
+            "snapshotId" to "VisualSnapshot", "previousShotId" to "GeneratedImage",
+        )
+        private val NESTED_ID_LISTS = mapOf(
+            "referenceIds" to "CharacterReference", "faceReferenceIds" to "CharacterReference", "canonicalReferenceIds" to "CharacterReference",
+            "secondaryReferenceIds" to "CharacterReference", "selectedReferenceIds" to "CharacterReference",
+        )
+        private val REFERENCE_LABELS = setOf("previous_shot", "previous", "attached")
+
         /** Insert order respects foreign keys. */
         val TABLES =
             listOf(
