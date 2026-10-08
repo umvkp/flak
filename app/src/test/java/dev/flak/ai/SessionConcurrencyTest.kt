@@ -43,7 +43,7 @@ class SessionConcurrencyTest {
 
     @Test
     fun aReaderOnAnotherThreadNeverSeesAHalfMadeOwnerChat() {
-        repeat(1000) { i ->
+        repeat(3000) { i ->
             session.open(null)
             val pending = session.beginOwnerChat()
             val owner = Conversation(id = "owner-$i")
@@ -73,7 +73,7 @@ class SessionConcurrencyTest {
 
     @Test
     fun anUnavailableOwnerIsSeenAsUnavailableNeverAsNoChat() {
-        repeat(1000) { i ->
+        repeat(3000) { i ->
             session.open(null)
             val pending = session.beginOwnerChat()
             val stop = AtomicBoolean(false)
