@@ -127,6 +127,9 @@ fun SettingsIconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.
     }
 }
 
+/** Minimum height of a settings row (FlaK 3.0 E9; was 72dp). */
+internal val SETTINGS_ROW_MIN_HEIGHT = 56.dp
+
 /**
  * A settings row with a coloured icon tile. Unlike ListItem, which pins the tile and the chevron to
  * the top as soon as the description wraps to a second line, the tile, text and chevron stay
@@ -139,19 +142,21 @@ private fun SettingsTileRow(title: String, subtitle: String, icon: ImageVector, 
             .padding(horizontal = 4.dp)
             .clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
             .clickable(enabled = enabled, onClick = onClick)
-            .heightIn(min = 72.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            // FlaK 3.0 E9: compact rows — 56dp, a 34dp tile, one line of description.
+            .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag("settings-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsIconTile(icon, accent)
-        Spacer(Modifier.width(16.dp))
+        SettingsIconTile(icon, accent, size = 34.dp)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (chevron) {
-            Spacer(Modifier.width(16.dp))
-            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

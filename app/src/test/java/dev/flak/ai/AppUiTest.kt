@@ -244,6 +244,19 @@ class AppUiTest {
         shot("attachment_sheet_dark")
     }
 
+    /** FlaK 3.0 E9: settings rows are compact — 56dp with a one-line description. */
+    @Test
+    fun settingsRowsAreCompact() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        launch()
+        openDrawer()
+        compose.onNodeWithContentDescription("Налаштування").performClick()
+        seen("Провайдери")
+        val rows = compose.onAllNodesWithTag("settings-row").fetchSemanticsNodes()
+        assertTrue("settings rows are shown", rows.isNotEmpty())
+        rows.forEach { assertEquals("row height", 56f, it.boundsInRoot.height / compose.density.density, 1f) }
+    }
+
     @Test
     fun darkSettingsUsesHistoricalGroupedRows() {
         runBlocking { Fixtures.seedProvider(dao, prefs); prefs.set("theme", "Dark") }
