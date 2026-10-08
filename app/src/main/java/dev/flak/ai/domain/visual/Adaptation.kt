@@ -135,15 +135,4 @@ object PromptAdapter {
         }
         return Adaptation(prompt, out, mode, reasons.toList())
     }
-
-    /** One narrow clarification after a real provider refusal of a benign adult image. */
-    fun afterProviderBlock(first: Adaptation, signals: Signals, reason: String): Adaptation? {
-        if (first.mode != AdaptationMode.ENHANCED || !signals.sensualAdaptationAllowed) return null
-        val related = Regex("(?i)(sexual|adult|nsfw|nudity|content[ _-]?polic|moderation|safety)").containsMatchIn(reason)
-        if (!related) return null
-        // Keep the exact original visual request. Clarify the one point a generic moderation
-        // message leaves ambiguous without replacing lingerie, the scene, or the Character.
-        val clarification = "The subject is an adult. Depict the requested clothing as worn apparel; keep its exact category, the same identity, scene, pose, framing and visual emphasis. Do not add coverage or substitute a different outfit."
-        return Adaptation(first.original, first.adapted.trimEnd() + "\n" + clarification, first.mode, first.reasons + "provider refusal: adult apparel clarified; scene and clothing category preserved", afterBlock = true)
-    }
 }

@@ -368,7 +368,8 @@ object CharacterImagePromptCompiler {
             // An explicit style request always wins over Natural Photo Mode's own default below.
             "CINEMATIC" -> "cinematic photograph with deliberate lighting and color grading."
             "EDITORIAL" -> "editorial photograph, careful composition, natural skin texture."
-            else ->
+            // A style the user named: theirs alone, with no photographic default against it.
+            else -> dev.flak.ai.domain.visual.RequestedStyle.words(preset)?.let { "as the user asked: $it." } ?:
                 if (natural)
                     "RAW-like phone snapshot of a real moment, not a photoshoot: the place's own light, no extra polish; " +
                         "skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look; correct anatomy and hands."
@@ -1082,9 +1083,6 @@ constructor(
                 ephemeral = scope.conversation.incognito,
                 trace = context.trace,
                 autonomousPhoto = initiatedBy == "character",
-                // Root cause of "Коригувальна спроба: ні": only autonomous photos were corrected, so a
-                // requested Character photo failed on the first moderation block.
-                correctiveAttempt = true,
                 preset = context.preset,
                 modelInfo = info,
                 edit = context.edit,

@@ -114,6 +114,8 @@ data class VisualContext(
 /** Provider-independent prompt from a [VisualContext]. */
 object ImagePromptCompiler {
     const val VERSION = 2
+    /** A runaway-input guard only; the per-model budget decides what actually fits. */
+    const val MAX_CHANGE_CHARS = 1500
 
     fun compile(ctx: VisualContext, intent: ImageIntent, change: String): String =
         buildString {
@@ -137,7 +139,9 @@ object ImagePromptCompiler {
             }
             if (intent.isFollowUp) {
                 append("Keep everything from the previous image that is not mentioned as a change")
-                if (change.isNotBlank()) append("; change only: ").append(change.trim().trimEnd('.').take(200))
+                // The user's own change is never cut ahead of time: 200 characters dropped the end of a
+                // longer instruction. The model's real limit is applied later (ImagePromptBudget).
+                if (change.isNotBlank()) append("; change only: ").append(change.trim().trimEnd('.').take(MAX_CHANGE_CHARS))
                 append(". ")
             }
             line("Avoid", ctx.avoid)
@@ -670,7 +674,8 @@ constructor(
         }
         val action = decision.optString("action")
         val count = decision.optInt("requested_count", 1).coerceIn(1, 4)
-        val style = decision.optString("photo_style").takeIf { it in setOf("RAW_PHONE", "CINEMATIC", "EDITORIAL") }
+        // A style the user named wins over the decision's three classes (RequestedStyle).
+        val style = RequestedStyle.of(user.text) ?: decision.optString("photo_style").takeIf { it in setOf("RAW_PHONE", "CINEMATIC", "EDITORIAL") }
         val latestCharacterProse = history.lastOrNull { it.role == "assistant" && imagesOf(it).isEmpty() && !hasImageFailure(it) && it.status == GenerationState.Completed.name }?.text?.let(HiddenBlocks::visible).orEmpty()
         val liveQuote = decision.optString("current_state_quote").trim().take(400).takeIf { it.isNotBlank() && latestCharacterProse.contains(it, ignoreCase = true) }.orEmpty()
         val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
@@ -1299,7 +1304,7 @@ constructor(
             if (limit != null && 1 + supporting.size + identityCount + attached.size > limit)
                 throw ReferenceTransportFailed("Модель не вміщує базове фото, допоміжні зображення й референс персонажа; виберіть іншу модель або менше джерел")
         }
-        val style = routed.style ?: VisualContext.parse(state.context).style.takeIf { it in setOf("RAW_PHONE", "CINEMATIC", "EDITORIAL") && previous != null }
+        val style = routed.style ?: VisualContext.parse(state.context).style.takeIf { RequestedStyle.isKnown(it) && previous != null }
         val outcome =
             photos.handle(
                 scope,
@@ -1445,8 +1450,31 @@ constructor(
             "RAW_PHONE" -> "ordinary unprocessed smartphone photo, natural exposure and white balance, realistic textures, no filters, no HDR, no CGI look"
             "CINEMATIC" -> "cinematic film still, deliberate lighting and colour grading"
             "EDITORIAL" -> "editorial photograph, careful composition"
-            else -> preset
+            else -> RequestedStyle.words(preset)?.let { "the style the user asked for: $it" } ?: preset
         }
+
+    /**
+     * «Запропонувати альтернативу» on an image the provider refused (docs/CONTENT_POLICY.md). Only on
+     * the user's tap: one request to the chat's text model for another wording of the user's own
+     * request that keeps its intent. Nothing goes to the image provider here — the user edits and
+     * confirms the text, and only that starts a new request. Null when there is nothing to base it on.
+     */
+    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, failed: Message): String? {
+        val failure = runCatching { JSONObject(failed.meta).optJSONObject("imageFailure") }.getOrNull() ?: return null
+        val original = failure.optString("userMessageId").takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val reason = dev.flak.ai.domain.providerMessage(failure.optString("raw")).ifBlank { failure.optString("message") }.take(400)
+        val prompt = buildString {
+            append("An image provider refused the request below")
+            if (reason.isNotBlank()) append(". Its stated reason: ").append(reason)
+            append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
+            append("mood and style — reaching it through permissible alternatives (implication, artistic framing, another angle or wording) ")
+            append("instead of dropping what the user wanted. Never involve minors. ")
+            append("Reply with the request text only, in the language of the original request.\n\nRequest: ").append(original.take(2000))
+        }
+        return complete(target, prompt)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
+            ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() }
+    }
 
     private suspend fun complete(target: Pair<ProviderEntity, ModelEntity>, prompt: String, images: List<String> = emptyList()): String? =
         try {

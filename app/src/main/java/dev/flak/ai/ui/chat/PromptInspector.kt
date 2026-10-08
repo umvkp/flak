@@ -1,5 +1,6 @@
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.components.titleRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -189,7 +190,7 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDism
             inspection.mode?.let { mode ->
                 Label(stringResource(R.string.chat_pi_adaptation))
                 val note = inspection.noteRes?.let { stringResource(it) } ?: inspection.note
-                Text(AdaptationMode.of(mode).title + note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(AdaptationMode.of(mode).titleRes()) + note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             }
             if (inspection.unchanged) Text(stringResource(R.string.chat_pi_sent_unchanged), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (inspection.referenceCount > 0)

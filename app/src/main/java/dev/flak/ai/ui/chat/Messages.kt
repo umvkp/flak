@@ -253,6 +253,8 @@ class PhotoActions(
     val changeTextModel: () -> Unit = {},
     /** Makes the suggested compatible image model this chat's image model and retries [Message]. */
     val useModel: (String, Message) -> Unit = { _, _ -> },
+    /** «Запропонувати альтернативу» for an image the provider refused; nothing is sent until confirmed. */
+    val alternative: (Message) -> Unit = {},
 )
 
 /** Image actions available on generated images (long press / viewer): follow-ups refer to the chosen one. */
@@ -717,6 +719,8 @@ fun AssistantMessage(
                         ?.takeIf { !running && it.optString("suggestedModel").isNotBlank() }
                         ?.let { f -> actions?.let { a -> f.optString("suggestedModelName").ifBlank { f.optString("suggestedModel") } to { a.useModel(f.optString("suggestedModel"), message) } } },
                 imageDetails = runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull(),
+                // Only the provider's own refusal of an image: FlaK's own checks are not reworded around.
+                onAlternative = if (!running && alternativeOffered(view, meta.imageFailure != null)) actions?.let { a -> { a.alternative(message) } } else null,
             )
         }
         if (meta.mode == "video" && item.last && !running && video.isBlank() &&
@@ -1042,6 +1046,10 @@ fun ToolCard(message: Message) {
     }
 }
 
+/** «Запропонувати альтернативу»: only for an image the provider itself refused, never FlaK's own checks. */
+internal fun alternativeOffered(view: dev.flak.ai.domain.FailureView, imageFailure: Boolean): Boolean =
+    imageFailure && view.category == dev.flak.ai.domain.FailureCategory.CONTENT_BLOCKED && view.source == dev.flak.ai.domain.FailureSource.PROVIDER
+
 @Composable
 internal fun failureSourceLabel(view: dev.flak.ai.domain.FailureView): String = when (view.source) {
     dev.flak.ai.domain.FailureSource.LOCAL -> stringResource(R.string.failure_source_local)
@@ -1052,7 +1060,7 @@ internal fun failureSourceLabel(view: dev.flak.ai.domain.FailureView): String = 
 
 /** Compact failure: icon, short title, 1–2 lines, actions; technical details only on request. */
 @Composable
-fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null) {
+fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null, onAlternative: (() -> Unit)? = null) {
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
     // The error card is a peer of the Tools menu cards: same compact panel radius, same neutral
@@ -1093,6 +1101,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (suggested != null && !cancelled) TextButton(suggested.second, Modifier.testTag("use-suggested-model")) { Text(stringResource(R.string.chat_use_model, suggested.first), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (onAlternative != null && !cancelled) TextButton(onAlternative, Modifier.testTag("suggest-alternative")) { Text(stringResource(R.string.chat_suggest_alternative), maxLines = 1) }
                 if (onRetry != null) TextButton(onRetry) { Text(stringResource(R.string.chat_retry)) }
                 if (onChangeModel != null && !cancelled) TextButton(onChangeModel) { Text(stringResource(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) R.string.chat_change_generator else R.string.chat_change_model)) }
                 if (!cancelled) TextButton({ details = true }) { Text(stringResource(R.string.chat_details)) }

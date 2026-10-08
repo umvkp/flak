@@ -14,6 +14,12 @@ FlaK is a client. It sends the user's request to the provider and model the user
 - It is not the character speaking. It never becomes the character's position, state, relationship or open topic.
 - In later requests it is not replayed as the character's line. The model gets a runtime note instead, saying the provider answered outside the role on that turn. That note does not ask for what was refused. FlaK does not resend the refused request or work around the refusal. The character simply keeps its role on the next turn.
 
+## An alternative after a refusal (user decision, 2026-10-08)
+- On an image the provider refused, the failure card offers «Запропонувати альтернативу». Only on that tap, FlaK asks the chat's text model for one other wording of the user's own request that keeps its intent (same subject, scene, mood and style, through permissible alternatives rather than dropping what was asked).
+- Nothing is sent to the image provider by that step. The user sees the wording, edits it if they like and confirms; only the confirmation starts a new request, through the ordinary pipeline with every guard below. There is still no automatic or hidden second request.
+- It is offered only for the provider's own refusal, never for FlaK's own checks (child safety, photo policy, referents).
+- Tests: `ImageAlternativeTest`, `AlternativeDialogTest`.
+
 ## What stays (technical, privacy and safety guards, not content policy)
 - **Child safety.** Sexual or nude media where a minor may be involved is never sent to a provider (`AdultGenerationRefused`, shown as FlaK's own check). Adult Words ON keeps «never toward or about minors».
 - **Privacy boundary.** Private data never goes to an address planted by untrusted content (`ToolPrivacyBoundary`). Outbound actions need the user's confirmation.

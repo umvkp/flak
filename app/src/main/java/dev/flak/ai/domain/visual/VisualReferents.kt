@@ -56,12 +56,19 @@ object ImageReferentResolver {
         !fieldSource.containsMatchIn(text) && !absoluteAfter.containsMatchIn(text) && !absoluteBefore.containsMatchIn(text) &&
         !latest.containsMatchIn(text) && !previous.containsMatchIn(text) && !penultimate.containsMatchIn(text) && !ago.containsMatchIn(text)
 
+    /**
+     * What may come before the request's verb: an address («Юль,», «Сонце моє,») and politeness
+     * («будь ласка», «ну», «давай»). Anchoring the verb at the very start made «Юль, скинь фото в
+     * маєчці» a pointer into history, and FlaK stopped on an ambiguous referent.
+     */
+    private const val LEAD = "^\\s*(?:[\\p{L}'’]+(?:\\s+[\\p{L}'’]+){0,2}\\s*[,!]\\s*)*(?:(?:будь\\s+ласка|пожалуйста|please|ну|давай|а)\\s*,?\\s+)*"
+
     /** Creating a new scene with a descriptive noun is not a pointer into image history. */
     fun isFreshDescription(text: String): Boolean =
-        (Regex("(?iu)^\\s*(?:а\\s+)?(?:тепер\\s+)?(?:фото|зображення|photo|image)\\s+(?:з|із|у|в|на|from|in|at)(?![\\p{L}])").containsMatchIn(text) &&
+        (Regex("(?iu)$LEAD(?:тепер\\s+)?(?:фото|зображення|photo|image)\\s+(?:з|із|у|в|на|from|in|at)(?![\\p{L}])").containsMatchIn(text) &&
             TurnConstraints.from(text).hasSceneChange &&
             !Regex("(?iu)(?<![\\p{L}])(той|те|ту|цей|це|that|this|the one)(?![\\p{L}])").containsMatchIn(text)) ||
-        Regex("(?iu)^\\s*(?:а\\s+)?(?:тепер\\s+)?(зроби|зробити|створи|створити|намалюй|намалювати|згенеруй|згенерувати|покажи|показати|скинь|скидай|зніми|сфоткай|сфотографувати|make|create|draw|generate|show|send|take)(?![\\p{L}\\p{N}])").containsMatchIn(text) &&
+        Regex("(?iu)$LEAD(?:тепер\\s+)?(зроби|зробити|створи|створити|намалюй|намалювати|згенеруй|згенерувати|покажи|показати|скинь|скидай|зніми|сфоткай|сфотографувати|make|create|draw|generate|show|send|take)(?![\\p{L}\\p{N}])").containsMatchIn(text) &&
             !Regex("(?iu)(?<![\\p{L}])(цей|ця|це|цю|той|та|те|ту|that|this|the one|як на|like the)(?![\\p{L}])").containsMatchIn(text) &&
             !fieldSource.containsMatchIn(text) && !absoluteAfter.containsMatchIn(text) && !absoluteBefore.containsMatchIn(text) &&
             !latest.containsMatchIn(text) && !previous.containsMatchIn(text) && !penultimate.containsMatchIn(text) && !ago.containsMatchIn(text)

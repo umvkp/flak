@@ -133,20 +133,13 @@ class PromptFidelityTest {
         assertTrue(ExplicitAttributes.extract("Тепер його без куртки").avoid.contains("jacket"))
     }
 
+    /** No automatic second request after a refusal (docs/CONTENT_POLICY.md): the adaptation keeps the request whole. */
     @Test
-    fun enhancedClarifiesOnlyAfterProviderRejectionAndKeepsAdultRequest() {
+    fun enhancedKeepsTheAdultRequestAsTyped() {
         val prompt = "Adult Mira in lingerie in the same kitchen, standing by the counter, waist-up photo"
         val first = PromptAdapter.adapt(prompt, AdaptationMode.ENHANCED, Signals.of(prompt))
         assertEquals(prompt, first.adapted)
-        val second = PromptAdapter.afterProviderBlock(first, Signals.of(prompt), "sexual or adult content policy")!!
-        assertTrue(second.afterBlock)
-        assertTrue(second.adapted.startsWith(prompt))
-        listOf("Mira", "lingerie", "kitchen", "standing", "waist-up").forEach { assertTrue(second.adapted.contains(it)) }
-        assertFalse(second.adapted.contains("generic portrait"))
-        assertFalse(second.adapted.contains("pajamas"))
-        assertNull(PromptAdapter.afterProviderBlock(first.copy(mode = AdaptationMode.SAFE), Signals.of(prompt), "sexual content policy"))
-        assertNull(PromptAdapter.afterProviderBlock(first, Signals.of("teen in lingerie"), "sexual content policy"))
-        assertNull(PromptAdapter.afterProviderBlock(first, Signals.of("adult nude scene"), "sexual content policy"))
+        assertFalse(first.afterBlock)
     }
 
     @Test

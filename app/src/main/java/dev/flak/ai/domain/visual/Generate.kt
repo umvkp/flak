@@ -38,8 +38,6 @@ suspend fun generateAdapted(
     ephemeral: Boolean = false,
     trace: ImageTrace? = null,
     autonomousPhoto: Boolean = false,
-    /** A Character photo: one corrective attempt after a moderation block, user-requested or not. */
-    correctiveAttempt: Boolean = autonomousPhoto,
     preset: ImagePresetState = ImagePresetState.SYSTEM,
     modelInfo: ModelInfo? = null,
     edit: Boolean = false,

@@ -156,6 +156,45 @@ class ReferenceFidelityTest {
         File(out, "kitchen.txt").writeText(promptOf(imageBodies().last()))
     }
 
+    /**
+     * A style the user names is the photo's style. The decision classifies only RAW_PHONE,
+     * CINEMATIC and EDITORIAL, so «аніме», «акварель», «3D», «ч/б плівка» or «студійна фотосесія»
+     * fell back to the character's RAW phone default, whose line forbids a CGI, studio or posed
+     * look — the provider got the request and an instruction against it.
+     */
+    @Test
+    fun aStyleTheUserNamesIsNeverOverriddenByTheCharactersPhoneDefault() {
+        val c = chat()
+        send(c, "Намалюй свій портрет у стилі аніме", attach = false)
+        val anime = promptOf(imageBodies().last())
+        val styleLine = anime.lines().single { it.startsWith("Style: ") }
+        assertTrue(styleLine, styleLine.contains("аніме"))
+        assertFalse(styleLine, styleLine.contains("RAW-like") || styleLine.contains("no CGI look") || styleLine.contains("not a photoshoot"))
+        assertTrue("the user's words still travel as typed", anime.contains("Current request: Намалюй свій портрет у стилі аніме"))
+
+        send(chat(), "Зроби студійну фотосесію в чорно-білому", attach = false)
+        val studio = promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }
+        assertTrue(studio, studio.contains("студійну") && studio.contains("чорно-білому"))
+        assertFalse(studio, studio.contains("studio look") || studio.contains("RAW-like"))
+
+        // Nothing named: the character's own photo style applies as before.
+        send(chat(), "скинь своє селфі", attach = false)
+        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("RAW-like"))
+    }
+
+    /** A new photo after similar ones reaches the provider; an address before the verb changes nothing. */
+    @Test
+    fun aNewPhotoAfterSimilarOnesIsGeneratedNotAskedAbout() {
+        val c = chat()
+        send(c, "Скинь фото в маєчці і шортиках на кухні", attach = false)
+        send(c, "Скинь фото в маєчці і шортиках на балконі", attach = false)
+        val before = imageBodies().size
+        val answer = send(c, "Юль, скинь фото в короткій маєчці і шортиках", attach = false)
+        assertEquals("one more provider request", before + 1, imageBodies().size)
+        assertNotEquals("Failed", answer.status)
+        assertFalse(answer.meta, answer.meta.contains("AmbiguousReferent"))
+    }
+
     @Test
     fun testA_referenceKitchenPhotoStaysKitchenDaylightCasualTopAndMug() {
         val answer = send(chat(), "ось, покажи своє фото", attach = true)

@@ -28,8 +28,9 @@ enum class FidelityMode(val title: String, val hint: String) {
  * Prompt adaptation for image generation (chat messages are always sent verbatim).
  * OFF: wording kept as written (only technical formatting).
  * SAFE: ambiguous/colloquial style words are made precise; every explicit attribute is kept.
- * ENHANCED: preserve the request first; one meaning-preserving clarification is allowed after
- * a real provider refusal of a benign adult scene. No provider hop or repeated paid loop.
+ * ENHANCED: preserve the request first; clarify only problematic wording before generating.
+ * Never an automatic second request after a provider refusal (docs/CONTENT_POLICY.md); the user
+ * may ask for an alternative wording on the refusal card and send it themselves.
  */
 enum class AdaptationMode(val title: String, val hint: String) {
     INHERIT_GLOBAL("Глобально", "Динамічно використовувати глобальний режим"),

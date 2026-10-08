@@ -1061,6 +1061,32 @@ constructor(
      * Image mode is only a hint: the same multimodal pipeline as a normal message runs, forced to
      * produce an image. In a character chat that means a photo of the character (identity lock).
      */
+    /** «Запропонувати альтернативу» after a provider refused an image: the text to edit and confirm. */
+    sealed interface Alternative {
+        data class Loading(val messageId: String) : Alternative
+        data class Ready(val messageId: String, val text: String) : Alternative
+    }
+
+    val alternative = MutableStateFlow<Alternative?>(null)
+
+    /** One text-model request, only on the user's tap; nothing is sent to the image provider. */
+    fun suggestAlternative(message: Message) = launch {
+        alternative.value = Alternative.Loading(message.id)
+        val text = try { visual.suggestAlternative(textModel(), message) } finally {
+            if (alternative.value == Alternative.Loading(message.id)) alternative.value = null
+        }
+        if (text != null) alternative.value = Alternative.Ready(message.id, text)
+        else notices.post(str(R.string.chat_alternative_failed))
+    }
+
+    /** The user's confirmed wording becomes a new image request, through the ordinary pipeline. */
+    fun confirmAlternative(text: String) = launch {
+        alternative.value = null
+        if (text.isNotBlank()) sendImage(text.trim(), emptyList())
+    }
+
+    fun dismissAlternative() { alternative.value = null }
+
     private suspend fun sendImage(prompt: String, files: List<Attachment>) {
         require(prompt.isNotBlank()) { str(R.string.chat_placeholder_image) }
         val (provider, model) = textModel()

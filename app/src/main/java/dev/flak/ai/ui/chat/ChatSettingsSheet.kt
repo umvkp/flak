@@ -2,6 +2,8 @@
 
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.components.titleRes
+import dev.flak.ai.ui.components.labelRes
 import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.clickable
@@ -66,8 +68,8 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             val disabled = stringResource(R.string.chat_disabled)
             Choice(
                 stringResource(R.string.chat_settings_image_adaptation),
-                stringResource(R.string.chat_settings_global_value, AdaptationMode.of(global.adaptation).title),
-                AdaptationMode.entries.filter { it != AdaptationMode.INHERIT_GLOBAL }.map { it.name to it.title },
+                stringResource(R.string.chat_settings_global_value, stringResource(AdaptationMode.of(global.adaptation).titleRes())),
+                AdaptationMode.entries.filter { it != AdaptationMode.INHERIT_GLOBAL }.map { it.name to stringResource(it.titleRes()) },
                 config.adaptation,
             ) { v -> update { it.copy(adaptation = v) } }
             Choice(stringResource(R.string.chat_settings_web_search), stringResource(R.string.chat_settings_global_value, if (global.web) on else off), listOf("true" to enabled, "false" to disabled), config.web?.toString()) { v -> update { it.copy(web = v?.toBooleanStrict()) } }
@@ -98,13 +100,13 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             ) { next -> update { it.copy(imagePreset = if (next.mode == dev.flak.ai.domain.visual.PresetMode.INHERIT) null else next.encode()) } }
             Choice(
                 stringResource(R.string.chat_settings_image_generation),
-                stringResource(R.string.chat_settings_global_value, ImageRoutingMode.effective(null, null, mapOf(ImageRoutingMode.KEY to (global.imageRoutingMode ?: ""), dev.flak.ai.data.ModelSlot.IMAGE.key to global.legacyImageModel.orEmpty())).label),
-                ImageRoutingMode.entries.map { it.name to it.label },
+                stringResource(R.string.chat_settings_global_value, stringResource(ImageRoutingMode.effective(null, null, mapOf(ImageRoutingMode.KEY to (global.imageRoutingMode ?: ""), dev.flak.ai.data.ModelSlot.IMAGE.key to global.legacyImageModel.orEmpty())).labelRes())),
+                ImageRoutingMode.entries.map { it.name to stringResource(it.labelRes()) },
                 config.imageRoutingMode ?: if (config.imageModel != null) ImageRoutingMode.SEPARATE_GENERATOR.name else null,
             ) { v -> vm.chooseImageRoutingMode(v?.let(ImageRoutingMode::valueOf)) }
             if (state.imageRoutingMode != ImageRoutingMode.NONE)
                 ModelLink(stringResource(R.string.chat_settings_image_generator), state.imageModel, stringResource(R.string.chat_pick_image_model)) { openPicker("photo") }
-            Choice(stringResource(R.string.chat_settings_fidelity), stringResource(R.string.chat_settings_global_value, FidelityMode.of(global.fidelity).title), FidelityMode.entries.map { it.name to it.title }, config.fidelity) { v -> update { it.copy(fidelity = v) } }
+            Choice(stringResource(R.string.chat_settings_fidelity), stringResource(R.string.chat_settings_global_value, stringResource(FidelityMode.of(global.fidelity).titleRes())), FidelityMode.entries.map { it.name to stringResource(it.titleRes()) }, config.fidelity) { v -> update { it.copy(fidelity = v) } }
             if (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.AGENT)
                 Choice(stringResource(R.string.chat_settings_memory), stringResource(R.string.chat_settings_global_value, on), listOf("true" to stringResource(R.string.chat_settings_memory_use), "false" to stringResource(R.string.chat_settings_memory_skip)), config.memory?.toString()) { v -> update { it.copy(memory = v?.toBooleanStrict()) } }
             if (state.ownerType == ConversationType.CHARACTER) ReferencePicker(references, config.references, vm::selectReferences)

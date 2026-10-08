@@ -2,6 +2,9 @@
 
 package dev.flak.ai.ui.settings
 
+import dev.flak.ai.ui.components.titleRes
+import dev.flak.ai.ui.components.hintRes
+import dev.flak.ai.ui.components.labelRes
 import android.net.Uri
 import android.app.Activity
 import android.content.Context
@@ -270,34 +273,27 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                     val imageRouting = dev.flak.ai.data.ImageRoutingMode.effective(null, null, settings)
                     item {
                         ChoiceGroup(
-                            "Генерація зображень",
-                            "Якщо поточна модель чату не генерує зображення, FlaK використовує налаштований генератор зображень. Вибір моделі чату не змінюється. Вимкнення не заважає звичайній розмові.",
-                            dev.flak.ai.data.ImageRoutingMode.entries.map { Triple(it.name, it.label, "") },
+                            stringResource(R.string.settings_images_routing_title),
+                            stringResource(R.string.settings_images_routing_body),
+                            dev.flak.ai.data.ImageRoutingMode.entries.map { Triple(it.name, stringResource(it.labelRes()), "") },
                             imageRouting.name,
                         ) { vm.set(dev.flak.ai.data.ImageRoutingMode.KEY, it) }
                     }
                     if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }, Modifier.listTextInset()) { Text(stringResource(R.string.settings_image_default_params)) } }
-                    item { Hint("Параметри будуються зі схеми, яку публікує провайдер для вибраної моделі; непідтримувані не показуються. Ці ж значення використовує режим «Зображення» в чаті.") }
+                    item { Hint(stringResource(R.string.settings_images_params_hint)) }
                     item {
                         ChoiceGroup(
-                            "Адаптація запиту",
-                            "Стосується лише запитів на зображення; повідомлення в чаті завжди надсилаються дослівно.\n\n" +
-                                "Вимкнено — запит іде майже без змін (лише технічне форматування).\n" +
-                                "Безпечно — розмовні й неоднозначні слова уточнюються; одяг, кольори, сцена, світло, кадр, предмети й поза не змінюються.\n" +
-                                "Посилено — до генерації уточнює проблемні формулювання, зберігаючи персонажа, сцену, позу, кадр, настрій і одяг. Уже зрозумілий запит лишається без змін.\n\n" +
-                                "Одна дія надсилає щонайбільше один запит на генерацію. Якщо провайдер відхилив його, автоматичної прихованої повторної спроби немає; користувач може погодитися на окрему пропозицію. «Чуттєві» формулювання уточнюються лише для явно дорослого суб’єкта. Початковий і адаптований запит видно в «Деталі відповіді».",
-                            dev.flak.ai.domain.visual.AdaptationMode.entries.filter { it != dev.flak.ai.domain.visual.AdaptationMode.INHERIT_GLOBAL }.map { Triple(it.name, it.title, it.hint) },
+                            stringResource(R.string.settings_adaptation_title),
+                            stringResource(R.string.settings_adaptation_body),
+                            dev.flak.ai.domain.visual.AdaptationMode.entries.filter { it != dev.flak.ai.domain.visual.AdaptationMode.INHERIT_GLOBAL }.map { Triple(it.name, stringResource(it.titleRes()), stringResource(it.hintRes())) },
                             dev.flak.ai.domain.visual.AdaptationMode.of(settings[dev.flak.ai.domain.visual.AdaptationMode.KEY]).name,
                         ) { vm.set(dev.flak.ai.domain.visual.AdaptationMode.KEY, it) }
                     }
                     item {
                         ChoiceGroup(
-                            "Точність генерації",
-                            "Наскільки буквально виконувати запит і прикріплені референси.\n\n" +
-                                "Точно — максимально буквально, без творчих домислів.\n" +
-                                "Збалансовано — головне зберігається, неназвані деталі можна доповнити. Якщо прикріплено фото-референс, діє як «Точно».\n" +
-                                "Творчо — більше вільної інтерпретації (явно названий одяг, сцена й кадр усе одно зберігаються).",
-                            dev.flak.ai.domain.visual.FidelityMode.entries.map { Triple(it.name, it.title, it.hint) },
+                            stringResource(R.string.settings_fidelity_title),
+                            stringResource(R.string.settings_fidelity_body),
+                            dev.flak.ai.domain.visual.FidelityMode.entries.map { Triple(it.name, stringResource(it.titleRes()), stringResource(it.hintRes())) },
                             dev.flak.ai.domain.visual.FidelityMode.of(settings[dev.flak.ai.domain.visual.FidelityMode.KEY]).name,
                         ) { vm.set(dev.flak.ai.domain.visual.FidelityMode.KEY, it) }
                     }
