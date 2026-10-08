@@ -467,12 +467,13 @@ constructor(
 
     /** The open chat, or a new one carrying what was already chosen in it (temporary, settings, model). */
     private suspend fun ensureConversation(): Conversation {
-        session.current.value?.let { id -> dao.conversation(id)?.let { return it } }
-        if (session.hasPendingOwnerChat())
-            return session.awaitOwnerChat() ?: error("The requested owner chat is unavailable")
-        check(!session.isOwnerChatUnavailable()) { "The requested owner chat is unavailable" }
-        // An owner chat completed between the two reads above is current already.
-        session.current.value?.let { id -> dao.conversation(id)?.let { return it } }
+        // One consistent read of the selection: the current chat, an owner chat still being made, or none.
+        when (val target = session.target()) {
+            is Session.Target.Current -> dao.conversation(target.id)?.let { return it }
+            is Session.Target.Pending -> return target.chat.await() ?: error("The requested owner chat is unavailable")
+            Session.Target.Unavailable -> error("The requested owner chat is unavailable")
+            Session.Target.None -> Unit
+        }
         val pending = session.pending.value
         val c = Conversation(incognito = pending.incognito, chatConfig = pending.config.toJson(), modelOverride = pending.model)
         dao.save(c)

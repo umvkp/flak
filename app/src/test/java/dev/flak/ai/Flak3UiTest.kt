@@ -52,6 +52,50 @@ class Flak3UiTest {
         field.assertTextEquals("Привіт @Researcher знайди")
     }
 
+    /** The field keeps what was typed when [draft] arrives late with an older keystroke (E5 lag tolerance). */
+    @Test fun aLateDraftEchoNeverReplacesWhatWasTyped() {
+        var draft by mutableStateOf("")
+        val echoes = mutableListOf<String>()
+        // onDraft does not update [draft] at once: the screen gets it later, as from a slow collector.
+        val actions = ComposerActions({ echoes += it }, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+        compose.setContent { FlakTheme { Box(Modifier.width(411.dp)) { Composer(ChatUiState(), draft, 0, actions) } } }
+        val field = compose.onNodeWithContentDescription(app.getString(R.string.chat_message_field))
+        field.performClick()
+        "abc".forEach { field.performTextInput(it.toString()) }
+        compose.waitForIdle()
+        assertEquals(listOf("a", "ab", "abc"), echoes)
+        draft = "ab" // the older keystroke reaches the screen late
+        compose.waitForIdle()
+        field.assertTextEquals("abc")
+        draft = "abc"
+        compose.waitForIdle()
+        field.assertTextEquals("abc")
+    }
+
+    /** A change from outside (Send clears with a new generation, dictation writes) reaches the field. */
+    @Test fun anOutsideChangeOfTheDraftReachesTheField() {
+        var draft by mutableStateOf("")
+        var generation by mutableStateOf(0)
+        val actions = ComposerActions({ draft = it }, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
+        compose.setContent { FlakTheme { Box(Modifier.width(411.dp)) { Composer(ChatUiState(), draft, generation, actions) } } }
+        val field = compose.onNodeWithContentDescription(app.getString(R.string.chat_message_field))
+        field.performClick()
+        field.performTextInput("перше")
+        compose.waitForIdle()
+        draft = ""; generation++ // Send
+        compose.waitForIdle()
+        field.assertTextEquals("")
+        field.performTextInput("друге")
+        compose.waitForIdle()
+        assertEquals("typing after Send works", "друге", draft)
+        draft = "продиктовано" // dictation
+        compose.waitForIdle()
+        field.assertTextEquals("продиктовано")
+        field.performTextInput("!")
+        compose.waitForIdle()
+        assertEquals("the caret is at the end of the outside text", "продиктовано!", draft)
+    }
+
     @Test fun theToolsSheetIsAsTallAsItsToolsWithoutBlankSpace() {
         val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
         compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { ToolsSheet(ChatUiState(), actions, {}) } } }

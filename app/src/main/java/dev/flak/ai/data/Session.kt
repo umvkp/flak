@@ -52,10 +52,11 @@ class Session @Inject constructor(private val preferences: Preferences) {
     private val _current = MutableStateFlow<String?>(null)
     val current = _current.asStateFlow()
     private val restored = CompletableDeferredFlag()
-    // Read by a sender on another thread: the owner chat becomes current BEFORE the hold is released,
-    // so a sender that sees no hold always sees the new current chat (never a gap that creates a global chat).
-    @Volatile private var creatingOwnerChat: kotlinx.coroutines.CompletableDeferred<Conversation?>? = null
-    @Volatile private var ownerChatUnavailable = false
+    // current, the owner-chat hold and «unavailable» change together under [selectionLock] and are
+    // read together through [target]: a sender never sees a half-made transition (no hold and no
+    // current chat yet), which would create a global chat instead of the owner's.
+    private var creatingOwnerChat: kotlinx.coroutines.CompletableDeferred<Conversation?>? = null
+    private var ownerChatUnavailable = false
     private val selectionLock = Any()
     private var selectionChangedSinceStart = false
     private var selectionEpoch = 0L
@@ -131,12 +132,17 @@ class Session @Inject constructor(private val preferences: Preferences) {
     }
 
     private fun openNow(id: String?) {
-        synchronized(selectionLock) { selectionChangedSinceStart = true; selectionEpoch++ }
-        creatingOwnerChat?.complete(null)
-        creatingOwnerChat = null
-        ownerChatUnavailable = false
-        _current.value = id
-        _pending.value = PendingChat()
+        val replaced = synchronized(selectionLock) {
+            selectionChangedSinceStart = true
+            selectionEpoch++
+            val held = creatingOwnerChat
+            creatingOwnerChat = null
+            ownerChatUnavailable = false
+            _current.value = id
+            _pending.value = PendingChat()
+            held
+        }
+        replaced?.complete(null)
         scope.launch { preferences.set("currentConversation", id.orEmpty()) }
     }
 
@@ -151,12 +157,16 @@ class Session @Inject constructor(private val preferences: Preferences) {
      * remembered as "the last open chat", so it cannot come back after a restart.
      */
     fun opened(c: Conversation) {
-        synchronized(selectionLock) { selectionChangedSinceStart = true }
-        _current.value = c.id
-        creatingOwnerChat?.complete(null)
-        creatingOwnerChat = null
-        ownerChatUnavailable = false
-        _pending.value = PendingChat()
+        val replaced = synchronized(selectionLock) {
+            selectionChangedSinceStart = true
+            val held = creatingOwnerChat
+            creatingOwnerChat = null
+            ownerChatUnavailable = false
+            _current.value = c.id
+            _pending.value = PendingChat()
+            held
+        }
+        replaced?.complete(null)
         if (c.incognito) {
             _incognito.value = c.id
             scope.launch { preferences.set("currentConversation", "") }
@@ -166,24 +176,48 @@ class Session @Inject constructor(private val preferences: Preferences) {
     /** Holds a new owner chat while its owner is loaded and the row is saved. */
     fun beginOwnerChat(): kotlinx.coroutines.CompletableDeferred<Conversation?> {
         val pending = kotlinx.coroutines.CompletableDeferred<Conversation?>()
-        creatingOwnerChat?.complete(null)
-        creatingOwnerChat = pending
-        ownerChatUnavailable = false
+        val replaced = synchronized(selectionLock) {
+            val held = creatingOwnerChat
+            creatingOwnerChat = pending
+            ownerChatUnavailable = false
+            held
+        }
+        replaced?.complete(null)
         return pending
     }
 
-    suspend fun awaitOwnerChat(): Conversation? = creatingOwnerChat?.await()
+    /** Where a message sent now belongs, read in one step (see [selectionLock]). */
+    sealed interface Target {
+        data class Current(val id: String) : Target
+        class Pending(val chat: kotlinx.coroutines.CompletableDeferred<Conversation?>) : Target
+        data object Unavailable : Target
+        data object None : Target
+    }
 
-    fun hasPendingOwnerChat(): Boolean = creatingOwnerChat != null
+    fun target(): Target = synchronized(selectionLock) {
+        _current.value?.let { Target.Current(it) }
+            ?: creatingOwnerChat?.let { Target.Pending(it) }
+            ?: if (ownerChatUnavailable) Target.Unavailable else Target.None
+    }
 
-    fun isOwnerChatUnavailable(): Boolean = ownerChatUnavailable
+    fun hasPendingOwnerChat(): Boolean = synchronized(selectionLock) { creatingOwnerChat != null }
+
+    fun isOwnerChatUnavailable(): Boolean = synchronized(selectionLock) { ownerChatUnavailable }
 
     fun completeOwnerChat(pending: kotlinx.coroutines.CompletableDeferred<Conversation?>, conversation: Conversation?) {
-        if (creatingOwnerChat !== pending) return
-        if (conversation != null) _current.value = conversation.id
-        creatingOwnerChat = null
-        ownerChatUnavailable = conversation == null
-        if (conversation != null) opened(conversation)
+        val incognito = synchronized(selectionLock) {
+            if (creatingOwnerChat !== pending) return
+            creatingOwnerChat = null
+            ownerChatUnavailable = conversation == null
+            if (conversation != null) {
+                selectionChangedSinceStart = true
+                _current.value = conversation.id
+                _pending.value = PendingChat()
+                if (conversation.incognito) _incognito.value = conversation.id
+            }
+            conversation?.incognito
+        }
+        if (incognito != null) scope.launch { preferences.set("currentConversation", if (incognito) "" else conversation!!.id) }
         pending.complete(conversation)
     }
 
