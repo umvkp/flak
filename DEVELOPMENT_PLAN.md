@@ -2,7 +2,9 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Latest build (2026-10-06): FlaK **2.0.0-rc.3** (code 63, `e203f9e`) is signed with GriM v2 and installed on Pixel 10. Tests: 945/945. APK SHA-256 `6b5ba645…8499`.
+Latest source (2026-10-08): `074e180` on `claude/laughing-mendel-j7bwnn`, `version.properties` **2.0.0-rc.12** (code 72), 1099/1099 JVM/Robolectric tests, `assembleDebug` PASS. RC12 adds the «Лише на прохання» media guard, the no-local-censorship policy (`docs/CONTENT_POLICY.md`), full role context on every turn and a technical state instead of FlaK fallback lines. Signed RC11 (71, from `18eda5f`) and RC12 (72) APKs exist but are not device-verified, and the RC12 APK predates the final source; the next distributable build is RC13 from a commit. Device audit deferred: Pixel 10 not connected on 2026-10-08. The last device-verified build is 2.0.0-rc.10 (code 70, `d528a2c`).
+
+Earlier build (2026-10-06): FlaK **2.0.0-rc.3** (code 63, `e203f9e`) is signed with GriM v2 and installed on Pixel 10. Tests: 945/945. APK SHA-256 `6b5ba645…8499`.
 - RC1 (code 61) contained the 2.0 work plan.
 - RC2 (code 62) fixed the alarm verification found in the C3 device check.
 - RC3 is the visual consistency pass (`docs/VISUAL_AUDIT_2_0.md`).
@@ -89,6 +91,8 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
 
     - Clears now also stop background work that read the old chat before the clear: memory extraction, state, summary and Web Learning (`ContextGeneration`, `ContextClearIsolationTest`). A new chat after «Очистити пам'ять і контекст» carries only the saved character.
 
+    - RC12 source (`074e180`, 2026-10-08): «Лише на прохання» is one hard gate for photo and video (`CharacterMediaGuard`); no local censorship and no softer retry after a moderation block; FlaK writes no fallback line for the character.
+
     Open: X4b, the character's own video cancelled by the next message. All of this needs a new RC; the device checks are listed as DEVICE-ONLY in the audit.
 - **Tasks:** Finish compact photo/video request construction; preserve current user intent, visual scene summary and actual reference transport. Audit edit/continuation, parameters, errors, Stop/retry and final prompt display. Never attach whole chat/persona/memory automatically.
 - **Dependencies:** Blocks 2/3 privacy policy and block 5 capability routing.
@@ -139,7 +143,7 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
 ## 12. Testing & Regression — IN PROGRESS
 
 - **Objective:** Automated proof of behavior plus honest physical/external verification.
-- **Current state:** Unit, Robolectric and androidTest suites exist. The current source passes **857/857** JVM/Robolectric tests, 0 failures/errors/skips, and `assembleDebug` succeeds. New coverage includes `CharacterPipelineStabilizationTest` (photo-offer acceptance matrix incl. paraphrases and the decision-outage fallback, autonomous photo path, reference resolution, error taxonomy, chat isolation, context optimization with before/after token measurement) and resolver field-source tests. HTTP-boundary media privacy tests, deictic edit, photo-offer accept/modify/reject/unrelated and closed-topic final-request tests pass. The installed signed APK predates all of this; live offer/model behavior, instrumentation suite and adapter-level capture for text/search/tool routes remain open.
+- **Current state:** Unit, Robolectric and androidTest suites exist. The current source (`074e180`, 2026-10-08) passes **1099/1099** JVM/Robolectric tests, 0 failures/errors/skips, and `assembleDebug` succeeds. Coverage added at the earlier 857-test baseline includes `CharacterPipelineStabilizationTest` (photo-offer acceptance matrix incl. paraphrases and the decision-outage fallback, autonomous photo path, reference resolution, error taxonomy, chat isolation, context optimization with before/after token measurement) and resolver field-source tests. HTTP-boundary media privacy tests, deictic edit, photo-offer accept/modify/reject/unrelated and closed-topic final-request tests pass. The installed signed APK predates all of this; live offer/model behavior, instrumentation suite and adapter-level capture for text/search/tool routes remain open.
 - **Tasks:** Add adapter-level final-request capture, negative privacy sentinels, race/fault tests, UI golden/interaction checks and a repeatable device smoke protocol. Keep results tied to a specific commit/APK.
 - **Dependencies:** Every preceding block contributes its acceptance tests.
 - **Tests/verification:** Full JVM/instrumentation/lint/build runs plus recorded Pixel 10 tests; report skips and external gates explicitly.
@@ -148,7 +152,7 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
 ## 13. Release / Production Readiness — IN PROGRESS
 
 - **Objective:** Reproducible, signed, privacy-reviewed release that upgrades safely.
-- **Current state:** Signed RC11/code 59 APK (GriM v2 cert `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`, SHA-256 `9dce8b31ba98c1aeb08631400606f08146e08f5625fe8525ec7f5b3ea7b3fbf2`, built from `dbdfd13`, R8 mapping kept with it) installed in place on Pixel 10 with data preserved; 882/882 tests; device results and the three device-found fixes in `docs/RC11_VERIFICATION.md`. Earlier: signed RC10/code 58 (`50c23f82…`). The candidate is not declared production-ready because live provider offer/behavior, full localization, broader security audit and other roadmap gates remain open.
+- **Current state:** 2026-10-08: RC11 (71) and RC12 (72) are signed with GriM v2 but not device-verified; the RC12 APK does not match source `074e180`, so the next candidate is RC13 from a commit. Last device-verified: 2.0.0-rc.10 (70). Earlier: Signed RC11/code 59 APK (GriM v2 cert `ca144524a3e7fc05fc5d2930756103e20f04f39bb4bc137c06dd977fd99cf8a4`, SHA-256 `9dce8b31ba98c1aeb08631400606f08146e08f5625fe8525ec7f5b3ea7b3fbf2`, built from `dbdfd13`, R8 mapping kept with it) installed in place on Pixel 10 with data preserved; 882/882 tests; device results and the three device-found fixes in `docs/RC11_VERIFICATION.md`. Earlier: signed RC10/code 58 (`50c23f82…`). The candidate is not declared production-ready because live provider offer/behavior, full localization, broader security audit and other roadmap gates remain open.
 - **Tasks:** Finish preceding gates, R8/ProGuard and manifest/permission audit, versioning, migration/upgrade checks, secret/debug exclusion, performance and final signed APK/source packaging from one commit.
 - **Dependencies:** Blocks 1–12 acceptance criteria.
 - **Tests/verification:** Clean and in-place install, certificate/hash/version checks, launch/smoke, full regression and artifact/source parity.

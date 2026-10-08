@@ -25,6 +25,13 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### 2.0.0-rc.12 (VERSION_CODE=72), source `074e180`, 2026-10-08
+- Source 1099/1099, `assembleDebug` PASS. Build and test with `JAVA_HOME=/opt/homebrew/opt/openjdk@21` and `ANDROID_HOME=~/Library/Android/sdk`; the Mac has no system Java.
+- `CharacterMediaGuard` is the one hard gate for «Лише на прохання»: check every model media call before any pipeline and again at execution. Never add a second, route-specific media gate.
+- FlaK never writes a line for the character. A turn left without the character's text is a technical `Failed` state (`TECHNICAL_EMPTY`), never a fallback reply.
+- Every user-written role section travels in every request; only media sections stay out.
+- The signed RC12 APK (`a5aa2651…d0df`) predates the final RC12 source edits and does not match `074e180`; RC11 (`cdce0ebd…1256`, from `18eda5f`) was never tested on the device. The next distributable build is RC13 from a commit. Which APK is on Pixel 10 is unknown; the last documented one is RC10.
+
 ### 2.0.0-rc.10 (VERSION_CODE=70), 2026-10-07
 - Current candidate from `d528a2c`, 1049/1049. APK SHA-256 `01e559439b826bfad81922126581eedcd316d47f5ff7131448a7f814d343e92f`. RC9 (69) was an intermediate audit build. Evidence: `docs/CHARACTER_PIPELINE_AUDIT.md`.
 - Character stances (`StanceBook`, extraction, merge, decay, refusal filtering) are one pipeline for every character; never add per-character rules.

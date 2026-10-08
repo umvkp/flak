@@ -1,10 +1,18 @@
-# FlaK — поточна черга та перевірений стан (2026-10-07)
+# FlaK — поточна черга та перевірений стан (2026-10-08)
 
-Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), поточний підписаний APK і `version.properties` — `2.0.0-rc.10`/70. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
+Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), `version.properties` — `2.0.0-rc.12`/72 (source `074e180`); останній перевірений на Pixel 10 APK — `2.0.0-rc.10`/70. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
 
 ## Робочий план (2026-10-05) — усі поточні вимоги користувача
 
 Порядок: критичні баги й архітектура → функціонал → UI/UX → device-аудит і реліз → фінальна перевірка. Кожен пункт: реалізація → тести → перевірка → `[x]`.
+
+**2026-10-08: source FlaK 2.0.0-RC-12 (`074e180`, 1099/1099); device-аудит відкладено.**
+- Source `074e180` на `claude/laughing-mendel-j7bwnn` (запушено, [PR #1](https://github.com/umvkp/flak/pull/1)): `version.properties` `2.0.0-rc.12`/72. Повний JVM/Robolectric прогін **1099/1099**, `assembleDebug` PASS (JDK 21: `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=~/Library/Android/sdk`).
+- RC12 (source): «Лише на прохання» — жорсткий guard медіа персонажа (`CharacterMediaGuard`); жодної локальної цензури (`docs/CONTENT_POLICY.md`: без маскування відповіді, переписування медіа-запиту й «м'якших» повторів після модерації; лишається guard неповнолітніх); усі розділи ролі йдуть у кожен запит; відмова провайдера не повторюється як репліка персонажа; FlaK не вкладає персонажу запасних реплік — порожній хід стає технічним станом `Failed`. Деталі — `CHANGELOG.md`.
+- RC11 (`2.0.0-rc.11`/71, з `18eda5f`; APK SHA-256 `cdce0ebd2cc94e1b053bdd64a35b0adbaa2c8fe635e411e1e2294e79cf6f1256`): Character Stabilization Audit, `stancesClearedAt`, `ContextGeneration`. Тести й device-аудит RC11 не проводились.
+- Підписаний APK RC12 (SHA-256 `a5aa26519c0f5052f0f850d5cfeaefe259c3b9e651117dffadc063114962d0df`, 2026-10-07 18:12) зібрано з проміжного незакоміченого стану: `ChatEngine.kt`, `Photos.kt`, `strings_engine.xml` і тести змінено пізніше. Він **не відповідає** `074e180`; не видавати його за збірку цього source. Обидва APK підписано GriM v2 (cert `ca144524…f8a4`) і лежать у `/Users/grim/Desktop/FLAK-GIT/releases/`.
+- Який APK зараз на Pixel 10 — невідомо (останній задокументований — RC10). 2026-10-08 Pixel 10 не підключено: device-аудит відкладено.
+- Далі: підписаний RC13 (code 73) з коміту → device-аудит змін RC11–RC13 (зокрема `stancesClearedAt`, «Лише на прохання», технічний стан порожнього ходу, рішення щодо відродженої позиції Юлі) → D1, D3, E1.
 
 **2026-10-07: FlaK 2.0.0-RC-10 (code 70, 1049/1049) встановлено на Pixel 10 поверх даних (source `d528a2c`); це актуальний кандидат.** RC9 (69) — проміжна збірка аудиту Character Pipeline. Докази — `docs/CHARACTER_PIPELINE_AUDIT.md`.
 - Хибні позиції з м'якої відмови моделі голосом персонажа більше не виникають.

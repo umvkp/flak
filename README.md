@@ -2,9 +2,11 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current candidate and handoff — 2026-10-07
+## Current candidate and handoff — 2026-10-08
 
-**Current candidate (signed, installed on Pixel 10):** FlaK **2.0.0-rc.10** (`version.properties` `2.0.0-rc.10` / code 70, 2026-10-07). APK SHA-256 `01e559439b826bfad81922126581eedcd316d47f5ff7131448a7f814d343e92f` (source `d528a2c`), GriM v2, in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.10/`. Full JVM/Robolectric suite 1049/1049. Character Pipeline audit and device evidence: `docs/CHARACTER_PIPELINE_AUDIT.md`. After RC10, source only (1050/1050), not yet in any APK: a cleared position is not re-derived from replies written before the clear.
+**Current source:** `074e180` on `claude/laughing-mendel-j7bwnn`, `version.properties` 2.0.0-rc.12 / code 72, 1099/1099 tests, `assembleDebug` PASS. Signed RC11 (71) and RC12 (72) APKs exist but are not device-verified, and the RC12 APK predates the final source; the next distributable build is RC13 from a commit. Device audit deferred (Pixel 10 not connected). Details: `HANDOFF.md`, `CHANGELOG.md`.
+
+**Last device-verified candidate (signed, installed on Pixel 10):** FlaK **2.0.0-rc.10** (`version.properties` `2.0.0-rc.10` / code 70, 2026-10-07). APK SHA-256 `01e559439b826bfad81922126581eedcd316d47f5ff7131448a7f814d343e92f` (source `d528a2c`), GriM v2, in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-2.0.0-rc.10/`. Full JVM/Robolectric suite 1049/1049. Character Pipeline audit and device evidence: `docs/CHARACTER_PIPELINE_AUDIT.md`. After RC10, source only (1050/1050), not yet in any APK: a cleared position is not re-derived from replies written before the clear.
 - RC1 (code 61) contains the 2.0 work plan A1–C2.
 - RC2 (code 62) fixes the alarm verification found by the C3 device-action check (`docs/RC2_0_1_VERIFICATION.md`).
 - RC3 (code 63) is the visual consistency pass (`docs/VISUAL_AUDIT_2_0.md`).
@@ -12,7 +14,7 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 - RC7 (code 67): Assistant mode and Web learning only add capabilities and knowledge; the character's voice is unchanged (`docs/RC7_VOICE_VERIFICATION.md`).
 - RC8 (code 68): natural reply length; reworded stances travel once and open topics need a real match (`docs/RC8_LENGTH_VERIFICATION.md`).
 - RC9 (code 69, intermediate audit build): Character Pipeline audit. Web lookup is decided by meaning, a restated position no longer renews itself, the character stays in role after a model refusal, and Adult Words is added.
-- RC10 (code 70, current candidate):
+- RC10 (code 70, last device-verified candidate):
   - A model's reluctance in the character's voice no longer becomes the character's position.
   - Профіль → Стан → «Позиції» shows the positions and can clear them.
   - Налаштування → Очищення → «Очистити Web Learning».

@@ -1,4 +1,13 @@
-# Поточний стан — FlaK 2.0.0-RC-10 (2026-10-07)
+# Поточний стан — FlaK 2.0.0-RC-12 source (2026-10-08)
+
+- Source `074e180` на `claude/laughing-mendel-j7bwnn` (запушено, [PR #1](https://github.com/umvkp/flak/pull/1)): `version.properties` `2.0.0-rc.12`/72. Повний JVM/Robolectric прогін **1099/1099**, `assembleDebug` PASS (JDK 21: `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=~/Library/Android/sdk`).
+- RC12 (source): «Лише на прохання» — жорсткий guard медіа персонажа (`CharacterMediaGuard`); жодної локальної цензури (`docs/CONTENT_POLICY.md`: без маскування відповіді, переписування медіа-запиту й «м'якших» повторів після модерації; лишається guard неповнолітніх); усі розділи ролі йдуть у кожен запит; відмова провайдера не повторюється як репліка персонажа; FlaK не вкладає персонажу запасних реплік — порожній хід стає технічним станом `Failed`. Деталі — `CHANGELOG.md`.
+- RC11 (`2.0.0-rc.11`/71, з `18eda5f`; APK SHA-256 `cdce0ebd2cc94e1b053bdd64a35b0adbaa2c8fe635e411e1e2294e79cf6f1256`): Character Stabilization Audit, `stancesClearedAt`, `ContextGeneration`. Тести й device-аудит RC11 не проводились.
+- Підписаний APK RC12 (SHA-256 `a5aa26519c0f5052f0f850d5cfeaefe259c3b9e651117dffadc063114962d0df`, 2026-10-07 18:12) зібрано з проміжного незакоміченого стану: `ChatEngine.kt`, `Photos.kt`, `strings_engine.xml` і тести змінено пізніше. Він **не відповідає** `074e180`; не видавати його за збірку цього source. Обидва APK підписано GriM v2 (cert `ca144524…f8a4`) і лежать у `/Users/grim/Desktop/FLAK-GIT/releases/`.
+- Який APK зараз на Pixel 10 — невідомо (останній задокументований — RC10). 2026-10-08 Pixel 10 не підключено: device-аудит відкладено.
+- Далі: підписаний RC13 (code 73) з коміту → device-аудит змін RC11–RC13 (зокрема `stancesClearedAt`, «Лише на прохання», технічний стан порожнього ходу, рішення щодо відродженої позиції Юлі) → D1, D3, E1.
+
+# Попередній стан — FlaK 2.0.0-RC-10 (2026-10-07)
 
 - `version.properties`: `2.0.0-rc.10` / 70. Повний прогін 1049/1049. APK SHA-256 `01e559439b826bfad81922126581eedcd316d47f5ff7131448a7f814d343e92f`, GriM v2, зібрано з коміту `d528a2c`. Встановлено на Pixel 10 поверх даних. Це актуальний кандидат.
 - RC9 (`2.0.0-rc.9`/69, `227d7ddc…a199`) — проміжна збірка аудиту з `e31b6a1`.
