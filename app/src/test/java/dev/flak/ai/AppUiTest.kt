@@ -105,6 +105,16 @@ class AppUiTest {
     private fun launch() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
+        // Diagnostics only: CI intermittently found launch-time controls in the unmerged tree but
+        // not in the merged (TalkBack) one. Print both trees when that happens; nothing is waited for.
+        val merged = compose.onAllNodesWithContentDescription("Повідомлення").fetchSemanticsNodes().size
+        val unmerged = compose.onAllNodesWithContentDescription("Повідомлення", useUnmergedTree = true).fetchSemanticsNodes().size
+        if (merged == 0 && unmerged > 0) dumpTrees("'Повідомлення' after launch")
+    }
+
+    private fun dumpTrees(label: String) {
+        println("clickDesc($label) merged tree:\n" + runCatching { compose.onAllNodes(isRoot()).printToString() }.getOrElse { it.toString() })
+        println("clickDesc($label) unmerged tree:\n" + runCatching { compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString() }.getOrElse { it.toString() })
     }
 
     private fun shot(name: String) {
@@ -2062,10 +2072,7 @@ class AppUiTest {
      */
     private fun clickDesc(desc: String) {
         compose.waitForIdle()
-        if (compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().size != 1) {
-            println("clickDesc('$desc') merged tree:\n" + runCatching { compose.onAllNodes(isRoot()).printToString() }.getOrElse { it.toString() })
-            println("clickDesc('$desc') unmerged tree:\n" + runCatching { compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString() }.getOrElse { it.toString() })
-        }
+        if (compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().size != 1) dumpTrees("'$desc'")
         compose.onNodeWithContentDescription(desc).performClick()
     }
 
