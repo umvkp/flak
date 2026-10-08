@@ -1,0 +1,67 @@
+name: CI
+
+# JVM/Robolectric tests and a debug build. No signing material is used here:
+# release APKs are signed only on the maintainer's machine with the GriM v2 key.
+on:
+  push:
+    branches: [ "claude/**", "main" ]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Optional --tests filter (e.g. dev.flak.ai.CharacterVideoTest); empty runs the full suite"
+        required: false
+        default: ""
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-37"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile
+        run: ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugUnitTestKotlin
+      - name: Unit tests
+        run: |
+          FILTER="${{ github.event.inputs.tests }}"
+          if [ -n "$FILTER" ]; then ARGS="--tests $FILTER"; else ARGS=""; fi
+          ./gradlew --no-daemon :app:testDebugUnitTest --continue $ARGS
+      - name: Test summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t = f = e = s = 0; failed = []
+          for p in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+              r = ET.parse(p).getroot()
+              t += int(r.get("tests", 0)); f += int(r.get("failures", 0)); e += int(r.get("errors", 0)); s += int(r.get("skipped", 0))
+              for c in r.iter("testcase"):
+                  if c.find("failure") is not None or c.find("error") is not None:
+                      failed.append(f"{c.get('classname')}.{c.get('name')}")
+          line = f"TESTS total={t} failures={f} errors={e} skipped={s} passed={t-f-e-s}"
+          print(line); [print("FAILED", x) for x in failed]
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(line + "\n\n" + "\n".join("- " + x for x in failed) + "\n")
+          PY
+      - name: Debug build
+        if: always()
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7

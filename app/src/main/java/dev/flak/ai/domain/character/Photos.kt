@@ -780,9 +780,13 @@ constructor(
             SceneContinuity.SHARED -> {
                 // One column, one statement: the mood, relationship and positions in the same row
                 // belong to extraction and are never rewritten from a copy read before it.
+                // A missing row is created empty first, so a row extraction inserts meanwhile is never replaced.
                 val now = System.currentTimeMillis()
-                if (characters.updateVisualScene(character.id, scene.toJson().toString(), now) == 0)
-                    characters.save(CharacterState(characterId = character.id, visualScene = scene.toJson().toString(), updated = now))
+                val json = scene.toJson().toString()
+                if (characters.updateVisualScene(character.id, json, now) == 0) {
+                    characters.insertStateIfAbsent(CharacterState(characterId = character.id, updated = now))
+                    characters.updateVisualScene(character.id, json, now)
+                }
             }
         }
     }

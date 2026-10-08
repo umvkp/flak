@@ -412,6 +412,9 @@ interface CharacterDao {
     @Query("UPDATE CharacterState SET visualScene=:scene, updated=:now WHERE characterId=:id")
     suspend fun updateVisualScene(id: String, scene: String, now: Long): Int
 
+    /** Creates the row only when there is none yet; an existing row (another writer's) is kept. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertStateIfAbsent(value: CharacterState): Long
+
     @Query("DELETE FROM CharacterState WHERE characterId=:id") suspend fun resetState(id: String)
 
     @Query("SELECT * FROM CharacterReference WHERE characterId=:id ORDER BY sortOrder, created") suspend fun references(id: String): List<CharacterReference>
