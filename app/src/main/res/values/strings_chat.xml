@@ -423,4 +423,5 @@
     <string name="tools_audio_system_hint">The device\'s text-to-speech, free and offline</string>
     <string name="tools_audio_none">No speech models in the connected providers. OpenRouter lists them among its models.</string>
     <string name="landing_change_model">Change model</string>
+    <string name="video_open_failed">No app on this device can open the video.</string>
 </resources>

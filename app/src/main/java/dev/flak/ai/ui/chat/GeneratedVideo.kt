@@ -45,6 +45,8 @@ internal fun GeneratedVideo(value: String) {
     val notices = LocalNotices.current
     val savedText = stringResource(R.string.video_saved)
     val saveFailedText = stringResource(R.string.video_save_failed)
+    // No app could open the video: not a save failure.
+    val openFailedText = stringResource(R.string.video_open_failed)
     val file = remember(value) { File(value.substringAfter('|')) }
     val valid = remember(file) {
         runCatching { file.isFile && file.canonicalFile.parentFile == File(context.filesDir, "media").canonicalFile }.getOrDefault(false)
@@ -139,7 +141,7 @@ internal fun GeneratedVideo(value: String) {
                 IconButton(onClick = {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { notices?.post(saveFailedText) }
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { notices?.post(openFailedText) }
                 }) { Icon(Icons.Filled.Fullscreen, stringResource(R.string.video_fullscreen)) }
                 IconButton(onClick = { save.launch("FLAK-${file.name}") }) {
                     Icon(Icons.Filled.SaveAlt, stringResource(R.string.video_save))
