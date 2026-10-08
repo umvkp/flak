@@ -13,6 +13,13 @@ data class IncrementalSummary(
     val sourceEndMessageId: String = "",
     val createdAt: Long = 0,
     val tokenEstimate: Int = 0,
+    /**
+     * How many eligible turns up to [cursor] the summary was built from, counted when they were
+     * read; -1 for states written before it existed. Fewer such turns now means one it tells was
+     * deleted (a single message, an edit, a clear), whenever that happened — even after a refresh
+     * that was already running read it — so the summary is dropped and rebuilt from what is left.
+     */
+    val coveredCount: Int = -1,
 ) {
     fun encode(): String = JSONObject()
         .put("format", 4)
@@ -25,6 +32,7 @@ data class IncrementalSummary(
             .put("endMessageId", sourceEndMessageId))
         .put("createdAt", createdAt)
         .put("tokenEstimate", tokenEstimate)
+        .put("coveredCount", coveredCount)
         .toString()
 
     companion object {
@@ -42,6 +50,7 @@ data class IncrementalSummary(
                     sourceEndMessageId = range?.optString("endMessageId").orEmpty(),
                     createdAt = json.optLong("createdAt"),
                     tokenEstimate = json.optInt("tokenEstimate"),
+                    coveredCount = json.optInt("coveredCount", -1),
                 )
             }
         }.getOrNull()

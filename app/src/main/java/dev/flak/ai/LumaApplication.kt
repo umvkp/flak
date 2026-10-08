@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 @HiltAndroidApp
 class LumaApplication : Application(), Configuration.Provider {
     @Inject lateinit var preferences: Preferences
+    @Inject lateinit var dao: dev.flak.ai.data.LumaDao
     override val workManagerConfiguration: Configuration = Configuration.Builder().build()
 
     override fun onCreate() {
@@ -30,6 +31,11 @@ class LumaApplication : Application(), Configuration.Provider {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val enabled = preferences.values.first()["catalogAutoRefresh"] != "false"
             CatalogRefreshWorker.schedule(this@LumaApplication, enabled)
+        }
+        // Summaries of chats deleted with their character, agent or project (and by older
+        // versions) are removed; nothing of a deleted conversation stays stored.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { preferences.pruneConversations(dao.conversations().first().map { it.id }.toSet()) }
         }
     }
 }

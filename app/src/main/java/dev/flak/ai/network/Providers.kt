@@ -847,10 +847,19 @@ object ImageInput {
         return Prepared(if (png) "image/png" else "image/jpeg", out.toByteArray(), bitmap.width, bitmap.height, true)
     }
 
+    /**
+     * The disk-cache name of one file version. It was a 32-bit String.hashCode: two different
+     * images colliding would have sent the other one, unasked, as this reference. Copies cached
+     * under the old short names are simply never read again.
+     */
+    internal fun cacheKey(file: java.io.File): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("${file.absolutePath}:${file.length()}:${file.lastModified()}".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
     /** Re-encoded copies live on disk (keyed by file version), never as big strings in memory. */
     private fun cached(file: java.io.File): Prepared {
         val dir = java.io.File(System.getProperty("java.io.tmpdir") ?: ".", "flak-prepared").apply { mkdirs() }
-        val key = Integer.toHexString("${file.absolutePath}:${file.length()}:${file.lastModified()}".hashCode())
+        val key = cacheKey(file)
         dir.listFiles { f -> f.name.startsWith("$key.") }?.firstOrNull()?.let { hit ->
             return Prepared(if (hit.extension == "png") "image/png" else "image/jpeg", hit.readBytes(), 0, 0, true)
         }
@@ -869,8 +878,7 @@ object ImageInput {
 
     /** Removes both prepared bytes on disk and encoded data URLs when a temporary chat ends. */
     fun evict(file: java.io.File) {
-        val version = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
-        val hash = Integer.toHexString(version.hashCode())
+        val hash = cacheKey(file)
         val dir = java.io.File(System.getProperty("java.io.tmpdir") ?: ".", "flak-prepared")
         dir.listFiles { f -> f.name.startsWith("$hash.") }?.forEach { runCatching { it.delete() } }
         synchronized(urls) {

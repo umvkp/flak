@@ -1146,7 +1146,15 @@ constructor(
         val (provider, model) = textModel()
         val c = dao.conversation(message.conversationId) ?: return@launch
         engine.cancelAndJoin(c.id)
+        // What the edit removes is forgotten as a deleted message is: the replies take back their
+        // state, positions and topics, and an active image or proposal they owned is cleared.
+        // Without it a character kept positions, and «інший ракурс» found a photo, that were gone.
+        val removed = dao.history(c.id).filter { it.created >= message.created }
+        c.characterId?.let { id -> continuity.forgetReplies(id, removed) }
         dao.deleteFrom(c.id, message.created)
+        removed.forEach { m ->
+            visual.forgetDeletedMessage(c.id, m.id, runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
+        }
         dao.save(message.copy(id = uid(), text = text, created = System.currentTimeMillis()))
         engine.generate(c, provider, model, chatSettings())
     }

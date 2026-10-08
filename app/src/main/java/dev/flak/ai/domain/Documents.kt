@@ -20,6 +20,29 @@ import org.xmlpull.v1.XmlPullParser
  */
 const val MAX_ATTACHMENT_FILE_BYTES = 100 * 1024 * 1024
 
+/**
+ * Streams into [target] without holding the file in memory; over [limit] bytes the partial copy is
+ * removed and an [IllegalArgumentException] is thrown, as [readBounded] does.
+ */
+fun InputStream.copyBounded(target: java.io.File, limit: Long) {
+    var total = 0L
+    try {
+        target.outputStream().use { out ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= limit) { "File exceeds $limit bytes" }
+                out.write(buffer, 0, count)
+            }
+        }
+    } catch (e: Throwable) {
+        target.delete()
+        throw e
+    }
+}
+
 fun InputStream.readBounded(limit: Int): ByteArray {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8192)

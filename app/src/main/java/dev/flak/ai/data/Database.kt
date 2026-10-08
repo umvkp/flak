@@ -496,6 +496,10 @@ interface LumaDao {
     @Query("SELECT Message.*, Message.rowid AS seq FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid > :after AND Message.rowid <= :through AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY Message.rowid LIMIT :limit")
     suspend fun summaryDelta(id: String, after: Long, through: Long, limit: Int): List<SummaryRow>
 
+    /** Eligible turns up to [through] since the last `/clear`: the same rows [summaryDelta] can read. */
+    @Query("SELECT COUNT(*) FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid <= :through AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0)")
+    suspend fun summaryCoveredCount(id: String, through: Long): Int
+
     /** A small overlap migrates an existing legacy summary without replaying the entire history. */
     @Query("SELECT Message.*, Message.rowid AS seq FROM Message WHERE conversationId=:id AND role IN ('user','assistant') AND text != '' AND Message.rowid <= :through AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) ORDER BY Message.rowid DESC LIMIT :limit")
     suspend fun summaryTail(id: String, through: Long, limit: Int): List<SummaryRow>

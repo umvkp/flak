@@ -73,6 +73,7 @@ constructor(
                 dao.delete(it)
             }
         }
+        preferences.forgetConversations(all.map { it.id })
         session.open(null)
         return all.size
     }

@@ -23,6 +23,7 @@ import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.uid
 import dev.flak.ai.domain.MAX_ATTACHMENT_FILE_BYTES
 import dev.flak.ai.domain.ToolSpec
+import dev.flak.ai.domain.copyBounded
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.domain.context.ConversationScope
 import dev.flak.ai.domain.context.ConversationResolver
@@ -680,7 +681,9 @@ constructor(
             val name = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
             if (mime.startsWith("image/")) {
                 val file = File(context.filesDir, "media/${uid()}.${mime.substringAfter('/').take(5)}").apply { parentFile!!.mkdirs() }
-                resolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+                // The same limit as an image attached in the composer; nothing past it is kept.
+                try { resolver.openInputStream(uri)!!.use { it.copyBounded(file, MAX_ATTACHMENT_FILE_BYTES.toLong()) } }
+                catch (e: IllegalArgumentException) { return@withContext ActionResult(ActionStatus.INVALID_ARGUMENTS, "Image '$name' is larger than ${MAX_ATTACHMENT_FILE_BYTES / 1024 / 1024} MB", JSONObject().put("name", name)) }
                 ActionResult(ActionStatus.SUCCESS, "Image '$name' attached to the chat", JSONObject().put("name", name).put("mime", mime), listOf("$mime|${file.absolutePath}"))
             } else {
                 val bytes = resolver.openInputStream(uri)!!.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) }

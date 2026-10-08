@@ -282,6 +282,7 @@ constructor(
             characters.deleteLoopsFor(c.id)
             // Deleting a conversation never deletes its owner (agent/character/project).
             dao.delete(c)
+            prefs.forgetConversations(listOf(c.id))
             if (session.current.value == c.id) session.open(null)
             notices.post(AppLanguageSettings.text(appContext, R.string.shell_chat_deleted))
         }

@@ -2297,8 +2297,9 @@ constructor(
         // ends before the last `/clear` is gone too: a compaction that was running when the user
         // cleared wrote it afterwards, and the cleared conversation came back as the summary.
         val state = IncrementalSummary.decode(stored["summaryState.${conversation.id}"])
-            ?.takeUnless { it.summaryThroughMessageId.isNotBlank() &&
-                (dao.message(it.summaryThroughMessageId) == null || !dao.deliveredAfterContextReset(conversation.id, it.summaryThroughMessageId)) }
+            ?.takeUnless { (it.summaryThroughMessageId.isNotBlank() &&
+                (dao.message(it.summaryThroughMessageId) == null || !dao.deliveredAfterContextReset(conversation.id, it.summaryThroughMessageId))) ||
+                lostCoveredTurn(conversation.id, it) }
         val legacy = if (state == null && stored["summaryState.${conversation.id}"] == null) stored["summary.${conversation.id}"].orEmpty() else ""
         val current = (state?.text ?: legacy) to state?.summaryThroughMessageId.orEmpty()
         val window = dao.summaryWindow(conversation.id, recentCount + ContextAssembler.COMPACTION_BATCH + 1)
@@ -2344,8 +2345,19 @@ constructor(
                     // sending hundreds of already summarized turns to the provider again.
                     val rows = if (latest == null && legacy.isNotBlank()) dao.summaryTail(conversation.id, cutoff, 6).asReversed()
                         else dao.summaryDelta(conversation.id, latest?.cursor ?: 0, cutoff, 40)
+                    // The summary this round extends lost a turn it tells (deleted since it was
+                    // written): extending it would carry that turn on. The next turn rebuilds it.
+                    if (latest != null && lostCoveredTurn(conversation.id, latest)) break
                     val batch = summaryBatch(rows, ::render)
                     if (batch.isEmpty()) break
+                    // Counted from what was read, before the request: a turn deleted while it runs
+                    // makes the stored count larger than what is left, and the state is dropped.
+                    val covered = when {
+                        latest != null && latest.coveredCount >= 0 -> latest.coveredCount + batch.size
+                        latest != null -> dao.summaryCoveredCount(conversation.id, latest.cursor) + batch.size
+                        legacy.isBlank() -> batch.size
+                        else -> dao.summaryCoveredCount(conversation.id, batch.last().first.seq)
+                    }
                     val source = batch.joinToString("\n\n") { it.second }
                     val request = buildString {
                         append(instruction)
@@ -2369,6 +2381,7 @@ constructor(
                         sourceEndMessageId = batch.last().first.message.id,
                         createdAt = System.currentTimeMillis(),
                         tokenEstimate = estimateTokens(out.toString()),
+                        coveredCount = covered,
                     )
                     preferences.set("summaryState.${conversation.id}", next.encode())
                     latest = next
@@ -2386,6 +2399,10 @@ constructor(
         }
         return current
     }
+
+    /** A turn the summary was built from no longer exists (deleted, edited away or cleared). */
+    private suspend fun lostCoveredTurn(conversationId: String, state: IncrementalSummary): Boolean =
+        state.coveredCount >= 0 && dao.summaryCoveredCount(conversationId, state.cursor) < state.coveredCount
 
     /** Conversations whose summary is being refreshed in the background (one refresh at a time). */
     private val summarizing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()

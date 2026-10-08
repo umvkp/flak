@@ -40,6 +40,32 @@ class Preferences @Inject constructor(@ApplicationContext private val context: C
         }
         return removed
     }
+
+    /**
+     * A chat's own context bookkeeping (its summaries). Deleting the chat left them on the device:
+     * never sent again, but the text of a deleted conversation stayed stored.
+     */
+    suspend fun forgetConversations(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        context.store.edit { values -> ids.forEach { id -> CONVERSATION_KEYS.forEach { values.remove(stringPreferencesKey(it + id)) } } }
+    }
+
+    /** Removes the bookkeeping of every chat not in [live] (chats deleted with their owner, older versions). */
+    suspend fun pruneConversations(live: Set<String>): Int {
+        var removed = 0
+        context.store.edit { values ->
+            values.asMap().keys.filter { k -> CONVERSATION_KEYS.any { p -> k.name.startsWith(p) && k.name.removePrefix(p) !in live } }.forEach {
+                values.remove(it)
+                removed++
+            }
+        }
+        return removed
+    }
+
+    companion object {
+        /** Per-chat keys, each followed by the conversation id. */
+        val CONVERSATION_KEYS = listOf("summary.", "summaryHash.", "summaryFormat.", "summaryState.")
+    }
 }
 
 /**

@@ -49,7 +49,8 @@ Default strategy: **`SUMMARY_PLUS_RECENT`** with window `N = contextLimit` (40 b
 - **No gap, no duplicate.** Every turn after the summary's last covered message is sent verbatim, even while a newer summary is still being written. A covered turn is never sent again.
 - **Cost.** A refresh starts only when the unsummarized tail is at least `COMPACTION_BATCH` (20) messages longer than the window. It runs in the background, off the answer's critical path, with the chat's current text model. It folds everything up to the window into the summary, in rounds of at most 40 messages and at most 5 rounds per refresh. The rest catches up on the next refresh.
 - **Upper bound on raw history.** At most `N - 1 + 2 × COMPACTION_BATCH` earlier turns are sent while compaction catches up. The inspector reports anything older as "не вмістилось" until it is summarized.
-- **Edits.** If the summary's last covered message was deleted (edit, retry, delete), the summary is discarded and rebuilt from the surviving turns.
+- **Edits.** If the summary's last covered message was deleted (edit, retry, delete), the summary is discarded and rebuilt from the surviving turns. The state also stores `coveredCount`: how many eligible turns up to the cursor were read to build it. When fewer exist now — any covered turn deleted by any path, or a `/clear`, even while a refresh was running — the summary is discarded at read time and before a refresh extends it. States from older versions (no count) keep the earlier checks.
+- **Deleted chats** leave no summary keys: removed on delete and «Видалити всі чати», and pruned for every missing chat at app start.
 - **Summarizer input.** It receives user turns, visible assistant prose and short markers for photos and failed images. It does not receive stopped or failed reply text, or service blocks. Character chats use a dedicated prompt that keeps user facts separate from model-authored prose.
 
 ## Token budget (`TokenBudget.fit`)

@@ -87,6 +87,25 @@ class MessageDeleteReferentialSafetyTest {
         assertEquals("", after.activeSnapshotId)
     }
 
+    /** [dev.flak.ai.ui.chat.ChatViewModel.edit]: an edit above a photo removes it like a delete. */
+    @Test
+    fun anEditThatRemovesThePhotoMessageClearsTheActiveImageToo() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        val c = conversation()
+        val edited = Message(conversationId = c.id, role = "user", text = "Зроби фото", created = 1_000).also { dao.save(it) }
+        dao.save(GeneratedImage(id = "img-2", path = "/tmp/b.png", prompt = "p", model = "m", metadata = "{}"))
+        val photo = Message(conversationId = c.id, role = "assistant", text = "", images = JSONArray(listOf("img-2")).toString(), created = 2_000).also { dao.save(it) }
+        visualDao.save(VisualSnapshot(id = "snap-2", conversationId = c.id, messageId = photo.id, intent = "NEW", images = JSONArray(listOf("img-2")).toString()))
+        visualDao.save(VisualState(conversationId = c.id, activeImage = "image/png|/tmp/b.png", activeImageId = "img-2", activeSnapshotId = "snap-2"))
+
+        val removed = dao.history(c.id).filter { it.created >= edited.created }
+        dao.deleteFrom(c.id, edited.created)
+        removed.forEach { m -> visual.forgetDeletedMessage(c.id, m.id, (0 until JSONArray(m.images).length()).map { JSONArray(m.images).getString(it) }) }
+
+        assertEquals("", visualDao.state(c.id)!!.activeSnapshotId)
+        assertEquals("", visualDao.state(c.id)!!.activeImage)
+    }
+
     @Test
     fun deletingAnUnrelatedMessageNeverTouchesTheActiveImageReference() = runBlocking {
         Fixtures.seedProvider(dao, prefs)

@@ -25,6 +25,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Stale context (source after `36a1727`, 2026-10-08)
+- A summary is valid only while every turn it was built from exists: `IncrementalSummary.coveredCount` is checked at read time and before a refresh extends it. Never trust a cursor alone.
+- Removing messages (delete, edit) goes through the same forgetting: `forgetReplies` for character state, `forgetDeletedMessage` for visual references. Retry keeps its proposal on purpose.
+- Deleting a chat removes its summary keys (`Preferences.forgetConversations`); app start prunes keys of chats that no longer exist. 1131/1131.
+
 ### Technical audit 2.0 (source after `b34b53d`, 2026-10-08)
 - Findings, fixes, tests and open risks: `docs/AUDIT_2_0.md`. 1123/1123, lint without errors.
 - Privacy sources come from `ToolPrivacyBoundary.sources()`: tool results are untrusted in every dialect (Anthropic sends them as a `user` turn).
