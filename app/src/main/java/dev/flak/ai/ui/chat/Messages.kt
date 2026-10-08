@@ -61,108 +61,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A single active message player; leaving a chat releases its audio resources. */
-private object VoicePlayback {
-    enum class State { IDLE, LOADING, PLAYING, PAUSED }
-    private var player: MediaPlayer? = null
-    var owner by mutableStateOf<String?>(null)
-        private set
-    var state by mutableStateOf(State.IDLE)
-        private set
-
-    @Synchronized fun stop(id: String? = null) {
-        if (id != null && owner != id) return
-        player?.let { active ->
-            runCatching { active.stop() }
-            runCatching { active.release() }
-        }
-        player = null
-        owner = null
-        state = State.IDLE
-    }
-
-    @Synchronized fun play(id: String, path: String) {
-        stop()
-        val next = MediaPlayer()
-        try {
-            next.setDataSource(path)
-            next.setOnCompletionListener { stop(id) }
-            next.setOnErrorListener { _, _, _ -> stop(id); true }
-            next.setOnPreparedListener { if (owner == id) { it.start(); state = State.PLAYING } }
-            owner = id
-            player = next
-            state = State.LOADING
-            next.prepareAsync()
-        } catch (failure: Exception) {
-            next.release()
-            owner = null
-            player = null
-            state = State.IDLE
-            throw failure
-        }
-    }
-
-    @Synchronized fun pauseOrResume(id: String) {
-        if (owner != id) return
-        val active = player ?: return
-        when (state) {
-            State.PLAYING -> { active.pause(); state = State.PAUSED }
-            State.PAUSED -> { active.start(); state = State.PLAYING }
-            else -> Unit
-        }
-    }
-}
-
-/** Release the single player when its chat route is closed or replaced. */
-internal fun stopVoicePlayback() = VoicePlayback.stop()
-
-@Composable
-private fun VoiceMessage(message: Message) {
-    val context = LocalContext.current
-    val raw = remember(message.audio) { runCatching { JSONObject(message.audio) }.getOrNull() }
-    val path = raw?.optString("path").orEmpty()
-    val file = remember(path) { File(path) }
-    val safe = remember(path, message.audio) {
-        raw?.optString("status") == "ready" && raw.optLong("durationMs") > 0 && path.isNotBlank() &&
-            runCatching { file.canonicalFile.parentFile == File(context.filesDir, "media").canonicalFile &&
-                file.isFile && file.inputStream().use { stream ->
-                    val header = ByteArray(128)
-                    stream.read(header) == 128 && VoicePayload.mp3(header)
-                } }.getOrDefault(false)
-    }
-    if (!safe) return
-    val scope = rememberCoroutineScope()
-    val notices = LocalNotices.current
-    val savedText = stringResource(R.string.chat_voice_saved)
-    val saveFailedText = stringResource(R.string.chat_voice_save_failed)
-    val saveAudio = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { uri ->
-        if (uri != null) scope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
-                    ?: error("Не вдалося відкрити файл")
-            }.isSuccess }
-            notices?.post(if (saved) savedText else saveFailedText)
-        }
-    }
-    val active = VoicePlayback.owner == message.id
-    val playback = VoicePlayback.state
-    Row(Modifier.padding(top = if (message.text.isBlank()) 0.dp else 4.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = {
-            if (active) VoicePlayback.pauseOrResume(message.id)
-            else runCatching { VoicePlayback.play(message.id, path) }
-        }, enabled = !active || playback != VoicePlayback.State.LOADING) {
-            Icon(if (active && playback == VoicePlayback.State.PLAYING) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                stringResource(if (active && playback == VoicePlayback.State.PLAYING) R.string.chat_pause else R.string.chat_play_voice))
-        }
-        Text(stringResource(R.string.chat_voice_duration, raw!!.optLong("durationMs") / 1000),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyMedium)
-        if (active) IconButton({ VoicePlayback.stop(message.id) }) { Icon(Icons.Filled.Stop, stringResource(R.string.chat_stop_voice)) }
-        IconButton({ saveAudio.launch("FlaK-${message.id.take(8)}.mp3") }) { Icon(Icons.Outlined.Download, stringResource(R.string.chat_save_voice)) }
-    }
-}
-
 /** Tool activity is grouped under the answer it belongs to, above the answer text. */
 sealed interface ChatItem {
     val key: String
@@ -526,6 +424,9 @@ fun AssistantMessage(
     // also in messages stored before they were split off.
     val shown = remember(message.text, status) { dev.flak.ai.domain.HiddenBlocks.split(message.text, complete = status != GenerationState.Streaming).visible }
     val video = remember(message.meta) { runCatching { JSONObject(message.meta).optString("video") }.getOrDefault("") }
+    val voice = remember(message.audio) { VoiceClip.of(message.audio) != null }
+    var transcriptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
+    var voicePlayable by remember(message.audio) { mutableStateOf<Boolean?>(null) }
     // Context preparation is internal work. Keep STOP in the composer, but do not render a
     // separate assistant status message before ordinary text or Character output exists.
     if (status == GenerationState.Preparing && meta.mode !in setOf("image", "video") && shown.isBlank()) return
@@ -615,11 +516,29 @@ fun AssistantMessage(
                                     color = LocalContentColor.current.copy(alpha = 0.85f),
                                 )
                             }
+                        } else if (voice && !active) {
+                            // A voice reply: the player first, its text (the transcript) on request.
+                            VoiceSection(message) { available -> voicePlayable = available }
+                            if (shown.isNotEmpty()) {
+                                val showText = transcriptOpen || voicePlayable == false
+                                if (voicePlayable != false) TextButton({ transcriptOpen = !transcriptOpen },
+                                    Modifier.testTag("voice-transcript-toggle"), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                    Text(stringResource(if (transcriptOpen) R.string.chat_voice_transcript_hide else R.string.chat_voice_transcript_show),
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                                androidx.compose.animation.AnimatedVisibility(showText) {
+                                    Box(Modifier.testTag("voice-transcript")) {
+                                        Markdown(shown, citations = meta.citations, streaming = false,
+                                            onCitation = { source = it }, selectionId = message.id)
+                                    }
+                                }
+                            }
                         } else if (shown.isNotEmpty() || status == GenerationState.Streaming) {
                             Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
                                 onCitation = { source = it }, selectionId = message.id)
+                            // A voice still being made (or that failed) for this finished text.
+                            if (!active) VoiceSection(message) {}
                         }
-                        if (message.audio.isNotBlank()) VoiceMessage(message)
                     }
                 }
             }

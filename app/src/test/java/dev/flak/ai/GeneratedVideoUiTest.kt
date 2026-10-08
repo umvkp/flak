@@ -1,0 +1,130 @@
+package dev.flak.ai
+
+import android.content.ContentUris
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import dev.flak.ai.ui.chat.GeneratedVideo
+import dev.flak.ai.ui.theme.FlakTheme
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.time.Duration
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.util.DataSource
+
+/** The video card: controls that hide, a Download that never hides, ±10 s, menu, full screen on the same player. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w411dp-h923dp")
+class GeneratedVideoUiTest {
+    @get:Rule val compose = createComposeRule()
+    private val app get() = ApplicationProvider.getApplicationContext<android.app.Application>()
+
+    private fun show(name: String, durationMs: Int = 30_000): File {
+        val file = File(app.filesDir, "media/$name.mp4").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(2048) { it.toByte() }) }
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(file.absolutePath), ShadowMediaPlayer.MediaInfo(durationMs, 0))
+        compose.setContent { FlakTheme { Box(Modifier.width(411.dp)) { GeneratedVideo("video/mp4|${file.absolutePath}") } } }
+        return file
+    }
+
+    private fun idle(ms: Long = 50) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+        compose.waitForIdle()
+    }
+
+    private fun startPlaying() {
+        compose.onNodeWithTag("video-play").performClick()
+        idle()
+        compose.onNodeWithTag("video-play").assertContentDescriptionEquals(app.getString(R.string.video_pause))
+    }
+
+    @Test
+    fun controlsHideWhilePlayingButDownloadStays() {
+        show("ui1")
+        compose.onNodeWithTag("video-download").assertIsDisplayed()
+        compose.onNodeWithTag("video-controls").assertExists()
+        startPlaying()
+        compose.mainClock.advanceTimeBy(3_500)
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("video-controls").assertCountEquals(0)
+        compose.onNodeWithTag("video-download").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("video-surface").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithTag("video-controls").assertExists()
+    }
+
+    @Test
+    fun doubleTapOnTheRightSkipsTenSeconds() {
+        show("ui2")
+        startPlaying()
+        compose.onNodeWithTag("video-surface").performTouchInput { doubleClick(centerRight - androidx.compose.ui.geometry.Offset(20f, 0f)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("video-skip").assertTextEquals(app.getString(R.string.video_skip_forward))
+        compose.onNodeWithTag("video-time").assertTextContains("0:10 / 0:30", substring = true)
+    }
+
+    @Test
+    fun theMenuHasShareDownloadReplayAndSpeed() {
+        show("ui3")
+        startPlaying()
+        compose.onNodeWithTag("video-menu").performClick()
+        listOf("video-menu-share", "video-menu-download", "video-menu-replay", "video-menu-speed", "video-menu-loop")
+            .forEach { compose.onNodeWithTag(it).assertExists() }
+        compose.onNodeWithTag("video-menu-speed").performClick()
+        compose.onNodeWithTag("video-speed-1.5×").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("1.5×").assertExists()
+    }
+
+    @Test
+    fun fullScreenUsesTheSamePlayerAndKeepsThePosition() {
+        show("ui4")
+        startPlaying()
+        compose.onNodeWithTag("video-surface").performTouchInput { doubleClick(centerRight - androidx.compose.ui.geometry.Offset(20f, 0f)) }
+        idle(0)
+        compose.onNodeWithTag("video-fullscreen-toggle").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("video-fullscreen").assertExists()
+        compose.onAllNodesWithTag("video-download").assertCountEquals(2)
+        compose.onAllNodesWithTag("video-time")[1].assertTextContains("0:10", substring = true)
+        compose.onAllNodesWithTag("video-play")[1].assertContentDescriptionEquals(app.getString(R.string.video_pause))
+        compose.onAllNodesWithTag("video-fullscreen-toggle")[1].performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("video-fullscreen").assertCountEquals(0)
+        compose.onNodeWithTag("video-play").assertContentDescriptionEquals(app.getString(R.string.video_pause))
+    }
+
+    @Test
+    fun downloadSavesTheOriginalOnce() {
+        val file = show("ui5")
+        val resolver = shadowOf(app.contentResolver)
+        resolver.setNextDatabaseIdForInserts(5)
+        val out = ByteArrayOutputStream()
+        resolver.registerOutputStream(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 5), out)
+        compose.onNodeWithTag("video-download").performClick()
+        compose.waitUntil(5_000) { resolver.updateStatements.isNotEmpty() }
+        compose.waitForIdle()
+        assertArrayEquals(file.readBytes(), out.toByteArray())
+        assertEquals(1, resolver.insertStatements.size)
+        compose.onNodeWithTag("video-download").assertIsEnabled()
+    }
+
+    @Test
+    fun aMissingFileSaysTheVideoIsUnavailable() {
+        compose.setContent { FlakTheme { GeneratedVideo("video/mp4|/missing/none.mp4") } }
+        compose.onNodeWithTag("video-unavailable").assertExists()
+        compose.onAllNodesWithTag("video-play").assertCountEquals(0)
+    }
+}

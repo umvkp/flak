@@ -123,6 +123,10 @@ interface GenerationJobDao {
     @Query("SELECT * FROM GenerationJob WHERE conversationId=:conversationId ORDER BY created DESC")
     suspend fun forConversation(conversationId: String): List<GenerationJob>
 
+    /** Voice deliveries of one chat, oldest first: the card shows «створюю» and «не вдалося» from these. */
+    @Query("SELECT * FROM GenerationJob WHERE conversationId=:conversationId AND kind='VOICE' ORDER BY created, rowid")
+    fun voiceJobs(conversationId: String): Flow<List<GenerationJob>>
+
     /** Recent failures for Settings → Діагностика (errors only; prompts are not read from here). */
     @Query("SELECT * FROM GenerationJob WHERE state IN ('FAILED','RECOVERY_REQUIRED','INTERRUPTED') AND error != '' ORDER BY updated DESC LIMIT 20")
     suspend fun recentFailures(): List<GenerationJob>

@@ -240,6 +240,14 @@ constructor(
     private val messages =
         combine(session.current, window, ::Pair).flatMapLatest { (id, limit) -> if (id == null) flowOf(emptyList()) else dao.recentMessages(id, limit) }
 
+    /** Message id → state of its latest voice delivery (GENERATING, FAILED, …) in the open chat. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val voiceJobs: StateFlow<Map<String, String>> =
+        session.current.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else jobDao.voiceJobs(id) }
+            .map { jobs -> jobs.associate { it.messageId to it.state } }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     fun loadEarlier() {
         window.update { it + PAGE }
     }

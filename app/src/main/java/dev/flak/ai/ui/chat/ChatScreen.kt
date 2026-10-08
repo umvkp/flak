@@ -154,6 +154,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     if (settingsOpen) ChatSettingsSheet(vm, state, callbacks.pickModel) { settingsOpen = false }
     val modelNames by vm.modelNames.collectAsStateWithLifecycle()
     val readingMessageId by vm.readingMessageId.collectAsStateWithLifecycle()
+    val voiceJobs by vm.voiceJobs.collectAsStateWithLifecycle()
     val feedbackAction = remember(vm) { { message: Message, value: String -> vm.feedback(message, value); Unit } }
     val readAloudAction = remember(vm) { { message: Message, text: String -> vm.readAloud(message, text); Unit } }
     CompositionLocalProvider(
@@ -168,6 +169,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         LocalMessageFeedback provides feedbackAction,
         LocalReadAloud provides readAloudAction,
         LocalReadingMessageId provides readingMessageId,
+        LocalVoiceJobs provides voiceJobs,
     ) {
         ChatScreen(
             state,

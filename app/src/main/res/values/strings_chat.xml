@@ -118,6 +118,15 @@
     <string name="chat_voice_duration">Voice · %1$d s</string>
     <string name="chat_stop_voice">Stop voice message</string>
     <string name="chat_save_voice">Save voice message</string>
+    <string name="chat_voice_failed">Couldn\'t make the voice message</string>
+    <string name="chat_voice_generating">Making a voice message…</string>
+    <string name="chat_voice_unavailable">Voice message file is unavailable</string>
+    <string name="chat_voice_playback_failed">Couldn\'t play</string>
+    <string name="chat_voice_position">Voice message position</string>
+    <string name="chat_voice_speed">Playback speed %1$s</string>
+    <string name="chat_voice_more">Voice message actions</string>
+    <string name="chat_voice_transcript_show">Show text</string>
+    <string name="chat_voice_transcript_hide">Hide text</string>
     <string name="chat_context_cleared">Context cleared</string>
     <string name="chat_size_mb">%1$.1f MB</string>
     <string name="chat_size_kb">%1$d KB</string>

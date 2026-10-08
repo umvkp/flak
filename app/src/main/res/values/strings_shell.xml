@@ -60,6 +60,7 @@
     <string name="common_delete">Delete</string>
     <string name="common_export_failed">Export failed</string>
     <string name="common_image_file_missing">Image file missing or empty</string>
+    <string name="common_media_file_missing">Media file missing or empty</string>
     <string name="common_mediastore_unavailable">MediaStore unavailable</string>
     <string name="common_gallery_open_failed">Couldn’t open gallery</string>
     <string name="common_write_incomplete">File write incomplete</string>

@@ -86,7 +86,7 @@ class AgentTemperatureTest {
 
         // Switching to a model that publishes no temperature: none is sent, the chat keeps its value.
         assertFalse(send(c, "anthropic/claude-fable-5.1").has("temperature"))
-        assertEquals(2.0, dao.conversation(c.id)!!.config.temperature!!, 0.0)
+        assertEquals(2.0, runBlocking { dao.conversation(c.id) }!!.config.temperature!!, 0.0)
         assertEquals("back on the first model the value returns", 2.0, send(c).getDouble("temperature"), 0.0)
     }
 

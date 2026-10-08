@@ -120,6 +120,15 @@
     <string name="chat_voice_duration">Голосове · %1$d с</string>
     <string name="chat_stop_voice">Зупинити голосове</string>
     <string name="chat_save_voice">Зберегти голосове</string>
+    <string name="chat_voice_failed">Не вдалося створити голосове</string>
+    <string name="chat_voice_generating">Створюю голосове…</string>
+    <string name="chat_voice_unavailable">Файл голосового недоступний</string>
+    <string name="chat_voice_playback_failed">Не вдалося відтворити</string>
+    <string name="chat_voice_position">Позиція в голосовому</string>
+    <string name="chat_voice_speed">Швидкість %1$s</string>
+    <string name="chat_voice_more">Дії з голосовим</string>
+    <string name="chat_voice_transcript_show">Показати текст</string>
+    <string name="chat_voice_transcript_hide">Сховати текст</string>
     <string name="chat_context_cleared">Контекст очищено</string>
     <string name="chat_size_mb">%1$.1f МБ</string>
     <string name="chat_size_kb">%1$d КБ</string>

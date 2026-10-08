@@ -62,6 +62,7 @@
     <string name="common_delete">Удалить</string>
     <string name="common_export_failed">Экспорт не удался</string>
     <string name="common_image_file_missing">Файл изображения отсутствует или пуст</string>
+    <string name="common_media_file_missing">Медиафайл отсутствует или пуст</string>
     <string name="common_mediastore_unavailable">MediaStore недоступно</string>
     <string name="common_gallery_open_failed">Не удалось открыть галерею</string>
     <string name="common_write_incomplete">Запись файла неполна</string>
