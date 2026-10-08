@@ -1407,9 +1407,12 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
         // The Stop landed after the image request reached the provider: AMBIGUOUS, not a confirmed cancel.
         waitFor { lastAssistant()?.status == "Failed" }
+        // The Failed row is written in the job's body; the job leaves `active` when its clean-up is
+        // done (ChatEngine.register). The composer must follow the engine once it has.
+        waitFor { c.id !in engine.active.value }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Надіслати").assertExists()
-        assertTrue(c.id !in engine.active.value)
+        compose.onNodeWithContentDescription("Зупинити генерацію").assertDoesNotExist()
     }
 
     /**

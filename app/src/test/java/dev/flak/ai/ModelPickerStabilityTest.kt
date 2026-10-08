@@ -54,6 +54,12 @@ class ModelPickerStabilityTest {
         }
         ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
+        // MainActivity shows nothing until the app-lock setting is read from DataStore (IO).
+        compose.waitUntil(15_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Дії з чатом").performClick()
         compose.onNodeWithText("Налаштування чату").performClick()
         compose.onNodeWithTag("chat-settings-model-picker").performClick()

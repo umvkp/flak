@@ -110,6 +110,12 @@ class ModelNameUiTest {
     private fun launch() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
+        // MainActivity shows nothing until the app-lock setting is read from DataStore (IO).
+        compose.waitUntil(15_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitForIdle()
     }
 
     /** The whole screen, sheets and menus included (they are separate windows). */
