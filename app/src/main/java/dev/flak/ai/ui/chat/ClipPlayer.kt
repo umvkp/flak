@@ -19,8 +19,9 @@ internal class ClipPlayer(private val newPlayer: () -> MediaPlayer = ::MediaPlay
         player = runCatching {
             newPlayer().apply {
                 setDataSource(path)
-                setOnCompletionListener { stop(); onDone() }
-                setOnErrorListener { _, _, _ -> stop(); onDone(); true }
+                // this@ClipPlayer: inside apply a bare stop() is MediaPlayer.stop() and would keep the clip.
+                setOnCompletionListener { this@ClipPlayer.stop(); onDone() }
+                setOnErrorListener { _, _, _ -> this@ClipPlayer.stop(); onDone(); true }
                 prepare()
                 start()
             }
