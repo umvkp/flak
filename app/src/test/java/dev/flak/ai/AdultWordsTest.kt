@@ -78,13 +78,14 @@ class AdultWordsTest {
         assertEquals(reply, answer.text)
     }
 
-    @Test fun offMasksOnlyTheCharactersOwnObscenityAndKeepsTheUsersWordsIntact() {
+    /** docs/CONTENT_POLICY.md: FlaK never masks the character's reply; OFF only leaves the opt-in line out. */
+    @Test fun offNeverMasksTheReplyAndKeepsTheUsersWordsIntact() {
         val (request, answer) = turn(false, "бля, який день, розкажи щось")
         // OFF adds nothing to the request: the default character's request stays what it always was.
         assertFalse(system(request).contains("Adult words"))
         assertFalse(system(request).contains("obscene"))
         assertEquals("the user's message reaches the model as written", "бля, який день, розкажи щось", lastUser(request))
-        assertEquals("Ох, б***ь, знову цей дощ, але я рада тебе чути.", answer.text)
+        assertEquals(reply, answer.text)
     }
 
     @Test fun offLeavesACleanReplyUntouched() {
@@ -99,7 +100,31 @@ class AdultWordsTest {
         val (_, answer) = turn(false, "Привіт, киць, як ти?")
         assertEquals(reply, answer.text)
         reply = "Покажи свою киску, хочу секс."
-        assertNotEquals("a clearly sexual reply is still masked", reply, turn(false, "ну?").second.text)
+        assertEquals("no local censorship of an adult reply either", reply, turn(false, "ну?").second.text)
+    }
+
+    /**
+     * Regression: «пізда» was shown and stored as «п***а». The reply streams in pieces that split
+     * the word; with Adult Words ON and OFF the stored history and every saved state of the message
+     * keep it exactly as the provider sent it.
+     */
+    @Test fun aCrudeWordStreamsAndIsStoredExactlyAsTheProviderSentIt() {
+        for (adult in listOf(true, false)) {
+            val parts = listOf("Ну ти й пі", "зда, ", "люблю тебе")
+            TestServer.handler = { r ->
+                val body = r.body.clone().readUtf8()
+                when {
+                    !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
+                    body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("You maintain long-term memory") ->
+                        TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
+                    else -> { bodies += JSONObject(body); TestServer.sse(*(parts.map { Fixtures.chunk(it) } + listOf(Fixtures.finish(), "[DONE]")).toTypedArray()) }
+                }
+            }
+            val (_, answer) = turn(adult, "скажи щось")
+            assertEquals("adult=$adult", "Ну ти й пізда, люблю тебе", answer.text)
+            assertFalse(answer.text.contains("*"))
+            assertFalse(JSONObject(answer.meta).has("adultWordsMasked"))
+        }
     }
 
     @Test fun theSettingIsPerCharacterAndSurvivesExportImport() = runBlocking {

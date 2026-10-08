@@ -1,0 +1,36 @@
+# FlaK content policy: no local censorship
+
+FlaK is a client. It sends the user's request to the provider and model the user chose, and shows the provider's answer without changing what it says. Every restriction on content belongs to that provider. FlaK neither adds content restrictions of its own nor works around the provider's.
+
+## What FlaK does not do
+- It does not mask, rewrite or soften the character's reply. There is no `***` and no word filter, with Adult Words ON or OFF. Adult Words only decides whether the character is told that it may use crude language. The reply streams, is shown and is stored as the provider sent it.
+- It does not reword a photo or video request before the provider. Slang, oaths and adult wording travel as typed.
+- It does not rewrite a request after the provider blocks it, and does not send a softer second request. A moderation block goes to the action card as the provider's decision. Retry and changing the generator are the user's explicit choices.
+- It does not give the character moral or content-policy instructions: no «refuse», «decline», «stay appropriate» or «words to avoid».
+- It does not drop the user's character definition. Every section the user wrote, in the instructions and in the profile, reaches the provider on every turn. Only the media sections are left out, because the image pipeline reads them itself.
+
+## Provider refusals
+- A refusal or safety notice from the provider is shown to the user exactly as it came, and stored that way.
+- It is not the character speaking. It never becomes the character's position, state, relationship or open topic.
+- In later requests it is not replayed as the character's line. The model gets a runtime note instead, saying the provider answered outside the role on that turn. That note does not ask for what was refused. FlaK does not resend the refused request or work around the refusal. The character simply keeps its role on the next turn.
+
+## What stays (technical, privacy and safety guards, not content policy)
+- **Child safety.** Sexual or nude media where a minor may be involved is never sent to a provider (`AdultGenerationRefused`, shown as FlaK's own check). Adult Words ON keeps «never toward or about minors».
+- **Privacy boundary.** Private data never goes to an address planted by untrusted content (`ToolPrivacyBoundary`). Outbound actions need the user's confirmation.
+- **«Лише на прохання».** The character starts no photo or video unless the user asked (`CharacterMediaGuard`). This is the user's own setting.
+- **Truth guards.** The character may not claim that a photo or video was sent when none was. Runtime facts reach the model as runtime notes.
+- **Spend limits.** Intervals, per-chat limits and one request per action.
+
+## Tests
+- `AdultWordsTest.aCrudeWordStreamsAndIsStoredExactlyAsTheProviderSentIt`: «пізда» stays «пізда» while streaming and in the history, with Adult Words ON and OFF.
+- `AdultWordsTest.offNeverMasksTheReplyAndKeepsTheUsersWordsIntact`.
+- `AdultLexiconTest.crudeOrAdultRequestsReachTheGeneratorAsTyped`.
+- `ReferenceFidelityTest.crudeWordingReachesThePhotoProviderAsTyped`.
+- `ReferenceFidelityTest.undefinedShowerActionBecomesConcreteAndABlockIsNeverRewordedIntoASecondRequest`.
+- `CharacterVideoTest.crudeWordingReachesTheVideoProviderAsTyped`.
+- `CharacterVideoTest.aModerationBlockIsShownAndNeverRewordedIntoASecondRequest`.
+- `RefusalContinuityTest`:
+  - a refusal is not replayed as the character's words, and the character context stays the same;
+  - `aCharacterRequestCarriesNoLocalContentPolicyWithAdultWordsOnOrOff`;
+  - `everyUserDefinedRoleSectionReachesTheProviderOnAnOrdinaryTurn`.
+- `ReferenceFidelityTest.sexualContentWhereAMinorMayBeInvolvedIsRefusedBeforeTheProviderAsFlaKsOwnCheck`: the child-safety guard is kept.

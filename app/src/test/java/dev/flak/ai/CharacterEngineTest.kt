@@ -47,7 +47,7 @@ class CharacterEngineTest {
     fun autonomousPhotoDefaultsAreAffectionateAndDoNotInjectExplicitContent() {
         val prompt = AutonomousPhotoSafety.initial("Subject: Yulia. Place: living room. Action: reading.", clothingSpecified = false)
         assertTrue(prompt.contains("warm, private, affectionate snapshot"))
-        assertTrue(prompt.contains("comfortable everyday clothing"))
+        assertFalse("FlaK adds no clothing rule of its own (docs/CONTENT_POLICY.md)", prompt.contains("clothing"))
         assertFalse(Regex("(?i)sexual|porn|nude|genital|fetish").containsMatchIn(prompt))
         val specified = AutonomousPhotoSafety.initial("Clothing: blue cardigan.", clothingSpecified = true)
         assertFalse(specified.contains("everyday clothing"))

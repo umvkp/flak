@@ -62,6 +62,7 @@
     <string name="char_video_use_references_hint">Відео зберігає зовнішність персонажа за його референсами.</string>
     <string name="char_video_autonomous">Власна ініціатива</string>
     <string name="char_video_autonomous_hint">Персонаж може сам створити відео під час розмови. Тривалість, названа в запиті, завжди має пріоритет.</string>
+    <string name="char_video_autonomous_on_request">У вкладці «Фото» вибрано «Лише на прохання», тому персонаж ніколи не створює відео сам.</string>
     <string name="video_acceptance_unknown">Попередній запит міг бути прийнятий. Автоматичний повтор заборонено; надішліть новий запит лише якщо згодні на можливе повторне списання.</string>
     <string name="video_generating">Генерую відео…</string>
     <string name="video_stopped_remote">Очікування зупинено. Провайдер може продовжити генерацію та списати кошти.</string>

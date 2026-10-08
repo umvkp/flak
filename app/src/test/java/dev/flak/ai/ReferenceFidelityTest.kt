@@ -140,6 +140,22 @@ class ReferenceFidelityTest {
 
     private fun inspector(m: Message) = JSONObject(m.meta).getJSONObject("visual")
 
+    /** Final provider prompt of an image request body (JSON or multipart). */
+    private fun promptOf(body: String): String =
+        runCatching { JSONObject(body).getString("prompt") }.getOrNull()
+            ?: Regex("name=\"prompt\"[\\s\\S]*?\\r?\\n\\r?\\n([\\s\\S]*?)\\r?\\n--").find(body)?.groupValues?.get(1).orEmpty()
+
+    /** Writes the final prompts of two typical requests for the prompt-builder audit (build/prompt-audit). */
+    @Test
+    fun promptAuditSamples() {
+        val out = File("build/prompt-audit").apply { mkdirs() }
+        send(chat(), "скинь своє селфі", attach = false)
+        File(out, "selfie.txt").writeText(promptOf(imageBodies().last()))
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "kitchen").put("action", "making coffee").put("clothing", "white t-shirt").put("change", "")
+        send(chatSaying("Я на кухні, варю каву."), "покажи себе зараз", attach = false)
+        File(out, "kitchen.txt").writeText(promptOf(imageBodies().last()))
+    }
+
     @Test
     fun testA_referenceKitchenPhotoStaysKitchenDaylightCasualTopAndMug() {
         val answer = send(chat(), "ось, покажи своє фото", attach = true)
@@ -274,31 +290,20 @@ class ReferenceFidelityTest {
     }
 
     /** Device case a46793a8bb0734f1-WAW, end to end: undefined action, moderation block, one correction. */
+    /** A provider's block is the provider's decision: shown honestly, never reworded and sent again. */
     @Test
-    fun undefinedShowerActionBecomesConcreteAndABlockGetsExactlyOneCorrection() {
+    fun undefinedShowerActionBecomesConcreteAndABlockIsNeverRewordedIntoASecondRequest() {
         sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "shower").put("action", "unknown_activity_in_shower").put("clothing", "unknown_outfit").put("change", "")
-        blockImages = 1
-        val answer = send(chatSaying("Щойно вийшла з душу, сушу волосся рушником 🙂"), "покажи себе зараз", attach = false)
-        val prompts = imageBodies()
-        assertEquals("the block gets one corrective attempt", 2, prompts.size)
-        for (p in prompts) {
-            assertFalse(p, Regex("(?i)unknown|unspecified").containsMatchIn(p))
-            assertTrue("same place", p.contains("shower"))
-            assertTrue("her own words as the action", p.contains("сушу волосся рушником"))
-        }
-        assertTrue(prompts[1].contains("non-explicit everyday photo"))
-        assertEquals(1, JSONArray(answer.images).length())
-    }
-
-    @Test
-    fun aSecondBlockAfterTheCorrectionFailsHonestlyWithTheCorrectionRecorded() {
-        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "shower").put("action", "unknown_activity_in_shower").put("change", "")
         blockImages = 5
-        val answer = send(chatSaying("Щойно з душу."), "покажи себе зараз", attach = false)
-        assertEquals("one correction, never more", 2, imageBodies().size)
+        val answer = send(chatSaying("Щойно вийшла з душу, сушу волосся рушником 🙂"), "покажи себе зараз", attach = false)
+        val p = imageBodies().single()
+        assertFalse(p, Regex("(?i)unknown|unspecified").containsMatchIn(p))
+        assertTrue("same place", p.contains("shower"))
+        assertTrue("her own words as the action", p.contains("сушу волосся рушником"))
+        assertFalse(p.contains("non-explicit"))
         val f = JSONObject(answer.meta).getJSONObject("imageFailure")
-        assertTrue("«Коригувальна спроба: так»", f.getBoolean("adaptationTried"))
-        assertEquals(2, f.getInt("providerAttempts"))
+        assertFalse(f.optBoolean("adaptationTried"))
+        assertEquals(1, f.optInt("providerAttempts", 1))
     }
 
     @Test
@@ -321,14 +326,13 @@ class ReferenceFidelityTest {
 
     // ---- Adult Words: photo prompt normalisation -------------------------------------------
 
+    /** docs/CONTENT_POLICY.md: the user's words reach the photo provider as typed. */
     @Test
-    fun crudeWordingNeverReachesThePhotoProviderAndNothingIsAdded() {
+    fun crudeWordingReachesThePhotoProviderAsTyped() {
         sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "kitchen").put("action", "making coffee").put("change", "")
         send(chatSaying("Я на кухні."), "скинь, бля, охуенне фото, сука", attach = false)
         val prompt = imageBodies().single()
-        assertFalse(prompt, Regex("(?iu)бля|охуен|сука").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("amazing"))
-        assertFalse("nothing adult is added", Regex("(?i)nude|naked|breast|erotic|lingerie|sexual").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("скинь, бля, охуенне фото, сука"))
     }
 
     @Test

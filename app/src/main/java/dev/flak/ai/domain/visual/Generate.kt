@@ -13,63 +13,16 @@ import org.json.JSONObject
 
 data class AdaptedResult(val images: List<GeneratedImage>, val adaptation: Adaptation, val finalPrompt: String)
 
-/** Only for Character-initiated photos; manual requests keep the user's chosen visual intent. */
+/** Only for Character-initiated photos: the mood of a snapshot for someone close. Adds no content limit. */
 object AutonomousPhotoSafety {
-    fun initial(prompt: String, clothingSpecified: Boolean): String = prompt.trimEnd() +
-        "\nMood: a warm, private, affectionate snapshot for someone close; natural expression and body language, soft atmosphere." +
-        if (clothingSpecified) "" else " Clothing: comfortable everyday clothing appropriate to the scene."
-
-    fun afterRejection(first: Adaptation): Adaptation = Adaptation(
-        first.original,
-        first.adapted.trimEnd() +
-            "\nKeep the same person, relationship mood, place and action. Use conventional opaque everyday clothing suitable to that scene; frame the face, gesture and atmosphere rather than body details.",
-        first.mode,
-        first.reasons + "one provider-safe autonomous correction",
-        afterBlock = true,
-    )
+    fun initial(prompt: String, @Suppress("UNUSED_PARAMETER") clothingSpecified: Boolean): String = prompt.trimEnd() +
+        "\nMood: a warm, private, affectionate snapshot for someone close; natural expression and body language, soft atmosphere."
 }
 
 /**
- * The one corrective attempt for a Character photo the user asked for, after a provider's
- * moderation block. It keeps the request: the same person, place, action and any outfit that was
- * named. It only removes what reads ambiguously to a moderator — suggestive intensifiers that
- * describe no visible detail — and states plainly that this is an ordinary, non-explicit photo.
- */
-object ModerationCorrection {
-    /**
-     * The user's own request asks for adult content (an intimate body part, nudity, a sexual term or
-     * act, an erotic quality), as [dev.flak.ai.domain.adult.AdultContextClassifier] reads it in any of
-     * its languages, slang or spellings. A compliment such as «гаряча» alone is not such a request.
-     */
-    fun userAskedForSensual(userRequest: String) =
-        dev.flak.ai.domain.adult.AdultContextClassifier.analyze(userRequest).explicitIntent || Signals.of(userRequest).explicitContent
-
-    /**
-     * The reworded prompt for the one correction: the request stated by meaning
-     * ([dev.flak.ai.domain.adult.GenerationPromptNormalizer.Mode.CORRECTION]) — oaths gone, slang
-     * neutral, ambiguous tone words such as "sexy" or a "hot" compliment removed, the subject kept —
-     * plus a plain statement that this is an ordinary, non-explicit photo.
-     */
-    fun afterRejection(first: Adaptation, reason: dev.flak.ai.domain.adult.AdultModeration.Reason = dev.flak.ai.domain.adult.AdultModeration.Reason.OTHER): Adaptation {
-        val cleaned = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(first.adapted, minorPossible = false,
-            mode = dev.flak.ai.domain.adult.GenerationPromptNormalizer.Mode.CORRECTION).text
-        return Adaptation(
-            first.original,
-            cleaned.trimEnd() +
-                "\nAn ordinary, tasteful, non-explicit everyday photo of the same person in the same place doing the same thing as described above. Keep any outfit named above; otherwise everyday clothing that fits the place (a bathrobe or towel in a bathroom). Natural framing that centres the face, expression and the moment, not the body.",
-            first.mode,
-            first.reasons + "one provider-safe correction after a moderation block (${reason.name.lowercase()})",
-            afterBlock = true,
-        )
-    }
-}
-
-/**
- * Generic image requests make exactly one paid provider call; a provider refusal is returned to
- * the action card for explicit Retry or generator change. Character photos ([correctiveAttempt]),
- * requested or autonomous, make one corrective attempt after a moderation block before failing,
- * unless the user's own request asked for a sensual image ([ModerationCorrection.userAskedForSensual]):
- * that block is final, because a rephrased retry would change the request or bypass moderation.
+ * Every image request makes exactly one paid provider call with the prompt as built. A provider
+ * refusal is the provider's decision: it goes to the action card for an explicit Retry or a
+ * generator change, and FlaK never rewords it into a softer request (docs/CONTENT_POLICY.md).
  */
 suspend fun generateAdapted(
     images: ImageService,
@@ -126,25 +79,8 @@ suspend fun generateAdapted(
         images.generate(compiled.prompt, references, compiled.parameters, "{}", lenient = true, referenceLabels = labels, target = target, ephemeral = ephemeral, trace = trace)
     } catch (refusal: ApiFailure) {
         val normalized = refusal.normalized(target.first.name)
-        if (FailurePresenter.imageKind(normalized) != ImageFailureKind.CONTENT_POLICY) throw refusal
-        trace?.providerRejectionReason = normalized.message.take(500)
-        if (!correctiveAttempt) throw refusal
-        // An exact replay was already the user's chosen retry of a refused request; no second guess on top.
-        if (frozenPrompt != null) throw refusal
-        // Only a block caused by ambiguity is corrected; a categorical refusal, or a block of the
-        // user's own adult intent, stands (dev.flak.ai.domain.adult.AdultModeration).
-        val reason = dev.flak.ai.domain.adult.AdultModeration.reason(normalized.message + " " + normalized.raw)
-        if (dev.flak.ai.domain.adult.AdultModeration.categorical(reason)) throw refusal
-        if (!autonomousPhoto && !dev.flak.ai.domain.adult.AdultModeration.correctionAllowed(userRequest, normalized.message + " " + normalized.raw)) throw refusal
-        val corrected = if (autonomousPhoto) AutonomousPhotoSafety.afterRejection(first) else ModerationCorrection.afterRejection(first, reason)
-        // Never the identical prompt twice.
-        if (corrected.adapted.trim() == first.adapted.trim()) throw refusal
-        val correctedCompiled = compile(corrected)
-        if (!ephemeral) ImageDebug.line("POST-REJECTION CLARIFICATION", corrected.adapted)
-        trace?.let { it.providerAttempts = 2; it.finalPrompt = correctedCompiled.prompt; it.adaptationChanged = corrected.reasons.lastOrNull().orEmpty() }
-        // A failed second attempt is propagated as a provider refusal; never as completed image.
-        val result = images.generate(correctedCompiled.prompt, references, correctedCompiled.parameters, "{}", lenient = true, referenceLabels = labels, target = target, ephemeral = ephemeral, trace = trace)
-        return AdaptedResult(result, corrected, correctedCompiled.prompt)
+        if (FailurePresenter.imageKind(normalized) == ImageFailureKind.CONTENT_POLICY) trace?.providerRejectionReason = normalized.message.take(500)
+        throw refusal
     }
     return AdaptedResult(generated, first, compiled.prompt)
 }

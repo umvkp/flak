@@ -163,17 +163,17 @@ class ImageRoutingTest {
         imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""") }
         val failed = send(c, "Скинь селфі")
         assertEquals("Failed", failed.status)
-        assertEquals("the request and its one correction", 2, imageBodies().size)
+        assertEquals("one request; a block is never reworded and resent (docs/CONTENT_POLICY.md)", 1, imageBodies().size)
         decisionAnswer = { JSONObject().put("action", "IMAGE_LOOKUP") } // Bad model choice cannot veto current intent.
         val prose = send(c, "Киця")
         assertEquals("Completed", prose.status)
         assertEquals("Добре.", prose.text)
-        assertEquals(2, imageBodies().size)
+        assertEquals(1, imageBodies().size)
         imageAnswer = { null }
         val photo = send(c, "Нове фото звісно!")
         assertEquals("Completed", photo.status)
         assertEquals(1, JSONArray(photo.images).length())
-        assertEquals(3, imageBodies().size)
+        assertEquals(2, imageBodies().size)
         assertEquals("NEW_IMAGE", JSONObject(photo.meta).getJSONObject("route").getString("action"))
         assertEquals(GenerationJob.KIND_IMAGE, generationJobs.forMessage(photo.id)?.kind)
         assertNull(dao.latestDeliveredImage(c.id)?.takeIf { it.id == failed.id })
@@ -207,7 +207,7 @@ class ImageRoutingTest {
         decisionAnswer = { JSONObject().put("action", "RETRY_FAILED") }
         val completed = send(c, "Спробуй ще раз")
         assertEquals("Completed", completed.status)
-        assertEquals(JSONObject(completed.meta).optJSONObject("route")?.toString(), 3, imageBodies().size)
+        assertEquals(JSONObject(completed.meta).optJSONObject("route")?.toString(), 2, imageBodies().size)
         val trace = JSONObject(completed.meta).getJSONObject("visual").getJSONObject("trace")
         assertEquals(failedRequest, trace.getString("retryOf"))
         assertNotEquals(failedRequest, trace.getString("imageRequestId"))
@@ -225,7 +225,7 @@ class ImageRoutingTest {
         decisionAnswer = { JSONObject().put("action", "CONTINUE_FAILED") }
         val completed = send(c, "Зроби трохи інакше")
         assertEquals("Completed", completed.status)
-        assertEquals("request + correction, then the continuation", 3, imageBodies().size)
+        assertEquals("the request, then the continuation", 2, imageBodies().size)
         assertEquals(JSONObject(completed.meta).getJSONObject("route").toString(), "CONTINUE_IMAGE", JSONObject(completed.meta).getJSONObject("route").getString("action"))
         assertTrue("failed=${failure(failed).optJSONObject("request")} sent=${imageBodies().last().getString("prompt")}", imageBodies().last().getString("prompt").contains("home kitchen"))
     }
@@ -695,10 +695,10 @@ class ImageRoutingTest {
         imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation.","code":400,"metadata":{"provider_name":"xAI"}}}""") }
         val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "SAFE").toJson()).also { runBlocking { dao.save(it) } }
         val answer = send(c, "Скинь селфі")
-        // A Character photo gets one provider-safe correction after a block; never a provider hop.
-        assertEquals("the request and one correction, same provider", 2, imageBodies().size)
+        // A block is the provider's decision: one request, no softer second one, never a provider hop.
+        assertEquals("one request", 1, imageBodies().size)
         val f = failure(answer)
-        assertTrue(f.getBoolean("adaptationTried"))
+        assertFalse(f.optBoolean("adaptationTried"))
         assertEquals("CONTENT_POLICY", f.getString("imageKind"))
         assertEquals("OpenRouter → xAI", f.getJSONObject("trace").getString("policyErrorSource"))
         val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
@@ -787,7 +787,7 @@ class ImageRoutingTest {
             else TestServer.sse(Fixtures.chunk("Не вийшло."), Fixtures.finish(), "[DONE]")
         }
         val answer = send(chat(), "розкажи, що ти зараз робиш")
-        assertEquals("autonomous safety rejection gets one corrective attempt, then no further image call", 2, imageBodies().size)
+        assertEquals("a blocked autonomous photo is not reworded or called again", 1, imageBodies().size)
         assertEquals("Completed", answer.status)
         assertFalse(JSONObject(answer.meta).has("imageFailure"))
     }

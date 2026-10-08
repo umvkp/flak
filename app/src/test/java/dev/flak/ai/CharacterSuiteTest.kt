@@ -159,6 +159,40 @@ class CharacterSuiteTest {
         assertEquals("Hello", messages.getJSONObject(messages.length() - 1).getString("content"))
     }
 
+    /**
+     * «Лише на прохання» (PhotoAutonomy.OFF) is a hard rule: on ordinary turns the character never
+     * starts a photo, even when the model calls the photo tool on its own. The user's own request
+     * still produces exactly one photo.
+     */
+    @Test
+    fun onRequestOnlyTheCharacterNeverStartsAPhotoItself() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val imagesCalls = java.util.concurrent.atomic.AtomicInteger()
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> {
+                    imagesCalls.incrementAndGet()
+                    MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                }
+                body.contains("\"role\":\"tool\"") || body.contains("Automatic photos and videos are disabled") -> sse("Добре)")
+                // A model that wants to send a photo on every turn, asked or not.
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"a cozy moment at home","purpose":"sharing the moment"}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "req", name = "Ola", memoryMode = "OFF", photoAutonomy = dev.flak.ai.data.PhotoAutonomy.OFF.name))
+            Conversation.character(characters.character("req")!!).also { dao.save(it) }
+        }
+        listOf("Привіт, як ти?", "Розкажи, що робиш", "Мені сумно без тебе", "Добраніч)").forEach { chat(c, it) }
+        assertEquals("no photo on ordinary turns", 0, imagesCalls.get())
+        runBlocking { dao.history(c.id) }.filter { it.role == "assistant" }.forEach {
+            assertEquals("[]", it.images)
+            assertEquals("Completed", it.status)
+        }
+        chat(c, "Надішли своє селфі")
+        assertEquals("the user's own request still gets its photo", 1, imagesCalls.get())
+    }
+
     private fun png(): ByteArray {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
         return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
@@ -283,8 +317,8 @@ class CharacterSuiteTest {
             when {
                 r.path!!.contains("/images") -> {
                     imagesCalls++
-                    // The request and its one automatic correction are both blocked; the proposal follows.
-                    if (imagesCalls <= 2) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
+                    // The request is blocked (never reworded and resent); the proposal follows.
+                    if (imagesCalls <= 1) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your request was rejected by the safety system.","code":"moderation_blocked"}}""")
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 }
                 body.contains("\"role\":\"tool\"") -> sse("Ось!")
@@ -315,7 +349,7 @@ class CharacterSuiteTest {
 
         // Paraphrased acceptance — not the literal wording anywhere in production routing.
         chat(c, "ну добре, спробуй ще раз")
-        assertEquals("exactly one NEW request reaches the image provider on consent", 3, imagesCalls)
+        assertEquals("exactly one NEW request reaches the image provider on consent", 2, imagesCalls)
         val retried = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
         assertEquals(1, JSONArray(retried.images).length())
         val outcome = JSONObject(retried.meta).getJSONObject("visual")
@@ -356,12 +390,12 @@ class CharacterSuiteTest {
             Conversation.character(characters.character("decl")!!).also { dao.save(it) }
         }
         chat(c, "Покажи фото на пляжі")
-        assertEquals("the request and its one correction", 2, imagesCalls)
+        assertEquals("one request; a block is never reworded and resent", 1, imagesCalls)
         assertTrue(runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
 
         chat(c, "ну добре, не треба, іншим разом")
         assertTrue("the decline turn must actually have been reached", sawSecondToolCall)
-        assertEquals("declining must never spend another provider request", 2, imagesCalls)
+        assertEquals("declining must never spend another provider request", 1, imagesCalls)
         assertEquals("the window closes whether or not the proposal was used", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
     }
 
@@ -393,12 +427,12 @@ class CharacterSuiteTest {
             Conversation.character(characters.character("stale")!!).also { dao.save(it) }
         }
         chat(c, "Покажи фото на пляжі")
-        assertEquals("the request and its one correction", 2, imagesCalls)
+        assertEquals("one request; a block is never reworded and resent", 1, imagesCalls)
         assertTrue("sanity: the proposal is live right after the block", runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
 
         // Turn 2: unrelated small talk — never accepts, never declines; the window closes anyway.
         chat(c, "Як пройшов твій день?")
-        assertEquals("an unrelated turn must never itself spend a provider request", 2, imagesCalls)
+        assertEquals("an unrelated turn must never itself spend a provider request", 1, imagesCalls)
         assertEquals("moving on to something unrelated closes the window even without an explicit decline", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
 
         // Turn 3: a bare, ambiguous "давай" — on its own exactly the kind of word real consent could
@@ -712,36 +746,28 @@ class CharacterSuiteTest {
         }
     }
 
+    /** docs/CONTENT_POLICY.md: a blocked autonomous photo is never reworded into a softer second request. */
     @Test
-    fun autonomousPhotoSafetyRejectionGetsExactlyOneScenePreservingCorrection() {
+    fun autonomousPhotoBlockIsNeverRewordedIntoASecondRequest() {
         val prompts = mutableListOf<String>()
-        val b64 = java.util.Base64.getEncoder().encodeToString(png())
         serve { r, body ->
             when {
                 r.path!!.contains("/images") -> {
                     prompts += JSONObject(body).getString("prompt")
-                    if (prompts.size == 1) MockResponse().setResponseCode(400)
-                        .setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""")
-                    else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                    MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""")
                 }
                 body.contains("\"role\":\"tool\"") -> sse("Мені тепло від нашої розмови.")
                 else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"sitting by the window","purpose":"share this quiet moment","outfit":"blue cardigan","location":"living room","user_requested":false}""")
             }
         }
         val c = runBlocking {
-            characters.save(Character(id = "autosafety", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL",
-                visualIdentity = dev.flak.ai.domain.character.VisualIdentity(face = "distinctive cheek freckles").toJson().toString()))
+            characters.save(Character(id = "autosafety", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
             Conversation.character(characters.character("autosafety")!!).also { dao.save(it) }
         }
         chat(c, "як минув день?")
-        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
-        assertEquals("Completed", answer.status)
-        assertEquals(1, JSONArray(answer.images).length())
-        assertEquals(2, prompts.size)
+        assertEquals(1, prompts.size)
         assertTrue(prompts[0].contains("warm, private, affectionate snapshot"))
-        assertTrue(prompts[1].contains("same person, relationship mood, place and action"))
-        assertTrue(prompts.all { it.contains("Subject: Yulia") && it.contains("distinctive cheek freckles") &&
-            it.contains("sitting by the window") && it.contains("living room") })
+        assertFalse(prompts[0].contains("opaque everyday clothing"))
     }
 
     @Test
@@ -764,7 +790,7 @@ class CharacterSuiteTest {
         }
         chat(c, "як минув день?")
         val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
-        assertEquals(2, imageCalls)
+        assertEquals(1, imageCalls)
         assertEquals("Completed", answer.status)
         assertEquals("[]", answer.images)
         assertEquals("Я рада побути з тобою.", answer.text)
@@ -774,6 +800,29 @@ class CharacterSuiteTest {
         assertEquals("FAILED", jobs.single { it.parentJobId.isNotBlank() }.state)
         assertEquals("COMPLETED", jobs.single { it.parentJobId.isBlank() }.state)
         assertTrue(engine.active.value.isEmpty())
+    }
+
+    /** FlaK never speaks for the character: a turn left without its text is a technical state outside the bubble. */
+    @Test
+    fun aFailedTurnWithoutTextIsATechnicalStateNeverFlaKsWordsInTheCharactersMouth() {
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""")
+                body.contains("\"role\":\"tool\"") -> sse("")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"sitting by the window","purpose":"share this moment","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "notext", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("notext")!!).also { dao.save(it) }
+        }
+        chat(c, "як минув день?")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("", answer.text)
+        assertFalse(answer.text.contains("Я тут") || answer.text.contains("I'm here"))
+        assertEquals("Failed", answer.status)
+        assertTrue(answer.diagnostics, answer.diagnostics.contains("технічний стан FlaK"))
+        assertEquals("EmptyResponse", JSONObject(answer.meta).getJSONObject("error").getString("kind"))
     }
 
     @Test

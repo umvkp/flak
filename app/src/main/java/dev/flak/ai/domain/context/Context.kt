@@ -200,24 +200,21 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
         // block — it IS the character's definition and always travels.
         val advanced = c.instructionMode == "advanced"
         val sectionTexts = CharacterInstructions.sections(c)
+        // Everything the user wrote to define the character travels in every request: a role set in
+        // «Relationship behavior», «Additional custom instructions» or a profile section such as
+        // «Relationship rules» used to travel only when short or when the turn shared its words, so
+        // on ordinary turns the role vanished and the model answered as a generic assistant
+        // (Pixel 10, 2026-10-07). Only media sections stay out: the image pipeline reads them itself.
         val coreCustom =
             if (advanced)
                 CharacterInstructions.sectionOrder.mapNotNull { (key, title) ->
-                    sectionTexts[key]?.takeIf { it.isNotBlank() && key in coreSectionKeys }?.let { title to it }
+                    sectionTexts[key]?.takeIf { it.isNotBlank() && key !in mediaSectionKeys }?.let { title to it }
                 } + (if (c.instructions.isNotBlank()) listOf("Custom instructions" to c.instructions) else emptyList())
             else CharacterInstructions.compile(c)
-        val retrievedCustom =
-            if (advanced)
-                CharacterInstructions.sectionOrder.mapNotNull { (key, title) ->
-                    val text = sectionTexts[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    if (key in coreSectionKeys || key in mediaSectionKeys) return@mapNotNull null
-                    if (text.length <= SITUATIONAL_ALWAYS_CHARS || relevant(text, request.query)) title to text else null
-                }
-            else emptyList()
+        val retrievedCustom = emptyList<Pair<String, String>>()
         val profileSections = profile.sections()
-        val coreProfile = profileSections.filter { it.first in coreProfileTitles }
-        val retrievedProfile = profileSections.filter { it.first !in coreProfileTitles }
-            .mapNotNull { (title, text) -> if (text.length <= SITUATIONAL_ALWAYS_CHARS || relevant(text, request.query)) title to text else null }
+        val coreProfile = profileSections
+        val retrievedProfile = emptyList<Pair<String, String>>()
         return buildList {
             val custom = coreCustom
             // Always present so the character never collapses to a default assistant persona.
@@ -245,9 +242,9 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // request was merely declined. The one thing that must never appear in the
                         // reply itself is your own deliberation about whether/how to call a tool.
                         // Adult Words: a per-character speech setting. Understanding the user never depends on it.
-                        // OFF adds nothing here: the request stays the one characters always had, and the
-                        // reply itself is masked in code (AdultSpeech). A prompt line about words to avoid
-                        // made models cautious about the user's own wording ("киць").
+                        // OFF adds nothing here, and FlaK never masks the reply (docs/CONTENT_POLICY.md).
+                        // A prompt line about words to avoid made models cautious about the user's own
+                        // wording ("киць").
                         if (c.adultWords) append("\nAdult words are on for you: you understand adult, crude and obscene language and may use it yourself naturally when it fits your personality, your mood and the moment, in the user's language. Never toward or about minors, and never forced where it does not fit.")
                         append("\nNever narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user.")
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
@@ -524,6 +521,10 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
     }
     return forModel
 }
+
+/** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
+const val OUT_OF_ROLE_NOTE =
+    "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story.]"
 
 /** FlaK-owned truth about a video turn, read from its persisted state, never from model prose. */
 fun videoEventNote(meta: JSONObject, status: String): String = when {
@@ -962,6 +963,11 @@ constructor(
                         // words: it rides the service channel, so the model cannot learn to say it.
                         val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
                         if (turnMeta.optString("mode") == "video") HiddenBlocks.runtime(videoEventNote(turnMeta, m.status))
+                        // A provider refusal stays in the transcript exactly as the user saw it, but it
+                        // is not replayed as the character's previous line: replayed, the model read its
+                        // own assistant-voice refusal as the character's words and kept the role broken.
+                        // Nothing here asks for what was refused; the provider's policy is untouched.
+                        else if (dev.flak.ai.domain.outOfRole(m.meta)) HiddenBlocks.runtime(OUT_OF_ROLE_NOTE)
                         else if (imgs.isNotEmpty() || turnMeta.has("imageFailure")) HiddenBlocks.runtime(note) else note
                     } else m.text
                 Turn(m.role, text, images, documents(m))

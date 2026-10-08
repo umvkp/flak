@@ -1408,8 +1408,8 @@ private fun VideoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             supportingContent = { Text(stringResource(R.string.char_video_use_references_hint)) },
             trailingContent = { Switch(settings.useReferences, { set(settings.copy(useReferences = it)) }) }) }
         item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_autonomous)) },
-            supportingContent = { Text(stringResource(R.string.char_video_autonomous_hint)) },
-            trailingContent = { Switch(settings.autonomous, { set(settings.copy(autonomous = it)) }, enabled = settings.enabled) }) }
+            supportingContent = { Text(stringResource(if (CharacterMediaGuard.onRequestOnly(c)) R.string.char_video_autonomous_on_request else R.string.char_video_autonomous_hint)) },
+            trailingContent = { Switch(settings.autonomous && !CharacterMediaGuard.onRequestOnly(c), { set(settings.copy(autonomous = it)) }, enabled = settings.enabled && !CharacterMediaGuard.onRequestOnly(c)) }) }
     }
 }
 

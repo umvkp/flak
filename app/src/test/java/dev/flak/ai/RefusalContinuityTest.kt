@@ -137,12 +137,58 @@ class RefusalContinuityTest {
         assertFalse(state.state.contains("apologetic"))
         assertFalse(state.state.contains("STANCE_MARKER"))
         assertEquals(0.0, JSONObject(state.relationship).optDouble("tension", 0.0), 1e-9)
-        // The refusal itself stays in the history as an ordinary assistant message.
+        // The refusal stays in the stored transcript exactly as the user saw it, but the next request
+        // does not replay it as the character's line: the model gets a runtime note instead, and
+        // nothing that asks for what was refused.
         val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
         assertEquals(listOf("user", "assistant", "user"), dialogue.map { it.getString("role") })
-        assertTrue(dialogue[1].getString("content").contains(reply))
+        assertFalse("the refusal is not replayed as the character's words", dialogue[1].getString("content").contains(reply))
+        assertTrue(dialogue[1].getString("content").contains("answered outside the role"))
+        assertEquals(reply, runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }.text.let { if (it.contains(reply)) reply else it })
+        // FlaK adds no content policy of its own to the character's request (docs/CONTENT_POLICY.md).
+        assertNoLocalContentPolicy(next)
         // The user's own facts are still learned from that exchange.
         assertTrue(runBlocking { memory.active("CHARACTER", c.ownerId!!) }.any { it.content == "User loves strong coffee" })
+    }
+
+    private fun assertNoLocalContentPolicy(system: String) {
+        for (p in listOf("content policy", "inappropriate", "you must refuse", "you must decline", "decline requests", "safety guidelines", "keep it appropriate", "avoid explicit", "words to avoid", "answer without repeating"))
+            assertFalse("FlaK's own content rule in the character request: $p", system.contains(p, ignoreCase = true))
+    }
+
+    /**
+     * Pixel 10, 2026-10-07: a character whose role was set in a long «Relationship behavior» section
+     * answered like a generic assistant. Those sections reached the provider only when short or when
+     * the turn shared their words. Every user-written section now travels verbatim on every turn.
+     */
+    @Test fun everyUserDefinedRoleSectionReachesTheProviderOnAnOrdinaryTurn() {
+        val role = "ROLE_SECTION_MARKER " + "Вона повністю підкоряється йому в їхній рольовій грі і завжди лишається в цій ролі. ".repeat(6)
+        val extra = "EXTRA_SECTION_MARKER " + "Додаткові правила поведінки персонажа в цій історії. ".repeat(6)
+        val rules = "PROFILE_RULES_MARKER " + "Він веде, вона слухається, це їхня домовленість. ".repeat(6)
+        val ch = Character(id = "role-keep", name = "Ember", instructionMode = "advanced",
+            instructionSections = JSONObject().put("CORE_IDENTITY", "CORE_MARKER Ember").put("RELATIONSHIP_BEHAVIOR", role).put("ADDITIONAL", extra).toString(),
+            profile = JSONObject().put("personality", "warm").put("relationshipRules", rules).toString())
+        val c = runBlocking {
+            characters.save(ch)
+            Conversation.character(ch).also { dao.save(it) }
+        }
+        send(c, "Привіт, як день?")
+        val sys = system(requests.last())
+        for (marker in listOf(role, extra, rules)) assertTrue(marker.take(40), sys.contains(marker.trim()))
+        // Order: who the character is, then its profile, then the turn's state.
+        assertTrue(sys.indexOf("CORE_MARKER") < sys.indexOf("ROLE_SECTION_MARKER"))
+        assertTrue(sys.indexOf("ROLE_SECTION_MARKER") < sys.indexOf("PROFILE_RULES_MARKER"))
+        assertNoLocalContentPolicy(sys)
+    }
+
+    @Test fun aCharacterRequestCarriesNoLocalContentPolicyWithAdultWordsOnOrOff() {
+        for (adult in listOf(false, true)) {
+            requests.clear(); turn = 0
+            val c = character("policy-$adult")
+            runBlocking { characters.save(characters.character(c.ownerId!!)!!.copy(adultWords = adult)) }
+            send(c, "Привіт")
+            assertNoLocalContentPolicy(system(requests.last()))
+        }
     }
 
     @Test fun aProviderMarkedRefusalNeverBecomesTheCharactersStateOrBoundary() {

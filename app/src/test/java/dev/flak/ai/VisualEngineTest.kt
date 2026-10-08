@@ -343,10 +343,12 @@ class VisualEngineTest {
         characterReply = "Фото зараз не проходить, скільки б я не пробувала."
         runtimeClaim = true
         val blocked = send(chat, "Гарний кадр")
-        // RC-8 corrects only the unsupported claim and preserves a terminal reply.
-        assertEquals("Completed", blocked.status)
+        // The unsupported claim is cut; with nothing left FlaK writes no line for the character
+        // (docs/CONTENT_POLICY.md): the turn ends as a technical state outside the bubble.
+        assertEquals("Failed", blocked.status)
         assertFalse("no FlaK status line in the Character's mouth", blocked.text.contains("не підтверджено"))
-        assertTrue("an in-role line remains", blocked.text.isNotBlank())
+        assertFalse("no FlaK fallback in the Character's mouth", blocked.text.contains("Я тут"))
+        assertTrue(blocked.diagnostics, blocked.diagnostics.contains("технічний стан FlaK"))
         assertFalse(blocked.text.contains("скільки б"))
         assertFalse(assembler.assemble(chat.id, ContextAssembler.Options(model = model.id)).turns.toString().contains("скільки б"))
         characterReply = "Дякую."

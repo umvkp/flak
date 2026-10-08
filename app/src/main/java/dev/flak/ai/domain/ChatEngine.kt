@@ -20,7 +20,9 @@ import kotlinx.coroutines.sync.withLock
 import org.json.*
 
 private const val BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION =
-    "Automatic photos are disabled in this conversation. No photo was generated or sent. Answer the user's message naturally in text without mentioning an image attempt."
+    "Automatic photos and videos are disabled in this conversation. No photo or video was generated or sent. Answer the user's message naturally in text without mentioning a media attempt."
+/** Why a turn ended without the character's text; shown as a technical state, never as its words. */
+private const val TECHNICAL_EMPTY = "technicalEmpty"
 private const val AUTONOMOUS_PHOTO_TEXT_FALLBACK =
     "No photo was sent. Continue the conversation naturally in text; do not describe the provider error or claim that an image was delivered."
 
@@ -497,10 +499,15 @@ constructor(
 
     private fun imageTool(name: String) = name == ToolRegistry.CHARACTER_IMAGE_TOOL || name == "generate_image"
 
+    /**
+     * Priority guard, checked on the model's calls before anything runs: a Character on «Лише на
+     * прохання» gets no photo or video the user did not ask for, whatever the route of the turn
+     * (`CharacterMediaGuard`). It used to fire only on a TEXT_RESPONSE route, and video was never checked.
+     */
     private fun blockedAutonomousPhoto(scopeNow: ConversationScope, enabled: Boolean,
         routed: dev.flak.ai.domain.visual.RoutedIntent?, calls: List<ToolCall>): Boolean =
-        scopeNow is ConversationScope.CharacterChat && !enabled &&
-            routed?.intent == dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE && calls.any { imageTool(it.name) }
+        scopeNow is ConversationScope.CharacterChat &&
+            calls.any { !dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, it.name, routed?.intent?.isImage == true) }
 
     private fun autonomousPhotoCall(scopeNow: ConversationScope, enabled: Boolean,
         routed: dev.flak.ai.domain.visual.RoutedIntent?, call: ToolCall): Boolean =
@@ -682,10 +689,11 @@ constructor(
             }
         unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: ${span.take(160)}") }
         if (unsupported.isEmpty()) return prose to false
-        // The Character's words are cut, never replaced by a FlaK status line in its mouth.
+        // The Character's words are cut, never replaced by a FlaK line in its mouth: nothing left
+        // means an empty reply, shown as a technical state outside the bubble.
         val kept = dev.flak.ai.domain.visual.RuntimeClaimGuard.suppress(visible, unsupported, "")
             .replace(Regex("[ \\t]{2,}"), " ").replace(Regex("\\n{3,}"), "\n\n").trim()
-        return kept.ifBlank { ui(dev.flak.ai.R.string.engine_fallback_tell_more) } to true
+        return kept to true
     }
 
     private suspend fun promoteExplicitCharacterIdentity(scope: ConversationScope, lastUser: Message?) {
@@ -933,7 +941,7 @@ constructor(
                                 dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(owned.character.id), conversation.config)),
                             info, photos.scene(owned.character, conversation.id), currentReferences)
                     }
-                    // The same normalisation as for photos; a character's video never carries crude wording.
+                    // The request goes as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
                     val normalizedVideo = characterInput?.let {
                         dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(it.prompt,
                             minorPossible = dev.flak.ai.domain.visual.Signals.forCharacter(listOf(rawPrompt, it.prompt), dev.flak.ai.domain.visual.Signals.canonical((owner as ConversationScope.CharacterChat).character)).minorPossible)
@@ -961,21 +969,9 @@ constructor(
                     val accepted = try {
                         client.submitPreparedVideo(provider, model.id, prepared)
                     } catch (refusal: ApiFailure) {
-                        // One correction, only for a synchronous create rejection (no job exists yet,
-                        // so nothing is replayed) of a character's video, and only where it is legitimate.
-                        val n = refusal.normalized(provider.name)
-                        val providerMessage = n.message + " " + n.raw
-                        if (characterInput == null || FailurePresenter.imageKind(n) != ImageFailureKind.CONTENT_POLICY ||
-                            !dev.flak.ai.domain.adult.AdultModeration.correctionAllowed(rawPrompt, providerMessage)) throw refusal
-                        val corrected = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(prompt, minorPossible = false,
-                            mode = dev.flak.ai.domain.adult.GenerationPromptNormalizer.Mode.CORRECTION).text.trimEnd() +
-                            "\nAn ordinary, tasteful, non-explicit everyday clip of the same person in the same place doing the same thing as described above."
-                        if (corrected.trim() == prompt.trim()) throw refusal
-                        meta.put("videoCorrection", JSONObject().put("reason", dev.flak.ai.domain.adult.AdultModeration.reason(providerMessage).name).put("prompt", corrected))
-                        dev.flak.ai.domain.background.JobLog.event("VIDEO_MODERATION_CORRECTION", record.id, "reason=${dev.flak.ai.domain.adult.AdultModeration.reason(providerMessage)}")
-                        client.submitPreparedVideo(provider, model.id, client.prepareVideoBody(provider, model.id, corrected, info, references,
-                            transport, VideoDuration.requested(rawPrompt),
-                            ProviderClient.VideoPreferences(videoSettings?.defaultDuration, videoSettings?.resolution, videoSettings?.aspectRatio)))
+                        // A provider's refusal is the provider's decision: shown as it is, never
+                        // reworded into a softer request and sent again (docs/CONTENT_POLICY.md).
+                        throw refusal
                     }
                     val remote = accepted.getString("id")
                     require(remote.matches(Regex("[A-Za-z0-9_-]{1,200}")))
@@ -1272,7 +1268,8 @@ constructor(
         lastUser: Message?, jobId: String, provider: ProviderEntity, model: ModelEntity): Pair<Message, AgentRun?> {
         val cost = usage.optDouble("cost").takeIf { !it.isNaN() }
         val failedImage = meta.optJSONObject("imageFailure")?.takeIf { JSONArray(answer.images).length() == 0 }
-        val empty = done && answer.text.isBlank() && JSONArray(answer.images).length() == 0 && !anyToolCalls
+        // FlaK never writes the character's reply for it: a turn left without text is a technical state.
+        val empty = done && answer.text.isBlank() && JSONArray(answer.images).length() == 0 && (!anyToolCalls || meta.has(TECHNICAL_EMPTY))
         if (failedImage != null) return answer.copy(status = GenerationState.Failed.name,
             diagnostics = failedImage.optString("message").ifBlank { "Зображення не створено" }, meta = meta.toString()) to
             run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
@@ -1280,10 +1277,12 @@ constructor(
             val error = NormalizedError(ErrorKind.EmptyResponse, ErrorKind.EmptyResponse.title, provider.name, provider.baseUrl,
                 // Reasoning-only output (no answer in content, none recoverable after a think
                 // close tag) is the common reasoning-model case; say so for diagnosis.
-                raw = "finishReason=${finishReason.ifBlank { "(none)" }} reasoning=${meta.optBoolean("reasoning")}")
+                raw = "finishReason=${finishReason.ifBlank { "(none)" }} reasoning=${meta.optBoolean("reasoning")}" +
+                    meta.optString(TECHNICAL_EMPTY).let { if (it.isBlank()) "" else " flak=$it" })
             meta.put("error", error.toJson())
             return answer.copy(status = GenerationState.Failed.name,
-                diagnostics = "Провайдер завершив хід без тексту, зображення чи дії інструменту (finishReason=${finishReason.ifBlank { "—" }}).",
+                diagnostics = meta.optString(TECHNICAL_EMPTY).takeIf { it.isNotBlank() }?.let { "Хід завершився без тексту персонажа (технічний стан FlaK: $it)." }
+                    ?: "Провайдер завершив хід без тексту, зображення чи дії інструменту (finishReason=${finishReason.ifBlank { "—" }}).",
                 meta = meta.toString()) to run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         }
         val completed = answer.copy(status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
@@ -1616,7 +1615,7 @@ constructor(
         val imageAvailable = r.turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE && (scopeNow !is ConversationScope.CharacterChat || r.routed?.intent?.isImage == true || characterAutonomy)
         // The character may start a video itself only when its own video settings allow it.
         val videoAvailable = scopeNow is ConversationScope.CharacterChat &&
-            dev.flak.ai.domain.character.CharacterVideoSettings.of(scopeNow.character).autonomous && characterVideoTarget(scopeNow) != null
+            dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, ToolRegistry.CHARACTER_VIDEO_TOOL, false) && characterVideoTarget(scopeNow) != null
         val selection = ToolRegistry.select(scopeNow, info, localTools, webLocal, imageAvailable, videoAvailable)
         val agentConfig = selection.agentConfig
         val options =
@@ -1670,14 +1669,16 @@ constructor(
         streamStep(x, step, request, calls, opaque, text)
         val blockedAutonomousCall = blockedAutonomousPhoto(route.scopeNow, characterAutonomy, route.routed, calls)
         if (blockedAutonomousCall) {
+            dev.flak.ai.domain.background.JobLog.event("MEDIA_ON_REQUEST_BLOCKED", jobId, "tools=${calls.joinToString(",") { it.name }}")
             calls.clear()
             if (step + 1 < maxSteps) {
                 messages.put(JSONObject().put("role", "system").put("content",
                     BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION))
                 return false
             }
+            // No text of FlaK's in the character's mouth: the turn ends as a technical state.
             text.clear()
-            text.append(ui(dev.flak.ai.R.string.engine_fallback_tell_more))
+            meta.put(TECHNICAL_EMPTY, "media blocked by «Лише на прохання»; the model gave no text")
         }
         if (calls.isEmpty() && (tools.isNotEmpty() || route.guardCharacterProse)) {
             raw.append(text)
@@ -1871,6 +1872,9 @@ constructor(
                     "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
                 else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
                     "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
+                // The same hard gate again at the execution boundary, for every media call.
+                else if (scopeNow is ConversationScope.CharacterChat && !dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, call.name, route.routed?.intent?.isImage == true))
+                    "Tool failed: this character sends media only when the user asks. Nothing was generated. Do not call a media tool again in this turn."
                 else if (call.name == ToolRegistry.CHARACTER_VIDEO_TOOL) startCharacterVideo(x, call)
                 else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") {
                     if (visualCheckpoint == null) visualCheckpoint = visual.checkpoint(scopeNow, answer.id)
@@ -2018,6 +2022,12 @@ constructor(
      * committed, and arrives as its own message. A Stop of this reply also drops the video.
      */
     private suspend fun Turn.startCharacterVideo(x: TextTurn, call: ToolCall): String {
+        (x.route.scopeNow as? ConversationScope.CharacterChat)?.let { s ->
+            if (!dev.flak.ai.domain.character.CharacterMediaGuard.allows(s.character, call.name, false)) {
+                dev.flak.ai.domain.background.JobLog.event("MEDIA_ON_REQUEST_BLOCKED", jobId, "tool=${call.name}")
+                return "Tool failed: this character sends media only when the user asks. No video was started. Do not call a media tool again in this turn."
+            }
+        }
         if (x.videoStarted) return "Tool failed: a video was already started in this reply. Do not call the video tool again in this reply."
         val target = characterVideoTarget(x.route.scopeNow) ?: return "Tool failed: video is not available for this character right now."
         val scene = runCatching { JSONObject(call.arguments).optString("scene_intent") }.getOrNull().orEmpty().trim()
@@ -2049,16 +2059,16 @@ constructor(
         if (route.guardCharacterProse && raw.isNotBlank() && JSONArray(answer.images).length() == 0) {
             val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(),
                 meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"))
-            if (changed) { raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true) }
+            if (changed) {
+                raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true)
+                if (checked.isBlank()) meta.put(TECHNICAL_EMPTY, "the whole reply claimed a photo that was not sent")
+            }
         }
-        // Adult Words OFF: the character's own reply carries no obscenity, whatever the model wrote.
-        if (scopeNow is ConversationScope.CharacterChat && !scopeNow.character.adultWords && raw.isNotBlank()) {
-            val masked = dev.flak.ai.domain.adult.AdultSpeech.mask(raw.toString())
-            if (masked != raw.toString()) { raw.clear(); raw.append(masked); meta.put("adultWordsMasked", true) }
-        }
+        // No local censorship: the provider's reply is shown and stored as it came, whatever the
+        // Adult Words setting (which only tells the character it may use such words). docs/CONTENT_POLICY.md
         applyRaw(complete = true)
         if (meta.has("autonomousImageFailure") && answer.text.isBlank() && JSONArray(answer.images).length() == 0)
-            answer = answer.copy(text = ui(dev.flak.ai.R.string.engine_fallback_how_are_you), diagnostics = "")
+            meta.put(TECHNICAL_EMPTY, "the character's own photo failed and the model gave no text")
         val latency = System.currentTimeMillis() - start
         meta.put("latencyMs", latency).put("ttftMs", firstToken)
         if (finishReason.isNotBlank()) meta.put("finishReason", finishReason)

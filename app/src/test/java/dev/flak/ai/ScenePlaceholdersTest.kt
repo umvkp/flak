@@ -4,7 +4,6 @@ import dev.flak.ai.domain.character.ScenePlaceholders
 import dev.flak.ai.domain.character.VisualScene
 import dev.flak.ai.domain.visual.Adaptation
 import dev.flak.ai.domain.visual.AdaptationMode
-import dev.flak.ai.domain.visual.ModerationCorrection
 import dev.flak.ai.domain.visual.VisualContext
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -83,22 +82,5 @@ class ScenePlaceholdersTest {
         assertEquals("", ctx.action)
         assertEquals("city park", ctx.environment)
         assertEquals("text in the image stays literal", "SALE_2026", ctx.text)
-    }
-
-    @Test fun theCorrectionKeepsTheRequestAndRemovesOnlyAmbiguousWords() {
-        val first = Adaptation("x", "Subject: Yulia. Place: shower. Action: so hot, sexy look while towel-drying the hair. Holding: a mug of hot chocolate. Clothing: white bathrobe.", AdaptationMode.SAFE)
-        val corrected = ModerationCorrection.afterRejection(first).adapted
-        for (kept in listOf("Subject: Yulia", "Place: shower", "towel-drying the hair", "hot chocolate", "white bathrobe")) assertTrue(kept, corrected.contains(kept))
-        assertFalse(corrected.contains("sexy"))
-        assertFalse(corrected.contains("so hot"))
-        assertTrue(corrected.contains("non-explicit everyday photo"))
-        assertTrue(corrected.contains("Keep any outfit named above"))
-    }
-
-    @Test fun onlyTheUsersOwnSensualIntentMakesABlockFinal() {
-        for (t in listOf("скинь сексуальне фото", "покажи себе в білизні", "a sexy photo please", "send a nude"))
-            assertTrue(t, ModerationCorrection.userAskedForSensual(t))
-        for (t in listOf("ти сьогодні така гаряча, скинь фото", "покажи, що ти робиш", "скинь фото після душу", "hot chocolate selfie"))
-            assertFalse(t, ModerationCorrection.userAskedForSensual(t))
     }
 }

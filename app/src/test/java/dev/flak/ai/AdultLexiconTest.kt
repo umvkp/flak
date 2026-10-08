@@ -4,7 +4,6 @@ import dev.flak.ai.domain.adult.AdultCategory
 import dev.flak.ai.domain.adult.AdultCategory.*
 import dev.flak.ai.domain.adult.AdultContextClassifier
 import dev.flak.ai.domain.adult.AdultRole
-import dev.flak.ai.domain.adult.AdultSpeech
 import dev.flak.ai.domain.adult.GenerationPromptNormalizer
 import org.junit.Assert.*
 import org.junit.Test
@@ -84,21 +83,9 @@ class AdultLexiconTest {
 
     // ---- generation normalisation -----------------------------------------------------------
 
-    @Test fun oathsAreDroppedIntensifiersKeepTheirMeaningReferentsBecomeNeutral() {
-        assertEquals("скинь фото з пляжу", GenerationPromptNormalizer.normalize("скинь, бля, фото з пляжу").text)
-        assertEquals("скинь amazing фото", GenerationPromptNormalizer.normalize("скинь охуенне фото").text)
-        assertEquals("покажи свої breasts", GenerationPromptNormalizer.normalize("покажи свої сиськи").text)
-        assertEquals("send a photo of your buttocks", GenerationPromptNormalizer.normalize("send a photo of your ass").text)
-        val sameWord = GenerationPromptNormalizer.normalize("хуй знає, просто скинь фото")
-        assertFalse("an oath is not anatomy", sameWord.text.contains("penis"))
-    }
-
-    @Test fun normalisationNeverAddsAdultContent() {
-        for (t in listOf("скинь охуенне фото на кухні", "бля, яка ти гарна, скинь фото", "fucking amazing sunset photo", "зроби фото, сука, нарешті", "фото з пляжу")) {
-            val n = GenerationPromptNormalizer.normalize(t)
-            assertFalse("$t → ${n.text}", AdultContextClassifier.analyze(n.text).explicitIntent)
-            assertFalse(n.text, Regex("(?i)nude|naked|breast|sex|erotic|lingerie|penis|vulva").containsMatchIn(n.text))
-        }
+    @Test fun crudeOrAdultRequestsReachTheGeneratorAsTyped() {
+        for (t in listOf("скинь охуенне фото на кухні", "бля, яка ти гарна, скинь фото", "fucking amazing sunset photo", "покажи свої сиськи", "оголена жінка, 30 років, на пляжі"))
+            assertEquals(t, GenerationPromptNormalizer.normalize(t).text)
     }
 
     @Test fun ordinaryRequestsPassUnchanged() {
@@ -106,28 +93,10 @@ class AdultLexiconTest {
             assertEquals(t, GenerationPromptNormalizer.normalize(t).text)
     }
 
-    @Test fun theCorrectionDropsOnlyToneWordsNeverTheSubject() {
-        val n = GenerationPromptNormalizer.normalize("сексуальне фото в білизні на пляжі, ти така гаряча", mode = GenerationPromptNormalizer.Mode.CORRECTION)
-        assertFalse(n.text, n.text.contains("сексуальн") || n.text.contains("alluring") || n.text.contains("гаряча"))
-        assertTrue(n.text.contains("пляжі"))
-        val subject = GenerationPromptNormalizer.normalize("покажи свої сиськи", mode = GenerationPromptNormalizer.Mode.CORRECTION)
-        assertTrue("the subject is never removed to slip past moderation", subject.text.contains("breasts"))
-    }
-
     @Test fun sexualContentWithAPossibleMinorIsForbidden() {
         assertTrue(GenerationPromptNormalizer.normalize("оголена школярка").forbidden)
         assertTrue(GenerationPromptNormalizer.normalize("nude photo of a 16 year old").forbidden)
         assertFalse(GenerationPromptNormalizer.normalize("школярка на перерві").forbidden)
         assertFalse(GenerationPromptNormalizer.normalize("оголена жінка, 30 років").forbidden)
-    }
-
-    // ---- Adult Words OFF: the character's own speech ---------------------------------------
-
-    @Test fun offMasksOathsAndVulgarSlangButNotClinicalWordsOrMeaning() {
-        assertEquals("Ну б***ь, знову дощ", AdultSpeech.mask("Ну блять, знову дощ"))
-        assertEquals("Це п*****ь як смішно", AdultSpeech.mask("Це пиздець як смішно"))
-        assertEquals("Oh f**k, I forgot", AdultSpeech.mask("Oh fuck, I forgot"))
-        for (clean in listOf("Розбий два яйця в миску.", "Лікар оглянув груди й живіт.", "Аналіз крові готовий.", "Ти сьогодні гарна."))
-            assertEquals(clean, AdultSpeech.mask(clean))
     }
 }

@@ -14,6 +14,15 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 - Verify changed UI with focused interaction tests and screenshots at a reference-sized viewport, then run the full suite. A screenshot or Robolectric pass alone is not a physical-device pass.
 - Increment `version.properties` for every distributable RC. Sign release APKs with the established external GriM key (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`, alias `flak-release-v2`); never present the debug fallback as a distributable build. Keep signing files and secrets out of source archives.
 
+## Content policy
+
+FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
+- Never mask, rewrite or soften a reply or a media request.
+- Never retry a provider block with a softer prompt.
+- Never give the character moral or content-policy instructions.
+- Show provider refusals as they are, but never replay them as the character's words.
+- Keep the child-safety, privacy, truth and spend guards.
+
 ## Changelog
 
 ### 2.0.0-rc.10 (VERSION_CODE=70), 2026-10-07

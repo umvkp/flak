@@ -251,6 +251,28 @@ data class PhotoPolicy(
     }
 }
 
+/**
+ * The hard gate before any Character media pipeline the model itself asks for. With the profile on
+ * «Лише на прохання» the character never starts a photo or a video on its own: a model tool call
+ * runs only when the user's own turn asked for an image (including accepting the character's
+ * offer). A video the character starts itself also needs its own «Власна ініціатива» switch, and is
+ * never allowed on «Лише на прохання». A user's own video request takes the direct video path and
+ * is not a model tool call.
+ */
+object CharacterMediaGuard {
+    fun onRequestOnly(character: Character): Boolean = PhotoPolicy.of(character).let { it.requireExplicit || !it.allowSpontaneous }
+
+    fun isMediaTool(name: String) = name == dev.flak.ai.domain.ToolRegistry.CHARACTER_IMAGE_TOOL || name == "generate_image" || name == dev.flak.ai.domain.ToolRegistry.CHARACTER_VIDEO_TOOL
+
+    /** [userAskedForImage]: the turn decision routed the user's latest message as an image request. */
+    fun allows(character: Character, toolName: String, userAskedForImage: Boolean): Boolean =
+        when {
+            toolName == dev.flak.ai.domain.ToolRegistry.CHARACTER_VIDEO_TOOL -> !onRequestOnly(character) && CharacterVideoSettings.of(character).autonomous
+            isMediaTool(toolName) -> userAskedForImage || !onRequestOnly(character)
+            else -> true
+        }
+}
+
 object PhotoDecisionEngine {
     fun decide(character: Character, request: PhotoRequest, latestUserText: String, recent: List<CharacterPhoto>, inConversation: Int, now: Long = System.currentTimeMillis(), userAction: Boolean = false): PhotoDecision {
         val policy = PhotoPolicy.of(character)
@@ -348,8 +370,8 @@ object CharacterImagePromptCompiler {
             "EDITORIAL" -> "editorial photograph, careful composition, natural skin texture."
             else ->
                 if (natural)
-                    "RAW-like phone snapshot of a real moment, not a photoshoot: the camera just caught what was already there, whatever light the place actually has, no extra polish. " +
-                        "Skin, hair and fabric look like an actual camera recorded them at this distance — no invented fine detail, no plastic or waxy skin, no beauty smoothing, no studio look, no posed model look, correct anatomy and hands."
+                    "RAW-like phone snapshot of a real moment, not a photoshoot: the place's own light, no extra polish; " +
+                        "skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look; correct anatomy and hands."
                 else
                     "RAW-like smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
                         "realistic hair and fabric, correct anatomy and hands, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
@@ -1039,14 +1061,11 @@ constructor(
             sourceGuide = sourceGuide,
             requestSuppliesScene = requestSuppliesScene,
         )
-        // Colloquial, crude and ambiguous wording never reaches the generator as typed: it is stated
-        // by meaning (dev.flak.ai.domain.adult.GenerationPromptNormalizer), nothing added.
+        // The request reaches the generator as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
         val normalizedPrompt = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(providerPrompt,
             minorPossible = context.signals.minorPossible ||
                 dev.flak.ai.domain.visual.Signals.forCharacter(listOf(latestUserText), dev.flak.ai.domain.visual.Signals.canonical(character)).minorPossible)
         if (normalizedPrompt.forbidden) throw dev.flak.ai.domain.adult.AdultGenerationRefused()
-        if (normalizedPrompt.changed) dev.flak.ai.domain.background.JobLog.event("PROMPT_NORMALIZED", context.trace?.requestId.orEmpty(),
-            "changes=${normalizedPrompt.changes.size} categories=${normalizedPrompt.analysis.adultHits.map { it.category.name }.distinct().joinToString("+")}")
         val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(normalizedPrompt.text, scene.clothing.isNotBlank()) else normalizedPrompt.text
         val result =
             dev.flak.ai.domain.visual.generateAdapted(
@@ -1212,11 +1231,11 @@ internal fun characterPhotoInput(
         // stays in the compact packet — it is the similarity guarantee between frames.
         val faceReference = referenceLabels.any { it.startsWith("IDENTITY_") } ||
             referenceLabels.any { it.startsWith("USER_REFERENCE:") && it.substringAfter(':').contains("IDENTITY") }
+        // Identity is said once here; the reference legend below only says which image is the face.
         append("Subject: ").append(name.trim().ifBlank { "the character" })
-        append(" — one specific person, always the same individual")
         if (faceReference)
-            append("; exactly the person in the face reference images: same face and facial proportions, same eye colour, same skin tone, same apparent age and body build. Outfit, hairstyle, pose, lighting, background and camera angle may change; the face may not. Do not replace them with a different or generic person")
-        else append("; keep the same face in every photo, as described below")
+            append(" — exactly the person in the face reference images: same face, facial proportions, eye colour, skin tone, apparent age and build; outfit, hair, pose, light, background and camera angle may change, the face may not")
+        else append(" — the same person and face in every photo, as described below")
         append(".\n")
         // A native face reference carries the detailed identity. Without one, use only a bounded
         // description from the dedicated visual profile; do not export Character canon/profile/chat.
@@ -1259,12 +1278,15 @@ internal fun characterPhotoInput(
         else -> Unit
     }
     when (request.capture) {
-        PhotoCapture.SELFIE -> append("Capture: SELFIE. The subject takes this image with the front camera: plausible arm's-length perspective, hand and arm placement consistent with holding the capture phone; no separate photographer or external view of a person merely holding a phone.\n")
-        PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: CHARACTER_HOLDING_PHONE. A separate camera photographs the character holding a phone as a scene object; this is not a selfie or a front-camera image.\n")
-        PhotoCapture.PHOTO_OF_CHARACTER -> append("Capture: PHOTO_OF_CHARACTER. The camera photographs the character from outside the scene; do not turn this into a selfie or add a phone unless requested.\n")
+        PhotoCapture.SELFIE -> append("Capture: SELFIE — taken by the subject with the front camera at arm's-length, the hand holding the phone; no separate photographer.\n")
+        PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: CHARACTER_HOLDING_PHONE — a separate camera shows the character holding a phone; not a selfie.\n")
+        PhotoCapture.PHOTO_OF_CHARACTER -> append("Capture: PHOTO_OF_CHARACTER — taken from outside the scene; not a selfie, no phone unless requested.\n")
         PhotoCapture.ENVIRONMENT -> Unit
     }
-    if (framing.isNotBlank()) append("Camera: ").append(framing.trim()).append(".\n")
+    // "phone photo, selfie" under a SELFIE capture says nothing the capture line did not.
+    val framingRepeatsCapture = request.capture == PhotoCapture.SELFIE &&
+        framing.lowercase().replace("phone photo", "").replace(",", "").trim() in setOf("", "selfie")
+    if (framing.isNotBlank() && !framingRepeatsCapture) append("Camera: ").append(framing.trim()).append(".\n")
     if (!environment) {
         val shown = expression.trim()
         if (shown.isNotBlank()) append("Expression: ").append(shown)

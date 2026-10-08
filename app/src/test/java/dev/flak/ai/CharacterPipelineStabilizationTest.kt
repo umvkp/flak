@@ -155,11 +155,12 @@ class CharacterPipelineStabilizationTest {
         chat(c, "привіт")
         val assembled = runBlocking { assembler.assemble(resolver.resolve(c.id), ContextAssembler.Options(model = "test")) }
         val system = assembled.system
-        listOf("You are Юлі", "CORE_MARKER", "CANON_MARKER", "Завжди жартуй добре.", "кава, книги", "Local time:").forEach {
-            assertTrue("persona core must survive: $it", system.contains(it))
+        // Everything the user wrote to define the character travels on every turn; only media sections stay out.
+        listOf("You are Юлі", "CORE_MARKER", "CANON_MARKER", "Завжди жартуй добре.", "кава, книги", "Local time:", "ADDITIONAL_GARDENING_MARKER", "GOALS_MARKER").forEach {
+            assertTrue("the character's own definition must survive: $it", system.contains(it))
         }
-        listOf("PHOTO_BEHAVIOR_MARKER", "VISUAL_IDENTITY_MARKER", "IMAGE_RULES_MARKER", "ADDITIONAL_GARDENING_MARKER", "GOALS_MARKER").forEach {
-            assertFalse("irrelevant/media section must not ride a short turn: $it", system.contains(it))
+        listOf("PHOTO_BEHAVIOR_MARKER", "VISUAL_IDENTITY_MARKER", "IMAGE_RULES_MARKER").forEach {
+            assertFalse("media section must not ride a chat turn: $it", system.contains(it))
         }
         val report = assembled.report
         assertEquals("media instructions never enter a chat turn", 0, report.sections["mediaInstructions"])
@@ -174,9 +175,9 @@ class CharacterPipelineStabilizationTest {
         assertTrue("optimization must remove the bulk (before≈$before, after=${report.approxTokens})", report.approxTokens < before - 300)
     }
 
-    /** A long situational section returns exactly when the turn touches its topic — and drops again on a topic change, returning once more. */
+    /** A long profile section is part of the character on every turn, whatever the topic. */
     @Test
-    fun relevantLongSectionFollowsTheTopicAcrossChangesAndReturns() {
+    fun aLongProfileSectionTravelsOnEveryTopic() {
         val goals = "Мета Юлі — щовечора готувати нові страви та вивчати французьку кухню GOALS_MARKER, а ще плани на подорожі та книги.".repeat(3)
         val c = runBlocking {
             characters.save(Character(
@@ -191,9 +192,8 @@ class CharacterPipelineStabilizationTest {
             dao.save(Message(conversationId = c.id, role = "user", text = text))
             assembler.assemble(resolver.resolve(c.id), ContextAssembler.Options(model = "test")).system
         }
-        assertTrue("cooking turn retrieves the goals section", systemFor("що готуєш на вечерю?").contains("GOALS_MARKER"))
-        assertFalse("car turn must not carry the cooking section", systemFor("яка твоя улюблена машина?").contains("GOALS_MARKER"))
-        assertTrue("returning to the topic retrieves it again", systemFor("що ще готуєш з французької кухні?").contains("GOALS_MARKER"))
+        for (turn in listOf("що готуєш на вечерю?", "яка твоя улюблена машина?", "що ще готуєш з французької кухні?"))
+            assertTrue(turn, systemFor(turn).contains("GOALS_MARKER"))
     }
 
     // ---------------------------------------------------------------- section 1: photo offer

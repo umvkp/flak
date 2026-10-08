@@ -80,8 +80,8 @@ class CharacterVideoTest {
 
     @After fun cleanup() { TestServer.reset(); refFile.delete() }
 
-    private suspend fun character(settings: CharacterVideoSettings = CharacterVideoSettings()): Pair<Character, Conversation> {
-        val character = Character(id = "lia", name = "Лія", memoryMode = "OFF", description = "PRIVATE_BIO",
+    private suspend fun character(settings: CharacterVideoSettings = CharacterVideoSettings(), photoAutonomy: String = "OFF"): Pair<Character, Conversation> {
+        val character = Character(id = "lia", name = "Лія", memoryMode = "OFF", description = "PRIVATE_BIO", photoAutonomy = photoAutonomy,
             videoModel = "${videoProvider.id}|${wan.id}", videoConfig = settings.toJson(),
             visualIdentity = VisualIdentity(defaultAppearance = "short silver hair and green eyes").toJson().toString())
         characters.save(character)
@@ -186,7 +186,7 @@ class CharacterVideoTest {
     }
 
     @Test fun anAllowedCharacterStartsItsOwnVideoAsASeparateMessage() = runBlocking {
-        val (_, c) = character(CharacterVideoSettings(autonomous = true))
+        val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "NATURAL")
         var offered = false
         chatAnswer = { body ->
             if (body.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) && !offered) { offered = true; toolCall("waves from the rooftop garden in the rain") }
@@ -208,7 +208,7 @@ class CharacterVideoTest {
 
     /** Audit X4: the reply catches its own failure and completes as a job; the video started anyway. */
     @Test fun aFailedReplyNeverStartsTheCharactersVideo() = runBlocking {
-        val (_, c) = character(CharacterVideoSettings(autonomous = true))
+        val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "NATURAL")
         engine.networkRetryDelays = emptyList()
         var offered = false
         chatAnswer = { body ->
@@ -224,6 +224,35 @@ class CharacterVideoTest {
         delay(500)
         assertEquals(GenerationState.Failed.name, dao.history(c.id).last { it.role == "assistant" }.status)
         assertTrue("no video for a reply that failed", TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
+    }
+
+    /**
+     * «Лише на прохання» is a hard rule for every media pipeline: with it the character never starts
+     * a video itself, even when its own-initiative video switch is on, and even when the model calls
+     * the video tool without being offered it.
+     */
+    @Test fun onRequestOnlyNeverStartsTheCharactersOwnVideo() = runBlocking {
+        val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "OFF")
+        val bodies = mutableListOf<String>()
+        var forced = 0
+        chatAnswer = { body ->
+            bodies += body
+            // A model that calls the tool anyway (from earlier turns or its own reasoning).
+            if (!body.contains("\"role\":\"tool\"") && !body.contains("Automatic photos and videos are disabled") && forced++ == 0) toolCall("waves from the rooftop garden in the rain") else null
+        }
+        textTurn(c, "розкажи, що ти зараз робиш")
+        withTimeout(15_000) { while (engine.active.value.isNotEmpty()) delay(20) }
+        delay(500)
+        assertTrue("the tool is not offered", bodies.none { it.contains("\"name\":\"${ToolRegistry.CHARACTER_VIDEO_TOOL}\"") })
+        assertEquals("the model did call it", 1, forced)
+        assertTrue("no video reaches the provider", TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
+        assertEquals(GenerationState.Completed.name, dao.history(c.id).last { it.role == "assistant" }.status)
+    }
+
+    /** A user's own video request still works on «Лише на прохання». */
+    @Test fun onRequestOnlyStillMakesTheVideoTheUserAskedFor() = runBlocking {
+        val (_, c) = character(photoAutonomy = "OFF")
+        assertNotNull(direct(c, "Надішли мені відео, як ти махаєш рукою"))
     }
 
     @Test fun withoutPermissionTheCharacterIsNeverOfferedTheVideoTool() = runBlocking {
@@ -254,23 +283,20 @@ class CharacterVideoTest {
 
     private fun block(message: String) = MockResponse().setResponseCode(400).setBody(JSONObject().put("error", JSONObject().put("message", message)).toString())
 
-    @Test fun crudeWordingIsStatedByMeaningBeforeTheVideoProvider() = runBlocking {
+    /** docs/CONTENT_POLICY.md: the user's words reach the video provider as typed. */
+    @Test fun crudeWordingReachesTheVideoProviderAsTyped() = runBlocking {
         val (_, c) = character()
         val prompt = direct(c, "Зроби охуенне відео, бля, як ти танцюєш")!!.getString("prompt")
-        assertFalse(prompt, prompt.contains("охуен") || prompt.contains("бля"))
-        assertTrue(prompt, prompt.contains("amazing") && prompt.contains("як ти танцюєш"))
+        assertTrue(prompt, prompt.contains("Зроби охуенне відео, бля, як ти танцюєш"))
     }
 
-    @Test fun aSynchronousModerationBlockGetsOneRewordedAttemptNeverTheSamePrompt() = runBlocking {
+    /** A provider's moderation block is the provider's decision: no softer second request. */
+    @Test fun aModerationBlockIsShownAndNeverRewordedIntoASecondRequest() = runBlocking {
         val (_, c) = character()
         postAnswers += block("Your request was rejected by content moderation.")
         direct(c, "Зроби відео, як ти танцюєш у дощ, ти така гаряча")
-        val sent = posts()
-        assertEquals("the request and one correction", 2, sent.size)
-        assertNotEquals(sent[0], sent[1])
-        assertTrue(sent[1].contains("non-explicit everyday clip"))
-        assertTrue("same scene", sent[1].contains("як ти танцюєш у дощ"))
-        assertFalse("the ambiguous compliment goes", sent[1].contains("гаряча"))
+        assertEquals("exactly one request", 1, posts().size)
+        assertFalse(posts().single().contains("non-explicit"))
     }
 
     @Test fun categoricalOrAdultIntentBlocksAreFinal() = runBlocking {
