@@ -35,7 +35,6 @@
     <string name="chat_project_title">Project “%1$s”</string>
     <string name="chat_how_can_i_help">How can I help?</string>
     <string name="chat_connect_provider">Connect a provider</string>
-    <string name="chat_connect_provider_hint">OpenRouter, OpenAI, Gemini, Anthropic, xAI, Mistral, Groq or a custom endpoint. The key is stored encrypted.</string>
     <string name="chat_pick_text_model">Choose a text model</string>
     <string name="chat_create_image">Create an image</string>
     <string name="chat_create_video">Create a video</string>
@@ -416,4 +415,5 @@
     <string name="failure_source_transport">Connection · the request or answer did not get through</string>
     <string name="mention_kind_agent">Agent</string>
     <string name="mention_kind_character">Character</string>
+    <string name="chat_connect_provider_short">OpenRouter, OpenAI, Gemini and more · the key is encrypted</string>
 </resources>

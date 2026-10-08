@@ -40,7 +40,6 @@
     <string name="chat_project_title">Проект «%1$s»</string>
     <string name="chat_how_can_i_help">Чем могу помочь?</string>
     <string name="chat_connect_provider">Подключите провайдера</string>
-    <string name="chat_connect_provider_hint">OpenRouter, OpenAI, Gemini, Anthropic, xAI, Mistral, Groq или собственный endpoint. Ключ хранится в зашифрованном виде.</string>
     <string name="chat_pick_text_model">Выберите текстовую модель</string>
     <string name="chat_create_image">Создать изображение</string>
     <string name="chat_suggest_text_help">Помоги с текстом</string>
@@ -416,4 +415,5 @@
     <string name="failure_source_transport">Соединение · запрос или ответ не прошли</string>
     <string name="mention_kind_agent">Агент</string>
     <string name="mention_kind_character">Персонаж</string>
+    <string name="chat_connect_provider_short">OpenRouter, OpenAI, Gemini и другие · ключ шифруется</string>
 </resources>

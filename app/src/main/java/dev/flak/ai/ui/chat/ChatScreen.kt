@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -452,24 +453,9 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
         )
         Spacer(Modifier.height(28.dp))
         if (!state.hasProviders)
-            OutlinedCard(onClick = { callbacks.navigate("settings/providers") }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.chat_connect_provider), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.chat_connect_provider_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            LandingAction(Icons.Outlined.Key, stringResource(R.string.chat_connect_provider), stringResource(R.string.chat_connect_provider_short), "landing-connect-provider") { callbacks.navigate("settings/providers") }
         else if (state.model == null)
-            OutlinedCard(onClick = { callbacks.pickModel("text") }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.SmartToy, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(16.dp))
-                    Text(stringResource(R.string.chat_pick_text_model), style = MaterialTheme.typography.titleMedium)
-                }
-            }
+            LandingAction(Icons.Outlined.SmartToy, stringResource(R.string.chat_pick_text_model), null, "landing-pick-model") { callbacks.pickModel("text") }
         else
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val textHelpPrompt = stringResource(R.string.chat_suggest_text_help_prompt)
@@ -482,6 +468,22 @@ private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: 
                 Suggestion(Icons.Outlined.Code, stringResource(R.string.chat_suggest_code)) { onSuggestion(codePrompt, ComposerMode.CHAT) }
             }
     }
+    }
+}
+
+/** One compact start action: a single row, the hint on one line (FlaK 3.0 E6). */
+@Composable
+private fun LandingAction(icon: ImageVector, title: String, hint: String?, tag: String, onClick: () -> Unit) {
+    OutlinedCard(onClick = onClick, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), modifier = Modifier.fillMaxWidth().testTag(tag)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
