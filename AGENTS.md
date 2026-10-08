@@ -25,6 +25,13 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### FlaK 3.0 in progress (2026-10-08, `b5c8ce5`) — read `docs/FLAK3_PLAN.md` first
+- Keep the version 2.0.0-rc.12 until stage E12. Stages, user decisions, DEVICE-ONLY list and the exact next step are in `docs/FLAK3_PLAN.md`.
+- A style the user names is the photo's style (`RequestedStyle`); never let a character's default style line contradict it.
+- After a provider's image refusal FlaK only offers «Запропонувати альтернативу» (user-confirmed, one text request); never an automatic second request.
+- A new-photo request may start with an address or politeness (`ImageReferentResolver` LEAD); never treat it as a pointer into history.
+- A video the character starts itself runs under `ChatEngine.ownVideoKey`; the chat's Stop and next message must not cancel it.
+
 ### Cloudflare Workers AI (source after `a0a2ec7`, 2026-10-08)
 - An OpenAI-compatible base `…/accounts/{id}/ai/v1` lists models through `…/ai/models/search` (`CloudflareWorkersAi`), never `…/ai/v1/models`, which does not exist. Keep a user-set models path. Reasoning fields (`reasoning`, `reasoning_content`, `reasoning_details`) stay out of the answer text. `CloudflareWorkersAiTest`.
 

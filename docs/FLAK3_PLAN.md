@@ -32,7 +32,10 @@
 ## Етапи і стан
 
 - [x] **Е1. Медіа (2):** знайдено й виправлено дві причини втрати задуму (названий стиль перекривався RAW-стилем персонажа; уточнення обрізалось на 200 символах); «Запропонувати альтернативу»; мертвий код прибрано; режими/точність/маршрутизація й розділ «Зображення» локалізовано. Також (запит користувача): хибна «неоднозначність» для «Юль, скинь фото…». 1155/1155. DEVICE-ONLY: вікно діалогу альтернативи.
-- [ ] **Е2. Персонажі (3):** X4b; атомарність `saveScene`; аудит петель на реальних сценаріях тестів.
+- [~] **Е2. Персонажі (3):** частково.
+  - [x] X4b (`b5c8ce5`): власне відео персонажа — під ключем `ChatEngine.ownVideoKey(conversationId)`; наступне повідомлення і Stop відповіді його не скасовують; своя кнопка «Зупинити відео» на картці (meta `ownVideo`); `GenerationJob.OWN_VIDEO_ARGUMENTS`, `requestCancel` виключає його, `requestCancelOwnVideo`; нотифікація — `cancelAll`; відновлення після перезапуску зберігає ключ. Тест `CharacterVideoTest.theCharactersOwnVideoKeepsRenderingWhenTheUserWritesNext` (падає без виправлення), клас 18/18.
+  - [ ] `saveScene` (SHARED) → `CharacterDao.updateVisualScene` (оновлення лише стовпця): **код записано в `b5c8ce5`, але НЕ скомпільовано й не протестовано** — сесію перервано. Перший крок наступної сесії.
+  - [ ] Аудит петель/дрейфу персонажа на тестових сценаріях (`LongDialogBacktest`, `PolicyContaminationTest`, `RefusalContinuityTest`) — лише підтверджені дефекти, без масового очищення даних.
 - [ ] **Е3. Google (6):** лише агенти; інструменти читання Drive/Docs/Sheets для агентів; тести `GoogleSheetsTools`; пікер Drive.
 - [ ] **Е4. Агенти (4):** план і прогрес багатокрокових завдань; тест ліміту кроків; продовження після ліміту.
 - [ ] **Е5. `@ім'я` (5):** розбір і автодоповнення в головному чаті, чатах персонажів і агентів; запуск агента з його налаштуваннями; результат у поточний чат; read-only доступ до переписки/пам'яті/стану персонажа.
@@ -46,4 +49,19 @@
 
 ## Точка продовження
 
-Наступний крок: Е2 (персонажі: X4b, атомарність `saveScene`).
+Стан на `b5c8ce5` (2026-10-08, сесію перервано користувачем для перенесення у віддалену сесію). Версія — `2.0.0-rc.12`/72, не змінювати до Е12.
+
+1. **Перше:** `./gradlew :app:compileDebugKotlin` (JDK 21: `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, `ANDROID_HOME=~/Library/Android/sdk`). Перевірити `Photos.saveScene` / `CharacterDao.updateVisualScene`. Додати тест: SHARED-сцена оновлює лише `visualScene`, стан і позиції в тому ж рядку лишаються (напр. у `CharacterContinuityTest` або новий). Прогнати `CharacterVideoTest`, `CharacterContinuityTest`, `CharacterStabilizationTest`, `ReferenceFidelityTest`, потім повний набір (останній повний — 1155/1155 на `329bda1`; після X4b повний набір не запускався, лише `CharacterVideoTest` 18/18).
+2. Закрити Е2 (аудит петель), оновити цей файл, CHANGELOG (розділ Unreleased, підрозділ про X4b ще не написано), HANDOFF.
+3. Далі Е3 → Е12 за таблицею вище; рішення користувача — у розділі «Рішення».
+
+## Відомі нестабільні тести (під навантаженням повного прогону, окремо проходять)
+- `AppUiTest`: `clearCommandResetsTheChatContextWithoutSendingIt`, `characterSaveResetsDirtyBaselineAndLaterEditsWarnOnBack`, `clearingACharactersPositionsKeepsEverythingElse`, `imagePresetConfigurationStaysCompactAndPersistsWhenPickerCollapses`; `ModelNameUiTest.narrowPickerAtDoubleFontScaleStillShowsWholeIds`.
+- `CharacterContinuityTest.extractionTurnsTheCharactersWordsIntoStateAndAChangeKeepsItsCause` — одне падіння на `329bda1` під навантаженням, 3/3 окремо, повторний повний прогін чистий. Перевірити, чи не пов'язано з повторною перевіркою «due» під блокуванням (`36a1727`).
+
+## DEVICE-ONLY (Pixel 10 не підключено 2026-10-08)
+- Вікно діалогу «Запропонувати альтернативу» (Robolectric не стабілізує поле в AlertDialog; тест покриває `AlternativeBody`).
+- X4b: власне відео персонажа рендериться далі після наступного повідомлення; «Зупинити відео» на картці; «Скасувати» в нотифікації.
+- Стиль, названий користувачем (аніме тощо), на реальних генераторах; «Юль, скинь фото…» на реальній моделі.
+- Cloudflare Workers AI наживо (каталог `ai/models/search`, `stream_options`).
+- Усе з попередніх етапів: RC11–RC13 device-аудит, `stancesClearedAt`, «Лише на прохання».
