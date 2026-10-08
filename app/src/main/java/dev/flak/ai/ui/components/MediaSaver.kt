@@ -33,14 +33,16 @@ object MediaSaver {
         data class Failed(val error: Throwable) : Result
     }
 
-    suspend fun save(context: Context, file: File, mime: String, kind: SavedMedia, name: String = file.name): Result {
+    /** [open] replaces the gallery's output stream (tests: a failing or blocking write). */
+    suspend fun save(context: Context, file: File, mime: String, kind: SavedMedia, name: String = file.name,
+        open: ((Uri) -> java.io.OutputStream?)? = null): Result {
         val key = file.absolutePath
         synchronized(progress) {
             if (key in progress) return Result.AlreadyRunning
             progress[key] = 0f
         }
         return try {
-            Result.Saved(copy(context, file, mime, kind, name) { fraction -> progress[key] = fraction })
+            Result.Saved(copy(context, file, mime, kind, name, open) { fraction -> progress[key] = fraction })
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -50,7 +52,8 @@ object MediaSaver {
         }
     }
 
-    private suspend fun copy(context: Context, file: File, mime: String, kind: SavedMedia, name: String, onProgress: (Float) -> Unit): Uri =
+    private suspend fun copy(context: Context, file: File, mime: String, kind: SavedMedia, name: String,
+        open: ((Uri) -> java.io.OutputStream?)?, onProgress: (Float) -> Unit): Uri =
         withContext(Dispatchers.IO) {
             require(file.isFile && file.length() > 0) { AppLanguageSettings.text(context, R.string.common_media_file_missing) }
             val values = ContentValues().apply {
@@ -65,7 +68,7 @@ object MediaSaver {
             try {
                 val total = file.length()
                 var written = 0L
-                (resolver.openOutputStream(uri) ?: error(AppLanguageSettings.text(context, R.string.common_gallery_open_failed))).use { out ->
+                ((if (open != null) open(uri) else resolver.openOutputStream(uri)) ?: error(AppLanguageSettings.text(context, R.string.common_gallery_open_failed))).use { out ->
                     file.inputStream().use { input ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {

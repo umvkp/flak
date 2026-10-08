@@ -54,6 +54,10 @@ class AgentTemperatureTest {
         runBlocking { provider = Fixtures.seedProvider(dao, prefs) }
     }
 
+    /** The preferences file outlives the test: leave no global temperature for the next class (ChatLifecycleTest saw 1.8). */
+    @org.junit.After
+    fun tearDown() { runBlocking { prefs.set("rawParams", "{}"); prefs.set("generation", "{}") } }
+
     private fun send(c: Conversation, modelId: String = "anthropic/claude-opus-5.5"): JSONObject = runBlocking {
         val conversation = dao.conversation(c.id)!!
         val model = dao.catalog(provider.id).first { it.id == modelId }

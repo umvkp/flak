@@ -1,6 +1,5 @@
 package dev.flak.ai
 
-import android.content.ContentUris
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import dev.flak.ai.ui.chat.GeneratedVideo
 import dev.flak.ai.ui.theme.FlakTheme
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Duration
 import org.junit.Assert.*
@@ -110,13 +108,12 @@ class GeneratedVideoUiTest {
     fun downloadSavesTheOriginalOnce() {
         val file = show("ui5")
         val resolver = shadowOf(app.contentResolver)
-        resolver.setNextDatabaseIdForInserts(4) // inserted id is ++next = 5
-        val out = ByteArrayOutputStream()
-        resolver.registerOutputStream(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 5), out)
         compose.onNodeWithTag("video-download").performClick()
         compose.waitUntil(5_000) { resolver.updateStatements.isNotEmpty() && dev.flak.ai.ui.components.MediaSaver.progress.isEmpty() }
         compose.waitForIdle()
-        assertArrayEquals(file.readBytes(), out.toByteArray())
+        val saved = resolver.updateStatements.single().uri
+        assertTrue(saved.toString().startsWith(MediaStore.Video.Media.EXTERNAL_CONTENT_URI.toString()))
+        assertArrayEquals("the original file, byte for byte", file.readBytes(), app.contentResolver.openInputStream(saved)!!.use { it.readBytes() })
         assertEquals(1, resolver.insertStatements.size)
         compose.onNodeWithTag("video-download").assertIsEnabled()
     }

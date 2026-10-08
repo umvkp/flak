@@ -196,8 +196,8 @@ class VoiceMessageTest {
         compose.onNodeWithTag("voice-waveform").assertExists()
         compose.onNodeWithTag("voice-time").assertTextEquals("0:12")
         compose.onNodeWithTag("voice-speed").assertContentDescriptionContains("1×", substring = true)
+        // The reply text (rendered by a TextView, not a Compose Text) is only inside the collapsed transcript.
         compose.onAllNodesWithTag("voice-transcript").assertCountEquals(0)
-        compose.onAllNodesWithText("Привіт, це голосове.", substring = true).assertCountEquals(0)
 
         compose.onNodeWithTag("voice-transcript-toggle").performClick()
         compose.onNodeWithTag("voice-transcript").assertExists()
@@ -240,7 +240,10 @@ class VoiceMessageTest {
         val making = reply("{}")
         show(making, mapOf(making.id to "GENERATING"))
         compose.onNodeWithTag("voice-generating").assertExists()
-        compose.onNodeWithText("Привіт, це голосове.", substring = true).assertExists()
+        // The text stays as an ordinary reply: no transcript toggle, no collapsed transcript.
+        compose.onNodeWithTag("assistant-bubble").assertExists()
+        compose.onAllNodesWithTag("voice-transcript-toggle").assertCountEquals(0)
+        compose.onAllNodesWithTag("voice-card").assertCountEquals(0)
     }
 
     @Test
@@ -248,6 +251,8 @@ class VoiceMessageTest {
         val failed = reply("{}")
         show(failed, mapOf(failed.id to "FAILED"))
         compose.onNodeWithTag("voice-failed").assertExists()
-        compose.onNodeWithText("Привіт, це голосове.", substring = true).assertExists()
+        compose.onNodeWithTag("assistant-bubble").assertExists()
+        compose.onAllNodesWithTag("voice-transcript-toggle").assertCountEquals(0)
+        compose.onAllNodesWithTag("voice-card").assertCountEquals(0)
     }
 }

@@ -160,7 +160,11 @@ class ShellNewChatRaceTest {
         withTimeout(5_000) { chatVm.send().join() }
         assertTrue("B's own conversation must have the message actually meant for B", dao.history(convB.id).any { it.text == "hello to B" })
         assertTrue("A's conversation must never receive a message meant for B", dao.history(convA.id).none { it.text == "hello to B" })
-        assertTrue("the race-window message must land in B, not a new global chat", dao.history(convB.id).any { it.text == "hello during the race" })
+        // Where the race-window message went, for a failure report: chat id, type, owner (or nowhere).
+        val where = dao.conversations().first().filter { c -> dao.history(c.id).any { it.text == "hello during the race" } }
+            .joinToString { "${it.id.take(8)}:${it.type}:${it.ownerId}" }.ifBlank { "nowhere" }
+        assertTrue("the race-window message must land in B (${convB.id.take(8)}), not a new global chat; it is in: $where",
+            dao.history(convB.id).any { it.text == "hello during the race" })
     }
 
     @Test fun deletedCharacterCannotTurnThePendingChatIntoAGlobalOne() = runBlocking {
