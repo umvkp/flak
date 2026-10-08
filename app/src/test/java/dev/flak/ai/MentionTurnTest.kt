@@ -57,11 +57,11 @@ class MentionTurnTest {
         }
     }
 
-    private fun send(c: Conversation, text: String, mention: Mention?): Message = runBlocking {
+    private fun send(c: Conversation, text: String, mention: Mention?, with: ModelEntity = model): Message = runBlocking {
         dao.save(Message(conversationId = c.id, role = "user", text = text,
             meta = JSONObject().apply { mention?.let { put(Mention.KEY, it.toJson()) } }.toString()))
         withTimeout(30_000) {
-            engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join()
+            engine.generate(dao.conversation(c.id)!!, provider, with, ChatSettings())!!.join()
             engine.background.first { it == 0 }
         }
         dao.history(c.id).last { it.role == "assistant" }
@@ -128,6 +128,35 @@ class MentionTurnTest {
         val body = chatBodies().last()
         assertTrue(body.contains("AFTER_CLEAR_LINE"))
         assertFalse("lines before /clear stay cleared", body.contains("CLEARED_SECRET_LINE") || body.contains("CLEARED_SECRET_REPLY"))
+    }
+
+    /**
+     * The turn's notes (here a heavy «@персонаж») count against the model's context: on an 8k model
+     * the request with them stays inside the input budget instead of overflowing it.
+     */
+    @Test
+    fun theNotesFitTheModelsContextWithTheHistory() {
+        val small = model.copy(id = "small/model-8k", raw = JSONObject(model.raw).put("id", "small/model-8k").put("context_length", 8000)
+            .put("top_provider", JSONObject().put("context_length", 8000).put("max_completion_tokens", 1000)).toString())
+        val heavy = Character(id = "heavy", name = "Важка", description = "Опис.")
+        val main = Conversation()
+        runBlocking {
+            dao.saveModels(listOf(small))
+            characters.save(heavy)
+            repeat(30) { i -> memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = heavy.id, content = "Спогад $i " + "м".repeat(290))) }
+            val own = Conversation.character(heavy).also { dao.save(it) }
+            repeat(30) { i -> dao.save(Message(conversationId = own.id, role = if (i % 2 == 0) "user" else "assistant", text = "Рядок $i " + "р".repeat(290), status = "Completed", created = 1_000L + i)) }
+            dao.save(main)
+            repeat(40) { i -> dao.save(Message(conversationId = main.id, role = if (i % 2 == 0) "user" else "assistant", text = "Історія $i " + "і".repeat(590), status = "Completed", created = 10_000L + i)) }
+        }
+        send(main, "@Важка що в тебе нового?", Mention(Mention.CHARACTER, heavy.id, heavy.name), with = small)
+        val body = JSONObject(chatBodies().last())
+        val messages = body.getJSONArray("messages")
+        val text = (0 until messages.length()).joinToString("\n") { messages.getJSONObject(it).opt("content").toString() }
+        val tokens = dev.flak.ai.domain.estimateTokens(text)
+        assertTrue("the request ($tokens tokens) fits 8000 − 1000 for the answer", tokens <= 7000)
+        assertTrue("her data still travels", text.contains("Read-only data of «Важка»"))
+        assertTrue("the user's request travels", text.contains("що в тебе нового"))
     }
 
     /** A fallback model rebuilds the request from the turns: the turn's notes must survive it. */

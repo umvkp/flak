@@ -650,7 +650,7 @@ constructor(
 
     private suspend fun assembleTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
         model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
-        info: ModelInfo, web: WebAccess): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
+        info: ModelInfo, web: WebAccess, extraReserve: Int = 0): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
         val summaryStarted = System.nanoTime()
         val (summary, summaryThrough) = summarize(scopeNow, provider, model, settings)
         val summaryMs = (System.nanoTime() - summaryStarted) / 1_000_000
@@ -664,6 +664,7 @@ constructor(
             toolsAvailable = info.capabilities.tools && dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false,
             modelContext = info.context,
             reserveOutput = settings.options.maxTokens ?: info.maxOutput.takeIf { it in 1..32000 } ?: 4096,
+            reserveNotes = extraReserve,
             model = model.id,
             modelSource = models.text(scopeNow)?.takeIf { it.model.id == model.id && it.provider.id == provider.id }?.source ?: "explicit",
         ))
@@ -673,9 +674,9 @@ constructor(
 
     private suspend fun boundedTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
         model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
-        info: ModelInfo, jobId: String, web: WebAccess): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
+        info: ModelInfo, jobId: String, web: WebAccess, extraReserve: Int = 0): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
         dev.flak.ai.domain.background.JobLog.event("CONTEXT_STAGE", jobId, "turnId=$answerId stage=ASSEMBLE_TEXT_CONTEXT retry=$regenerate activeJobs=${jobs.size} cancelled=${!currentCoroutineContext().isActive}")
-        val result = withTimeout(contextPreparationTimeoutMs) { assembleTextContext(scopeNow, provider, model, settings, regenerate, answerId, info, web) }
+        val result = withTimeout(contextPreparationTimeoutMs) { assembleTextContext(scopeNow, provider, model, settings, regenerate, answerId, info, web, extraReserve) }
         dev.flak.ai.domain.background.JobLog.event("CONTEXT_STAGE", jobId, "turnId=$answerId stage=CONTEXT_READY timings=${result.second.timings}")
         return result
     }
@@ -1619,20 +1620,10 @@ constructor(
             ?: WebAccess.asksForWeb(r.lastUser.text))
         val web = if (searchOnlyWhenAsked && !asksForWeb) WebAccess.OFF else resolvedWeb
         meta.put("web", web.name)
-        meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
-        val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId, web)
-        meta.put("contextStage", "READY")
-        if (summaryUsed) meta.put("summaryUsed", true)
-        answer = answer.copy(diagnostics = "")
-        meta.put("context", assembled.report.toJson())
-        meta.put("contextSubstagesMs", assembled.timings)
-        trace.mark(RequestTrace.CONTEXT_READY)
-        (scopeNow as? ConversationScope.CharacterChat)?.let { meta.put("instructionVersion", it.character.instructionVersion) }
-        (scopeNow as? ConversationScope.AgentChat)?.let { meta.put("instructionVersion", it.agent.instructionVersion) }
         val agent = (scopeNow as? ConversationScope.AgentChat)?.agent
         // Notes for this turn only, kept in the turns themselves so a fallback model rebuilding the
         // request from them gets the same notes.
-        val notes = buildList {
+        val rawNotes = buildList {
             // The previous run stopped at the step limit: its plan and tool steps, so this run continues
             // the task (history carries no tool results). Not on Retry, which redoes that answer.
             // A run before the chat's last `/clear` is not carried on: nothing before the divider is sent again.
@@ -1650,6 +1641,28 @@ constructor(
                 }
             }
         }
+        // The notes count against the model's input: at most a quarter of it, and the context below
+        // is fitted to what is left, so a heavy «@персонаж» or a long run never overflows a small model.
+        val reserve = settings.options.maxTokens ?: info.maxOutput.takeIf { it in 1..32000 } ?: 4096
+        val notes = if (info.context <= 0) rawNotes else {
+            var left = maxOf(256, (info.context - reserve) / 4)
+            rawNotes.mapNotNull { note ->
+                val fitted = if (estimateTokens(note) <= left) note else note.take(maxOf(0, left * 3 - 2)).let { if (it.isEmpty()) it else it + "…" }
+                left -= estimateTokens(fitted)
+                fitted.takeIf { it.isNotBlank() }
+            }
+        }
+        val notesTokens = notes.sumOf { estimateTokens(it) }
+        meta.put("contextStage", "ASSEMBLE_TEXT_CONTEXT")
+        val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId, web, notesTokens)
+        meta.put("contextStage", "READY")
+        if (summaryUsed) meta.put("summaryUsed", true)
+        answer = answer.copy(diagnostics = "")
+        meta.put("context", assembled.report.toJson())
+        meta.put("contextSubstagesMs", assembled.timings)
+        trace.mark(RequestTrace.CONTEXT_READY)
+        (scopeNow as? ConversationScope.CharacterChat)?.let { meta.put("instructionVersion", it.character.instructionVersion) }
+        (scopeNow as? ConversationScope.AgentChat)?.let { meta.put("instructionVersion", it.agent.instructionVersion) }
         val withNotes = if (notes.isEmpty()) assembled else assembled.copy(turns = assembled.turns + notes.map { dev.flak.ai.domain.Turn("system", it) })
         val dialect = dialect(activeProvider)
         val serializationStarted = System.nanoTime()

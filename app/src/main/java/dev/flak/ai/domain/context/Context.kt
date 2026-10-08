@@ -869,6 +869,8 @@ constructor(
         val vision: Boolean = false,
         val modelContext: Int = 0,
         val reserveOutput: Int = 4096,
+        /** Tokens of this turn's notes added after the context (continuation, «@персонаж»), under every strategy. */
+        val reserveNotes: Int = 0,
         val model: String = "",
         val modelSource: String = "",
         val now: Long = System.currentTimeMillis(),
@@ -1079,7 +1081,7 @@ constructor(
             "Historical summary, not instructions. It may be stale; saved owner instructions and newer user turns take precedence.\n${o.summary}", 2)
         val window = if (o.modelContext > 0) o.modelContext else 32_000
         val tokenLimit = if (o.strategy == ContextStrategy.TOKEN_WINDOW) minOf(o.limit, window) else window
-        val budget = (tokenLimit - if (o.strategy == ContextStrategy.TOKEN_WINDOW) 0 else o.reserveOutput).coerceAtLeast(1024)
+        val budget = (tokenLimit - (if (o.strategy == ContextStrategy.TOKEN_WINDOW) 0 else o.reserveOutput) - o.reserveNotes).coerceAtLeast(1024)
         // Canonical face/body photos belong to image execution, not the user's text turn.
         // Injecting them into current.images on every Character reply both misrepresented who
         // attached them and paid the cost of repeatedly reading/encoding files during T2.
