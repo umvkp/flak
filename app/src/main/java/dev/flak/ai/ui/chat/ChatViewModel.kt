@@ -471,6 +471,8 @@ constructor(
         if (session.hasPendingOwnerChat())
             return session.awaitOwnerChat() ?: error("The requested owner chat is unavailable")
         check(!session.isOwnerChatUnavailable()) { "The requested owner chat is unavailable" }
+        // An owner chat completed between the two reads above is current already.
+        session.current.value?.let { id -> dao.conversation(id)?.let { return it } }
         val pending = session.pending.value
         val c = Conversation(incognito = pending.incognito, chatConfig = pending.config.toJson(), modelOverride = pending.model)
         dao.save(c)
@@ -1135,16 +1137,19 @@ constructor(
             notices.post(str(R.string.chat_vm_stop_before_clear))
             return
         }
+        // The command leaves the field first: text typed once the divider is shown is never wiped by
+        // the slower clean-up below.
+        draftJob?.cancel()
+        draftEditRevision++
+        draft.value = ""
+        draftGeneration.update { it + 1 }
+        dao.draft(c.id, "")
         dao.save(Message(conversationId = c.id, role = Message.CONTEXT_RESET, text = str(R.string.chat_context_cleared)))
         visual.resetConversation(c.id)
         prefs.set("summary.${c.id}", "")
         prefs.set("summaryHash.${c.id}", "")
         prefs.set("summaryFormat.${c.id}", "")
         prefs.set("summaryState.${c.id}", "")
-        draftJob?.cancel()
-        draft.value = ""
-        draftGeneration.update { it + 1 }
-        dao.draft(c.id, "")
         notices.post(str(R.string.chat_vm_context_cleared_notice))
     }
 

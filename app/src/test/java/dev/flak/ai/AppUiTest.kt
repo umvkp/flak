@@ -105,11 +105,15 @@ class AppUiTest {
     private fun launch() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
+        // MainActivity shows nothing until the app-lock setting is read from DataStore (IO); idle
+        // Compose does not wait for that read, so a loaded CI runner reached the screen before it.
+        waitFor(15_000) { compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
         // Diagnostics only: CI intermittently found launch-time controls in the unmerged tree but
         // not in the merged (TalkBack) one. Print both trees when that happens; nothing is waited for.
         val merged = compose.onAllNodesWithContentDescription("Повідомлення").fetchSemanticsNodes().size
         val unmerged = compose.onAllNodesWithContentDescription("Повідомлення", useUnmergedTree = true).fetchSemanticsNodes().size
-        if (merged == 0 && unmerged > 0) dumpTrees("'Повідомлення' after launch")
+        if (merged == 0) dumpTrees("'Повідомлення' after launch (unmerged: $unmerged)")
     }
 
     private fun dumpTrees(label: String) {
@@ -255,6 +259,30 @@ class AppUiTest {
         val positions = listOf("Камера", "Галерея", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.left }
         assertTrue("attachment actions should form the FlaK tile row", positions.zipWithNext().all { (a, b) -> b > a })
         shot("attachment_sheet_dark")
+    }
+
+    /**
+     * TalkBack reads the merged tree: the menu button is one node with its label, the Button role and
+     * a click action (the icon's label is merged into it, not announced as a separate image), and the
+     * message field is one labelled node that accepts text and focus.
+     */
+    @Test
+    fun menuButtonAndMessageFieldAreSingleLabelledTalkBackNodes() {
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        launch()
+        val menu = compose.onAllNodesWithContentDescription("Відкрити меню").fetchSemanticsNodes()
+        assertEquals("one merged node carries the menu label", 1, menu.size)
+        val button = menu.single().config
+        assertTrue("the labelled node is the clickable one", androidx.compose.ui.semantics.SemanticsActions.OnClick in button)
+        assertEquals(androidx.compose.ui.semantics.Role.Button, button.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Role))
+        compose.onNodeWithContentDescription("Відкрити меню").assertIsDisplayed().assertIsEnabled()
+        val field = compose.onAllNodesWithContentDescription("Повідомлення").fetchSemanticsNodes()
+        assertEquals("one merged node carries the field label", 1, field.size)
+        assertTrue("the field accepts text", androidx.compose.ui.semantics.SemanticsActions.SetText in field.single().config)
+        assertTrue("the field takes focus", androidx.compose.ui.semantics.SemanticsActions.RequestFocus in field.single().config)
+        compose.onNodeWithContentDescription("Повідомлення").assertIsDisplayed()
+        clickDesc("Відкрити меню")
+        seen("Новий чат")
     }
 
     /** FlaK 3.0 E9: settings rows are compact — 56dp with a one-line description. */

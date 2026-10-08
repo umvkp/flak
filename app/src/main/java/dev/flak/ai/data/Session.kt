@@ -52,8 +52,10 @@ class Session @Inject constructor(private val preferences: Preferences) {
     private val _current = MutableStateFlow<String?>(null)
     val current = _current.asStateFlow()
     private val restored = CompletableDeferredFlag()
-    private var creatingOwnerChat: kotlinx.coroutines.CompletableDeferred<Conversation?>? = null
-    private var ownerChatUnavailable = false
+    // Read by a sender on another thread: the owner chat becomes current BEFORE the hold is released,
+    // so a sender that sees no hold always sees the new current chat (never a gap that creates a global chat).
+    @Volatile private var creatingOwnerChat: kotlinx.coroutines.CompletableDeferred<Conversation?>? = null
+    @Volatile private var ownerChatUnavailable = false
     private val selectionLock = Any()
     private var selectionChangedSinceStart = false
     private var selectionEpoch = 0L
@@ -150,10 +152,10 @@ class Session @Inject constructor(private val preferences: Preferences) {
      */
     fun opened(c: Conversation) {
         synchronized(selectionLock) { selectionChangedSinceStart = true }
+        _current.value = c.id
         creatingOwnerChat?.complete(null)
         creatingOwnerChat = null
         ownerChatUnavailable = false
-        _current.value = c.id
         _pending.value = PendingChat()
         if (c.incognito) {
             _incognito.value = c.id
@@ -178,6 +180,7 @@ class Session @Inject constructor(private val preferences: Preferences) {
 
     fun completeOwnerChat(pending: kotlinx.coroutines.CompletableDeferred<Conversation?>, conversation: Conversation?) {
         if (creatingOwnerChat !== pending) return
+        if (conversation != null) _current.value = conversation.id
         creatingOwnerChat = null
         ownerChatUnavailable = conversation == null
         if (conversation != null) opened(conversation)

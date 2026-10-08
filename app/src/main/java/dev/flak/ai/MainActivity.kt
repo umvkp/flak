@@ -22,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
@@ -73,7 +74,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handle(intent)
         setContent {
             when (lockEnabled) {
-                null -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+                // Until the lock setting is read nothing of the app is shown (no content before the lock).
+                null -> Surface(Modifier.fillMaxSize().testTag("app-starting"), color = MaterialTheme.colorScheme.background) {}
                 true -> if (unlocked) FlakApp() else LockedScreen(::promptForUnlock)
                 false -> FlakApp()
             }
