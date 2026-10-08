@@ -46,6 +46,23 @@ class SpeechTransportTest {
         assertEquals("mp3", json.getString("response_format"))
     }
 
+    /**
+     * A pooled connection that dropped after the body was sent is reported, never re-POSTed on a
+     * fresh one (OkHttp's default retryOnConnectionFailure): each speech request may bill.
+     */
+    @Test fun aConnectionDroppedAfterTheRequestIsNeverSilentlyResent() = runBlocking {
+        var calls = 0
+        fun audio() = MockResponse().setHeader("Content-Type", "audio/mpeg").setBody(okio.Buffer().write(byteArrayOf(0xff.toByte(), 0xfb.toByte()) + ByteArray(256)))
+        TestServer.handler = {
+            calls++
+            if (calls == 2) MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST) else audio()
+        }
+        client.synthesizeSpeech(provider, "provider/tts", "voice-1", "Перше") // leaves a pooled connection
+        val second = runCatching { client.synthesizeSpeech(provider, "provider/tts", "voice-1", "Друге") }
+        assertTrue("the failure reaches the caller", second.isFailure)
+        assertEquals(2, TestServer.requests.count { it.path?.endsWith("/audio/speech") == true })
+    }
+
     @Test fun openAiInstructionsUseDocumentedProviderOptionsOnly() = runBlocking {
         TestServer.handler = { MockResponse().setHeader("Content-Type", "audio/mpeg")
             .setBody(okio.Buffer().write(byteArrayOf(0xff.toByte(), 0xfb.toByte()) + ByteArray(256))) }

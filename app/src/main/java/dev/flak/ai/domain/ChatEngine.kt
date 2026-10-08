@@ -687,7 +687,8 @@ constructor(
                 android.util.Log.w("FlaK", "Runtime claim verifier unavailable: ${failure.javaClass.simpleName}")
                 emptyList()
             }
-        unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: ${span.take(160)}") }
+        // The character's words never reach logcat in a release build; only the size of what was cut.
+        unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: " + if (dev.flak.ai.BuildConfig.DEBUG) span.take(160) else "${span.length} chars") }
         if (unsupported.isEmpty()) return prose to false
         // The Character's words are cut, never replaced by a FlaK line in its mouth: nothing left
         // means an empty reply, shown as a technical state outside the bubble.
@@ -1741,7 +1742,9 @@ constructor(
                     n.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout)
                 val eligible = safeTransportFallback || n.kind in setOf(ErrorKind.ServerError, ErrorKind.RateLimited)
                 val ref = agent?.fallbackModel.orEmpty().split('|', limit = 2)
-                if (!eligible || fallbackUsed || step != 0 || raw.isNotEmpty() || calls.isNotEmpty() || ref.size != 2) throw failure
+                // Only while nothing of this model's answer arrived: with tools offered, prose waits in
+                // [text], not [raw], and reasoning in [opaque]; the fallback's answer was appended to them.
+                if (!eligible || fallbackUsed || step != 0 || raw.isNotEmpty() || text.isNotEmpty() || opaque.isNotEmpty() || calls.isNotEmpty() || ref.size != 2) throw failure
                 val nextProvider = dao.provider(ref[0]) ?: throw failure
                 val nextModel = dao.catalog(ref[0]).find { it.id == ref[1] } ?: throw failure
                 fallbackUsed = true
@@ -1991,21 +1994,7 @@ constructor(
      * This request's texts by trust, from what the model actually received: system context and
      * earlier turns are private, user turns are the user's own, tool results are untrusted.
      */
-    private fun privacySources(messages: JSONArray): dev.flak.ai.domain.character.ToolPrivacyBoundary.Sources {
-        fun text(m: JSONObject): String = when (val c = m.opt("content")) {
-            is String -> c
-            is JSONArray -> (0 until c.length()).mapNotNull { i -> c.optJSONObject(i)?.let { p -> p.optString("text").ifBlank { p.optString("content") } } }.joinToString("\n")
-            else -> ""
-        }
-        val all = (0 until messages.length()).mapNotNull { messages.optJSONObject(it) }
-        val requestIndex = all.indexOfLast { it.optString("role") == "user" && all.indexOf(it) <= all.indexOfLast { m -> m.optString("role") == "user" } }
-        val request = all.getOrNull(requestIndex)?.let(::text).orEmpty()
-        val private = all.filterIndexed { i, m -> i != requestIndex && m.optString("role") in setOf("system", "user", "assistant") }.map(::text)
-        val trusted = all.filter { it.optString("role") == "user" }.map(::text)
-        val untrusted = all.filter { it.optString("role") == "tool" }.map(::text) +
-            all.filter { it.optString("role") == "user" }.flatMap { m -> m.optJSONArray("content")?.let { c -> (0 until c.length()).mapNotNull { i -> c.optJSONObject(i)?.takeIf { it.optString("type") == "tool_result" }?.let { p -> p.opt("content")?.toString() } } }.orEmpty() }
-        return dev.flak.ai.domain.character.ToolPrivacyBoundary.Sources(request, private, trusted, untrusted)
-    }
+    private fun privacySources(messages: JSONArray) = dev.flak.ai.domain.character.ToolPrivacyBoundary.sources(messages)
 
     /** The character's usable video generator, or null when its video is off or nothing can run it. */
     private suspend fun characterVideoTarget(scope: ConversationScope): Pair<ProviderEntity, ModelEntity>? {
@@ -2227,12 +2216,6 @@ constructor(
         if (row <= state.cursor) preferences.set(key, "")
     }
 
-    /** The extraction cursor, written on the chat's current settings: a copy read before the call lost a memory switch changed meanwhile. */
-    private suspend fun markExtracted(id: String) {
-        val fresh = dao.conversation(id) ?: return
-        dao.memoryConfig(id, runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject()).put("lastExtraction", System.currentTimeMillis()).toString())
-    }
-
     /** Continuity work is off the critical path: the answer is already visible. */
     private fun afterAnswer(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity) {
         background.update { it + 1 }
@@ -2244,8 +2227,19 @@ constructor(
                 val history = dao.recentHistory(c.id, 20)
                 val lastUser = history.lastOrNull { it.role == "user" }
                 val config = JSONObject(c.memoryConfig.ifBlank { "{}" })
-                val since = config.optLong("lastExtraction")
-                val userTurns = history.count { it.role == "user" && it.created > since }
+                /**
+                 * Every 4 user turns or on a cue, counted from the cursor the extraction itself writes.
+                 * Checked again under the extraction lock: an answer finishing while the previous
+                 * extraction ran used to send a second, almost wholly "[already processed]" request.
+                 */
+                suspend fun due(mediaAware: Boolean): Boolean {
+                    val fresh = dao.conversation(c.id) ?: return false
+                    val rows = dao.recentHistory(c.id, 20)
+                    val since = runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject()).optLong("lastExtraction")
+                    val user = rows.lastOrNull { it.role == "user" }
+                    return continuity.extractionDue(rows.count { it.role == "user" && it.created > since }, user?.text.orEmpty(),
+                        mediaAware && continuity.followsMediaFailure(rows, user))
+                }
                 if (scope is ConversationScope.CharacterChat) visual.expirePendingProposalIfWindowClosed(scope.conversation.id, lastUser?.id)
                 when (scope) {
                     is ConversationScope.CharacterChat -> {
@@ -2254,23 +2248,22 @@ constructor(
                         try { webLearning.afterAnswer(scope.character, c, provider, model) }
                         catch (e: CancellationException) { throw e }
                         catch (_: Throwable) { }
-                        if (MemoryMode.of(scope.character.memoryMode) == MemoryMode.AUTOMATIC && config.optString("mode") != "OFF" && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty(), continuity.followsMediaFailure(history, lastUser))) {
-                            continuity.extract("CHARACTER", scope.character.id, scope.character.name, c, provider, model, withState = true)
-                            dao.memoryConfig(c.id, config.put("lastExtraction", System.currentTimeMillis()).toString())
+                        if (MemoryMode.of(scope.character.memoryMode) == MemoryMode.AUTOMATIC && config.optString("mode") != "OFF" && c.config.memory != false && due(mediaAware = true)) {
+                            // The extraction writes its own cursor with what it covers; a copy of the
+                            // config read before the call re-added a cursor removed by a clear meanwhile.
+                            continuity.extract("CHARACTER", scope.character.id, scope.character.name, c, provider, model, withState = true, stillDue = { due(mediaAware = true) })
                         }
                     }
                     is ConversationScope.AgentChat ->
-                        if (MemoryMode.of(scope.agent.memoryMode) == MemoryMode.AUTOMATIC && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
-                            continuity.extract("AGENT", scope.agent.id, scope.agent.name, c, provider, model, withState = false)
-                            dao.memoryConfig(c.id, config.put("lastExtraction", System.currentTimeMillis()).toString())
+                        if (MemoryMode.of(scope.agent.memoryMode) == MemoryMode.AUTOMATIC && c.config.memory != false && due(mediaAware = false)) {
+                            continuity.extract("AGENT", scope.agent.id, scope.agent.name, c, provider, model, withState = false, stillDue = { due(mediaAware = false) })
                         }
                     // ORDINARY_CHAT_MEMORY (section 24-25): only written when the user has opted in
                     // via the "Remember across chats" setting — off by default, and a per-chat
                     // `config.memory == false` override still applies, same as Character/Agent.
                     is ConversationScope.Main ->
-                        if (dev.flak.ai.data.OrdinaryMemorySetting.enabled(preferences) && c.config.memory != false && continuity.extractionDue(userTurns, lastUser?.text.orEmpty())) {
-                            continuity.extract("ORDINARY", dev.flak.ai.domain.context.MemoryContextProvider.ORDINARY_OWNER, "the user", c, provider, model, withState = false)
-                            dao.memoryConfig(c.id, config.put("lastExtraction", System.currentTimeMillis()).toString())
+                        if (dev.flak.ai.data.OrdinaryMemorySetting.enabled(preferences) && c.config.memory != false && due(mediaAware = false)) {
+                            continuity.extract("ORDINARY", dev.flak.ai.domain.context.MemoryContextProvider.ORDINARY_OWNER, "the user", c, provider, model, withState = false, stillDue = { due(mediaAware = false) })
                         }
                     else -> Unit
                 }
@@ -2300,9 +2293,12 @@ constructor(
         val recentCount = settings.limit.coerceAtLeast(1)
         val stored = preferences.values.first()
         // A summary whose last covered message was deleted (edit, retry, delete) describes a
-        // history that no longer exists; it is rebuilt from the surviving turns instead.
+        // history that no longer exists; it is rebuilt from the surviving turns instead. One that
+        // ends before the last `/clear` is gone too: a compaction that was running when the user
+        // cleared wrote it afterwards, and the cleared conversation came back as the summary.
         val state = IncrementalSummary.decode(stored["summaryState.${conversation.id}"])
-            ?.takeUnless { it.summaryThroughMessageId.isNotBlank() && dao.message(it.summaryThroughMessageId) == null }
+            ?.takeUnless { it.summaryThroughMessageId.isNotBlank() &&
+                (dao.message(it.summaryThroughMessageId) == null || !dao.deliveredAfterContextReset(conversation.id, it.summaryThroughMessageId)) }
         val legacy = if (state == null && stored["summaryState.${conversation.id}"] == null) stored["summary.${conversation.id}"].orEmpty() else ""
         val current = (state?.text ?: legacy) to state?.summaryThroughMessageId.orEmpty()
         val window = dao.summaryWindow(conversation.id, recentCount + ContextAssembler.COMPACTION_BATCH + 1)

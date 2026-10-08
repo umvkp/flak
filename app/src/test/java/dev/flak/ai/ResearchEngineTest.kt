@@ -112,6 +112,42 @@ class ResearchEngineTest {
         dao.research(r.id)!!
     }
 
+    /**
+     * The READ phase runs up to 12 readers at once on Dispatchers.IO, as ResearchWorker does. Their
+     * shared duplicate cache and checkpoint saves are thread-safe: every source ends in a terminal
+     * state, exact copies are still detected, and the run completes. A stress guard: the race it
+     * protects against is scheduler-dependent and does not fail deterministically.
+     */
+    @Test
+    fun parallelReadersOnIoKeepDuplicateDetectionAndProgressIntact() = runBlocking {
+        val many = (0 until 24).associate { i ->
+            val url = "https://site$i.example.com/page"
+            // Every third page is a word-for-word copy of the first one.
+            val text = if (i % 3 == 0) newsText else "Independent report number $i. ${"Unique sentence $i about the town. ".repeat(20)}"
+            url to FetchedDocument("", url, 200, "text/html", emptyList(), 1, "Page $i", listOf(Page(null, text)), null)
+        }
+        val wide = object : ResearchSearchProvider {
+            override val name = "fake-wide"
+            override suspend fun search(query: String, limit: Int) = many.keys.mapIndexed { i, url -> SearchHit("Page $i", url, "…", rank = i) }
+        }
+        val fetch = object : DocumentFetcher {
+            override suspend fun fetch(url: String): FetchedDocument { kotlinx.coroutines.delay(5); return many[url]?.copy(requestedUrl = url) ?: throw FetchException("404", false) }
+        }
+        dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))
+        val config = ResearchConfig(autoStart = true, maxWaves = 1, parallelFetches = 12, parallelSearches = 1, maxPages = 0)
+        val r = Research(question = "Exampleville?", providerId = "or", model = "m", config = config.toJson().toString(), state = ResearchStatus.PLANNING.name)
+        dao.save(r)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(wide), fetch, llm).run(r.id) }
+        }
+        val sources = rdao.sources(r.id).filter { it.canonicalUrl.contains("site") }
+        assertTrue(sources.isNotEmpty())
+        assertTrue("every source reached a terminal state", sources.none { it.status in setOf(SourceStatus.QUEUED.name, SourceStatus.FETCHING.name) })
+        val copies = sources.filter { it.canonicalUrl.substringAfter("site").substringBefore('.').toInt() % 3 == 0 }
+        assertEquals("one copy is read, the rest are its duplicates", 1, copies.count { it.status == SourceStatus.READ.name })
+        assertEquals(ResearchStatus.COMPLETED.name, dao.research(r.id)!!.state)
+    }
+
     @Test
     fun sourceFirstPipelineProducesVerifiedReport() = runBlocking {
         val r = run(ResearchConfig(autoStart = true, maxWaves = 1, parallelFetches = 1, parallelSearches = 1))

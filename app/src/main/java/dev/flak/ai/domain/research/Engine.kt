@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,9 +56,14 @@ class ResearchEngine(
     private lateinit var r: Research
     private lateinit var config: ResearchConfig
     private var cp = JSONObject()
-    private val shingleCache = HashMap<String, Set<Int>>()
+    // The READ phase runs up to 12 readers at once on Dispatchers.IO: the cache, [cp] and [r] are
+    // shared by them. A plain HashMap and unserialized saves could lose an update, corrupt the map
+    // or throw ConcurrentModificationException while an added instruction was merged into [cp].
+    private val shingleCache = java.util.concurrent.ConcurrentHashMap<String, Set<Int>>()
+    private val saveLock = kotlinx.coroutines.sync.Mutex()
+    private val dedupeLock = kotlinx.coroutines.sync.Mutex()
 
-    private suspend fun save(status: ResearchStatus? = null, progress: String? = null, transform: (Research) -> Research = { it }) {
+    private suspend fun save(status: ResearchStatus? = null, progress: String? = null, transform: (Research) -> Research = { it }) = saveLock.withLock {
         val latest = dao.research(r.id) ?: throw CancellationException("Research deleted")
         // Pause/cancel set by the user always win over the engine's own status updates.
         val external = ResearchStatus.of(latest.state)
@@ -337,6 +343,13 @@ class ResearchEngine(
         }
         val hash = Hashing.sha256(Text.normalize(text))
         val shingles = Hashing.shingles(text.take(20_000))
+        // Fetching and hashing run in parallel; comparing with what is already read and marking this
+        // source READ or DUPLICATE is one step. Parallel readers all checked before any of them was
+        // marked READ, so mirrors read at the same time counted as independent confirmations.
+        dedupeLock.withLock { storeChecked(s, doc, hash, shingles) }
+    }
+
+    private suspend fun storeChecked(s: ResearchSource, doc: FetchedDocument, hash: String, shingles: Set<Int>) {
         val others = rdao.sources(r.id).filter { it.id != s.id && it.status == SourceStatus.READ.name }
         val exact = others.firstOrNull { it.contentHash == hash }
         val near = exact ?: others.firstOrNull { o -> Hashing.jaccard(shingles, shingleCache.getOrPut(o.id) { Hashing.shingles(rdao.chunks(o.id).joinToString(" ") { it.text }.take(20_000)) }) >= 0.8 }

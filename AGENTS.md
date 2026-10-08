@@ -25,6 +25,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Technical audit 2.0 (source after `b34b53d`, 2026-10-08)
+- Findings, fixes, tests and open risks: `docs/AUDIT_2_0.md`. 1123/1123, lint without errors.
+- Privacy sources come from `ToolPrivacyBoundary.sources()`: tool results are untrusted in every dialect (Anthropic sends them as a `user` turn).
+- Background work that outlives a user action must re-check its target before writing: a deleted reply (Retry) takes no state, a summary ending before the last `/clear` is dropped, extraction re-checks «due» under its lock and writes its own cursor.
+- Every paid POST uses `retryOnConnectionFailure(false)`. A fallback model runs only before anything of the first answer arrived.
+
 ### Language of the dialogue (source after `0fe4734`, 2026-10-08)
 - The interface, the dialogue and the stored context keep separate languages. The reply follows the user's latest messages (`ConversationLanguage`); the app language is only the fallback. Never tell the model to answer in the interface language.
 - Stored free text (memories, open loops, focus, stance topics/positions/causes, summary) is written in the conversation's language. JSON keys, enum values and the one-word `mood` stay English. Never force English in a prompt that writes into the character's context; never translate or clear existing records.

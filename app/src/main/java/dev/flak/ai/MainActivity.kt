@@ -119,7 +119,11 @@ class MainActivity : ComponentActivity() {
     private fun promptForUnlock() {
         if (lockEnabled != true || unlocked || promptVisible || isFinishing) return
         val keyguard = getSystemService(KeyguardManager::class.java)
-        if (keyguard?.isDeviceSecure != true) return
+        if (!AppLockSession.needsPrompt(keyguard?.isDeviceSecure == true)) {
+            JobLog.event("APP_LOCK_NO_DEVICE_LOCK")
+            unlocked = AppLockSession.unlocked
+            return
+        }
         promptVisible = true
         val prompt = BiometricPrompt.Builder(this)
             .setTitle(getString(R.string.app_lock_title))

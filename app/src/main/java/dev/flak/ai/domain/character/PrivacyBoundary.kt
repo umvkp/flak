@@ -50,6 +50,32 @@ object ToolPrivacyBoundary {
      */
     data class Sources(val request: String, val private: List<String>, val trusted: List<String>, val untrusted: List<String>)
 
+    /**
+     * [Sources] from the request as the model received it. Tool results are untrusted whatever
+     * their wire role: the Anthropic dialect sends them as a `user` turn of `tool_result` parts,
+     * and read as user text a fetched page became the "user's request" and a trusted source, so an
+     * address it planted was allowed to carry the user's data out after the first tool step.
+     */
+    fun sources(messages: org.json.JSONArray): Sources {
+        val all = (0 until messages.length()).mapNotNull { messages.optJSONObject(it) }
+        fun parts(m: org.json.JSONObject) = m.optJSONArray("content")?.let { c -> (0 until c.length()).mapNotNull { c.optJSONObject(it) } }
+        fun toolResult(p: org.json.JSONObject) = p.optString("type") == "tool_result"
+        /** The words written by the role itself; tool results inside a user turn are not the user's. */
+        fun text(m: org.json.JSONObject): String = when (val c = m.opt("content")) {
+            is String -> c
+            is org.json.JSONArray -> parts(m).orEmpty().filterNot(::toolResult).map { it.optString("text") }.filter { it.isNotBlank() }.joinToString("\n")
+            else -> ""
+        }
+        fun authored(m: org.json.JSONObject) = m.optString("role") in setOf("system", "user", "assistant") && text(m).isNotBlank()
+        val requestIndex = all.indexOfLast { it.optString("role") == "user" && authored(it) }
+        val request = all.getOrNull(requestIndex)?.let(::text).orEmpty()
+        val private = all.filterIndexed { i, m -> i != requestIndex && authored(m) }.map(::text)
+        val trusted = all.filter { it.optString("role") == "user" && authored(it) }.map(::text)
+        val untrusted = all.filter { it.optString("role") == "tool" }.map { m -> m.opt("content")?.toString().orEmpty() } +
+            all.filter { it.optString("role") == "user" }.flatMap { m -> parts(m).orEmpty().filter(::toolResult).mapNotNull { p -> p.opt("content")?.toString() } }
+        return Sources(request, private, trusted, untrusted)
+    }
+
     fun check(tool: String, arguments: String, sources: Sources): Decision {
         val values = flatten(arguments)
         val text = values.joinToString("\n") { decode(it) }

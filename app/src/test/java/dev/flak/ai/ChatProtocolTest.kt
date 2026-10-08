@@ -187,6 +187,17 @@ class ChatProtocolTest {
     }
 
     @Test
+    fun anEmptyKeepAliveAndANullErrorFieldDoNotFailTheTurn() {
+        val parser = StreamParser(Dialect.OPENROUTER)
+        assertTrue(parser.accept("").isEmpty())
+        val events = parser.accept("""{"error":null,"choices":[{"index":0,"delta":{"content":"Привіт"}}]}""")
+        assertEquals(listOf("Привіт"), events.filterIsInstance<StreamEvent.Text>().map { it.value })
+        // A real error object still fails the turn.
+        assertThrows(ApiFailure::class.java) { parser.accept("""{"error":{"code":502,"message":"upstream"}}""") }
+        assertThrows("malformed data is still a failure", org.json.JSONException::class.java) { parser.accept("not json") }
+    }
+
+    @Test
     fun normalizedErrorsCoverTransportFailures() {
         assertEquals(ErrorKind.Timeout, java.net.SocketTimeoutException("t").normalized().kind)
         assertEquals(ErrorKind.NetworkError, java.net.UnknownHostException("h").normalized().kind)

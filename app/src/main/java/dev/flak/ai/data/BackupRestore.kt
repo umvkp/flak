@@ -86,7 +86,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                         if (table in ids) row.put("id", ids.getValue(table).getValue(row.getString("id")))
                         when (table) {
                             "Project" -> {
-                                listOf("textModel", "imageModel", "researchModel").forEach { f ->
+                                listOf("textModel", "imageModel", "videoModel", "researchModel").forEach { f ->
                                     if (row.has(f)) row.put(f, modelRef(row.getString(f)))
                                 }
                                 true
@@ -101,6 +101,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 optional(row, "projectId", "Project")
                                 row.put("textModel", modelRef(row.optString("textModel")))
                                 row.put("imageModel", modelRef(row.optString("imageModel")))
+                                if (row.has("videoModel")) row.put("videoModel", modelRef(row.optString("videoModel")))
                                 if (row.has("voiceConfig")) {
                                     val voice = JSONObject(row.optString("voiceConfig", "{}"))
                                     val old = voice.optString("providerId")
@@ -120,6 +121,20 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                     row.put("type", ConversationType.MAIN.name).put("ownerId", JSONObject.NULL)
                                 }
                                 if (row.has("modelOverride")) row.put("modelOverride", modelRef(row.getString("modelOverride")))
+                                // The chat's own generator and reference choices name restored rows by id:
+                                // copied unchanged, they pointed at providers and photos that no longer exist.
+                                if (row.has("chatConfig")) {
+                                    val config = runCatching { JSONObject(row.optString("chatConfig", "{}").ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                                    listOf("imageModel", "videoModel", "researchModel").forEach { f ->
+                                        config.optString(f).takeIf { config.has(f) && !config.isNull(f) && it.isNotBlank() }?.let { value ->
+                                            modelRef(value).let { mapped -> if (mapped.isBlank()) config.remove(f) else config.put(f, mapped) }
+                                        }
+                                    }
+                                    config.optJSONArray("references")?.let { refs ->
+                                        config.put("references", JSONArray((0 until refs.length()).mapNotNull { ref("CharacterReference", refs.optString(it)) }))
+                                    }
+                                    row.put("chatConfig", config.toString())
+                                }
                                 val refs = JSONArray(row.optString("draftAttachments", "[]"))
                                 for (i in 0 until refs.length()) refs.getJSONObject(i).let {
                                     it.put("value", attachment(it.getString("value")))
@@ -206,6 +221,11 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                     row.put("sourceMessageId", "consolidated:" + source.removePrefix("consolidated:").split(',').mapNotNull { ref("MemoryRecord", it) }.joinToString(","))
                                 else optional(row, "sourceMessageId", "Message")
                                 ownerTable[row.optString("ownerType")]?.let { required(row, "ownerId", it) } ?: false
+                            }
+                            // Web learning (v24): the character's learned facts belong to the character.
+                            "CharacterKnowledge" -> {
+                                optional(row, "conversationId", "Conversation")
+                                required(row, "characterId", "Character")
                             }
                             "OpenLoop" -> {
                                 optional(row, "conversationId", "Conversation")
@@ -376,7 +396,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
         /** Insert order respects foreign keys. */
         val TABLES =
             listOf(
-                "ProviderEntity", "Project", "Agent", "Character", "Conversation", "Message", "ModelEntity",
+                "ProviderEntity", "Project", "Agent", "Character", "Conversation", "CharacterKnowledge", "Message", "ModelEntity",
                 "Document", "Research", "Usage", "GeneratedImage", "CharacterState", "MemoryRecord",
                 "OpenLoop", "CharacterReference", "CharacterPhoto", "AgentRun", "AgentRunStep",
                 "ResearchQuery", "ResearchSource", "ResearchChunk", "ResearchClaim", "ResearchEvidence",

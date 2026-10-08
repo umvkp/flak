@@ -176,7 +176,8 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         }
         speed?.let { body.put("speed", it) }
         val req = request(provider, "audio/speech", body)
-        val call = http.newCall(req)
+        // Never replayed by OkHttp on a dropped pooled connection: the body may have been received and billed.
+        val call = http.newBuilder().retryOnConnectionFailure(false).build().newCall(req)
         val handle = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) {
             if (it != null) call.cancel()
         }

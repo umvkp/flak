@@ -2,6 +2,8 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
+Technical audit (2026-10-08, source after `b34b53d`): 14 confirmed defects fixed with regression tests, 1123/1123, lint without errors; findings, open risks and debt in `docs/AUDIT_2_0.md`. Blocks 1, 2, 10 and 12 below gained evidence; none is marked DONE (no device pass).
+
 Latest source (2026-10-08): `074e180` on `claude/laughing-mendel-j7bwnn`, `version.properties` **2.0.0-rc.12** (code 72), 1099/1099 JVM/Robolectric tests, `assembleDebug` PASS. RC12 adds the «Лише на прохання» media guard, the no-local-censorship policy (`docs/CONTENT_POLICY.md`), full role context on every turn and a technical state instead of FlaK fallback lines. Signed RC11 (71, from `18eda5f`) and RC12 (72) APKs exist but are not device-verified, and the RC12 APK predates the final source; the next distributable build is RC13 from a commit. Device audit deferred: Pixel 10 not connected on 2026-10-08. The last device-verified build is 2.0.0-rc.10 (code 70, `d528a2c`).
 
 Earlier build (2026-10-06): FlaK **2.0.0-rc.3** (code 63, `e203f9e`) is signed with GriM v2 and installed on Pixel 10. Tests: 945/945. APK SHA-256 `6b5ba645…8499`.

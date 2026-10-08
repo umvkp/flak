@@ -100,6 +100,42 @@ class BackupTest {
         }
     }
 
+    /**
+     * Web learning (v24) and every per-owner generator choice survive a restore. The knowledge table
+     * was missing from the backup, and video models, the chat's own generators and its reference
+     * photos were copied unchanged, naming providers and photos that the restore re-identified.
+     */
+    @Test
+    fun roundTripKeepsWebLearningAndRemapsEveryGeneratorAndReferenceChoice() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        dao.save(Project(id = "p", name = "P", videoModel = "or|vid/model-p"))
+        characters.save(Character(id = "c", name = "Alice", videoModel = "or|vid/model-c", webLearning = true))
+        characters.save(CharacterKnowledge(characterId = "c", topic = "Резиденція", content = "Екскурсії щодня до 17:00.", sourceUrl = "https://example.org/r", confidence = 0.9, retrievedAt = 1))
+        val media = File(context.filesDir, "media/ref.png").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
+        characters.save(CharacterReference(id = "ref", characterId = "c", path = media.absolutePath, role = "PRIMARY"))
+        val chat = Conversation.character(characters.character("c")!!).copy(
+            chatConfig = ChatConfig(imageModel = "or|openai/gpt-image-2.5-flare", videoModel = "or|vid/model-chat", researchModel = "gone|x/y", references = listOf("ref")).toJson())
+        dao.save(chat)
+        dao.save(Message(conversationId = chat.id, role = "user", text = "hi"))
+
+        val file = File(context.cacheDir, "backup-knowledge.zip")
+        backup.export(Uri.fromFile(file))
+        assertEquals(1, restore.restore(Uri.fromFile(file)))
+
+        val provider = dao.providers().first().single { it.id != "or" }.id
+        val restoredChat = dao.conversations().first().single { it.id != chat.id && it.kind == ConversationType.CHARACTER }
+        val character = restoredChat.ownerId!!
+        assertEquals(listOf("Екскурсії щодня до 17:00."), characters.knowledge(character).map { it.content })
+        assertEquals("$provider|vid/model-c", characters.character(character)!!.videoModel)
+        assertEquals("$provider|vid/model-p", dao.projects().first().single { it.id != "p" }.videoModel)
+        val config = ChatConfig.of(restoredChat)
+        assertEquals("$provider|openai/gpt-image-2.5-flare", config.imageModel)
+        assertEquals("$provider|vid/model-chat", config.videoModel)
+        assertNull("a choice naming a provider that is not in the archive falls back to the default", config.researchModel)
+        val newReference = characters.references(character).single().id
+        assertEquals(listOf(newReference), config.references)
+    }
+
     @Test
     fun roundTripPreservesLibraryAgentFilesAndResearchOwnership() = runBlocking {
         val agent = Agent(id = "backup-agent", name = "Agent", instruction = "", model = "")

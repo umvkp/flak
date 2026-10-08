@@ -249,9 +249,12 @@ class StreamParser(private val dialect: Dialect) {
             finished = true
             return emptyList()
         }
+        // An empty `data:` keep-alive carries nothing; it used to fail the whole turn as malformed JSON.
+        if (raw.isBlank()) return emptyList()
         val event = JSONObject(raw)
         val out = mutableListOf<StreamEvent>()
-        if (event.has("error") || event.optString("type") == "error")
+        // Some OpenAI-compatible servers send `"error": null` in every chunk; only a real error object counts.
+        if ((event.has("error") && !event.isNull("error")) || event.optString("type") == "error")
             throw ApiFailure(
                 errorKindFromStreamError(event),
                 event.toString(),

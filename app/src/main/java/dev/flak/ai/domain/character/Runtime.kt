@@ -238,22 +238,28 @@ constructor(
         val startedAt = generation.current()
         val c = scope.character
         val profile = CharacterProfile.parse(c.profile)
-        val old = characters.state(c.id)
-        val snapshot = old.snapshot().decay(now - (old?.lastInteractionAt ?: now), profile.baselineEnergy, profile.baselineMood)
-        val relationship = Relationship.parse(old?.relationship ?: "{}", profile.relationshipLabel).let { if (c.relationshipEnabled) it.afterInteraction() else it }
-        if (!stillCurrent(startedAt, scope.conversation.id)) return
-        characters.save(
-            CharacterState(
-                characterId = c.id,
-                state = snapshot.toJson().toString(),
-                relationship = relationship.toJson().toString(),
-                visualScene = old?.visualScene ?: "{}",
-                lastUserMessageAt = userAt,
-                lastCharacterMessageAt = now,
-                lastInteractionAt = now,
-                updated = now,
+        // One read-modify-write: an extraction, a position clear or a scene save committed between
+        // the read and this whole-row write used to be overwritten with the older state.
+        val previousInteraction: Long? = database.withTransaction {
+            val old = characters.state(c.id)
+            val snapshot = old.snapshot().decay(now - (old?.lastInteractionAt ?: now), profile.baselineEnergy, profile.baselineMood)
+            val relationship = Relationship.parse(old?.relationship ?: "{}", profile.relationshipLabel).let { if (c.relationshipEnabled) it.afterInteraction() else it }
+            if (!stillCurrent(startedAt, scope.conversation.id)) return@withTransaction null
+            characters.save(
+                CharacterState(
+                    characterId = c.id,
+                    state = snapshot.toJson().toString(),
+                    relationship = relationship.toJson().toString(),
+                    visualScene = old?.visualScene ?: "{}",
+                    lastUserMessageAt = userAt,
+                    lastCharacterMessageAt = now,
+                    lastInteractionAt = now,
+                    updated = now,
+                )
             )
-        )
+            old?.lastInteractionAt ?: 0L
+        }
+        if (previousInteraction == null) return
         // P0 diagnostic (device repro: State screen showed "Ще не спілкувалися" after a real
         // conversation): a device logcat capture of this line (adb logcat -s FlaK/Job, filter
         // CHARACTER_STATE_UPDATED) proves whether this write ran at all for the turn in question,
@@ -261,7 +267,7 @@ constructor(
         // path or timing is the issue" without guessing.
         dev.flak.ai.domain.background.JobLog.event(
             "CHARACTER_STATE_UPDATED",
-            detail = "characterId=${c.id} conversationId=${scope.conversation.id} previousLastInteractionAt=${old?.lastInteractionAt ?: 0} newLastInteractionAt=$now",
+            detail = "characterId=${c.id} conversationId=${scope.conversation.id} previousLastInteractionAt=$previousInteraction newLastInteractionAt=$now",
         )
     }
 
@@ -316,9 +322,11 @@ constructor(
         provider: ProviderEntity,
         model: ModelEntity,
         withState: Boolean,
+        /** Re-checked once the lock is held: a run that finished meanwhile may have covered this turn. */
+        stillDue: suspend () -> Boolean = { true },
     ): Int = extractionLocks.getOrPut("$ownerType/$ownerId") { kotlinx.coroutines.sync.Mutex() }.let { lock ->
         lock.lock()
-        try { extractOnce(ownerType, ownerId, ownerName, conversation, provider, model, withState) } finally { lock.unlock() }
+        try { if (!stillDue()) 0 else extractOnce(ownerType, ownerId, ownerName, conversation, provider, model, withState) } finally { lock.unlock() }
     }
 
     private suspend fun extractOnce(
@@ -451,7 +459,11 @@ constructor(
                 val source = if (ownerType == "CHARACTER") CharacterMemoryAuthority.source(it, recent) else lastUser
                 memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
             }
-            if (stateFromThisExchange && !outOfRole && ownerType == "CHARACTER") {
+            // The reply was deleted (Retry, delete) while the provider call ran: before its undo
+            // existed, so forgetReplies had nothing to take back, and its state, positions and topics
+            // would outlive it. They go with it; user facts stay, as in forgetReplies.
+            val replyGone = latestReply != null && dao.message(latestReply.id) == null
+            if (stateFromThisExchange && !outOfRole && !replyGone && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
                 val character = characters.character(ownerId)
                 val resolvedIds = mutableListOf<String>()
