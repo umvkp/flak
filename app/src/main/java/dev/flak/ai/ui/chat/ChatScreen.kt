@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
@@ -429,45 +430,85 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
     }
 }
 
+/** Where the greeting's centre sits on the start screen: slightly above the middle (optical centre). */
+internal const val LANDING_OPTICAL_CENTER = 0.42f
+
 @Composable
-private fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: (String, ComposerMode) -> Unit) {
+internal fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: (String, ComposerMode) -> Unit) {
     val dark = LocalDarkTheme.current
-    // Centered when it fits; scrollable on short windows (landscape + keyboard, large fonts).
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val minHeight = maxHeight
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minHeight).readableWidth(ContentWidth.Chat).padding(horizontal = 28.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
-        Text(
-            if (state.greetingName.isNotBlank()) stringResource(R.string.chat_greeting_named, state.greetingName) else stringResource(R.string.chat_greeting),
-            style = MaterialTheme.typography.displaySmall.copy(brush = Brand.textBrush(dark)),
-        )
-        Text(
-            when {
-                // A character's gender is unknown: the agent phrase ("готовий") misgendered characters.
-                state.agentName != null && state.ownerType == ConversationType.CHARACTER -> stringResource(R.string.chat_character_ready, state.agentName)
-                state.agentName != null -> stringResource(R.string.chat_agent_ready, state.agentName)
-                state.projectName != null -> stringResource(R.string.chat_project_title, state.projectName)
-                else -> stringResource(R.string.chat_how_can_i_help)
+        val screen = maxHeight
+        // The greeting keeps its place whatever comes below it (a provider card, the model choice or
+        // the suggestions): only the block under it changes. Scrollable on short windows.
+        Layout(
+            content = {
+                Column(Modifier.testTag("landing-greeting")) {
+                    Text(
+                        if (state.greetingName.isNotBlank()) stringResource(R.string.chat_greeting_named, state.greetingName) else stringResource(R.string.chat_greeting),
+                        style = MaterialTheme.typography.displaySmall.copy(brush = Brand.textBrush(dark)),
+                    )
+                    Text(
+                        when {
+                            // A character's gender is unknown: the agent phrase ("готовий") misgendered characters.
+                            state.agentName != null && state.ownerType == ConversationType.CHARACTER -> stringResource(R.string.chat_character_ready, state.agentName)
+                            state.agentName != null -> stringResource(R.string.chat_agent_ready, state.agentName)
+                            state.projectName != null -> stringResource(R.string.chat_project_title, state.projectName)
+                            else -> stringResource(R.string.chat_how_can_i_help)
+                        },
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    )
+                }
+                Column(Modifier.testTag("landing-actions"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!state.hasProviders)
+                        LandingAction(Icons.Outlined.Key, stringResource(R.string.chat_connect_provider), stringResource(R.string.chat_connect_provider_short), "landing-connect-provider") { callbacks.navigate("settings/providers") }
+                    else if (state.model == null)
+                        LandingAction(Icons.Outlined.SmartToy, stringResource(R.string.chat_pick_text_model), null, "landing-pick-model") { callbacks.pickModel("text") }
+                    else {
+                        // The chat's model, one tap from the start screen.
+                        Surface(
+                            onClick = { callbacks.pickModel("text") },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.testTag("landing-model"),
+                        ) {
+                            Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.SmartToy, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(dev.flak.ai.ui.models.ModelIdentity.of(state.model).title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 260.dp))
+                                Icon(Icons.Filled.ArrowDropDown, stringResource(R.string.landing_change_model), Modifier.size(20.dp))
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val textHelpPrompt = stringResource(R.string.chat_suggest_text_help_prompt)
+                            val explainPrompt = stringResource(R.string.chat_suggest_explain_prompt)
+                            val codePrompt = stringResource(R.string.chat_suggest_code_prompt)
+                            Suggestion(Icons.Outlined.Image, stringResource(R.string.chat_create_image)) { onSuggestion("", ComposerMode.IMAGE) }
+                            Suggestion(Icons.Outlined.TravelExplore, stringResource(R.string.chat_mode_research)) { onSuggestion("", ComposerMode.RESEARCH) }
+                            Suggestion(Icons.Outlined.EditNote, stringResource(R.string.chat_suggest_text_help)) { onSuggestion(textHelpPrompt, ComposerMode.CHAT) }
+                            Suggestion(Icons.Outlined.Lightbulb, stringResource(R.string.chat_suggest_explain)) { onSuggestion(explainPrompt, ComposerMode.CHAT) }
+                            Suggestion(Icons.Outlined.Code, stringResource(R.string.chat_suggest_code)) { onSuggestion(codePrompt, ComposerMode.CHAT) }
+                        }
+                    }
+                }
             },
-            style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-        )
-        Spacer(Modifier.height(28.dp))
-        if (!state.hasProviders)
-            LandingAction(Icons.Outlined.Key, stringResource(R.string.chat_connect_provider), stringResource(R.string.chat_connect_provider_short), "landing-connect-provider") { callbacks.navigate("settings/providers") }
-        else if (state.model == null)
-            LandingAction(Icons.Outlined.SmartToy, stringResource(R.string.chat_pick_text_model), null, "landing-pick-model") { callbacks.pickModel("text") }
-        else
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val textHelpPrompt = stringResource(R.string.chat_suggest_text_help_prompt)
-                val explainPrompt = stringResource(R.string.chat_suggest_explain_prompt)
-                val codePrompt = stringResource(R.string.chat_suggest_code_prompt)
-                Suggestion(Icons.Outlined.Image, stringResource(R.string.chat_create_image)) { onSuggestion("", ComposerMode.IMAGE) }
-                Suggestion(Icons.Outlined.TravelExplore, stringResource(R.string.chat_mode_research)) { onSuggestion("", ComposerMode.RESEARCH) }
-                Suggestion(Icons.Outlined.EditNote, stringResource(R.string.chat_suggest_text_help)) { onSuggestion(textHelpPrompt, ComposerMode.CHAT) }
-                Suggestion(Icons.Outlined.Lightbulb, stringResource(R.string.chat_suggest_explain)) { onSuggestion(explainPrompt, ComposerMode.CHAT) }
-                Suggestion(Icons.Outlined.Code, stringResource(R.string.chat_suggest_code)) { onSuggestion(codePrompt, ComposerMode.CHAT) }
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).readableWidth(ContentWidth.Chat).padding(horizontal = 28.dp).testTag("landing"),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+            val greeting = measurables[0].measure(loose)
+            val actions = measurables[1].measure(loose)
+            val gap = 28.dp.roundToPx()
+            val edge = 12.dp.roundToPx()
+            val height = screen.roundToPx()
+            val top = (height * LANDING_OPTICAL_CENTER - greeting.height / 2f).toInt().coerceAtLeast(edge)
+            val total = maxOf(height, top + greeting.height + gap + actions.height + edge)
+            layout(constraints.maxWidth, total) {
+                greeting.place(0, top)
+                actions.place(0, top + greeting.height + gap)
             }
-    }
+        }
     }
 }
 

@@ -64,4 +64,23 @@ class Flak3UiTest {
         assertTrue("shorter than the old fixed 65% (${sheet.height / density}dp)", sheet.height / density < 923 * 0.65f - 24)
         compose.onRoot().captureRoboImage("build/outputs/flak3-tools-sheet.png")
     }
+
+    private fun callbacks(pick: (String) -> Unit = {}) = ChatCallbacks(null, {}, pick, {}, {}, {}, {}, {}, {}, {})
+
+    private fun greetingCenter(state: ChatUiState): Float {
+        compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 800.dp)) { Landing(state, callbacks(), { _, _ -> }) } } }
+        compose.waitForIdle()
+        val b = compose.onNodeWithTag("landing-greeting").fetchSemanticsNode().boundsInRoot
+        return (b.top + b.bottom) / 2 / compose.density.density
+    }
+
+    @Test fun theGreetingSitsAtTheOpticalCentreWhateverIsBelowIt() {
+        val noProvider = greetingCenter(ChatUiState(hasProviders = false))
+        assertEquals("42% of 800dp", 800 * LANDING_OPTICAL_CENTER, noProvider, 2f)
+        compose.onRoot().captureRoboImage("build/outputs/flak3-landing-provider.png")
+    }
+
+    @Test fun theGreetingDoesNotMoveWithTheSuggestions() {
+        assertEquals(800 * LANDING_OPTICAL_CENTER, greetingCenter(ChatUiState(hasProviders = true, model = null)), 2f)
+    }
 }

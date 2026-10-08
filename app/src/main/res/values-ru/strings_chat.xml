@@ -422,4 +422,5 @@
     <string name="tools_audio_system">Системный голос</string>
     <string name="tools_audio_system_hint">Синтез речи устройства, бесплатно и офлайн</string>
     <string name="tools_audio_none">У подключённых провайдеров нет речевых моделей. OpenRouter содержит их среди своих моделей.</string>
+    <string name="landing_change_model">Сменить модель</string>
 </resources>
