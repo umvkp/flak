@@ -141,6 +141,22 @@ class NetworkFailureTest {
         assertTrue(NormalizedError(ErrorKind.NetworkError, "Software caused connection abort", raw = "SocketException: Software caused connection abort").connectionDropped)
     }
 
+    /** A chat's picture is part of that chat's reply and cost (it was recorded under the image's own id). */
+    @Test
+    fun aChatPicturesCostBelongsToThatChatAndReply() {
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        TestServer.handler = { r ->
+            if (r.path!!.contains("/images")) MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64)))
+                .put("usage", JSONObject().put("prompt_tokens", 10).put("completion_tokens", 4000).put("cost", 0.04)).toString())
+            else TestServer.sse(Fixtures.chunk("ok"), Fixtures.finish(), "[DONE]")
+        }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val answer = send(c, provider, model, "намалюй кота на даху", force = true)
+        val rows = runBlocking { dao.usageOfTurn(c.id, "\"${dev.flak.ai.domain.UsageMath.TURN}\":\"${answer.id}\"") }
+        assertEquals("the picture's cost is in this reply's cost", 0.04, rows.filter { it.kind == "image" }.sumOf { JSONObject(it.raw).optDouble("cost", 0.0) }, 1e-9)
+    }
+
     @Test
     fun dnsFailureDuringImageGenerationIsOneNoConnectionFailureAndRetrySucceedsInPlace() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }

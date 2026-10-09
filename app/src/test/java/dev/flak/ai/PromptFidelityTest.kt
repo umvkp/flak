@@ -63,7 +63,7 @@ class PromptFidelityTest {
         assertEquals("tired", lock.expression)
         assertTrue("old outfit named as not-this", lock.avoid.contains("oversized knit sweater"))
         assertTrue(lock.avoid.contains("couch in the living room"))
-        assertTrue(lock.avoid.contains("warm evening lamp light, evening"))
+        assertTrue(lock.avoid.containsAll(listOf("warm evening lamp light", "evening")))
         assertTrue("strict: drift opposites", lock.avoid.contains("long sleeves"))
 
         // The latest request beats the reference (tank top requested, reference shows a dress).
@@ -162,5 +162,22 @@ class PromptFidelityTest {
         assertEquals(AdaptationMode.ENHANCED, AdaptationMode.effective(null, "ENHANCED"))
         assertEquals(AdaptationMode.ENHANCED, AdaptationMode.effective("INHERIT_GLOBAL", "ENHANCED"))
         assertEquals(FidelityMode.BALANCED, FidelityMode.of(null))
+    }
+
+    /** Pixel 10, 2026-10-10: the request's own sweater, jeans, kitchen and windowsill were sent as «Do not show». */
+    @Test
+    fun whatThePhotoShowsIsNeverAlsoToAvoidWhateverWordsTheStoredSceneUsed() {
+        val request = "ти сидиш на підвіконні на кухні, в сірому светрі оверсайз і синіх джинсах, тримаєш двома руками білу чашку кави, вечірнє тепле світло з вікна"
+        val stored = StoredScene(clothing = "gray oversized sweater, blue jeans", location = "kitchen, sitting on the windowsill",
+            posture = "seated on the windowsill, photographed from the side")
+        val lock = AttributeLock.build(ExplicitAttributes.extract(request), null, emptyList(), stored, "", strict = false)
+        listOf("sweater", "jeans", "kitchen", "windowsill").forEach { w -> assertTrue("$w is not avoided: ${lock.avoid}", lock.avoid.none { it.contains(w) }) }
+        assertTrue("the kitchen's drift opposites stay: ${lock.avoid}", lock.avoid.containsAll(listOf("living room", "couch", "bedroom")))
+        // A truly replaced detail is still named: a new outfit and place replace the old ones.
+        val other = AttributeLock.build(ExplicitAttributes.extract("у білій сукні на балконі"), null, emptyList(), stored, "", strict = false)
+        assertTrue("an old outfit that was replaced is avoided: ${other.avoid}", other.avoid.any { it.contains("sweater") })
+        // A drift opposite unrelated to the photo stays: a tank top still avoids a sweater.
+        val tank = AttributeLock.build(ExplicitAttributes.extract("у майці"), null, emptyList(), StoredScene(), "", strict = true)
+        assertTrue(tank.avoid.contains("sweater"))
     }
 }

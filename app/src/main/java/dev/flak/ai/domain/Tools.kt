@@ -619,7 +619,11 @@ constructor(
                 dao.save(image)
                 createdImages += image
                 result.usage?.let {
-                    dao.save(Usage(conversationId = image.id, provider = provider.name, model = model.id, raw = it.toString(), latencyMs = System.currentTimeMillis() - started, kind = "image"))
+                    // In a chat the picture is part of that chat's reply and its cost (CallCost).
+                    val cost = kotlinx.coroutines.currentCoroutineContext()[CallCost]
+                    dao.save(Usage(conversationId = cost?.conversationId ?: image.id, provider = provider.name, model = model.id,
+                        raw = JSONObject(it.toString()).apply { cost?.let { c -> put(UsageMath.TURN, c.turnId) } }.toString(),
+                        latencyMs = System.currentTimeMillis() - started, kind = "image"))
                 }
                 image
                 }

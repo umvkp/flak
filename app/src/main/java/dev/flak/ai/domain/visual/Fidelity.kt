@@ -284,6 +284,18 @@ object ExplicitAttributes {
     }
 }
 
+/** Whether two short visual phrases name the same thing (a shared content word; grey = gray). */
+internal object SameThing {
+    // Words that describe any scene and say nothing about which one.
+    private val generic = setOf("light", "lighting", "soft", "warm", "natural", "home", "photo", "shot", "with", "from", "toward",
+        "towards", "camera", "hands", "hand", "turned", "photographed", "side", "the", "and", "into", "onto", "dark", "bright", "long", "short")
+
+    private fun words(s: String) = Regex("\\p{L}+").findAll(s.lowercase()).map { it.value.replace("gray", "grey").removeSuffix("es").removeSuffix("s") }
+        .filter { it.length >= 4 && it !in generic }.toSet()
+
+    fun overlaps(a: String, b: String): Boolean = (words(a) intersect words(b)).isNotEmpty()
+}
+
 /**
  * Visual attributes locked for one image, each with where it came from:
  * USER (latest request) > REFERENCE (attached image) > STORED (scene continuity) / CONVERSATION.
@@ -361,10 +373,18 @@ data class AttributeLock(
             replaced("lighting", lighting, listOf(stored.lighting, stored.time).filter { it.isNotBlank() }.joinToString(", "))
             if (strict) listOf(outfit, scene, lighting, framing).forEach { avoid += ExplicitAttributes.avoidFor(it) }
             val all = listOf(outfit, scene, lighting, framing, props).joinToString(" ").lowercase()
+            val kept = listOf(outfit, scene, lighting, framing, pose, props)
             return AttributeLock(
                 outfit, scene, lighting, framing, pose, props,
                 expression = mood,
-                avoid = avoid.filter { a -> a.isNotBlank() && !all.contains(a.lowercase()) }.distinct().take(12),
+                // One item per entry, and never one that names what this photo shows. Pixel 10,
+                // 2026-10-10: the request's sweater, jeans, kitchen and windowsill came back as «Do
+                // not show: gray oversized sweater, blue jeans, kitchen, sitting on the windowsill»
+                // — the stored scene said the same in other words, so the whole-string check above
+                // read it as replaced, and the generator got «show X» and «do not show X» at once.
+                avoid = avoid.flatMap { it.split(',') }.map { it.trim() }
+                    .filter { a -> a.isNotBlank() && !all.contains(a.lowercase()) && kept.none { v -> SameThing.overlaps(a, v) } }
+                    .distinct().take(12),
                 sources = src,
                 referenceRoles = if (reference != null) roles else emptyList(),
             )
