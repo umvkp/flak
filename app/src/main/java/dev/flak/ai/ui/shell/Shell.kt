@@ -396,6 +396,8 @@ private fun Shell(shell: ShellViewModel) {
     // Text model chosen from inside a chat: owner-typed chats get a per-conversation override.
     var chatPicker by remember { mutableStateOf(false) }
     var chatImagePicker by remember { mutableStateOf(false) }
+    // "image" (Tools, start screen) enters Image Mode; "photo" (chat settings, a failed photo) only sets the generator.
+    var chatImagePickerEntersMode by remember { mutableStateOf(false) }
     var chatVideoPicker by remember { mutableStateOf(false) }
     var chatResearchPicker by remember { mutableStateOf(false) }
     var chatSpeechPicker by remember { mutableStateOf(false) }
@@ -512,7 +514,7 @@ private fun Shell(shell: ShellViewModel) {
                                 newChat = { shell.newChat(newChatTarget(c)) },
                                 pickModel = { slot ->
                                     when {
-                                        slot == "photo" || slot == "image" -> chatImagePicker = true
+                                        slot == "photo" || slot == "image" -> { chatImagePickerEntersMode = slot == "image"; chatImagePicker = true }
                                         slot == "video" -> chatVideoPicker = true
                                         slot == "research" -> chatResearchPicker = true
                                         slot == "audio" -> chatSpeechPicker = true
@@ -732,7 +734,7 @@ private fun Shell(shell: ShellViewModel) {
     val pendingAction by shell.confirmation.collectAsStateWithLifecycle()
     pendingAction?.let { p -> key(p.id) { ActionConfirmationSheet(p, onShown = { shell.shown(p.id) }, onDecision = { shell.respond(p.id, it) }) } }
     if (chatImagePicker)
-        ModelPickerSheet(modelsVm, ModelSlot.IMAGE, onPicked = { chatVm.chooseImageModel(it) }, onManageProviders = {
+        ModelPickerSheet(modelsVm, ModelSlot.IMAGE, onPicked = { chatVm.chooseImageModel(it, enterImageMode = chatImagePickerEntersMode) }, onManageProviders = {
             chatImagePicker = false
             chatVm.cancelGeneratorChange()
             go("settings/providers")

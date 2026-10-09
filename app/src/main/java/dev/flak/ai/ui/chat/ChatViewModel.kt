@@ -446,7 +446,15 @@ constructor(
     init {
         viewModelScope.launch {
             session.awaitRestored()
+            var selection = session.selectionEpoch()
             session.current.collect { id ->
+                // The composer mode belongs to the chat it was chosen in: opening another chat (a
+                // character's, say) never carries a manual Image/Video/Research mode into it. A chat
+                // created from the pending one (Session.opened, no new selection) keeps the mode the
+                // user just chose for its first message.
+                val epoch = session.selectionEpoch()
+                if (epoch != selection) mode.value = ComposerMode.CHAT
+                selection = epoch
                 loadDraft(id)
                 // Opening a chat is "read": clear its result notification and refresh the group
                 // summary so it never lingers as an orphan once nothing is left in the group.
@@ -766,15 +774,20 @@ constructor(
         if (c != null) dao.modelOverride(c.id, entry.ref) else session.updatePending { it.copy(model = entry.ref) }
     }
 
-    /** Image model for this chat only. Selecting a generator also routes the next request
-     * through it — the composer mode follows the model choice, not the other way around. */
-    fun chooseImageModel(entry: CatalogEntry): Job {
+    /**
+     * Image model for this chat only. [enterImageMode] is true only when the user picked the
+     * generator to make an image now (Tools → «Створити зображення», the start screen): then the
+     * composer enters Image Mode. Choosing the chat's generator anywhere else (chat settings, a
+     * failed photo's «Змінити генератор», a character's own photo) is configuration: the composer
+     * keeps its mode, so a character's photo pipeline never turns the chat into manual Image Mode.
+     */
+    fun chooseImageModel(entry: CatalogEntry, enterImageMode: Boolean = false): Job {
         // Taken now: the picker dismisses (and clears the pending retry) right after this call.
         val retry = generatorRetry.also { generatorRetry = null }
-        return launch { chooseImageModel(entry, retry) }
+        return launch { chooseImageModel(entry, retry, enterImageMode) }
     }
 
-    private suspend fun chooseImageModel(entry: CatalogEntry, retry: Message?) {
+    private suspend fun chooseImageModel(entry: CatalogEntry, retry: Message?, enterImageMode: Boolean) {
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
         if (retry != null) {
@@ -785,8 +798,10 @@ constructor(
             engine.retryImageAsync(retry.id, retry.conversationId, provider to entry.entity, onNotice = { notices.post(it) }) { notices.post(it) }
             return
         }
-        mode.value = ComposerMode.IMAGE
-        clearPendingOfferOnModeExit()
+        if (enterImageMode) {
+            mode.value = ComposerMode.IMAGE
+            clearPendingOfferOnModeExit()
+        }
         notices.imageModel(entry.displayName)
     }
 
