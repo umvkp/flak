@@ -38,6 +38,7 @@ class MentionTurnTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var characterDao: CharacterDao
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -88,6 +89,29 @@ class MentionTurnTest {
         val plain = send(main, "А тепер просто питання", null)
         assertFalse("the next turn is this chat's own again", chatBodies().last().contains("AGENT_INSTRUCTION_X"))
         assertFalse(JSONObject(plain.meta).has(AS_AGENT_META))
+    }
+
+    /** «@агент» works in every kind of chat, not only the main one; the chat keeps its own turns. */
+    @Test
+    fun aMentionedAgentAnswersInEveryKindOfChat() {
+        val agent = Agent(id = "helper", name = "Helper", instruction = "HELPER_INSTRUCTION_Y", tools = "calculator")
+        val other = Agent(id = "other", name = "Other", instruction = "OTHER_AGENT_INSTRUCTION")
+        val ch = Character(id = "yulia-m", name = "Юлія", instructions = "Ти Юлія.")
+        val project = Project(id = "p1", name = "Проєкт")
+        runBlocking { dao.save(agent); dao.save(other); characterDao.save(ch); dao.save(project) }
+        val chats = listOf(
+            "character" to Conversation.character(ch),
+            "project" to Conversation.project(project.id),
+            "another agent" to Conversation.agent(other),
+            "temporary" to Conversation(incognito = true),
+        ).onEach { runBlocking { dao.save(it.second) } }
+        chats.forEach { (kind, chat) ->
+            bodies.clear()
+            val answer = send(chat, "@Helper порахуй 2+2", Mention(Mention.AGENT, agent.id, agent.name))
+            assertTrue("$kind: the agent's instruction", chatBodies().last().contains("HELPER_INSTRUCTION_Y"))
+            assertEquals("$kind: the answer stays in this chat", chat.id, answer.conversationId)
+            assertEquals(kind, "Helper", JSONObject(answer.meta).getJSONObject(AS_AGENT_META).getString("name"))
+        }
     }
 
     @Test
