@@ -143,7 +143,9 @@ private fun topListKind(line: String): String? = when {
     Regex("^\\d{1,9}[.)]\\s").containsMatchIn(line) -> "number"
     else -> null
 }
-private val TABLE_DELIMITER = Regex(":?-{3,}:?")
+// GFM: one or more dashes per delimiter cell (`|-|-|`, `|:-|-:|`). Requiring three let such tables
+// fall through to Markwon's own table inside the prose TextView, without the one table viewport.
+private val TABLE_DELIMITER = Regex(":?-+:?")
 
 /** Splits fenced code out of Markdown; an unterminated fence (while streaming) is still code. */
 fun segments(text: String): List<Segment> {
@@ -161,6 +163,9 @@ fun segments(text: String): List<Segment> {
             }
             val marker = fence.groupValues[1]
             val language = fence.groupValues[2]
+            // CommonMark: a fence indented N spaces (inside a list item) removes up to N spaces of
+            // indentation from each content line. Kept, it was copied with the code.
+            val indent = line.takeWhile { it == ' ' }.length
             val code = mutableListOf<String>()
             i++
             var closed = false
@@ -169,7 +174,7 @@ fun segments(text: String): List<Segment> {
                     closed = true
                     break
                 }
-                code += lines[i]
+                code += lines[i].let { l -> l.drop(minOf(indent, l.takeWhile { it == ' ' }.length)) }
                 i++
             }
             // Joining the original lines removes only the structural newline immediately before
