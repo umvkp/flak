@@ -162,6 +162,14 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                         }
                     }
                 }
+            // The active mode is visible and can be left: a tap on «Створити зображення» or
+            // «Deep Research» on the start screen changed only the grey hint before (Pixel 10).
+            AnimatedVisibility(state.mode != ComposerMode.CHAT, enter = expandVertically(motion.spring()) + fadeIn(motion.quick()), exit = shrinkVertically(motion.spring()) + fadeOut(motion.quick())) {
+                ModeChip(state, onClose = { actions.onMode(ComposerMode.CHAT) })
+            }
+            // Entering a mode puts the cursor in the field, so the keyboard opens for the request.
+            val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(state.mode) { if (state.mode != ComposerMode.CHAT) runCatching { fieldFocus.requestFocus() } }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 if (field.text.isEmpty())
                     Text(
@@ -182,6 +190,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     field,
                     { value -> if (draftGeneration == currentDraftGeneration.value) edit(value) },
                     Modifier.fillMaxWidth()
+                        .focusRequester(fieldFocus)
                         // Short windows (landscape + keyboard) keep most of the height for the chat.
                         .heightIn(min = 24.dp, max = if (LocalWindowInfo.current.containerSize.height < 1400) 96.dp else 200.dp)
                         .onPreviewKeyEvent { e ->
@@ -255,6 +264,29 @@ private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
 }
 
 /** Send ↔ stop morph: the container keeps its place, the glyph cross-fades with a spring. */
+/** «Зображення · Seedream 4.5 ✕»: which mode the composer is in, with its model, and the way out. */
+@Composable
+private fun ModeChip(state: ChatUiState, onClose: () -> Unit) {
+    val model = when (state.mode) {
+        ComposerMode.IMAGE -> state.imageModel?.displayName
+        ComposerMode.VIDEO -> state.videoModel?.displayName
+        ComposerMode.RESEARCH -> state.researchModel?.displayName
+        ComposerMode.AUDIO -> state.speechLabel
+        ComposerMode.CHAT -> null
+    }
+    Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 2.dp).testTag("composer-mode-chip"), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+            Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(listOfNotNull(stringResource(state.mode.labelRes), model).joinToString(" · "), style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+                IconButton(onClose, Modifier.size(32.dp).testTag("composer-mode-close")) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.chat_mode_exit, stringResource(state.mode.labelRes)), Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, onClick: () -> Unit) {
     val motion = LocalMotion.current

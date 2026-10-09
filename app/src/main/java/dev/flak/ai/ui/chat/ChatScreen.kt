@@ -495,8 +495,11 @@ internal fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion:
                             val textHelpPrompt = stringResource(R.string.chat_suggest_text_help_prompt)
                             val explainPrompt = stringResource(R.string.chat_suggest_explain_prompt)
                             val codePrompt = stringResource(R.string.chat_suggest_code_prompt)
-                            Suggestion(Icons.Outlined.Image, stringResource(R.string.chat_create_image)) { onSuggestion("", ComposerMode.IMAGE) }
-                            Suggestion(Icons.Outlined.TravelExplore, stringResource(R.string.chat_mode_research)) { onSuggestion("", ComposerMode.RESEARCH) }
+                            // Without an image generator the choice opens first; choosing one turns image mode on.
+                            Suggestion(Icons.Outlined.Image, stringResource(R.string.chat_create_image), "landing-image") {
+                                if (state.imageModel == null) callbacks.pickModel("image") else onSuggestion("", ComposerMode.IMAGE)
+                            }
+                            Suggestion(Icons.Outlined.TravelExplore, stringResource(R.string.chat_mode_research), "landing-research") { onSuggestion("", ComposerMode.RESEARCH) }
                             Suggestion(Icons.Outlined.EditNote, stringResource(R.string.chat_suggest_text_help)) { onSuggestion(textHelpPrompt, ComposerMode.CHAT) }
                             Suggestion(Icons.Outlined.Lightbulb, stringResource(R.string.chat_suggest_explain)) { onSuggestion(explainPrompt, ComposerMode.CHAT) }
                             Suggestion(Icons.Outlined.Code, stringResource(R.string.chat_suggest_code)) { onSuggestion(codePrompt, ComposerMode.CHAT) }
@@ -539,8 +542,8 @@ private fun LandingAction(icon: ImageVector, title: String, hint: String?, tag: 
 }
 
 @Composable
-private fun Suggestion(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+private fun Suggestion(icon: ImageVector, label: String, tag: String? = null, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = if (tag != null) Modifier.testTag(tag) else Modifier, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
