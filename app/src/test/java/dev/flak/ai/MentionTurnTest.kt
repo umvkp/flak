@@ -150,6 +150,17 @@ class MentionTurnTest {
     }
 
     @Test
+    fun anAgentReadsWhatWasAskedAndSentForACharactersPhoto() {
+        val meta = JSONObject().put("visual", JSONObject().put("rawRequest", "фото на кухні біля вікна").put("intent", "CHARACTER_PHOTO")
+            .put("imageModel", "bytedance-seed/seedream-4.5").put("prompt", "FINAL_PROMPT kitchen window").put("references", org.json.JSONArray().put("PRIMARY")))
+        val record = dev.flak.ai.domain.context.generationRecord(meta, 1)!!
+        listOf("фото на кухні біля вікна", "CHARACTER_PHOTO", "seedream-4.5", "FINAL_PROMPT kitchen window", "PRIMARY", "delivered 1").forEach { assertTrue(it, record.contains(it)) }
+        val failed = dev.flak.ai.domain.context.generationRecord(JSONObject().put("imageFailure", JSONObject().put("kind", "CONTENT_REFUSED").put("message", "provider refused")), 0)!!
+        assertTrue(failed.contains("no image delivered") && failed.contains("CONTENT_REFUSED"))
+        assertNull("a text turn has no record", dev.flak.ai.domain.context.generationRecord(JSONObject(), 0))
+    }
+
+    @Test
     fun aMentionedCharacterGivesReadOnlyDataButNotItsInstructions() {
         val yu = Character(id = "yu", name = "Юля", description = "Подруга з Чернівців.", instructions = "CHAR_INSTRUCTION_SECRET", canon = "CHAR_CANON_SECRET")
         runBlocking {

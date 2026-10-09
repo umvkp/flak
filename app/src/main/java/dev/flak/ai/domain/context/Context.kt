@@ -527,6 +527,34 @@ const val OTHER_REPLY_LIMIT = 600
 /** An agent called into a character's chat reads the character's lines whole, up to this. */
 const val AGENT_READS_LIMIT = 4000
 
+/**
+ * FlaK's record of a photo turn for an agent called into the chat to look at it: what the user
+ * asked, how it was routed, which generator, references and final prompt went out, or why it
+ * failed. Without it the agent saw only the character's prose and asked the user for what FlaK
+ * already knew, or guessed at logs it cannot read.
+ */
+fun generationRecord(meta: JSONObject, delivered: Int): String? {
+    val v = meta.optJSONObject("visual")
+    val failure = meta.optJSONObject("imageFailure")
+    if (v == null && failure == null) return null
+    return buildString {
+        append("\n[FlaK photo record for this turn (runtime metadata):")
+        append(if (delivered > 0) " delivered $delivered image(s)." else " no image delivered.")
+        v?.let {
+            fun put(label: String, key: String, limit: Int = 300) = it.optString(key).takeIf { s -> s.isNotBlank() && s != "null" }?.let { s -> append(" ").append(label).append(": ").append(s.take(limit)).append(".") }
+            put("User request", "rawRequest", 500)
+            put("Intent", "intent")
+            put("Subject", "subject")
+            put("Generator", "imageModel")
+            put("Referent", "referent")
+            it.optJSONArray("references")?.takeIf { r -> r.length() > 0 }?.let { r -> append(" References: ").append((0 until r.length()).joinToString { i -> r.optString(i) }).append(".") }
+            put("Final prompt sent to the generator", "prompt", 2000)
+        }
+        failure?.let { append(" Failure: ").append(it.optString("kind")).append(" — ").append(it.optString("message").take(300)).append(".") }
+        append("]")
+    }
+}
+
 /** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
 const val OUT_OF_ROLE_NOTE =
     "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
@@ -984,7 +1012,8 @@ constructor(
                         if (byAgent != null && byAgent.first != ownAgent)
                             HiddenBlocks.runtime(dev.flak.ai.domain.otherParticipantNote(byAgent.second, forModel, OTHER_REPLY_LIMIT))
                         else if (byAgent == null && characterName != null)
-                            HiddenBlocks.runtime(dev.flak.ai.domain.otherParticipantNote(characterName, forModel, AGENT_READS_LIMIT))
+                            HiddenBlocks.runtime(dev.flak.ai.domain.otherParticipantNote(characterName, forModel, AGENT_READS_LIMIT) +
+                                generationRecord(turnMeta, imgs.size).orEmpty())
                         else if (turnMeta.optString("mode") == "video") HiddenBlocks.runtime(videoEventNote(turnMeta, m.status))
                         // «Створити аудіо»: FlaK spoke the user's own text; it is not the model's line.
                         else if (turnMeta.optString("mode") == "audio") HiddenBlocks.runtime(AUDIO_CLIP_NOTE)
