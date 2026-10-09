@@ -567,6 +567,32 @@ constructor(
     }
 
     suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false, textTarget: Pair<ProviderEntity, ModelEntity>? = null, imageRoute: ModelResolver.ImageResolution? = null): Pair<RoutedIntent, RouterContext> {
+        val (routed, ctx) = routeTurn(scope, user, force, textTarget, imageRoute)
+        return shotCommand(scope, user, routed, ctx) to ctx
+    }
+
+    /**
+     * «зроби так само», «повтори позу», «залиш позу, зміни одяг», «інший ракурс» about the active
+     * character photo: the user's words fix how the new frame relates to it (ShotCommands); the
+     * turn decision cannot turn them into an unrelated ANOTHER_FRAME. Without an active character
+     * photo, an attached image, or an image action, nothing changes.
+     */
+    private fun shotCommand(scope: ConversationScope, user: Message?, routed: RoutedIntent, ctx: RouterContext): RoutedIntent {
+        if (scope !is ConversationScope.CharacterChat || user == null || !ctx.activeImageIsCharacter || ctx.attachedImages > 0) return routed
+        val relation = ShotCommands.relation(user.text) ?: return routed
+        // A retry, an accepted proposal or an offer keeps its own operation.
+        if (routed.resolvedAction != null || routed.acceptPendingProposal || routed.photoOfferResponse != null) return routed
+        // «ти так само гарна» is conversation: prose becomes a photo only on an explicit command.
+        val actsOnPhoto = routed.intent.isCharacter || routed.intent == ImageIntent.TEXT_RESPONSE && !routed.clarify &&
+            !MultimodalIntentRouter.cancelsImageAction(user.text, true) && ShotCommands.commands(user.text)
+        if (!actsOnPhoto) return routed
+        val intent = if (relation == ShotRelation.EDIT) ImageIntent.CHARACTER_IMAGE_EDIT else ImageIntent.CHARACTER_PHOTO
+        val reason = "shot command ${relation.name}: ${ShotCommands.of(user.text).joinToString("+")}"
+        return if (routed.intent.isCharacter) routed.copy(intent = intent, shotRelation = relation, sceneContinuation = true, selfContained = false, reason = routed.reason + "; " + reason)
+        else RoutedIntent(intent, 0.95, reason, style = MultimodalIntentRouter.style(user.text), shotRelation = relation, sceneContinuation = true)
+    }
+
+    private suspend fun routeTurn(scope: ConversationScope, user: Message?, force: Boolean, textTarget: Pair<ProviderEntity, ModelEntity>?, imageRoute: ModelResolver.ImageResolution?): Pair<RoutedIntent, RouterContext> {
         val ctx = routerContext(scope, user, force)
         val base = MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
         // Ordinary chats keep their existing router. Character actions always receive the same

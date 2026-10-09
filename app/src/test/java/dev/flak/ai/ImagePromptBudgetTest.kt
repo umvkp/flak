@@ -49,6 +49,47 @@ class ImagePromptBudgetTest {
         assertTrue(kept, kept.contains("keep the outfit, hair, room and objects"))
     }
 
+    /**
+     * The trim kept Subject/Appearance-labelled chunks only by name; «Current request:» and the
+     * reference legend had no label, were glued to Appearance and vanished with it when a face
+     * reference was present. The user's words and the image roles are never trimmed away.
+     */
+    @Test fun aTrimNeverDropsTheUsersRequestTheImageRolesOrTheNamedStyle() {
+        val identity = dev.flak.ai.domain.character.IdentitySet(null, emptyList(), emptyList())
+        val legend = dev.flak.ai.domain.character.CharacterImagePromptCompiler.legend("Юлія", emptyList(), identity, 1, "pose", previous = false, editBase = true)
+        val prompt = dev.flak.ai.domain.character.characterPhotoInput(
+            name = "Юлія",
+            identity = dev.flak.ai.domain.character.VisualIdentity(face = "oval face, green eyes " + "with a long canonical description ".repeat(30)),
+            scene = dev.flak.ai.domain.character.VisualScene(location = "пляж", clothing = "бікіні", posture = "сидить на піску"),
+            request = dev.flak.ai.domain.character.PhotoRequest("PORTRAIT", "", "selfie", null, null, true),
+            currentRequest = "залиш позу, зміни купальник на червоний",
+            referenceLabels = listOf("PREVIOUS_SHOT_TO_EDIT", "IDENTITY_PRIMARY_FACE", "USER_REFERENCE:POSE"),
+            freshScene = false,
+            shotRelation = dev.flak.ai.domain.visual.ShotRelation.EDIT,
+            style = "AS_REQUESTED:аніме", natural = false, avoid = emptyList(),
+            legend = legend,
+        ) + "\nLight: " + "soft generic realism commentary ".repeat(200)
+        assertTrue("the packet has an Appearance section to drop", prompt.contains("Appearance:"))
+        val result = ImagePromptBudget.prepare(prompt, ModelInfo.parse(JSONObject().put("id", "vendor/model").put("max_prompt_length", 2500)), identityReferenceAvailable = true)
+        assertTrue(result, result.length <= 2500)
+        assertTrue(result, result.contains("Current request: залиш позу, зміни купальник на червоний"))
+        assertTrue(result, result.contains("1: the photo being changed"))
+        assertTrue(result, result.contains("аніме"))
+        assertFalse("lower-case summary keys are not sections", ImagePromptBudget.sections("Scene continuity: place: пляж; pose: сидить. Latest request overrides these defaults.").contains("place"))
+    }
+
+    /** On an edit the photo being changed is image 1, so the face is image 2 — the legend numbers what is sent. */
+    @Test fun theLegendNumbersImagesInTheOrderTheyAreSent() {
+        val face = dev.flak.ai.data.CharacterReference(id = "f", characterId = "y", path = "/f.png", mime = "image/png", tags = "[\"FACE\"]")
+        val identity = dev.flak.ai.domain.character.IdentitySet(face, emptyList(), emptyList())
+        val edit = dev.flak.ai.domain.character.CharacterImagePromptCompiler.legend("Юлія", listOf(face), identity, 1, "pose", previous = false, editBase = true)
+        assertTrue(edit, edit.contains("1: the photo being changed"))
+        assertTrue(edit, edit.contains("2: Юлія's face"))
+        assertTrue(edit, edit.contains("3: the user's reference photo"))
+        val fresh = dev.flak.ai.domain.character.CharacterImagePromptCompiler.legend("Юлія", listOf(face), identity, 0, "", previous = false)
+        assertTrue(fresh, fresh.contains("1: Юлія's face"))
+    }
+
     @Test fun compactionPreservesCurrentAdultIntentAndIdentity() {
         val user = "Роздягнися; збережи позу та обличчя"
         val prompt = "Subject: Юлія, та сама людина з референсу. Appearance: канонічне обличчя. " +

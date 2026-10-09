@@ -199,6 +199,48 @@ class ImageRoutingTest {
             imageBodies().last().getString("prompt").contains("bikini", ignoreCase = true))
     }
 
+    private fun sentImages(body: JSONObject) = body.optJSONArray("input_references")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getJSONObject("image_url").getString("url") } }.orEmpty()
+
+    /**
+     * «зроби так само», «повтори позу», «залиш позу, зміни одяг», «інший ракурс»: the turn decision
+     * defaulted every new frame to ANOTHER_FRAME — the previous photo was not sent and its pose was
+     * blanked, so the provider drew an arbitrary new photo. Checked on the request the provider got.
+     */
+    @Test
+    fun followUpsAboutThePreviousPhotoCarryItAndKeepWhatWasNotAskedToChange() = runBlocking {
+        val c = chat()
+        // The decision model keeps proposing an unrelated new frame; the user's words decide.
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("shot_relation", "ANOTHER_FRAME") }
+        assertEquals("Completed", send(c, "Скинь селфі на пляжі в бікіні, сидиш на піску").status)
+        val first = imageBodies().last()
+        val faceOnly = sentImages(first).size
+        fun next(text: String): JSONObject {
+            val before = imageBodies().size
+            val m = send(c, text)
+            assertEquals("$text: ${m.diagnostics}", "Completed", m.status)
+            assertEquals("$text: one provider request", before + 1, imageBodies().size)
+            return imageBodies().last()
+        }
+        val same = next("зроби так само")
+        assertEquals("the previous photo travels with the face", faceOnly + 1, sentImages(same).size)
+        assertTrue(same.getString("prompt"), same.getString("prompt").contains("Repeat the previous photographic moment: the same pose, outfit, place"))
+        val pose = next("повтори позу")
+        assertEquals(faceOnly + 1, sentImages(pose).size)
+        assertTrue(pose.getString("prompt").contains("Repeat the previous photographic moment"))
+        val edit = next("залиш позу, зміни одяг на червону сукню")
+        assertEquals(faceOnly + 1, sentImages(edit).size)
+        assertTrue(edit.getString("prompt"), edit.getString("prompt").contains("1: the photo being changed"))
+        assertTrue(edit.getString("prompt"), edit.getString("prompt").contains("червону сукню"))
+        val angle = next("інший ракурс")
+        assertTrue(angle.getString("prompt"), angle.getString("prompt").contains("another camera angle"))
+        assertEquals(faceOnly + 1, sentImages(angle).size)
+        // A remark is still a remark.
+        decisionAnswer = { JSONObject().put("action", "TEXT_RESPONSE") }
+        val before = imageBodies().size
+        assertEquals("Добре.", send(c, "ти так само гарна, як учора").text)
+        assertEquals(before, imageBodies().size)
+    }
+
     @Test
     fun clarificationIsStructuredAndItsExplicitAnswerCannotBecomeMediaLookup() = runBlocking {
         val c = chat()

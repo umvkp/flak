@@ -4,9 +4,17 @@ import dev.flak.ai.domain.ModelInfo
 
 /** Limits are model capabilities, measured on the exact prompt string sent in ImageRequest. */
 internal object ImagePromptBudget {
-    private val labels = Regex("(?i)(?=\\b(?:Subject|Appearance|Fixed visual traits|Requested for this photo|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Gaze|Hair|Clothing|Accessories|Capture|Camera|Light|Time|Do not show|Latest user request):\\s)")
-    private val required = Regex("(?i)^(?:Subject|Appearance|Fixed visual traits|Requested for this photo|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Clothing|Capture|Do not show|Latest user request):")
-    private val useful = Regex("(?i)^(?:Gaze|Hair|Accessories|Camera|Light|Time):")
+    // Every section label the photo packets write (characterPhotoInput, the generic compiler).
+    // Case-sensitive: the lower-case «place: … ; pose: …» inside a scene summary is not a section.
+    // «Current request» and the reference legend were missing, so on a trim the user's own words
+    // were glued to the Appearance chunk and dropped with it whenever a face reference existed.
+    private const val NAMES = "Subject|Appearance|Fixed visual traits|Current request|Current visual request|Reference images, in order|References|" +
+        "Requested for this photo|Current scene|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Gaze|Hair|" +
+        "Clothing|Accessories|Capture|Camera|Light|Time|Style|Do not show|Latest user request"
+    private val labels = Regex("(?=\\b(?:$NAMES):\\s)")
+    private val required = Regex("^(?:Subject|Appearance|Fixed visual traits|Current request|Current visual request|Reference images, in order|References|Requested for this photo|" +
+        "Current scene|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Clothing|Capture|Style|Do not show|Latest user request):")
+    private val useful = Regex("^(?:Gaze|Hair|Accessories|Camera|Light|Time):")
 
     fun limit(info: ModelInfo): Int? {
         val raw = info.raw

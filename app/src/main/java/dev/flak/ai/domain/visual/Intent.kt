@@ -37,7 +37,9 @@ enum class MediaAction {
 }
 
 /** Relationship to the last successful shot; independent of scene and Character identity. */
-enum class ShotRelation { UNSPECIFIED, ANOTHER_FRAME, SAME_SHOT, EDIT }
+/** How a new character frame relates to the previous photo. [ANOTHER_ANGLE]: the same moment, pose,
+ * outfit and place seen from another viewpoint (only the camera changes). */
+enum class ShotRelation { UNSPECIFIED, ANOTHER_FRAME, SAME_SHOT, EDIT, ANOTHER_ANGLE }
 
 /**
  * Semantic resolution of a user follow-up to the Character's own pending photo offer. The decision
@@ -407,7 +409,10 @@ object MultimodalIntentRouter {
         val same = sameSubjectRx.containsMatchIn(t)
         val isContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || continuation.containsMatchIn(t))
         val previousImage = (ctx.hasActiveImage || ctx.lastTurnWasImage) && Regex("(?iu)(попередн[\\p{L}]*|минул[\\p{L}]*|previous|prior)\\s*(фото|зображенн[\\p{L}]*|кадр|варіант)?").containsMatchIn(t) && Regex("(?iu)(поверни|візьми|використай|зроби|редагуй|редагувати|return|use|edit|back)").containsMatchIn(t)
-        val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || strongContinuation.containsMatchIn(t) || previousImage)
+        // «ти так само гарна, як учора» is a remark: «так само» without a command about the photo
+        // (ShotCommands.commands) continues it only as a bare follow-up of a few words.
+        val remark = ShotCommands.Kind.SAME in ShotCommands.of(t) && !ShotCommands.commands(t) && t.split(Regex("\\s+")).count { it.isNotBlank() } > 3
+        val isStrongContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && !remark && (same || strongContinuation.containsMatchIn(t) || previousImage)
         val generic = genericSubject.containsMatchIn(t)
         val imperative = create.containsMatchIn(t)
         val noun = visualNoun.containsMatchIn(t)

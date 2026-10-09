@@ -452,6 +452,7 @@ object CharacterImagePromptCompiler {
                 if (continuingShot) { append("Scene continuity: "); when (shotRelation) {
                     ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally. ")
                     ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment and preserve the shot properties explicitly requested by the user. ")
+                    ShotRelation.ANOTHER_ANGLE -> append("The same moment seen from another camera angle: keep the pose, outfit, place, light and objects; only the viewpoint changes. ")
                     else -> append("Same moment and place as the previous photo in this chat; keep the outfit, hair, room and objects unless stated otherwise. ")
                 } }
                 if (scene.location.isNotBlank()) append("Place: ").append(scene.location).append(". ")
@@ -530,11 +531,15 @@ object CharacterImagePromptCompiler {
     }
 
     /** What each reference image is for, in the order they are sent (the model reads this). */
-    fun legend(name: String, refs: List<CharacterReference>, identity: IdentitySet, user: Int, userRoles: String, previous: Boolean, previousOutfitOverridden: Boolean = false): String {
-        if (refs.isEmpty() && user == 0 && !previous) return ""
+    fun legend(name: String, refs: List<CharacterReference>, identity: IdentitySet, user: Int, userRoles: String, previous: Boolean, previousOutfitOverridden: Boolean = false,
+        editBase: Boolean = false): String {
+        if (refs.isEmpty() && user == 0 && !previous && !editBase) return ""
         val who = name.ifBlank { "the character" }
         val parts = mutableListOf<String>()
         var n = 1
+        // An edit sends the photo being changed first: every later image is numbered after it, so
+        // «1: face» never names the edit base (the numbers used to be off by one on every edit).
+        if (editBase) parts += "${n++}: the photo being changed — keep everything in it that this request does not change"
         refs.forEach { r ->
             parts +=
                 "$n: " +
@@ -972,7 +977,8 @@ constructor(
                 roles.filter { it != dev.flak.ai.domain.visual.ReferenceRole.IDENTITY }.joinToString(", ") { it.label }.ifBlank { "look" } + if (dev.flak.ai.domain.visual.ReferenceRole.IDENTITY in roles) ", and the person in it" else "",
                 previous = previous != null && !context.edit,
                 previousOutfitOverridden = outfitSuppliedByRequest,
-            ).let { l -> if (previous != null && context.edit) "The first image is the photo being changed. $l" else l }
+                editBase = previous != null && context.edit,
+            )
         val requestedCameraStyle = if (Regex("(?iu)(medium[ -]?format|середньоформат)").containsMatchIn(latestUserText)) "medium-format camera as requested" else ""
         val (prompt, chosen) =
             CharacterImagePromptCompiler.compile(
@@ -1268,7 +1274,8 @@ internal fun characterPhotoInput(
     if (summary.isNotBlank()) append(if (freshScene) "Current scene: " else "Scene continuity: ")
         .append(summary).append(". Latest request overrides these defaults.\n")
     if (!freshScene) when (shotRelation) {
-        ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment and preserve the shot properties explicitly requested by the user.\n")
+        ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment: the same pose, outfit, place, light and framing as the previous photo in this chat; change only what the current request asks.\n")
+        ShotRelation.ANOTHER_ANGLE -> append("The same moment as the previous photo, seen from another camera angle: keep the pose, outfit, place, light and objects; only the viewpoint and framing change.\n")
         ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally.\n")
         else -> append(
             // Transient scene state (outfit, pose, place) never outranks the latest request: when
