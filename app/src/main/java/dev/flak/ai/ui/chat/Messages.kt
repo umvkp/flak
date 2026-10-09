@@ -313,7 +313,7 @@ fun UserBubble(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }; val openMenu = rememberImeSafeOpener { menu = true }
     var deleting by remember { mutableStateOf(false) }
     val meta = remember(message.meta) { MessageMeta(message.meta) }
     // Extracted document text travels with the prompt but is shown as a file chip.
@@ -367,10 +367,10 @@ fun UserBubble(
                             .testTag("user-bubble")
                             .clip(bubbleShape)
                             .combinedClickable(
-                                onClick = { menu = true },
+                                onClick = openMenu,
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    menu = true
+                                    openMenu()
                                 },
                                 onClickLabel = stringResource(R.string.chat_message_actions),
                             ),
@@ -688,7 +688,7 @@ fun AssistantMessage(
                 val feedbackAction = LocalMessageFeedback.current
                 val readAloud = LocalReadAloud.current
                 val reading = LocalReadingMessageId.current == message.id
-                var menu by remember { mutableStateOf(false) }
+                var menu by remember { mutableStateOf(false) }; val openMenu = rememberImeSafeOpener { menu = true }
                 if (imageResult) {
                     Action(themedIcon("copy", Icons.Outlined.ContentCopy), stringResource(R.string.chat_copy_image)) { copyImageFile(context, images.first()) }
                     LocalPhotoActions.current?.let { photo ->
@@ -709,7 +709,7 @@ fun AssistantMessage(
                     Action(Icons.Outlined.Share, shareLabel) { shareMessage(context, shown) }
                 }
                 Box {
-                    Action(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.chat_more_actions)) { menu = true }
+                    Action(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.chat_more_actions), onClick = openMenu)
                     dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                          val regenerateLabel = stringResource(R.string.chat_regenerate)
                          val goodAnswerLabel = stringResource(R.string.chat_good_answer)
@@ -769,7 +769,7 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
     // message height at reveal time. Opening it still shows the full original resolution.
     Row(Modifier.size(side).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         images.forEachIndexed { index, value ->
-            var menu by remember { mutableStateOf(false) }
+            var menu by remember { mutableStateOf(false) }; val openMenu = rememberImeSafeOpener { menu = true }
             val path = value.substringAfter('|')
             val w = if (single) side else side * 0.72f
             Box {
@@ -785,7 +785,7 @@ fun GeneratedGrid(images: List<String>, onOpen: (String) -> Unit, imageBlur: and
                             onLongClickLabel = stringResource(R.string.chat_image_actions),
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menu = true
+                                openMenu()
                             },
                         ) { onOpen(value) },
                     contentScale = ContentScale.Fit,

@@ -412,7 +412,7 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
     val savedText = stringResource(R.string.chat_voice_saved)
     val saveFailedText = stringResource(R.string.chat_voice_save_failed)
     val saving = MediaSaver.progress[file.absolutePath]
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }; val openMenu = rememberImeSafeOpener { menu = true }
     val playLabel = stringResource(if (state == VoicePlayer.State.PLAYING) R.string.chat_pause else R.string.chat_play_voice)
     val positionLabel = stringResource(R.string.chat_voice_position)
     val speedDescription = stringResource(R.string.chat_voice_speed, speedLabel(player.speed))
@@ -479,7 +479,7 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                 }
             }
             Box {
-                IconButton({ menu = true }, Modifier.testTag("voice-menu")) {
+                IconButton(openMenu, Modifier.testTag("voice-menu")) {
                     if (saving != null) CircularProgressIndicator({ saving ?: 0f }, Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Outlined.MoreVert, stringResource(R.string.chat_voice_more))
                 }

@@ -413,10 +413,10 @@ private fun VideoMenu(controller: VideoController, file: File) {
     val notices = LocalNotices.current
     val save = rememberVideoSave(file)
     val openFailed = stringResource(R.string.video_open_failed)
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }; val openMenu = rememberImeSafeOpener { open = true }
     var speeds by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }, Modifier.testTag("video-menu")) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.video_more), tint = Color.White) }
+        IconButton(openMenu, Modifier.testTag("video-menu")) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.video_more), tint = Color.White) }
         DropdownMenu(open, { open = false; speeds = false }) {
             if (!speeds) {
                 DropdownMenuItem({ Text(stringResource(R.string.common_share)) }, {

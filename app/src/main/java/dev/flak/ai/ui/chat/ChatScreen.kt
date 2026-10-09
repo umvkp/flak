@@ -267,6 +267,7 @@ fun ChatScreen(
         }
     }
     val composerDp = with(density) { composerHeight.toDp() }
+    val imeBottom = rememberImeBottom()
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         containerColor = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface,
@@ -299,7 +300,7 @@ fun ChatScreen(
                 AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
                     if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp)) { Landing(state, callbacks, onSuggestion) }
                     else
-                        androidx.compose.runtime.CompositionLocalProvider(LocalChatSelectionState provides selectionState) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalChatSelectionState provides selectionState, LocalImeBottom provides imeBottom) {
                         MessageList(
                             items,
                             state,
