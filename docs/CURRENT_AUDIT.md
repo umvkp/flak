@@ -1,5 +1,7 @@
 # Поточний аудит FlaK — 2026-10-06 (source `b49d1aa`; останній підписаний — RC12 `5234984`)
 
+> **Поточний стан (2026-10-09):** `3.0.0-rc.7`/79 на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. Цей файл — аудит 2.0 (історія).
+
 > **Оновлення 2026-10-08:** source `074e180` — `2.0.0-rc.12`/72, 1099/1099, `assembleDebug` PASS. Підписані RC11 (71) і RC12 (72) не перевірено на пристрої; APK RC12 не відповідає `074e180`. Наступна збірка — RC13 з коміту. Поточний стан — `HANDOFF.md`.
 
 > **Оновлення 2026-10-07:** поточний підписаний APK — **2.0.0-rc.10** (code 70, 1049/1049; аудит Character Pipeline — `docs/CHARACTER_PIPELINE_AUDIT.md`), встановлений на Pixel 10. RC8: природна довжина відповідей (`docs/RC8_LENGTH_VERIFICATION.md`). RC4–RC7: Web, режим асистента, межа приватності й веб-навчання персонажа (`docs/RC4_VERIFICATION.md`, `docs/RC7_VOICE_VERIFICATION.md`). Відкрито D1, D3, E1 (`plan.md`). Нижче — історичні знімки.

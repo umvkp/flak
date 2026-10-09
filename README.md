@@ -2,7 +2,11 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current candidate and handoff — 2026-10-08
+## Current state — 2026-10-09
+
+`3.0.0-rc.7`/79 on `claude/laughing-mendel-j7bwnn`: APK from `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), installed on Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. See `HANDOFF.md` and `docs/FLAK3_PLAN.md`.
+
+## (History) Candidate and handoff — 2026-10-08
 
 **Current source:** `074e180` on `claude/laughing-mendel-j7bwnn`, `version.properties` 2.0.0-rc.12 / code 72, 1099/1099 tests, `assembleDebug` PASS. Signed RC11 (71) and RC12 (72) APKs exist but are not device-verified, and the RC12 APK predates the final source; the next distributable build is RC13 from a commit. Device audit deferred (Pixel 10 not connected). Details: `HANDOFF.md`, `CHANGELOG.md`.
 

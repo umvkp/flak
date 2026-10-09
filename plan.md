@@ -2,7 +2,7 @@
 
 # FlaK — поточна черга та перевірений стан (2026-10-08)
 
-Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), `version.properties` — `3.0.0-rc.1`/73 (source, без APK); останній перевірений на Pixel 10 APK — `2.0.0-rc.10`/70. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
+Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), поточна версія — `3.0.0-rc.7`/79 на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
 
 ## Робочий план (2026-10-05) — усі поточні вимоги користувача
 
@@ -10,7 +10,7 @@
 
 **2026-10-09: Cloudflare Workers AI виправлено в source (`f68be30`; CI №34 у роботі: https://github.com/umvkp/flak/actions/runs/37877801390); OpenRouter max_tokens — не дефект FlaK (`OpenRouterMaxTokensTest`); відкрито: втрата повідомлення в `ShellNewChatRaceTest` (№30, №33). Далі — Mac: підписаний APK і Device Audit на Pixel 10 (`HANDOFF.md`, перший розділ).**
 
-**2026-10-08: FlaK 3.0 у роботі — `docs/FLAK3_PLAN.md`. CI №31 (`878a64e`): 1263/1263, `assembleDebug` PASS, lint 0 помилок; R8 PASS у №32 (`bbb2252`, поточний source). Версія `3.0.0-rc.1`/73 (source). Е1–Е11 закрито, Е12 у роботі; зроблено медіаплеєри (відео, голосові) і Temperature. Повний Device Audit на Pixel 10 (`docs/FLAK3_DEVICE_AUDIT.md`) і перевірка фінального підписаного APK — обов'язкові перед релізом.**
+**(Історія) 2026-10-08: FlaK 3.0 у роботі — `docs/FLAK3_PLAN.md`. CI №31 (`878a64e`): 1263/1263, `assembleDebug` PASS, lint 0 помилок; R8 PASS у №32 (`bbb2252`, поточний source). Версія `3.0.0-rc.1`/73 (source). Е1–Е11 закрито, Е12 у роботі; зроблено медіаплеєри (відео, голосові) і Temperature. Повний Device Audit на Pixel 10 (`docs/FLAK3_DEVICE_AUDIT.md`) і перевірка фінального підписаного APK — обов'язкові перед релізом.**
 
 **2026-10-08: source FlaK 2.0.0-RC-12 після технічного аудиту 2.0 (`25a2909`, 1131/1131; RC12 `074e180` — 1099/1099); device-аудит відкладено.**
 - Після `36a1727`, лише source: застарілий контекст — summary з видаленим ходом відкидається (`coveredCount`), summary видалених чатів прибираються, редагування відкочує стан персонажа й активне фото; ключ кешу зображень SHA-256; ліміт вибраних зображень. 1131/1131.

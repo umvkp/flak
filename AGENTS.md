@@ -25,8 +25,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### Current handoff (2026-10-08, FlaK 3.0)
-- Work happens only on `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)); never `main`, no new branches or PRs without the user. Version `3.0.0-rc.1`/73 (source; no signed APK yet).
+### Current state (2026-10-09)
+- `3.0.0-rc.7`/79 on `claude/laughing-mendel-j7bwnn`: APK from `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), installed on Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. State and next step: `HANDOFF.md`; stages: `docs/FLAK3_PLAN.md`; device results: `docs/FLAK3_DEVICE_AUDIT.md`. Every later GitHub Release only with the user's approval.
+
+### FlaK 3.0 working rules (from the 2026-10-08 handoff; history kept)
+- Work happens only on `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)); never `main`, no new branches or PRs without the user. (Then: `3.0.0-rc.1`/73 source without an APK; now see «Current state».)
 - Without a local Android SDK (cloud sessions), verify through GitHub Actions (`.github/workflows/ci.yml`: compile, full JVM/Robolectric suite, `assembleDebug`, no signing). A stage is done only after a green CI run; Markdown-only pushes do not trigger CI.
 - Roadmap and stage state: `docs/FLAK3_PLAN.md` (E1–E12 plus the extra directions 1–14 mapped to stages); handoff: `HANDOFF.md`. Group chats: `docs/MULTI_PARTICIPANT_PLAN.md` is a plan only.
 - In new XML strings escape apostrophes (`\'`); aapt rejects a bare `'`.
@@ -38,9 +41,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Restore remaps every row id nested in stored JSON through `BackupRestore.NESTED_IDS`/`NESTED_ID_LISTS`; a new JSON key that names a row must be added there with a `BackupTest` case.
 - CI №31 (`878a64e`) 1263/1263, lint 0; №32 (`bbb2252`) R8 PASS. Temperature from any source (chat, agent parameters, global setting, global raw JSON) goes through `TemperatureRule` in `buildChatBody`; precedence chat > agent > global. Never merge a raw temperature past it.
 - Video: one `VideoController` (MediaPlayer) per card, shared by the full-screen dialog; replay/loop seek the local file. Voice: `VoicePlayer`/`VoicePlayback`, waveform from decoded loudness (flat line if it cannot be decoded, never random). One medium plays at a time (`MediaFocus`). Downloads go through `MediaSaver` (MediaStore, application resolver, one save per file).
-- Cloudflare Workers AI (`f68be30`): any api.cloudflare.com account URL (…/ai/v1, …/ai/v1/chat/completions, …/accounts/{id}) is read as the OpenAI root `…/accounts/{id}/ai/v1` when a request URL is built (`CloudflareWorkersAi.openAiBase`); never rewrite the stored Base URL. Its connection check is three steps (token verify → `ai/models/search` → one max_tokens=1 generation); a catalog failure is not an invalid key and must not wipe stored or hand-added models. Never send GET `/ai/v1/models`. CI №34 was running at handoff: https://github.com/umvkp/flak/actions/runs/37877801390.
+- Cloudflare Workers AI (`f68be30`): any api.cloudflare.com account URL (…/ai/v1, …/ai/v1/chat/completions, …/accounts/{id}) is read as the OpenAI root `…/accounts/{id}/ai/v1` when a request URL is built (`CloudflareWorkersAi.openAiBase`); never rewrite the stored Base URL. Its connection check is three steps (token verify → `ai/models/search` → one max_tokens=1 generation); a catalog failure is not an invalid key and must not wipe stored or hand-added models. Never send GET `/ai/v1/models`. CI №34 green (`f68be30`).
 - FlaK sends no `max_tokens` to OpenRouter unless the user set one (`OpenRouterMaxTokensTest`); do not add one.
-- Open defect: `ShellNewChatRaceTest` — the message sent while a new character chat opens was saved nowhere (CI №30, №33). Not relaxed; diagnostics in the assertion (`91263e0`).
+- Fixed (`ed584a1`): `ShellNewChatRaceTest` — the draft loader replaced text typed while a new character chat opened (CI №30, №33). Never relax that test.
 - Tests that set global preferences reset them afterwards: the preferences file outlives the test class. Robolectric has a real `FakeMediaProvider`; read saved media back instead of registering streams. Reply prose is a TextView (not a Compose Text).
 
 ### rc.3–rc.4 (2026-10-09, 3.0.0-rc.4/76)

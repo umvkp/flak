@@ -4,7 +4,7 @@
 
 ## 0. Збірка й встановлення
 
-1. Source: `claude/laughing-mendel-j7bwnn`, коміт із `version.properties` `3.0.0-rc.1`/73 і зеленим CI (тести + lint; R8 — ручний прогін `release=true`).
+1. Source: `claude/laughing-mendel-j7bwnn`, коміт з актуальною версією (зараз `3.0.0-rc.7`/79, APK з `2f5278b`) і зеленим CI (тести + lint; R8 — ручний прогін `release=true`).
 2. `JAVA_HOME=/opt/homebrew/opt/openjdk@21 ANDROID_HOME=~/Library/Android/sdk ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease` — повний набір локально ще раз.
 3. Підпис лише ключем GriM v2 (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`, alias `flak-release-v2`), `apksigner verify --print-certs` → cert SHA-256 `ca144524…f8a4`. Записати SHA-256 APK і коміт.
 4. `adb install -r` поверх наявних даних (upgrade path зі старого APK: чати, персонажі, агенти, налаштування, ключі лишаються). Запуск — лише launcher intent: `adb shell monkey -p dev.flak.ai -c android.intent.category.LAUNCHER 1`.
@@ -29,7 +29,7 @@
 - [ ] Набір, Send, швидкий подвійний тап — одне повідомлення; фокус і клавіатура лишаються після Send.
 - [ ] Набір → пауза ~0,5 с → Send у новому чаті: створюється **один** чат (виправлення CI №15).
 - [ ] `/clear`, одразу набрати новий текст: текст не зникає; розділювач «Контекст очищено»; модель не бачить старого.
-- [ ] Новий персонаж → одразу повідомлення (поки чат ще відкривається): потрапляє в чат цього персонажа, не в глобальний і **не губиться** (відкритий дефект `ShellNewChatRaceTest`).
+- [x] (rc.1, `ed584a1`: 3/3 на Pixel 10) Новий персонаж → одразу повідомлення (поки чат ще відкривається): потрапляє в чат цього персонажа, не в глобальний і **не губиться** (відкритий дефект `ShellNewChatRaceTest`).
 - [ ] Стрімінг: бульбашка за вмістом, автопрокрутка зупиняється, коли користувач гортає вгору; код, таблиці, цитати, списки, посилання, Unicode, копіювання й виділення.
 - [ ] Stop під час тексту, фото, відео; Retry; «Змінити модель»/«Змінити генератор».
 
