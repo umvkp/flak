@@ -59,6 +59,38 @@ class CharacterVoiceTest {
         assertEquals(VoiceIntent.AUTONOMOUS, CharacterVoicePolicy.intent(c.copy(autonomousVoice = true), "Привіт"))
     }
 
+    /**
+     * «Пряме прохання про голосове» by intent in every interface language (Pixel 10, 3.0.0-rc.1:
+     * «Send me a voice message…» was answered «I can't send voice messages» with no voice card).
+     */
+    @Test fun aRequestForAVoiceMessageIsRecognisedByIntentInUkrainianRussianEnglishAndMixed() {
+        val c = Character(name = "Юля")
+        listOf(
+            // uk
+            "Надішли мені голосове", "скинь голосове повідомлення", "Скажи це голосом", "Запиши мені аудіо", "Можеш відповісти голосовим?",
+            "Голосове?", "Голосовим, будь ласка", "Хочу почути твій голос", "Скинеш голосове?", "прочитай вголос",
+            // ru
+            "Скинь мне голосовое", "отправь голосовое сообщение", "Пришли голосовуху", "ответь голосом", "Можешь записать голосовое?",
+            "Хочу услышать твой голос", "прочитай вслух, пожалуйста",
+            // en
+            "Send me a voice message with one short sentence.", "record a voice note for me", "send a voice memo", "Say it in your voice",
+            "reply with a voice message", "Read this out loud", "Can you send a voice note?", "voice message pls", "I want to hear your voice",
+            "Could you answer as a voice message?",
+            // mixed and in a longer turn
+            "Send мені голосове", "скинь voice message", "Привіт! Як ти? Надішли голосове, сумую.",
+            "I listened to your voice message yesterday, send me another one",
+        ).forEach { assertEquals(it, VoiceIntent.EXPLICIT, CharacterVoicePolicy.intent(c, it)) }
+        listOf(
+            "Привіт", "у тебе гарний голос", "your voice is lovely", "голосовое было вчера", "I listened to your voice message",
+            "a voice in my head", "Не надсилай голосове", "не треба голосових, просто текстом", "Don't send me a voice message",
+            "no voice messages please", "Ти отримала моє голосове?", "Did you get my voice note?", "What did you say in the voice message?",
+            "Я слухав твоє голосове вчора", "Ты получила моё голосовое?", "Напиши текстом", "voice", "Розкажи про свій голос",
+        ).forEach { assertEquals(it, VoiceIntent.NONE, CharacterVoicePolicy.intent(c, it)) }
+        // Autonomous voice is unchanged: a plain turn is AUTONOMOUS only when the character may decide itself.
+        assertEquals(VoiceIntent.AUTONOMOUS, CharacterVoicePolicy.intent(c.copy(autonomousVoice = true), "Привіт"))
+        assertEquals(VoiceIntent.NONE, CharacterVoicePolicy.intent(c, "Привіт"))
+    }
+
     @Test fun htmlJsonAndTinyHttp200BodiesAreNotAudio() {
         assertFalse(VoicePayload.mp3("<html>error</html>".toByteArray().copyOf(256)))
         assertFalse(VoicePayload.mp3("{\"error\":\"blocked\"}".toByteArray().copyOf(256)))

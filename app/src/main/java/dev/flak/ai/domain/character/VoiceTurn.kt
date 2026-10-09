@@ -24,6 +24,20 @@ class CharacterVoiceTurn @Inject constructor(
     private val client: ProviderClient,
     private val media: CharacterVoiceMedia,
 ) {
+    /**
+     * True when the user's latest turn asks for a voice message and this character can deliver it
+     * now (module on, a configured voice that still exists). The text model is told so as a plain
+     * fact (ContextAssembler.Options.voiceReply): without it the model answered «I can't send voice
+     * messages» and FlaK then spoke exactly that.
+     */
+    suspend fun deliversRequestedVoice(character: Character, userText: String): Boolean {
+        if (CharacterVoicePolicy.intent(character, userText) != VoiceIntent.EXPLICIT) return false
+        if (!MediaModule.AUDIO.enabled(preferences.values.first())) return false
+        val config = runCatching { JSONObject(character.voiceConfig) }.getOrNull() ?: return false
+        val renderer = models.resolve("${config.optString("providerId")}|${config.optString("modelId")}") ?: return false
+        return CharacterVoiceSupport.configured(character, renderer.first, models.info(renderer.second)) != null
+    }
+
     suspend fun render(character: Character, user: Message?, answer: Message, parentId: String,
         textProvider: ProviderEntity, textModel: ModelEntity): Message {
         val intent = CharacterVoicePolicy.intent(character, user?.text.orEmpty())

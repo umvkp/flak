@@ -861,6 +861,8 @@ constructor(
         /** Whether this Character can actually deliver a photo / a video in this turn. */
         val photoAvailable: Boolean = true,
         val videoAvailable: Boolean = true,
+        /** The user asked for a voice message and FlaK will speak this Character's reply (CharacterVoiceTurn). */
+        val voiceReply: Boolean = false,
         /** How web search runs in this turn's request (decided once by the engine). */
         val web: dev.flak.ai.domain.WebAccess = dev.flak.ai.domain.WebAccess.OFF,
         /** Whether this request offers function tools at all (model tool calling and the chat's "Інструменти"). */
@@ -1057,6 +1059,9 @@ constructor(
             val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
             parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media in this chat.", 0, required = true, title = "Media capability")
         }
+        // A fact of this request, like the media line above: the reply is delivered as speech.
+        if (scope is ConversationScope.CharacterChat && o.voiceReply)
+            parts += ContextPart(PartKind.CHARACTER_STATE, "Your reply to this message is delivered to the user as a voice message: FlaK speaks your text in your voice.", 0, required = true, title = "Voice capability")
         if (scope is ConversationScope.CharacterChat)
             CharacterCapabilities.render(scope.character, o.web, files = scope.project != null, tools = o.toolsAvailable)?.let { parts += ContextPart(PartKind.CHARACTER_CAPABILITIES, it, 0, required = true) }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.

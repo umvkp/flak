@@ -666,6 +666,8 @@ constructor(
             photoAvailable = scopeNow !is ConversationScope.CharacterChat ||
                 models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE,
             videoAvailable = scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null,
+            voiceReply = scopeNow is ConversationScope.CharacterChat && dao.recentHistory(scopeNow.conversation.id, 6)
+                .lastOrNull { it.role == "user" }?.let { voiceTurn.deliversRequestedVoice(scopeNow.character, it.text) } == true,
             web = web,
             toolsAvailable = info.capabilities.tools && dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false,
             modelContext = info.context,

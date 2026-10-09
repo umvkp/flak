@@ -74,15 +74,82 @@ object CharacterVoiceSupport {
             .takeIf { it.isFinite() && it in 0.5..2.0 } else null
 }
 
-/** Only direct requests to answer with a voice message bypass autonomous gating. */
+/**
+ * Whether the user asks for this reply as a voice message, by intent and in any of the app's
+ * languages (uk, ru, en, mixed in one sentence): a voice object («голосове», «голосовое»,
+ * «voice note») or a spoken manner («голосом», «вслух», «out loud») together with a request
+ * (an imperative, «можеш / can you», «будь ласка / please», «хочу / want», a question), or a wish
+ * to hear the character. Negated requests and mere mentions («я слухав твоє голосове», «your voice
+ * is lovely») are not requests. Deterministic: no extra model call decides a paid TTS request.
+ */
 object CharacterVoiceIntent {
-    private val direct = listOf(
-        Regex("(?iu)(?<![\\p{L}])(?:скинь|надішли|відправ|запиши)\\s+(?:мені\\s+)?голосов(?:е|им|у)(?![\\p{L}])"),
-        Regex("(?iu)(?<![\\p{L}])(?:скажи|відповідай|прочитай)\\s+(?:це\\s+)?голосом(?![\\p{L}])"),
+    private const val L = "\\p{L}"
+    private fun words(vararg alternatives: String) = Regex("(?iu)(?<![$L'’])(?:${alternatives.joinToString("|")})(?![$L])")
+
+    /** The thing asked for: a voice message in any wording. */
+    private val voiceObject = words(
+        "голосов(?:е|ого|ому|им|у|і|ий|ушк[аиуою]|ух[аиуе])", "голосовое|голосового|голосовым|голосовую|голосовуху|голосовушку|голосовые",
+        "аудіо(?:-?повідомлення|-?повідомленням|-?запис\\p{L}*)?", "аудио(?:-?сообщени\\p{L}*|-?запис\\p{L}*)?", "войс\\p{L}*",
+        "voice(?:[ -]?(?:message|msg|note|memo|clip|recording|reply|text)s?)", "audio(?:[ -]?(?:message|note|clip|reply)s?)", "voicenote",
+    )
+
+    /** Saying it aloud is the request itself. */
+    private val spokenManner = words(
+        "голосом", "вголос", "уголос", "вслух", "out loud", "aloud", "in (?:your|a|ur) (?:own )?voice", "with your voice", "by voice", "as (?:a |an )?(?:voice|audio)",
+    )
+
+    /** A wish to hear the character (an indirect request). */
+    private val wantsToHear = words(
+        "(?:хочу|хотів би|хотіла б|хотел бы|хотела бы|дай|дайте|можна|можно|можу я)\\s+(?:\\p{L}+\\s+)?(?:почути|услышать|послухати|послушать)\\s+(?:твій|твой|ваш|тебе|вас)(?:\\s+голос)?",
+        "(?:want|wanna|would love|'d love|like|need|let me)\\s+(?:to\\s+)?hear\\s+(?:your voice|you say|you speak|you)",
+    )
+
+    private val request = words(
+        // uk imperatives and request verbs
+        "надішли|надішліть|скинь|скиньте|кинь|відправ|відправте|запиши|запишіть|пришли|зроби|дай|давай|скажи|прочитай|прочитаєш|відповідай|відповідж|відповіси|наговори|озвуч",
+        // ru
+        "отправь|отправьте|пришли|пришлите|скинь|кинь|запиши|сделай|ответь|ответишь|прочитай|прочитаешь|скажи|наговори|озвучь|давай",
+        // en
+        "send|record|make|leave|drop|give|say|read|reply|answer|respond|speak|tell|voice it",
+        // a question in the future is a request too: «скинеш голосове?», «запишешь?»
+        "скинеш|надішлеш|запишеш|відправиш|пришлеш|зробиш|скинешь|отправишь|пришлешь|запишешь|сделаешь",
+        // modal and polite requests
+        "можеш|можете|зможеш|можешь|сможешь|можно|можна|будь ласка|будь-ласка|пожалуйста|плз|пліз|please|pls|plz",
+        "could you|can you|would you|will you|could u|can u|i want|i'd like|i would like|want|wanna|хочу|хочу щоб|хочу чтобы|мені б|мне бы",
+    )
+
+    /** «не», «don't» right before the request, the voice object or the manner (up to two words may stand between). */
+    private val negation = Regex(
+        "(?iu)(?<![$L])(?:не|ні|ни|без|не треба|не надо|нафіг|don'?t|do not|doesn'?t|never|no|not|stop|without)\\s+(?:[$L'’]+\\s+)?(?:[$L'’]+\\s+)?\\S*$")
+
+    /** Something that already happened or is described, not asked for. */
+    private val narrative = words(
+        "слухав|слухала|слушал|слушала|прослухав|прослухала|прослушал|прослушала|отримав|отримала|получил|получила|listened|heard|got|received|did|said|сказав|сказала|сказал|було|было|was|were|yesterday|вчора|вчера",
+    )
+
+    /** Verbs that ask for a new recording even beside a mention of an old one. */
+    private val sendVerb = words(
+        "send|record|make|надішли|надішліть|скинь|скиньте|кинь|відправ|запиши|пришли|зроби|наговори|отправь|отправьте|пришлите|сделай",
     )
 
     fun explicit(userText: String): VoiceIntent =
-        if (direct.any { it.containsMatchIn(userText) }) VoiceIntent.EXPLICIT else VoiceIntent.NONE
+        if (sentences(userText).any(::asks)) VoiceIntent.EXPLICIT else VoiceIntent.NONE
+
+    private fun sentences(text: String) = Regex("(?<=[.!?…\\n;])").split(text).map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun asks(sentence: String): Boolean {
+        if (wantsToHear.find(sentence)?.let { !negated(sentence, it.range.first) } == true) return true
+        val target = (voiceObject.findAll(sentence) + spokenManner.findAll(sentence)).filterNot { negated(sentence, it.range.first) }.toList()
+        if (target.isEmpty()) return false
+        val asked = request.findAll(sentence).any { !negated(sentence, it.range.first) }
+        val mentionOnly = narrative.containsMatchIn(sentence) && sendVerb.findAll(sentence).none { !negated(sentence, it.range.first) }
+        if (asked) return !mentionOnly
+        // «Голосове?», «Голосовим!», «voice note pls»: the voice object is the whole request.
+        val bare = sentence.trimEnd('.', '!', '?', '…', ' ').split(Regex("\\s+")).size <= 3
+        return bare && !mentionOnly && voiceObject.containsMatchIn(sentence)
+    }
+
+    private fun negated(sentence: String, at: Int) = negation.containsMatchIn(sentence.substring(0, at))
 }
 
 /** Parsed output of one extraction pass. */
