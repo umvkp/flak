@@ -719,6 +719,13 @@ object OutOfRoleText {
     }
 }
 
+/**
+ * A stored reply that was not the character speaking: marked so, or an unmistakable refusal
+ * written before the marking existed (older history is read the same way, never rewritten).
+ */
+fun outOfRole(message: dev.flak.ai.data.Message): Boolean =
+    outOfRole(message.meta) || message.role == "assistant" && OutOfRoleText.matches(message.text)
+
 fun outOfRole(meta: String): Boolean = runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)
 
 /** What logcat may show of a character's words: the text only in a debug build, else its length (AUDIT 2.0 #14). */

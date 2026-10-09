@@ -433,7 +433,7 @@ constructor(
             else if (message.role == "user") true
             else if (message.role != "assistant" || message.status != "Completed" || runCatching { JSONObject(message.meta).has("imageFailure") }.getOrDefault(false)) false
             // A reply in which the model stepped out of the role is not the character's words.
-            else if (dev.flak.ai.domain.outOfRole(message.meta)) false
+            else if (dev.flak.ai.domain.outOfRole(message)) false
             else {
                 // A text reply to an image action can contain fictional provider excuses and
                 // incidental stage directions. It is not evidence of the Character's physical
@@ -462,7 +462,7 @@ constructor(
         // The latest reply was the model refusing or a safety cut: user facts may still be learned,
         // but nothing about the character's positions, state, relationship or open topics.
         val latestReply = history.lastOrNull { it.role == "assistant" }
-        val stateFromThisExchange = withState && newExchange && latestReply?.let { dev.flak.ai.domain.outOfRole(it.meta) } != true
+        val stateFromThisExchange = withState && newExchange && latestReply?.let { dev.flak.ai.domain.outOfRole(it) } != true
         val existing = memory.active(ownerType, ownerId)
         // The same window the context shows: a topic it can inject must be one the extraction can resolve.
         val loops = if (ownerType == "CHARACTER") characters.openLoops(ownerId, OPEN_LOOP_WINDOW) else emptyList()

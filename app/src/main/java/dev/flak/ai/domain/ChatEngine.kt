@@ -2489,7 +2489,7 @@ constructor(
                 // not become a summarized fact either.
                 m.status in unfinished -> "[reply was not completed; its partial text is not part of the conversation]"
                 // The model stepping out of the role is not the character's words or a turn in the story.
-                outOfRole(m.meta) -> "[a reply in which the model stepped out of the role; not the character's words]"
+                outOfRole(m) -> "[a reply in which the model stepped out of the role; not the character's words]"
                 else -> HiddenBlocks.visible(m.text)
             }
             return "$name: $body"

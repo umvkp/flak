@@ -977,7 +977,7 @@ constructor(
                         // is not replayed as the character's previous line: replayed, the model read its
                         // own assistant-voice refusal as the character's words and kept the role broken.
                         // Nothing here asks for what was refused; the provider's policy is untouched.
-                        else if (dev.flak.ai.domain.outOfRole(m.meta)) HiddenBlocks.runtime(OUT_OF_ROLE_NOTE)
+                        else if (dev.flak.ai.domain.outOfRole(m)) HiddenBlocks.runtime(OUT_OF_ROLE_NOTE)
                         else if (imgs.isNotEmpty() || turnMeta.has("imageFailure")) HiddenBlocks.runtime(note) else note
                     } else m.text
                 Turn(m.role, text, images, documents(m))

@@ -235,6 +235,20 @@ class RefusalContinuityTest {
         assertEquals(0.0, JSONObject(state.relationship).optDouble("tension", 0.0), 1e-9)
     }
 
+    /** A refusal stored before the marking existed is read the same way; the history is not rewritten. */
+    @Test fun anOldUnmarkedRefusalInTheHistoryIsNotReplayedEither() {
+        val c = character("refusal-old")
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Продовжимо історію?", created = 1_000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = UK_REFUSAL, status = "Completed", created = 2_000))
+        }
+        send(c, "Я вибрав тобі голос Kore. Як тобі?")
+        val dialogue = requests.last().getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
+        assertFalse(dialogue.any { it.getString("role") == "assistant" && it.getString("content").contains("не можу продовжувати") })
+        assertTrue(dialogue.any { it.getString("content").contains("answered outside the role") })
+        assertEquals("{}", runBlocking { dao.recentHistory(c.id, 10) }.first { it.text == UK_REFUSAL }.meta.ifBlank { "{}" })
+    }
+
     /** The extractor judges every new reply of its window, not only the latest one. */
     @Test fun anEarlierReplyInTheWindowJudgedOutOfRoleIsMarkedToo() = runBlocking {
         val c = character("refusal-window")
