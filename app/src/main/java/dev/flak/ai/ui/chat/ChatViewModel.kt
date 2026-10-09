@@ -306,10 +306,15 @@ constructor(
 
     fun stopSpeechPreview() = speech.preview.stop()
 
+    /** Agents and characters «@» can name here: never the open chat's own owner (by type and id). */
     private val mentionCandidates: Flow<List<dev.flak.ai.domain.Mentions.Candidate>> =
-        combine(dao.agents(), characters.characters()) { agents, chars ->
-            agents.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.AGENT, it.id, it.name) } +
-                chars.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.CHARACTER, it.id, it.name) }
+        combine(dao.agents(), characters.characters(), conversation) { agents, chars, c ->
+            dev.flak.ai.domain.Mentions.excludingOwner(
+                agents.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.AGENT, it.id, it.name) } +
+                    chars.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.CHARACTER, it.id, it.name) },
+                c?.type,
+                c?.ownerId,
+            )
         }.distinctUntilChanged()
 
     /** Chat-level choices: the open chat's own, or those made in a chat that is not created yet. */
@@ -441,7 +446,15 @@ constructor(
     init {
         viewModelScope.launch {
             session.awaitRestored()
+            var selection = session.selectionEpoch()
             session.current.collect { id ->
+                // The composer mode belongs to the chat it was chosen in: opening another chat (a
+                // character's, say) never carries a manual Image/Video/Research mode into it. A chat
+                // created from the pending one (Session.opened, no new selection) keeps the mode the
+                // user just chose for its first message.
+                val epoch = session.selectionEpoch()
+                if (epoch != selection) mode.value = ComposerMode.CHAT
+                selection = epoch
                 loadDraft(id)
                 // Opening a chat is "read": clear its result notification and refresh the group
                 // summary so it never lingers as an orphan once nothing is left in the group.
@@ -761,19 +774,24 @@ constructor(
         if (c != null) dao.modelOverride(c.id, entry.ref) else session.updatePending { it.copy(model = entry.ref) }
     }
 
-    /** Image model for this chat only. Selecting a generator also routes the next request
-     * through it — the composer mode follows the model choice, not the other way around. */
     /** What one reply cost: its own requests and every helper request made for it. */
     suspend fun turnUsage(message: Message): List<dev.flak.ai.data.Usage> =
         dao.usageOfTurn(message.conversationId, "\"${dev.flak.ai.domain.UsageMath.TURN}\":\"${message.id}\"")
 
-    fun chooseImageModel(entry: CatalogEntry): Job {
+    /**
+     * Image model for this chat only. [enterImageMode] is true only when the user picked the
+     * generator to make an image now (Tools → «Створити зображення», the start screen): then the
+     * composer enters Image Mode. Choosing the chat's generator anywhere else (chat settings, a
+     * failed photo's «Змінити генератор», a character's own photo) is configuration: the composer
+     * keeps its mode, so a character's photo pipeline never turns the chat into manual Image Mode.
+     */
+    fun chooseImageModel(entry: CatalogEntry, enterImageMode: Boolean = false): Job {
         // Taken now: the picker dismisses (and clears the pending retry) right after this call.
         val retry = generatorRetry.also { generatorRetry = null }
-        return launch { chooseImageModel(entry, retry) }
+        return launch { chooseImageModel(entry, retry, enterImageMode) }
     }
 
-    private suspend fun chooseImageModel(entry: CatalogEntry, retry: Message?) {
+    private suspend fun chooseImageModel(entry: CatalogEntry, retry: Message?, enterImageMode: Boolean) {
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         updateConfig { it.copy(imageModel = entry.ref, imageRoutingMode = ImageRoutingMode.SEPARATE_GENERATOR.name) }.join()
         if (retry != null) {
@@ -784,8 +802,10 @@ constructor(
             engine.retryImageAsync(retry.id, retry.conversationId, provider to entry.entity, onNotice = { notices.post(it) }) { notices.post(it) }
             return
         }
-        mode.value = ComposerMode.IMAGE
-        clearPendingOfferOnModeExit()
+        if (enterImageMode) {
+            mode.value = ComposerMode.IMAGE
+            clearPendingOfferOnModeExit()
+        }
         notices.imageModel(entry.displayName)
     }
 
@@ -1184,9 +1204,8 @@ constructor(
     private suspend fun sendChat(text: String, files: List<Attachment>) {
         if (files.isEmpty() && isClearCommand(text)) return clearContext()
         // «@агент» / «@персонаж»: kept on the user turn, so the engine and Retry see the same one.
-        // The agent of this very chat needs no mention.
+        // The chat's own agent or character needs no mention (mentionCandidates leaves it out).
         val mention = dev.flak.ai.domain.Mentions.find(text, mentionCandidates.first())
-            ?.takeIf { !(it.type == dev.flak.ai.domain.Mention.AGENT && state.value.ownerType == ConversationType.AGENT && state.value.ownerId == it.id) }
         val (provider, model) = mention?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }?.let { agentModel(it.id) } ?: textModel()
         val c = ensureConversation()
         if (c.id in engine.active.value) {

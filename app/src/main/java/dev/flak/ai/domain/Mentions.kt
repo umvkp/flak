@@ -72,6 +72,15 @@ object Mentions {
             .sortedWith(compareBy({ it.type }, { it.name.lowercase() })).take(limit)
     }
 
+    /**
+     * [candidates] without the open chat's own owner: a character chat never offers that character,
+     * an agent chat never offers that agent. Matched by type and id, never by name, so another
+     * agent or character with the same name stays available.
+     */
+    fun excludingOwner(candidates: List<Candidate>, ownerType: String?, ownerId: String?): List<Candidate> =
+        if (ownerType == null || ownerId.isNullOrBlank()) candidates
+        else candidates.filterNot { it.type == ownerType && it.id == ownerId }
+
     /** [draft] with the «@…» being typed replaced by the full name and a space. */
     fun complete(draft: String, name: String): String {
         val at = draft.lastIndexOf('@')
