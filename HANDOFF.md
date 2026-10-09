@@ -1,3 +1,20 @@
+# Передача Mac-сесії — FlaK 3.0.0-rc.1, Device Audit на Pixel 10 (2026-10-09)
+
+Хмарна сесія не має Android SDK, `adb`, Pixel 10 і ключа GriM v2 — підписаний APK і аудит лише тут, на Mac.
+
+**Source:** гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)), HEAD — останній коміт гілки (див. `git log -1`); `version.properties` `3.0.0-rc.1`/73.
+**CI:** останній повністю зелений — №32 (`bbb2252`, тести 1263/1263, lint 0, `assembleDebug`, R8). №33 (`3f5c807`): 1264/1265, впав `ShellNewChatRaceTest` (відкритий дефект). №34 (`f68be30`, Cloudflare) — був у роботі: https://github.com/umvkp/flak/actions/runs/37877801390. Перед збіркою перевірити його результат і повний набір локально.
+
+1. `git fetch origin && git checkout claude/laughing-mendel-j7bwnn && git pull --ff-only && git status` (чисто).
+2. `export JAVA_HOME=/opt/homebrew/opt/openjdk@21 ANDROID_HOME=~/Library/Android/sdk`
+3. `./gradlew :app:testDebugUnitTest :app:lintDebug` — записати підсумок (особливо `ShellNewChatRaceTest`, `CloudflareWorkersAiTest`, `CloudflareProviderSetupTest`).
+4. Підпис лише GriM v2: `FLAK_KEYSTORE=/Users/grim/.config/flak/signing/FlaK-release-v2.jks FLAK_KEY_ALIAS=flak-release-v2 FLAK_KEYSTORE_PASSWORD=… FLAK_KEY_PASSWORD=… ./gradlew :app:assembleRelease`. Без `FLAK_KEYSTORE` збірка підпишеться debug-ключем — такий APK не дистрибутив.
+5. `apksigner verify --print-certs app/build/outputs/apk/release/*.apk` → cert SHA-256 `ca144524…f8a4`; `shasum -a 256` APK; скопіювати APK і `mapping.txt` у `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-3.0.0-rc.1/`.
+6. `adb install -r <apk>` (дані не видаляти); запуск лише `adb shell monkey -p dev.flak.ai -c android.intent.category.LAUNCHER 1`.
+7. Аудит за `docs/FLAK3_DEVICE_AUDIT.md`; особливо розділ 7 (відеоплеєр, голосові, Temperature, галерея поза FlaK), 10 (Cloudflare: Base URL саме у формі `…/ai/v1/chat/completions` і `…/ai/v1` — перевірка показує «Ключ / Моделі / Генерація»; ключ і модель, додана вручну, лишаються), OpenRouter 402 «max_tokens» — зберегти повний текст помилки.
+8. Гонка нового чату на пристрої: «Новий персонаж» → одразу написати й надіслати → повідомлення має бути в чаті персонажа (не загубитися).
+9. Результати — у таблицю `docs/FLAK3_DEVICE_AUDIT.md` (APK SHA-256, коміт); дефект → reproduce → тест → фікс → новий RC (code 74+). GitHub Release — лише після окремого погодження.
+
 # Поточний стан — FlaK 3.0 у роботі, віддалена сесія (2026-10-08)
 
 - Гілка `claude/laughing-mendel-j7bwnn`, [PR #1](https://github.com/umvkp/flak/pull/1); `main` не змінюється. Версія `3.0.0-rc.1`/73 (source; підписаного APK немає).

@@ -6,6 +6,8 @@
 
 Порядок: критичні баги й архітектура → функціонал → UI/UX → device-аудит і реліз → фінальна перевірка. Кожен пункт: реалізація → тести → перевірка → `[x]`.
 
+**2026-10-09: Cloudflare Workers AI виправлено в source (`f68be30`; CI №34 у роботі: https://github.com/umvkp/flak/actions/runs/37877801390); OpenRouter max_tokens — не дефект FlaK (`OpenRouterMaxTokensTest`); відкрито: втрата повідомлення в `ShellNewChatRaceTest` (№30, №33). Далі — Mac: підписаний APK і Device Audit на Pixel 10 (`HANDOFF.md`, перший розділ).**
+
 **2026-10-08: FlaK 3.0 у роботі — `docs/FLAK3_PLAN.md`. CI №31 (`878a64e`): 1263/1263, `assembleDebug` PASS, lint 0 помилок; R8 PASS у №32 (`bbb2252`, поточний source). Версія `3.0.0-rc.1`/73 (source). Е1–Е11 закрито, Е12 у роботі; зроблено медіаплеєри (відео, голосові) і Temperature. Повний Device Audit на Pixel 10 (`docs/FLAK3_DEVICE_AUDIT.md`) і перевірка фінального підписаного APK — обов'язкові перед релізом.**
 
 **2026-10-08: source FlaK 2.0.0-RC-12 після технічного аудиту 2.0 (`25a2909`, 1131/1131; RC12 `074e180` — 1099/1099); device-аудит відкладено.**
