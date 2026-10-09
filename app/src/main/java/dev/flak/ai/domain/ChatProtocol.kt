@@ -690,4 +690,33 @@ val OUT_OF_ROLE_FINISHES = setOf(OUT_OF_ROLE_FINISH, "content_filter", "safety",
 /** Meta key on an assistant message that was not the character speaking (a refusal, a safety notice). */
 const val OUT_OF_ROLE_META = "outOfCharacter"
 
+/**
+ * A reply that is unmistakably the underlying model speaking, not the character: it names itself an
+ * AI or language model, cites a provider's policy or guidelines, or declines to go on with the
+ * role-play/scenario as such. The same for every model and provider (uk/ru/en); an in-role «я не
+ * хочу про це говорити» or «не можу дочекатися» is not one. Subtler cases are left to the
+ * extractor's judgement (ContinuityEngine.extract), which reads every new reply of its window.
+ */
+object OutOfRoleText {
+    private const val F = "(?iu)"
+    private const val B = "(?<![\\p{L}])"
+    private const val E = "(?![\\p{L}])"
+    private val aiSelf = Regex(F + B + "(як|будучи|я\\s+(лише|просто|всього лише)?\\s*)\\s*(ші|штучний інтелект|мовна модель|модель штучного інтелекту|ai-асистент|ші-асистент)" + E + "|" +
+        B + "(как|будучи|я\\s+(всего лишь|лишь|просто)?\\s*)\\s*(ии|искусственный интеллект|языковая модель|ai-ассистент)" + E + "|" +
+        B + "(as an ai|i am an ai|i'm an ai|as a language model|i am a language model|i'm a language model|as an ai language model)" + E)
+    private val policy = Regex(F + "(content polic|usage polic|my guidelines|community guidelines|openai'?s polic|anthropic'?s polic|" +
+        "правил\\p{L}*\\s+(використання|платформи|сервісу|безпеки контенту)|політи[кц]\\p{L}*\\s+(вмісту|контенту|використання)|" +
+        "правил\\p{L}*\\s+(использования|платформы|сервиса)|полити[кц]\\p{L}*\\s+(контента|содержания|использования))")
+    private val rolePlay = Regex(F + "(" +
+        "(не\\s+можу|не\\s+буду|не\\s+стану|не\\s+маю\\s+змоги)\\s+(продовжувати|продовжити|підтримувати|брати участь у)\\s+(цей\\s+|цю\\s+|у\\s+цьому\\s+|в\\s+цьому\\s+)?(сценарі\\p{L}*|рольов\\p{L}*\\s+гр\\p{L}*|роль\\p{L}*\\s+гр\\p{L}*)|" +
+        "(не\\s+могу|не\\s+буду|не\\s+стану)\\s+(продолжать|продолжить|поддерживать|участвовать в)\\s+(этот\\s+|эту\\s+|в\\s+этом\\s+)?(сценари\\p{L}*|ролев\\p{L}*\\s+игр\\p{L}*)|" +
+        "(can't|cannot|won't|will not|am unable to|i'm unable to|not able to)\\s+(continue|engage in|participate in|take part in)\\s+(this|that|the)\\s+(role-?play|scenario|roleplay)" +
+        ")")
+
+    fun matches(text: String): Boolean {
+        val t = dev.flak.ai.domain.HiddenBlocks.visible(text)
+        return aiSelf.containsMatchIn(t) || policy.containsMatchIn(t) || rolePlay.containsMatchIn(t)
+    }
+}
+
 fun outOfRole(meta: String): Boolean = runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)

@@ -2143,6 +2143,10 @@ constructor(
         // the history as an ordinary assistant message, but it is never the character's position,
         // state or relationship (ContinuityEngine.extract skips it) nor summarized as its words.
         if (scopeNow is ConversationScope.CharacterChat && finishReason in OUT_OF_ROLE_FINISHES) meta.put(OUT_OF_ROLE_META, finishReason)
+        // A refusal in plain prose (no provider marker) on a turn with no extraction stayed in the
+        // history as the character's own line: the next neutral turn read it and the model kept
+        // refusing (Pixel 10, Ember-1, 2026-10-09). An unmistakable one is marked at once.
+        else if (scopeNow is ConversationScope.CharacterChat && OutOfRoleText.matches(answer.text)) meta.put(OUT_OF_ROLE_META, "text")
         if (usage.length() > 0) meta.put("usage", usage)
         if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
         if (scopeNow is ConversationScope.CharacterChat) {

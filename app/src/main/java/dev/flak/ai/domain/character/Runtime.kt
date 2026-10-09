@@ -205,6 +205,13 @@ object ExtractionParser {
         return start >= 0 && end > start && runCatching { JSONObject(raw.substring(start, end + 1)).optBoolean("out_of_character") }.getOrDefault(false)
     }
 
+    /** Labels ("R1"…) of the window's replies the extractor judged to be the model out of role. */
+    fun outOfCharacterReplies(raw: String): Set<String> {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        val a = if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)).optJSONArray("out_of_character_replies") }.getOrNull() else null
+        return a?.let { arr -> (0 until arr.length()).map { arr.optString(it).trim().removePrefix("[").removeSuffix("]") }.filter { it.isNotBlank() }.toSet() }.orEmpty()
+    }
+
     fun parse(raw: String): Extraction {
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
@@ -472,12 +479,16 @@ constructor(
         // discomfort and preference that contradicted the profile, and the character kept steering
         // ordinary turns back to the topic it had "refused".
         val saved = if (withState && ownerType == "CHARACTER") characters.character(ownerId)?.let { savedCharacter(it) }.orEmpty() else ""
+        // Every new reply of the window is labelled, so a refusal that was not the latest one when
+        // the extraction ran is judged too (extraction runs every few turns, not on every reply).
+        val labels = recent.filter { it.role == "assistant" && !processed(it) && withState && ownerType == "CHARACTER" }
+            .mapIndexed { i, m -> m.id to "R${i + 1}" }.toMap()
         val prompt =
             buildString {
                 append("You maintain long-term memory for \"").append(ownerName).append("\". From the recent exchange, extract only durable, important facts worth remembering later ")
                 append("(user preferences, personal facts the user stated, agreements, significant events). Skip small talk, one-off remarks and anything already known. ")
                 append("Never state an inference as a fact: use certainty INFERENCE for guesses, FICTIONAL for story events, CONFIRMED only for what was explicitly said. ")
-                if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, and set \"out_of_character\": true when the latest reply is one. ")
+                if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, set \"out_of_character\": true when the latest reply is one, and list every such reply by its label ([R1], [R2]…) in \"out_of_character_replies\". ")
                 if (saved.isNotBlank()) append("The model can also voice its own reluctance through the character: the reply shies away from, tones down or declines something the saved character below likes or wants, with no reason in the story for that change. That is the model, not the character: treat it the same way. A current position that came only from such a reply and contradicts the saved character, with no cause in the story, is marked resolved. ")
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
                 if (withState) {
@@ -491,7 +502,7 @@ constructor(
                 append("Write ").append(if (withState) "memory content, open-loop summaries, focus and stance topics, positions and causes" else "memory content")
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
                 append("For each memory, source_quote must be an exact span of a USER message in this exchange; Character prose is not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
-                if (withState) append(",\"out_of_character\":false,\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
+                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
                 append("}\n\nKnown memories:\n")
                 existing.take(40).forEach { append("- ").append(it.content).append('\n') }
                 if (loops.isNotEmpty()) {
@@ -513,7 +524,7 @@ constructor(
                     if (it in recent) {
                         // A character's own photo that failed leaves the reply written around it.
                         mediaOutcome(it)?.let { fact -> append("FlaK (not ").append(ownerName).append("): ").append(fact).append('\n') }
-                        append(if (it.role == "user") "User: " else "$ownerName: ")
+                        append(if (it.role == "user") "User: " else "$ownerName${labels[it.id]?.let { l -> " [$l]" }.orEmpty()}: ")
                         if (processed(it)) append("[already processed] ")
                         if (beforeClear(it)) append("[before positions were cleared] ")
                         append(HiddenBlocks.visible(it.text).take(1500)).append('\n')
@@ -525,9 +536,11 @@ constructor(
         val parsed = ExtractionParser.parse(out.toString())
         val outOfRole = ExtractionParser.outOfCharacter(out.toString())
         // Remembered on the message, so no later extraction or summary treats it as the character's words.
-        if (outOfRole && ownerType == "CHARACTER") latestReply?.let { reply ->
+        val judged = ExtractionParser.outOfCharacterReplies(out.toString())
+        val outOfRoleIds = labels.filterValues { it in judged }.keys + listOfNotNull(latestReply?.id?.takeIf { outOfRole })
+        if (ownerType == "CHARACTER") outOfRoleIds.forEach { id ->
             // An update, never an upsert: a reply deleted (Retry) while this call ran must stay deleted.
-            dao.message(reply.id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) }
+            dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) }
         }
         val lastUser = recent.lastOrNull { it.role == "user" }
         // A memory the user disabled stays suppressed: it is not learned again as a new active one.

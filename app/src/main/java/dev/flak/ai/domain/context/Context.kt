@@ -524,7 +524,7 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
 
 /** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
 const val OUT_OF_ROLE_NOTE =
-    "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story.]"
+    "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
 
 /** FlaK-owned truth about a video turn, read from its persisted state, never from model prose. */
 const val AUDIO_CLIP_NOTE = "[FlaK turned the user's text above into an audio clip with a speech model at the user's request. This is not your reply.]"

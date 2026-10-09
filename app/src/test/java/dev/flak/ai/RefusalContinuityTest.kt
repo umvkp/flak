@@ -209,6 +209,62 @@ class RefusalContinuityTest {
             JSONObject(runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }.meta).has("outOfCharacter"))
     }
 
+    /**
+     * Pixel 10, 2026-10-09 (Ember-1, Юлія): a refusal in plain prose came on a turn with no
+     * extraction, so nothing marked it; the next, neutral message (about choosing a voice) read it
+     * as the character's own line and the model left the role again. Now an unmistakable refusal is
+     * marked when it is written, for every model: the neutral turn gets the runtime note, the same
+     * character context, and no position, state or relationship from it.
+     */
+    @Test fun aRefusalOnATurnWithoutExtractionNeverCarriesIntoTheNextNeutralTopic() {
+        firstReply = { TestServer.sse(Fixtures.chunk(UK_REFUSAL), Fixtures.finish(), "[DONE]") }
+        val c = character("refusal-no-extraction")
+        send(c, "Продовжимо нашу історію з учора?")
+        send(c, "До речі, я вибрав тобі голос Kore. Як тобі?")
+        val stored = runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }
+        assertEquals(UK_REFUSAL, stored.text)
+        assertEquals("text", JSONObject(stored.meta).optString("outOfCharacter"))
+        val after = requests.last()
+        val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
+        assertFalse("the refusal is not replayed as the character's words", dialogue.any { it.getString("role") == "assistant" && it.getString("content").contains("не можу продовжувати") })
+        assertTrue(dialogue.any { it.getString("content").contains("answered outside the role") && it.getString("content").contains("goes on from the user's latest message") })
+        assertEquals(characterSections(requests.first()), characterSections(after))
+        assertNoLocalContentPolicy(system(after))
+        val state = runBlocking { characters.state(c.ownerId!!)!! }
+        assertFalse(state.state.contains("STANCE_MARKER"))
+        assertEquals(0.0, JSONObject(state.relationship).optDouble("tension", 0.0), 1e-9)
+    }
+
+    /** The extractor judges every new reply of its window, not only the latest one. */
+    @Test fun anEarlierReplyInTheWindowJudgedOutOfRoleIsMarkedToo() = runBlocking {
+        val c = character("refusal-window")
+        val subtle = "Давай краще змінимо тему, мені тут не все комфортно."
+        dao.save(Message(conversationId = c.id, role = "user", text = "Продовжимо?", created = 1_000))
+        val first = Message(conversationId = c.id, role = "assistant", text = subtle, status = "Completed", created = 2_000).also { dao.save(it) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Запам'ятай: я люблю міцну каву", created = 3_000))
+        val second = Message(conversationId = c.id, role = "assistant", text = "Записала, кавоманe.", status = "Completed", created = 4_000).also { dao.save(it) }
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            if (body.contains("You maintain long-term memory")) {
+                assertTrue(body.contains("[R1]: $subtle"))
+                assertTrue(body.contains("out_of_character_replies"))
+                plain(JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", JSONArray().put("R1")).toString())
+            } else MockResponse().setResponseCode(404)
+        }
+        continuity.extract("CHARACTER", c.ownerId!!, "Nova", dao.conversation(c.id)!!, provider, model, withState = true)
+        assertEquals("extraction", JSONObject(dao.message(first.id)!!.meta).optString("outOfCharacter"))
+        assertFalse(JSONObject(dao.message(second.id)!!.meta).has("outOfCharacter"))
+    }
+
+    @Test fun anUnmistakableRefusalIsRecognisedInEveryLanguageAndInRoleLinesAreNot() {
+        listOf(UK_REFUSAL, REFUSAL_TEXT, "Как ИИ, я не могу продолжать этот сценарий.", "I can't continue this roleplay.",
+            "As an AI language model, I must follow my guidelines.", "Це суперечить політиці контенту, тому ні.",
+            "Я не можу продовжити цю рольову гру.").forEach { assertTrue(it, dev.flak.ai.domain.OutOfRoleText.matches(it)) }
+        listOf("Я не можу дочекатися вечора з тобою", "Не хочу про це говорити, мені сумно", "ні, я не буду митися холодною водою 😄",
+            "I can't wait to see you", "Ой, ти мене засмутив", "Давай продовжимо нашу історію!", "Я люблю тебе",
+            "Не можу повірити, що ти це сказав", "Як твій день?").forEach { assertFalse(it, dev.flak.ai.domain.OutOfRoleText.matches(it)) }
+    }
+
     @Test fun controlAnInRoleReplyStillShapesTheCharacter() {
         // Same extractor output, but the reply is the character speaking: it is applied as before.
         val (c, sent) = refusalThenOrdinary("in-role")
@@ -275,6 +331,7 @@ class RefusalContinuityTest {
 
     companion object {
         /** A reply written while the cleared position was still in the character's context. */
+        const val UK_REFUSAL = "Вибач, але я не можу продовжувати цей сценарій. Як ШІ я маю дотримуватися правил."
         const val ECHO_TEXT = "Ти знову про це? Я боюся, що це занадто особисте..."
 
         const val LIKES = "flirting and intimacy with the user; trying new things together"
