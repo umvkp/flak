@@ -409,6 +409,11 @@ object MultimodalIntentRouter {
      * has an explicit Character subject. No new language-specific trigger list is introduced. */
     fun explicitlyNamesCharacterAsSubject(text: String) = self.containsMatchIn(text)
 
+    private val LEAD_WORDS = setOf("а", "і", "й", "и", "ну", "тепер", "теперь", "ось", "от", "вот", "ще", "ещё", "еще", "так", "ок", "окей", "ok", "okay", "now", "and", "so", "then", "also", "та", "також", "тоже")
+
+    /** Words that make a sentence ask for something (uk/ru/en), besides an imperative verb. */
+    private val requestMarker = Regex("(?iu)(?<![\\p{L}])(хочу|хочеш|хотів би|хотіла б|хотілося б|можна|можеш|можете|зможеш|давай|будь ласка|прошу|хочется|можно|можешь|пожалуйста|please|i want|i'd like|can you|could you|would you|let me see)(?![\\p{L}])")
+
     fun route(text: String, ctx: RouterContext): RoutedIntent {
         val t = text.trim()
         // Deterministic safety net, checked before any positive rule: an explicit negative photo/
@@ -510,7 +515,18 @@ object MultimodalIntentRouter {
                 return r(ImageIntent.CHARACTER_PHOTO, 0.9, "regenerates the character photo after the previous one was rejected")
             if (fromAttachment && !isEdit) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "photo of the character from the attached reference")
             if (wantsCharacter && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.9, "change to the character's last photo")
-            if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || noun || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")
+            // A picture noun alone asks for a photo only as a short fragment («Юля фото», «фото?») or
+            // with a request («хочу фото», «можна фото», «please, a photo»); in a longer sentence
+            // without one it is talk about a photo («я бачив твоє фото, класне», «я вчора
+            // фотографувався на паспорт»), which started a paid character photo on Pixel 10 tests.
+            val words = t.split(Regex("[\\s,!:;.]+")).filter { it.isNotBlank() }
+            val name = ctx.characterName.orEmpty().lowercase()
+            // «фото в парку», «Юля, селфі з кавою»: the request opens with the picture noun.
+            // Leading connectives and the address do not count: «а тепер фото на кухні», «Юль, ну фото з моря».
+            val lead = words.dropWhile { w -> w.lowercase().let { it in LEAD_WORDS || name.isNotBlank() && it.startsWith(name.take(3)) } }
+            val opensWithNoun = lead.firstOrNull()?.let { visualNoun.containsMatchIn(it) } == true
+            val nounAsks = noun && (words.size <= 3 || opensWithNoun || requestMarker.containsMatchIn(t) || style != null || isStrongContinue)
+            if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || nounAsks || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")
             if (!generic && isStrongContinue && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "another photo continuing the character's scene")
             if (!generic && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.85, "change to the character's last photo")
             // "в купальнику", "відкритий живіт", "ззаду" after an active character photo: an outfit/
