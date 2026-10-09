@@ -447,4 +447,13 @@
     <string name="tools_audio_none">No speech models in the connected providers. OpenRouter lists them among its models.</string>
     <string name="landing_change_model">Change model</string>
     <string name="video_open_failed">No app on this device can open the video.</string>
+    <string name="chat_mode_audio">Audio</string>
+    <string name="chat_placeholder_audio">Text to turn into audio</string>
+    <string name="chat_create_audio">Create audio</string>
+    <string name="chat_vm_audio_module_off">The Audio module is off in Settings → Modules</string>
+    <string name="chat_vm_audio_needs_voice">Choose a voice in «Audio» to create audio</string>
+    <string name="chat_vm_audio_choose_voice">Choose a voice</string>
+    <string name="voice_picker_languages">Languages</string>
+    <string name="voice_picker_all_languages">All languages</string>
+    <string name="voice_picker_language_unknown">Language not stated</string>
 </resources>

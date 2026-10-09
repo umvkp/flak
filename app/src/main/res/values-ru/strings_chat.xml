@@ -447,4 +447,13 @@
     <string name="tools_audio_none">У подключённых провайдеров нет речевых моделей. OpenRouter содержит их среди своих моделей.</string>
     <string name="landing_change_model">Сменить модель</string>
     <string name="video_open_failed">Нет приложения, чтобы открыть это видео.</string>
+    <string name="chat_mode_audio">Аудио</string>
+    <string name="chat_placeholder_audio">Текст для аудио</string>
+    <string name="chat_create_audio">Создать аудио</string>
+    <string name="chat_vm_audio_module_off">Модуль «Аудио» выключен в Настройках → Модули</string>
+    <string name="chat_vm_audio_needs_voice">Чтобы создать аудио, выберите голос в «Аудио»</string>
+    <string name="chat_vm_audio_choose_voice">Выбрать голос</string>
+    <string name="voice_picker_languages">Языки</string>
+    <string name="voice_picker_all_languages">Все языки</string>
+    <string name="voice_picker_language_unknown">Язык не указан</string>
 </resources>

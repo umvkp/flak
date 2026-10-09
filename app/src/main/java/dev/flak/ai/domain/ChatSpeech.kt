@@ -94,6 +94,14 @@ constructor(
         return media.synthesize(provider, choice.entry.entity.id, choice.voice.id, text.take(MAX_CHARS), preview = true)
     }
 
+    /** A clip kept in the chat («Створити аудіо»): stored with the media, not in the cache. */
+    suspend fun create(choice: Choice, text: String): VoiceAsset {
+        val provider = dao.provider(choice.entry.entity.providerId) ?: error("Provider is gone")
+        return media.synthesize(provider, choice.entry.entity.id, choice.voice.id, text.take(MAX_CHARS))
+    }
+
+    fun metadata(asset: VoiceAsset, providerId: String, modelId: String, jobId: String) = media.metadata(asset, providerId, modelId, jobId)
+
     companion object {
         const val RECENT_KEY = "speechRecent"
         const val RECENT_MAX = 6

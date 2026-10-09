@@ -97,6 +97,8 @@ internal fun VoicePickerContent(
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.85f
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
+    // Category: the voice's language ("" = not stated by the provider).
+    var languageTab by rememberSaveable { mutableStateOf<String?>(null) }
     val language = LocalConfiguration.current.locales[0]
     fun languageName(tag: String) = tag.takeIf { it.isNotBlank() }?.let { java.util.Locale.forLanguageTag(it).getDisplayName(language).replaceFirstChar { c -> c.titlecase(language) } }.orEmpty()
     fun matches(entry: CatalogEntry, voice: VoiceOption): Boolean {
@@ -113,9 +115,21 @@ internal fun VoicePickerContent(
         listOf(VoiceTab(null, allLabel, filtered.sumOf { it.second.size })) +
             filtered.groupBy { it.first.entity.providerId }.map { (id, list) -> VoiceTab(id, list.first().first.providerName, list.sumOf { it.second.size }) }
     }
-    val shown = filtered.filter { tab == null || it.first.entity.providerId == tab }
+    val byProvider = filtered.filter { tab == null || it.first.entity.providerId == tab }
+    val unknownLanguage = stringResource(R.string.voice_picker_language_unknown)
+    val allLanguages = stringResource(R.string.voice_picker_all_languages)
+    val languages = remember(byProvider, language, unknownLanguage, allLanguages) {
+        val counts = byProvider.flatMap { it.second }.groupingBy { it.language.substringBefore('-').lowercase() }.eachCount()
+        listOf(VoiceTab(null, allLanguages, counts.values.sum())) +
+            counts.entries.sortedWith(compareBy({ it.key.isEmpty() }, { -it.value })).map { (code, n) -> VoiceTab(code, languageName(code).ifBlank { unknownLanguage }, n) }
+    }
+    // A language the current provider tab does not have is not a filter (no empty list by accident).
+    val activeLanguage = languageTab?.takeIf { code -> languages.any { it.id == code } }
+    val shown = byProvider.map { (entry, voices) -> entry to voices.filter { activeLanguage == null || it.language.substringBefore('-').lowercase() == activeLanguage } }
+        .filter { it.second.isNotEmpty() }
     val byKey = remember(candidates) { candidates.flatMap { (e, vs) -> vs.map { "${e.ref}|${it.id}" to (e to it) } }.toMap() }
-    val recentShown = if (query.isBlank()) recent.mapNotNull { byKey[it] }.filter { tab == null || it.first.entity.providerId == tab } else emptyList()
+    val recentShown = if (query.isBlank()) recent.mapNotNull { byKey[it] }.filter { tab == null || it.first.entity.providerId == tab }
+        .filter { activeLanguage == null || it.second.language.substringBefore('-').lowercase() == activeLanguage } else emptyList()
 
     @Composable
     fun VoiceRow(entry: CatalogEntry, voice: VoiceOption, section: String) {
@@ -160,6 +174,14 @@ internal fun VoicePickerContent(
                     items(tabs, key = { it.id ?: "all" }) { t ->
                         FilterChip(t.id == tab, { tab = t.id }, label = { Text(t.name + " · " + t.count, maxLines = 1) },
                             modifier = Modifier.testTag("voice-provider-${t.id ?: "all"}"))
+                    }
+                }
+            if (languages.size > 2)
+                LazyRow(Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("voice-language-tabs"), contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(languages, key = { it.id ?: "all" }) { t ->
+                        FilterChip(t.id == activeLanguage, { languageTab = t.id }, label = { Text(t.name + " · " + t.count, maxLines = 1) },
+                            modifier = Modifier.testTag("voice-language-${t.id ?: "all"}"))
                     }
                 }
             LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("voice-list")) {

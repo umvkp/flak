@@ -52,6 +52,23 @@ object VoicePayload {
         return out.array()
     }
 
+    /** Length of a PCM WAV from its `fmt ` and `data` chunks; null for anything else. */
+    fun wavDurationMs(bytes: ByteArray): Long? {
+        if (!wav(bytes)) return null
+        val b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var at = 12
+        var byteRate = 0
+        while (at + 8 <= bytes.size) {
+            val id = String(bytes, at, 4, Charsets.US_ASCII)
+            val size = b.getInt(at + 4)
+            if (size < 0) return null
+            if (id == "fmt " && at + 16 <= bytes.size) byteRate = b.getInt(at + 16)
+            if (id == "data") return if (byteRate > 0) minOf(size.toLong(), (bytes.size - at - 8).toLong()) * 1000 / byteRate else null
+            at += 8 + size + (size and 1)
+        }
+        return null
+    }
+
     /** What the speech endpoint returned, as a playable file's bytes; null when it is not audio. */
     fun normalize(bytes: ByteArray, contentType: String?): ByteArray? = when {
         playable(bytes) -> bytes
@@ -79,11 +96,14 @@ class CharacterVoiceMedia @Inject constructor(
         val pending = File(folder, ".${file.name}.tmp")
         try {
             pending.writeBytes(bytes)
-            val retriever = MediaMetadataRetriever()
-            val duration = try {
-                retriever.setDataSource(pending.absolutePath)
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            } finally { retriever.release() }
+            // A WAV's length is in its header; an MP3's needs the decoder's metadata.
+            val duration = VoicePayload.wavDurationMs(bytes) ?: run {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(pending.absolutePath)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                } finally { retriever.release() }
+            }
             require(duration > 0) { "Speech media has no playable duration" }
             check(pending.renameTo(file)) { "Could not commit speech media" }
             VoiceAsset(file.absolutePath, duration, mime)

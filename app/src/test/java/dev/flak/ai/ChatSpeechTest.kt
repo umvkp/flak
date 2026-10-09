@@ -141,6 +141,13 @@ class ChatSpeechTest {
         compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus").performClick()
         assertEquals("de-DE-Klaus", picked)
         compose.onNodeWithTag("voice-search").performTextClearance()
+        // Categories: the voice's language, with counts; a category narrows the list and «recent».
+        compose.onNodeWithTag("voice-language-de").performClick()
+        compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus").assertExists()
+        compose.onAllNodesWithTag("voice-all-voice/multi-uk-UA-Polina").assertCountEquals(0)
+        compose.onAllNodesWithTag("voice-recent-voice/multi-warm").assertCountEquals(0)
+        compose.onNodeWithTag("voice-language-all").performClick()
+        compose.onNodeWithTag("voice-list").performScrollToNode(hasTestTag("voice-recent-voice/multi-warm"))
         compose.onNodeWithTag("voice-search").performTextInput("zzzz")
         compose.onNodeWithTag("voice-nothing").assertExists()
     }

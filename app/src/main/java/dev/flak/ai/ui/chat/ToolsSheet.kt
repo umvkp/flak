@@ -205,8 +205,14 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
             if (state.audioModuleEnabled) ToolCard(
                 icon = ToolGlyph.AUDIO,
                 title = stringResource(R.string.tools_audio),
+                selected = state.mode == ComposerMode.AUDIO,
                 subtitle = state.speechLabel ?: stringResource(R.string.tools_audio_system),
-                trailing = null,
+                // The radio makes the composer «Створити аудіо»; the card itself picks the voice.
+                trailing = {
+                    RadioButton(state.mode == ComposerMode.AUDIO,
+                        { actions.onMode(if (state.mode == ComposerMode.AUDIO) ComposerMode.CHAT else ComposerMode.AUDIO) },
+                        modifier = Modifier.size(32.dp).testTag("tool-radio-audio"))
+                },
                 onClick = { pick("audio") },
             )
 

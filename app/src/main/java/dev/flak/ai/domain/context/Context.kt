@@ -527,6 +527,8 @@ const val OUT_OF_ROLE_NOTE =
     "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story.]"
 
 /** FlaK-owned truth about a video turn, read from its persisted state, never from model prose. */
+const val AUDIO_CLIP_NOTE = "[FlaK turned the user's text above into an audio clip with a speech model at the user's request. This is not your reply.]"
+
 fun videoEventNote(meta: JSONObject, status: String): String = when {
     meta.has("video") -> "[FlaK delivered a generated video in this turn.]"
     status == GenerationState.Cancelled.name -> "[No video was delivered in this turn: the request was stopped. Do not say a video was sent.]"
@@ -969,6 +971,8 @@ constructor(
                         // words: it rides the service channel, so the model cannot learn to say it.
                         val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
                         if (turnMeta.optString("mode") == "video") HiddenBlocks.runtime(videoEventNote(turnMeta, m.status))
+                        // «Створити аудіо»: FlaK spoke the user's own text; it is not the model's line.
+                        else if (turnMeta.optString("mode") == "audio") HiddenBlocks.runtime(AUDIO_CLIP_NOTE)
                         // A provider refusal stays in the transcript exactly as the user saw it, but it
                         // is not replayed as the character's previous line: replayed, the model read its
                         // own assistant-voice refusal as the character's words and kept the role broken.

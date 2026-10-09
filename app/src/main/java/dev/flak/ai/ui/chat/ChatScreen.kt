@@ -101,6 +101,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             when (it) {
                 is ChatEffect.Navigate -> callbacks.navigate(it.route)
                 ChatEffect.PickModel -> callbacks.pickModel("text")
+                ChatEffect.PickSpeech -> callbacks.pickModel("audio")
                 ChatEffect.RequestNotifications -> if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { notificationsPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
             }
         }

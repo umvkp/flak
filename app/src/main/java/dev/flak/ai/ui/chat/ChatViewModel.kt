@@ -28,6 +28,8 @@ enum class ComposerMode(@StringRes val labelRes: Int) {
     CHAT(R.string.chat_mode_chat),
     IMAGE(R.string.chat_mode_image),
     VIDEO(R.string.chat_mode_video),
+    /** «Створити аудіо»: the text itself, spoken by the chat's voice (no language model). */
+    AUDIO(R.string.chat_mode_audio),
     RESEARCH(R.string.chat_mode_research),
 }
 
@@ -151,6 +153,9 @@ sealed interface ChatEffect {
 
     /** Ask for POST_NOTIFICATIONS (Android 13+) after the user agreed in context. */
     data object RequestNotifications : ChatEffect
+
+    /** Open the chat's «Аудіо» voice list. */
+    data object PickSpeech : ChatEffect
 }
 
 @HiltViewModel
@@ -1074,9 +1079,58 @@ constructor(
             ComposerMode.CHAT -> sendChat(text, files)
             ComposerMode.IMAGE -> sendImage(text, files)
             ComposerMode.VIDEO -> sendVideo(text, files)
+            ComposerMode.AUDIO -> sendAudio(text)
             ComposerMode.RESEARCH -> sendResearch(text)
         }
     } }
+
+    /**
+     * «Створити аудіо»: the user's text becomes an audio clip in the chat's voice (its «Аудіо», else
+     * the character's profile voice). Separate from «Озвучити» (reads a reply aloud, not saved) and
+     * from a character's voice message (the character's reply, spoken). One speech request, no
+     * language model; the clip is saved in the chat like a voice message.
+     */
+    private suspend fun sendAudio(text: String) {
+        if (text.isBlank()) return
+        if (!MediaModule.AUDIO.enabled(prefs.values.first())) { notices.post(str(R.string.chat_vm_audio_module_off)); return }
+        val config = state.value.conversation?.config ?: session.pending.value.config
+        val choice = when (val r = speech.resolve(config, characterVoice.first())) {
+            is ChatSpeech.Resolved.Ready -> r.choice
+            else -> {
+                notices.post(str(R.string.chat_vm_audio_needs_voice), str(R.string.chat_vm_audio_choose_voice)) { _effects.tryEmit(ChatEffect.PickSpeech) }
+                return
+            }
+        }
+        val c = ensureConversation()
+        val provider = dao.provider(choice.entry.entity.providerId) ?: return
+        val meta = JSONObject().put("mode", "audio").put("voice", choice.voice.id).toString()
+        dao.save(Message(conversationId = c.id, role = "user", text = text, meta = meta))
+        consumeDraft(c, text)
+        mode.value = ComposerMode.CHAT
+        val answer = Message(conversationId = c.id, role = "assistant", text = text.take(ChatSpeech.MAX_CHARS),
+            model = choice.entry.entity.id, provider = provider.name, meta = meta)
+        val job = GenerationJob(conversationId = c.id, messageId = answer.id, kind = GenerationJob.KIND_VOICE,
+            semanticRequestKind = "AUDIO", providerId = provider.id, provider = provider.name, model = choice.entry.entity.id,
+            state = JobState.GENERATING.name, status = str(R.string.chat_voice_generating))
+        dao.save(answer)
+        jobDao.save(job)
+        viewModelScope.launch {
+            try {
+                val asset = speech.create(choice, answer.text)
+                dao.save(answer.copy(audio = speech.metadata(asset, provider.id, choice.entry.entity.id, job.id)))
+                jobDao.save(job.copy(state = JobState.COMPLETED.name, status = "", updated = System.currentTimeMillis()))
+                speech.remember(choice.entry, choice.voice)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                jobDao.save(job.copy(state = JobState.CANCELLED.name, status = "", updated = System.currentTimeMillis()))
+                throw cancelled
+            } catch (failure: Exception) {
+                jobDao.save(job.copy(state = JobState.FAILED.name, status = "", updated = System.currentTimeMillis(),
+                    error = JSONObject().put("kind", failure.javaClass.simpleName).put("message", failure.message.orEmpty().take(300)).toString()))
+                dev.flak.ai.domain.background.JobLog.event("AUDIO_FAILED", job.id, "${failure.javaClass.simpleName} ${failure.message.orEmpty().take(200)}")
+                notices.post(str(R.string.chat_vm_speech_failed, choice.entry.displayName, failure.message.orEmpty().take(160)))
+            }
+        }
+    }
 
     /** True when this chat belongs to a character whose own video settings turn video off. */
     private suspend fun characterVideoOff(): Boolean {
