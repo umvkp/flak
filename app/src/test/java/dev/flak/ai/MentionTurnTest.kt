@@ -114,6 +114,41 @@ class MentionTurnTest {
         }
     }
 
+    /**
+     * Pixel 10, 2026-10-09: an agent's long technical answer in Yulia's chat travelled in every
+     * later request as Yulia's own line. It is attributed and cut to its gist for the character;
+     * the agent reads the character's lines as hers, whole; neither is the other's words.
+     */
+    @Test
+    fun anAgentsReplyInACharactersChatIsNeverTheCharactersOwnLine() {
+        val agent = Agent(id = "kirk", name = "Kirk", instruction = "KIRK_INSTRUCTION")
+        val ch = Character(id = "yulia-a", name = "Юлія", instructions = "Ти Юлія.")
+        runBlocking { dao.save(agent); characterDao.save(ch) }
+        val chat = Conversation.character(ch).also { runBlocking { dao.save(it) } }
+        val long = "AGENT_ANSWER_START " + "технічний розбір ".repeat(400) + "AGENT_ANSWER_END"
+        TestServer.handler = { r ->
+            val b = r.body.clone().readUtf8(); bodies += b
+            TestServer.sse(Fixtures.chunk(if (b.contains("KIRK_INSTRUCTION")) long else "YULIA_LINE привіт"), Fixtures.finish(), "[DONE]")
+        }
+        send(chat, "Привіт", null)
+        send(chat, "@Kirk поясни щось", Mention(Mention.AGENT, agent.id, agent.name))
+        bodies.clear()
+        send(chat, "Юлю, як ти?", null)
+        val messages = JSONObject(chatBodies().last()).getJSONArray("messages")
+        val replay = (0 until messages.length()).map { messages.getJSONObject(it) }.filter { it.optString("role") == "assistant" }.map { it.optString("content") }
+        val agentLine = replay.single { it.contains("AGENT_ANSWER_START") }
+        assertTrue("attributed to the agent", agentLine.contains("Kirk, another participant"))
+        assertFalse("only its gist travels", agentLine.contains("AGENT_ANSWER_END"))
+        assertTrue("her own line stays hers", replay.any { it.contains("YULIA_LINE") && !it.contains("another participant") })
+
+        bodies.clear()
+        send(chat, "@Kirk а що вона сказала?", Mention(Mention.AGENT, agent.id, agent.name))
+        val forAgent = JSONObject(chatBodies().last()).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            .filter { it.optString("role") == "assistant" }.map { it.optString("content") }
+        assertTrue("the agent reads its own earlier answer whole", forAgent.any { it.contains("AGENT_ANSWER_END") && !it.contains("another participant") })
+        assertTrue("and Yulia's line as hers", forAgent.any { it.contains("YULIA_LINE") && it.contains("Юлія, another participant") })
+    }
+
     @Test
     fun aMentionedCharacterGivesReadOnlyDataButNotItsInstructions() {
         val yu = Character(id = "yu", name = "Юля", description = "Подруга з Чернівців.", instructions = "CHAR_INSTRUCTION_SECRET", canon = "CHAR_CANON_SECRET")

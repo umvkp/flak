@@ -522,6 +522,11 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
     return forModel
 }
 
+/** How much of another participant's reply a chat owner reads in its history (the gist, not the whole answer). */
+const val OTHER_REPLY_LIMIT = 600
+/** An agent called into a character's chat reads the character's lines whole, up to this. */
+const val AGENT_READS_LIMIT = 4000
+
 /** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
 const val OUT_OF_ROLE_NOTE =
     "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
@@ -932,6 +937,9 @@ constructor(
         val imageTurns = history.withIndex().filter { (i, m) -> m.role == "user" && i != lastUser && JSONArray(m.images).length() > 0 }.map { it.index }.takeLast(MAX_EARLIER_IMAGE_TURNS).toSet() + lastUser
         var skippedImages = 0
         var referenceMaterializationNs = 0L
+        // An agent called with «@» into a character's chat reads the character's lines as the character's.
+        val characterName = if (scope is ConversationScope.AgentChat && c.kind == ConversationType.CHARACTER)
+            c.ownerId?.let { characters.character(it)?.name } else null
         val turns =
             history.mapIndexed { i, m ->
                 val imgs = JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it) } }
@@ -970,7 +978,14 @@ constructor(
                         // That grounding is FlaK's runtime fact about the turn, not the character's
                         // words: it rides the service channel, so the model cannot learn to say it.
                         val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
-                        if (turnMeta.optString("mode") == "video") HiddenBlocks.runtime(videoEventNote(turnMeta, m.status))
+                        val byAgent = dev.flak.ai.domain.replyingAgent(m)
+                        val ownAgent = (scope as? ConversationScope.AgentChat)?.agent?.id
+                        // Another participant's line is attributed, never replayed as this chat owner's own words.
+                        if (byAgent != null && byAgent.first != ownAgent)
+                            HiddenBlocks.runtime(dev.flak.ai.domain.otherParticipantNote(byAgent.second, forModel, OTHER_REPLY_LIMIT))
+                        else if (byAgent == null && characterName != null)
+                            HiddenBlocks.runtime(dev.flak.ai.domain.otherParticipantNote(characterName, forModel, AGENT_READS_LIMIT))
+                        else if (turnMeta.optString("mode") == "video") HiddenBlocks.runtime(videoEventNote(turnMeta, m.status))
                         // «Створити аудіо»: FlaK spoke the user's own text; it is not the model's line.
                         else if (turnMeta.optString("mode") == "audio") HiddenBlocks.runtime(AUDIO_CLIP_NOTE)
                         // A provider refusal stays in the transcript exactly as the user saw it, but it

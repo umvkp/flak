@@ -728,5 +728,23 @@ fun outOfRole(message: dev.flak.ai.data.Message): Boolean =
 
 fun outOfRole(meta: String): Boolean = runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)
 
+/** The agent called with «@» that wrote this reply in someone else's chat ([AS_AGENT_META]): its id and name, or null. */
+fun replyingAgent(message: dev.flak.ai.data.Message): Pair<String, String>? =
+    if (message.role != "assistant") null
+    else runCatching { org.json.JSONObject(message.meta).optJSONObject(AS_AGENT_META) }.getOrNull()
+        ?.let { it.optString("id") to it.optString("name").ifBlank { "Agent" } }
+
+/**
+ * How another participant's reply reads in a chat's history. Stored as an ordinary assistant row,
+ * it was replayed as the owner's own line: a character carried an agent's technical answer (Pixel
+ * 10, 2026-10-09: thousands of characters in every later request of Yulia's chat, in an
+ * assistant's voice) as its own words. [limit] keeps the gist for a character; an agent reading a
+ * character's line gets it whole.
+ */
+fun otherParticipantNote(name: String, text: String, limit: Int): String {
+    val body = text.trim().let { if (it.length > limit) it.take(limit).trimEnd() + "…" else it }
+    return "[$name, another participant of this chat, answered the user here. These are $name's words, not yours:]\n$body"
+}
+
 /** What logcat may show of a character's words: the text only in a debug build, else its length (AUDIT 2.0 #14). */
 fun loggedSpan(span: String, debug: Boolean): String = if (debug) span.take(160) else "${span.length} chars"

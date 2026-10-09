@@ -2487,6 +2487,8 @@ constructor(
         val unfinished = setOf(GenerationState.Failed.name, GenerationState.Cancelled.name)
         fun render(row: SummaryRow): String {
             val m = row.message
+            // A reply of an agent called with «@» is that agent's, never the chat owner's.
+            replyingAgent(m)?.let { (_, agentName) -> return "Agent «$agentName» (another participant): ${HiddenBlocks.visible(m.text).take(600)}" }
             val name = if (character == null) m.role else if (m.role == "user") "User" else "${character.name} (model-authored prose)"
             val metadata = runCatching { JSONObject(m.meta) }.getOrDefault(JSONObject())
             val body = when {

@@ -434,6 +434,8 @@ constructor(
             else if (message.role != "assistant" || message.status != "Completed" || runCatching { JSONObject(message.meta).has("imageFailure") }.getOrDefault(false)) false
             // A reply in which the model stepped out of the role is not the character's words.
             else if (dev.flak.ai.domain.outOfRole(message)) false
+            // An agent called with «@» answered here: its words are not the character's.
+            else if (dev.flak.ai.domain.replyingAgent(message) != null) false
             else {
                 // A text reply to an image action can contain fictional provider excuses and
                 // incidental stage directions. It is not evidence of the Character's physical
