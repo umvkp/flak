@@ -160,6 +160,24 @@ Restore дає рядкам нові ID; вкладені ID лишались с
   - Налаштування: розділ «Додаткові можливості (експериментально)» (реєстр `ExperimentalFeature`); вибір персонажів чекбоксами з «Вибрати всіх» / «Готово»; вибір зберігається після вимкнення; видалені персонажі вилучаються.
   - Потім: повний набір тестів → `3.0.0-rc.2`/74 → підсумковий Device Audit.
 
+## rc.3–rc.4 (2026-10-09, вечір) — стан
+
+| Напрям | Стан | Доказ |
+|---|---|---|
+| Регресія RELEASE_NOTES (CI №43) | виправлено | `ProductFeaturesTest`, «Що нового» на Pixel 10 |
+| TTS PCM/WAV, Network Inspector, журнал | виправлено в коді; наживо не підтверджено (заборона платних аудіо) | `SpeechTransportTest`, `AudioCreateTest` |
+| Аудіо: «Створити аудіо», категорії, два рівні вибору голосу | зроблено | `AudioCreateTest`, `ChatSpeechTest` |
+| Character: відмова не переноситься на нову тему (Ember-1) | виправлено, модель-незалежно | `RefusalContinuityTest` (+4), `CharacterModelIndependenceTest` |
+| Стартові «Створити зображення» / «Deep Research» | виправлено, PASS на Pixel 10 | `LandingModesTest` |
+| Меню над клавіатурою (відео дефекту) | виправлено; на пристрої не перевірено | `ImeSafeMenuTest` |
+| Маршрутизація «фото» в розповіді | виправлено | `TextNeverStartsAnImageTest` |
+| Regenerate: креш, повтор, тапи, process death | тести | `RegenerateUiTest`, `ChatRetryTest` |
+| Timeout, рендерер, вкладення | тести + 2 дефекти рендерера, 1 вкладень | `StalledProviderTest`, `MarkdownGapsTest`, `ChatRendererUiTest`, `AttachmentHandlingTest` |
+| Е4 агенти | зроблено | `AgentTasksTest`, `AgentDelegationTest` |
+| Аудит 2.0 №13/№14 | тести | `AuditStateAndLogTest` |
+| Напрями 2 (аудит запитів на пристрої), 8 (продуктивність), 9 (архітектурний прохід) | не зроблено: потрібні пристрій і вимірювання | — |
+| Наживо: Seedream 4.5/5.0, TTS Kore, ERNIE, Google OAuth, X4b, Cloudflare, OpenRouter 402, поворот | BLOCKED: кредити (заборона), ключі, баланс, рішення користувача | — |
+
 ## Image Pipeline, референси, картки відмов (2026-10-09, Mac)
 
 Запит користувача 2026-10-09. Корені й виправлення — `CHANGELOG.md` → «Зображення, референси, картки відмов і креш». Коротко:

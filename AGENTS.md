@@ -43,6 +43,16 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Open defect: `ShellNewChatRaceTest` — the message sent while a new character chat opens was saved nowhere (CI №30, №33). Not relaxed; diagnostics in the assertion (`91263e0`).
 - Tests that set global preferences reset them afterwards: the preferences file outlives the test class. Robolectric has a real `FakeMediaProvider`; read saved media back instead of registering streams. Reply prose is a TextView (not a Compose Text).
 
+### rc.3–rc.4 (2026-10-09, 3.0.0-rc.4/76)
+- A reply is out of role when the provider marks it, when `OutOfRoleText` recognises an unmistakable refusal (AI/language model, provider policy, declining the role-play; uk/ru/en, every model), or when the extractor lists it in `out_of_character_replies`; stored history is read the same way (`outOfRole(message)`), never rewritten. Never add per-model rules for this.
+- Message menus open through `rememberImeSafeOpener` (focus cleared for good, menu after the IME is down). Read the IME height via `LocalImeBottom`, never in a message's composition.
+- A composer mode always shows its chip (`composer-mode-chip`) with the model and a way out; entering a mode focuses the field.
+- Speech may come back as PCM: `VoicePayload.normalize` wraps it into WAV; never assume MP3. Speech requests go through the Network Inspector.
+- «Створити аудіо» (`ComposerMode.AUDIO`) is the user's text in the chat's voice, no language model; history sees `AUDIO_CLIP_NOTE`.
+- Voice choice is two-level (providers → that provider's voices); never mix providers in one list.
+- Agents: scheduled tasks (`AgentTasks`), `delegate_to_agent` (depth 2, no self), «Запуски». An unattended run never confirms an action for the user.
+- During development and tests make no paid audio or video calls (user, 2026-10-09); use mocks.
+
 ### Audio and proactive messages (2026-10-09, 3.0.0-rc.2/74)
 - A chat's voice resolves only through `ChatSpeech.resolve`: the chat's own voice → the character profile voice → the system voice. A missing profile voice is a notice plus the system voice; never substitute another provider voice. Every voice choice uses `VoicePickerContent`; samples go through `SpeechPreview` (cached).
 - When the character has a voice, the request states it (`Options.voiceAvailable`); never let the model claim it cannot speak.
