@@ -24,6 +24,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -145,9 +146,14 @@ class ShellNewChatRaceTest {
         shell.newChat(ShellViewModel.Target.Character("B"))
         assertNotEquals("stale conversation A must stop being 'current' the instant newChat() is called, not after the lookup finishes", convA.id, session.current.value)
 
+        // Every notice the send path posts (it reports failures as notices, not exceptions).
+        val posted = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val listening = launch(Dispatchers.Unconfined) { notices.events.collect { posted += it.text + " | " + it.details.take(200) } }
         // A message sent RIGHT NOW waits for B's pending owner lookup and must belong to B.
         chatVm.updateDraft("hello during the race")
+        val draftAtSend = chatVm.draft.value
         withTimeout(5_000) { chatVm.send().join() }
+        val targetAfterSend = session.target()
         assertTrue("A's history must be unchanged while B is still loading", dao.history(convA.id).none { it.text == "hello during the race" })
 
         // Once B's lookup actually completes, session.current must settle on B's own, fresh conversation.
@@ -163,7 +169,9 @@ class ShellNewChatRaceTest {
         // Where the race-window message went, for a failure report: chat id, type, owner (or nowhere).
         val where = dao.conversations().first().filter { c -> dao.history(c.id).any { it.text == "hello during the race" } }
             .joinToString { "${it.id.take(8)}:${it.type}:${it.ownerId}" }.ifBlank { "nowhere" }
-        assertTrue("the race-window message must land in B (${convB.id.take(8)}), not a new global chat; it is in: $where",
+        listening.cancel()
+        assertTrue("the race-window message must land in B (${convB.id.take(8)}), not a new global chat; it is in: $where; " +
+            "draft at send: «$draftAtSend»; target after send: $targetAfterSend; notices: $posted",
             dao.history(convB.id).any { it.text == "hello during the race" })
     }
 
