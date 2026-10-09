@@ -76,7 +76,7 @@ object ReferenceModes {
     private val useFace = Regex("$F(обличчя|лице|face)\\s+(як|з|from|like)|це\\s+(я|ти|вона|він|її обличчя)|same face|this is (me|you|her|him)")
     private val outfit = Regex("$F(одяг|вбрання|образ|аутфіт|outfit|clothes)\\s+(як|з|from|like)|такий\\s+(самий\\s+)?(одяг|образ)|same (outfit|clothes)")
     private val scene = Regex("$F(фон|місце|сцена|обстановка|інтер.?єр|background|setting|place)\\s+(як|з|from|like)|same (background|setting|place|room)")
-    private val pose = Regex("$F(поза|позу|pose)\\s+(як|з|from|like)|same pose")
+    private val pose = Regex("$F(поза|позу|pose)\\s+(як|з|from|like)|same pose|(повтори|повторити|залиш|збережи|та\\s+сама|ту\\s+саму|така\\s+ж|таку\\s+ж|тільки|лише|only|keep|copy|repeat)\\s+(\\p{L}+\\s+)?(поз[\\p{L}]*|pose)")
     private val style = Regex("$F(стиль|style)\\s+(як|з|from|like)|в такому стилі|in this style|same style")
     private val notFace = Regex("$F(не|без)\\s+(це|її|його|цього)?\\s*(обличчя|лице)|not (her|his|this) face|ignore the face")
 

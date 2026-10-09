@@ -219,6 +219,10 @@ class ImageRoutingTest {
             val m = send(c, text)
             assertEquals("$text: ${m.diagnostics}", "Completed", m.status)
             assertEquals("$text: one provider request", before + 1, imageBodies().size)
+            // The «Промпт» panel shows what the provider got, and counts the previous photo it got.
+            val inspector = JSONObject(m.meta).getJSONObject("visual")
+            assertEquals("$text: inspector prompt is the sent prompt", imageBodies().last().getString("prompt"), inspector.getString("prompt"))
+            assertEquals("$text: the previous photo is listed", 1, inspector.getJSONObject("referenceTags").optInt("PREVIOUS_IMAGE"))
             return imageBodies().last()
         }
         val same = next("зроби так само")
@@ -239,6 +243,68 @@ class ImageRoutingTest {
         val before = imageBodies().size
         assertEquals("Добре.", send(c, "ти так само гарна, як учора").text)
         assertEquals(before, imageBodies().size)
+    }
+
+    /**
+     * «Юля, зроби як на цьому фото» / «повтори з Юлею» with an attached photo of someone else: a
+     * new photo of the character composed like the attachment. It was routed as an edit of the
+     * attachment (an «explicit successful-image reference»), so the stranger's face and body stayed.
+     * The face comes first, from the character's references; the attachment is a look reference.
+     */
+    @Test
+    fun anAttachedPhotoToRecreateIsACompositionReferenceNeverTheEditBase() = runBlocking {
+        val c = chat()
+        decisionAnswer = { JSONObject().put("action", "EDIT_EXISTING") } // a wrong model decision cannot make it an edit
+        assertEquals("Completed", send(c, "Скинь селфі").status)
+        val stranger = File(context.filesDir, "stranger.png").apply { writeBytes(png(5)) }
+        val attachment = JSONArray().put("image/png|${stranger.absolutePath}").toString()
+        val strangerUri = dev.flak.ai.network.encodeAttachment("image/png|${stranger.absolutePath}")
+        for (text in listOf("Юля, зроби як на цьому фото", "повтори з Юлею")) {
+            val m = send(c, text, attachment)
+            assertEquals("$text: ${m.diagnostics}", "Completed", m.status)
+            val body = imageBodies().last()
+            val sent = sentImages(body)
+            assertTrue("$text: the attachment is sent", strangerUri in sent)
+            assertNotEquals("$text: the face reference comes first, not the attachment", strangerUri, sent.first())
+            assertFalse(body.getString("prompt"), body.getString("prompt").contains("the photo being changed"))
+            assertTrue(body.getString("prompt"), body.getString("prompt").contains("the user's reference photo"))
+            assertEquals(ImageIntent.CHARACTER_PHOTO.name, JSONObject(m.meta).getJSONObject("route").getString("intent"))
+        }
+    }
+
+    /** With a model length limit, the panel shows the trimmed prompt the provider received, never the longer draft. */
+    @Test
+    fun theInspectorShowsThePromptAfterTheModelsLengthLimit() = runBlocking {
+        val limited = JSONObject(grok.toString()).put("id", "x-ai/grok-imagine-limited").put("max_prompt_length", 1500)
+        dao.saveModels(listOf(ModelEntity(provider.id, limited.getString("id"), "Limited", limited.toString(), true)))
+        val c = chat("${provider.id}|x-ai/grok-imagine-limited")
+        val m = send(c, "Скинь селфі на кухні з чашкою кави, ранкове світло з вікна, на тобі світлий светр, " + "деталі кухні: ".repeat(1) + "дерев'яний стіл, рослини на підвіконні, теплі тони")
+        assertEquals(m.diagnostics, "Completed", m.status)
+        val sent = imageBodies().last().getString("prompt")
+        assertTrue(sent.length <= 1500)
+        assertEquals(sent, JSONObject(m.meta).getJSONObject("visual").getString("prompt"))
+    }
+
+    /**
+     * An attached photo for a generator that publishes no image input was sent anyway and ignored:
+     * the user got plain text-to-image instead of their photo used. FlaK says so before any call
+     * and names a compatible model; nothing is silently replaced.
+     */
+    @Test
+    fun anAttachedPhotoIsNeverSilentlyDroppedByATextOnlyGenerator() = runBlocking {
+        val textOnly = JSONObject().put("id", "vendor/text-to-image").put("name", "Text To Image")
+            .put("architecture", JSONObject().put("input_modalities", JSONArray().put("text")).put("output_modalities", JSONArray().put("image")))
+            .put("_api", "images")
+        dao.saveModels(listOf(ModelEntity(provider.id, "vendor/text-to-image", "Text To Image", textOnly.toString(), true)))
+        val c = Conversation.main().copy(chatConfig = ChatConfig(imageModel = "${provider.id}|vendor/text-to-image").toJson()).also { dao.save(it) }
+        val photo = File(context.filesDir, "mine.png").apply { writeBytes(png(5)) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Зроби з цього фото акварель", images = JSONArray().put("image/png|${photo.absolutePath}").toString()))
+        withTimeout(20_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(forceImage = true))!!.join(); engine.background.first { it == 0 } }
+        val answer = dao.history(c.id).last { it.role == "assistant" }
+        assertEquals("Failed", answer.status)
+        assertEquals("no provider call", 0, imageBodies().size)
+        val view = FailurePresenter.present(NormalizedError.from(failure(answer))!!, FailureOperation.IMAGE)
+        assertEquals(FailureCategory.REFERENCE_NOT_SUPPORTED, view.category)
     }
 
     @Test

@@ -42,7 +42,9 @@ class ReferenceNotSupported(val model: String, val suggested: CatalogEntry? = nu
         const val PREVIOUS = "Ця модель не може взяти попереднє зображення за основу, тож та сама людина не збережеться. Оберіть сумісну модель."
         /** "Цю саму…" follow-up with no previous picture in this chat. */
         const val NO_PREVIOUS = "У цьому чаті немає попереднього зображення, на яке можна спертися. Додайте фото або опишіть, кого показати."
-        val MARKERS = listOf(MESSAGE, PREVIOUS, NO_PREVIOUS)
+        /** The user attached a photo, but this route publishes no image input: it would be ignored. */
+        const val ATTACHED = "Ця модель не приймає вкладені зображення, тож ваше фото не буде враховане. Оберіть сумісну модель."
+        val MARKERS = listOf(MESSAGE, PREVIOUS, NO_PREVIOUS, ATTACHED)
     }
 }
 

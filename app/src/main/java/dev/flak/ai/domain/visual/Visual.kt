@@ -578,6 +578,11 @@ constructor(
      * photo, an attached image, or an image action, nothing changes.
      */
     private fun shotCommand(scope: ConversationScope, user: Message?, routed: RoutedIntent, ctx: RouterContext): RoutedIntent {
+        // «зроби як на цьому фото» + an attached photo: a new photo of the character composed like
+        // it, never an edit of the attachment (the decision model may still call it an edit).
+        if (scope is ConversationScope.CharacterChat && user != null && ctx.attachedImages > 0 &&
+            routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT && MultimodalIntentRouter.composesFromAttachment(user.text))
+            return routed.copy(intent = ImageIntent.CHARACTER_PHOTO, shotRelation = ShotRelation.UNSPECIFIED, reason = routed.reason + "; composes from the attached photo")
         if (scope !is ConversationScope.CharacterChat || user == null || !ctx.activeImageIsCharacter || ctx.attachedImages > 0) return routed
         val relation = ShotCommands.relation(user.text) ?: return routed
         // A retry, an accepted proposal or an offer keeps its own operation.
@@ -836,7 +841,10 @@ constructor(
         val state = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id)
         val userAttachments = user?.let(::imagesOf).orEmpty()
         val attachedEdit = intent in setOf(ImageIntent.EDIT_IMAGE, ImageIntent.CHARACTER_IMAGE_EDIT) && userAttachments.isNotEmpty()
-        val deicticAttachment = attachedEdit && ImageReferentResolver.pointsToAttachedImage(user?.text.orEmpty())
+        // «це / цього фото» in a turn that carries a photo names that photo, for an edit and for a
+        // new picture from it alike; resolving it against delivered history failed with
+        // «зображення не знайдено» whenever the chat had no generated image yet.
+        val deicticAttachment = userAttachments.isNotEmpty() && ImageReferentResolver.pointsToAttachedImage(user?.text.orEmpty())
         val priorUpload = if (!intent.isCharacter && userAttachments.isEmpty() && replay == null &&
             intent in setOf(ImageIntent.GENERATE_IMAGE, ImageIntent.EDIT_IMAGE)) conversationalUpload(scope, user, text) else null
         // Section 2 (autonomous photo path): when the photo comes from the model's OWN tool call
@@ -850,7 +858,11 @@ constructor(
         // canonical references downstream. Explicit user requests keep text-driven resolution.
         val autonomousToolPhoto = intent.isCharacter && !userAction && toolArgs != null
         val referenceQuery = if (autonomousToolPhoto) "" else user?.text.orEmpty()
-        val historySelection = if (deicticAttachment) VisualSelection(null, emptyList(), false, "USER_ATTACHMENT")
+        // «зроби як на цьому фото» + an attachment: «цьому фото» is the attachment, a composition
+        // reference for a new photo — never a pointer to the last delivered photo as an edit base.
+        val attachedComposition = intent == ImageIntent.CHARACTER_PHOTO && userAttachments.isNotEmpty() &&
+            MultimodalIntentRouter.composesFromAttachment(user?.text.orEmpty())
+        val historySelection = if (deicticAttachment || attachedComposition) VisualSelection(null, emptyList(), false, "USER_ATTACHMENT")
             else try { referenceHistory.resolve(scope.conversation, referenceQuery, characterOnly = intent.isCharacter) }
             catch (missing: ImageReferentMissing) {
                 if (priorUpload == null) throw missing else VisualSelection(null, emptyList(), false, "NONE")
@@ -1046,6 +1058,9 @@ constructor(
         // Whether this route can take an input image, from the model's published reference support.
         val acceptsImages = info.referenceInput() != dev.flak.ai.domain.Support.UNSUPPORTED
         if (selection.explicit && !acceptsImages) throw ReferenceNotSupported(target.model.id, photos.compatibleImageModel(target.provider.id), ReferenceNotSupported.PREVIOUS)
+        // An attached photo sent to a route without image input was ignored by the provider: the
+        // result was plain text-to-image while the user expected their photo to be used.
+        if (attached.isNotEmpty() && !acceptsImages) throw ReferenceNotSupported(target.model.id, photos.compatibleImageModel(target.provider.id), ReferenceNotSupported.ATTACHED)
         // "Цю саму дівчину, але…": the subject must come from the previous picture itself. Words
         // ("same girl") cannot keep a face, so without the image as input nothing is generated.
         // An edit ("зміни тільки волосся") is a change OF the previous picture, so it needs it just as much.

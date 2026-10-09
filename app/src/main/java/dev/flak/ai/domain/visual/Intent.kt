@@ -190,11 +190,17 @@ object MultimodalIntentRouter {
      * so punctuation right after the negation word ("ні, фото...") does not block the match.
      */
     private const val NEG_WORD = "(${B}не${B}|${B}ні${B}|${B}без${B}|${B}not${B}|don.t|${B}no${B})"
-    private const val PHOTO_WORD = "(фот\\w*|селфі\\w*|селфи\\w*|знімо?к\\w*|photo\\w*|pics?${B}|selfie\\w*)"
+    private const val PHOTO_WORD = "(фот\\p{L}*|селфі\\p{L}*|селфи\\p{L}*|знімо?к\\p{L}*|photo\\p{L}*|pics?${B}|selfie\\p{L}*)"
     // A trailing "без" often describes an edit ("знімок без віньєтки"), not cancellation.
     // Only a complete negative photo action may match after the photo noun.
-    private val negation = Regex("$F($NEG_WORD\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(не\\W*(треба|потрібно|роби|генеруй)|непотрібн\\w*|no\\W*(photo|picture)|not\\W*(needed|wanted)))")
-    private val abandon = Regex("$F(${B}(забудь|скасуй|відміни|облиш|не потрібно|не треба|forget|cancel|drop|never mind)${B}\\W*(\\S+\\W+){0,3}?$PHOTO_WORD|$PHOTO_WORD\\W*(\\S+\\W+){0,3}?${B}(скасуй|відміни|cancel|drop)${B})")
+    // Words between the negation and the noun. «(\\S+\\W+){0,3}?» overlapped twice: \\S also matches
+    // punctuation, and with (?iu) — Unicode CASE only — \\W matches every Cyrillic letter. A long
+    // message with commas backtracked exponentially: 15 s for one 150-character turn (3.0 audit).
+    // SEP is «not a letter or digit» in every script.
+    private const val SEP = "[^\\p{L}\\p{N}]"
+    private const val GAP = "([\\p{L}\\p{N}'’]+$SEP+){0,3}?"
+    private val negation = Regex("$F($NEG_WORD$SEP*$GAP$PHOTO_WORD|$PHOTO_WORD$SEP*(не$SEP*(треба|потрібно|роби|генеруй)|непотрібн\\p{L}*|no$SEP*(photo|picture)|not$SEP*(needed|wanted)))")
+    private val abandon = Regex("$F(${B}(забудь|скасуй|відміни|облиш|не потрібно|не треба|forget|cancel|drop|never mind)${B}$SEP*$GAP$PHOTO_WORD|$PHOTO_WORD$SEP*$GAP${B}(скасуй|відміни|cancel|drop)${B})")
 
     /** An explicit negative instruction about a photo/image ("не роби фото", "без фото", "no photo"). */
     fun negatesPhoto(text: String) = negation.containsMatchIn(text) || abandon.containsMatchIn(text)
@@ -307,7 +313,15 @@ object MultimodalIntentRouter {
     private val reference = Regex("$F(${B}(його|її|їх|це|цей|цю|ця|цього|цієї|той|та|те|то|зараз|саме|який|яка|яке|які|it|this|that|these|those|them|now)${B}|сам[аийіеу]${B}|same)")
     private val count = Regex("$F${B}(дв[аіе]|три|чотири|п.ять|шість|\\d{1,2}|two|three|four|five|six)\\s+(варіант|фото|картин|зображен|версі|логотип|ескіз|option|variant|version|image|picture|logo|photo)")
     /** "зроби так", "як на фото", "like this" — only meaningful with an attached photo. */
-    private val likeThis = Regex("$F(${B}(зроби|зробиш|покажи|скинь|давай)\\s+(так|отак|таке|такий|таку)${B}|так само|як (тут|на фото|на цьому фото|на знімку|на картинці)|${B}ось так${B}|like (this|that)|this way)")
+    private val likeThis = Regex("$F(${B}(зроби|зробиш|покажи|скинь|давай)\\s+(так|отак|таке|такий|таку)${B}|так само|як (тут|на фото|на цьому фото|на цій фотці|на знімку|на картинці)|${B}ось так${B}|${B}повтори(ти)?${B}|${B}сделай как|${B}как на (фото|этом фото)|like (this|that)|this way|${B}recreate${B}|${B}same as (this|in this)|${B}repeat (this|it)${B})")
+
+    /**
+     * An attached photo the user wants the character to be in («зроби як на цьому фото», «повтори
+     * з Юлею»): it sets the composition, pose, clothes and place of a NEW character photo, while
+     * the face comes from the character's own references. Not an edit of the attachment: editing
+     * it kept the stranger's face and body. An edit verb aimed at the photo still edits it.
+     */
+    fun composesFromAttachment(text: String): Boolean = likeThis.containsMatchIn(text) && !edit.containsMatchIn(text)
     private val raw = Regex("$F(${B}raw${B}|${B}сир(е|ий|а)${B}|без обробки|звичайн\\w* (фото|знімок|телефон)|фото з телефону|на телефон|телефонн\\w* (фото|камер)|phone photo|ordinary phone|unprocessed|unedited|snapshot)")
     private val cinematic = Regex("$F(кінематограф|кіношн|cinematic|film still)")
     private val editorial = Regex("$F(editorial|журнальн|фешн|fashion shoot|студійн|studio shot)")
@@ -458,6 +472,7 @@ object MultimodalIntentRouter {
         // A targeted successful image is an edit base. The shared history resolver will verify the
         // target and fail explicitly if it cannot resolve it; routing never substitutes the latest.
         if (ctx.hasActiveImage && ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) &&
+            !(ctx.attachedImages > 0 && composesFromAttachment(t)) &&
             Regex("(?iu)(візьми|використай|зміни|редагуй|перероби|поверни|зроби|як на|use|take|edit|change|make|back)").containsMatchIn(t))
             return r(if (character && !generic) ImageIntent.CHARACTER_IMAGE_EDIT else ImageIntent.EDIT_IMAGE, 0.95, "explicit successful-image reference")
 

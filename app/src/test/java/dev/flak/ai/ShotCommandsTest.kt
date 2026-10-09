@@ -32,4 +32,20 @@ class ShotCommandsTest {
         assertTrue(ShotCommands.commands("зроби так само"))
         assertTrue(ShotCommands.commands("повтори позу"))
     }
+
+    @Test fun anAttachedPhotoToRecreateIsRoutedAsANewCharacterPhoto() {
+        val ctx = dev.flak.ai.domain.visual.RouterContext(type = dev.flak.ai.data.ConversationType.CHARACTER, characterName = "Юлія",
+            hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true, attachedImages = 1)
+        listOf("Юля, зроби як на цьому фото", "повтори з Юлею", "зроби так само, як тут").forEach {
+            assertEquals(it, dev.flak.ai.domain.visual.ImageIntent.CHARACTER_PHOTO, dev.flak.ai.domain.visual.MultimodalIntentRouter.route(it, ctx).intent)
+        }
+        // An edit verb aimed at the attached photo still edits it.
+        assertTrue(dev.flak.ai.domain.visual.MultimodalIntentRouter.route("зміни на цьому фото фон", ctx).intent.name.contains("EDIT"))
+    }
+
+    @Test fun keepingThePoseOfAnAttachedPhotoTakesOnlyItsPoseAndFraming() {
+        listOf("повтори позу", "та сама поза, що тут", "тільки позу").forEach {
+            assertEquals(it, listOf(dev.flak.ai.domain.visual.ReferenceRole.POSE, dev.flak.ai.domain.visual.ReferenceRole.FRAMING), dev.flak.ai.domain.visual.ReferenceModes.of(it, true))
+        }
+    }
 }

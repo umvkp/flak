@@ -1146,7 +1146,9 @@ constructor(
             style = chosen["style"].orEmpty(),
             adaptation = result.adaptation,
             userReferencesSent = userRefs.size,
-            referenceTags = ReferenceSelection.tagCounts(refs) + (if (userRefs.isNotEmpty()) mapOf("USER_REFERENCE" to userRefs.size) else emptyMap()),
+            // Every image sent, the previous photo included (edit base or scene), not only the profile references.
+            referenceTags = ReferenceSelection.tagCounts(refs) + (if (userRefs.isNotEmpty()) mapOf("USER_REFERENCE" to userRefs.size) else emptyMap()) +
+                (if (sent.any { it.second.startsWith("PREVIOUS_SHOT") }) mapOf("PREVIOUS_IMAGE" to 1) else emptyMap()),
             identity =
                 JSONObject()
                     .put("characterId", character.id)

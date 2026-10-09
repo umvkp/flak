@@ -80,7 +80,9 @@ suspend fun generateAdapted(
         if (FailurePresenter.imageKind(normalized) == ImageFailureKind.CONTENT_POLICY) trace?.providerRejectionReason = normalized.message.take(500)
         throw refusal
     }
-    return AdaptedResult(generated, first, compiled.prompt)
+    // The prompt the provider really received (after the model's length budget), not the draft
+    // before it: the «Промпт» panel showed text the provider never saw whenever a trim happened.
+    return AdaptedResult(generated, first, trace?.finalPrompt?.takeIf { it.isNotBlank() } ?: compiled.prompt)
 }
 
 /**
