@@ -23,6 +23,7 @@ import dev.flak.ai.domain.visual.ReferenceModes
 import dev.flak.ai.domain.visual.RouteRejections
 import dev.flak.ai.domain.visual.SceneMode
 import dev.flak.ai.domain.visual.referenceInput
+import dev.flak.ai.domain.visual.maxReferences
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -270,6 +271,64 @@ class ImageRoutingTest {
             assertTrue(body.getString("prompt"), body.getString("prompt").contains("the user's reference photo"))
             assertEquals(ImageIntent.CHARACTER_PHOTO.name, JSONObject(m.meta).getJSONObject("route").getString("intent"))
         }
+    }
+
+    /**
+     * Seedream 4.5 and 5.0 Flash (real OpenRouter images-API metadata, 2026-10-09): text+image input,
+     * up to 14 input_references. A new photo of the character carries the face reference; an edit
+     * sends the photo being changed first and the face after it — image-to-image, never text-only.
+     */
+    @Test
+    fun seedreamGetsTheFaceForANewPhotoAndThePhotoBeingChangedForAnEdit() = runBlocking {
+        fun seedream(id: String, name: String, n: Int) = JSONObject("""{"id":"$id","name":"$name","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+            "supported_parameters":{"resolution":{"type":"enum","values":["1K","2K"]},"aspect_ratio":{"type":"enum","values":["1:1","3:4","9:16","16:9","auto"]},"n":{"type":"range","min":1,"max":$n},"input_references":{"type":"range","min":0,"max":14},"seed":{"type":"boolean"}},"_api":"images"}""")
+        for (m in listOf(seedream("bytedance-seed/seedream-5-0-flash", "ByteDance Seed: Seedream 5.0 Flash", 1), seedream("bytedance-seed/seedream-4.5", "ByteDance Seed: Seedream 4.5", 10))) {
+            val info = ModelInfo.parse(m.toString(), true)
+            assertEquals(m.getString("id"), dev.flak.ai.domain.Support.SUPPORTED, info.referenceInput())
+            assertEquals(14, info.maxReferences())
+            dao.saveModels(listOf(ModelEntity(provider.id, m.getString("id"), m.getString("name"), m.toString(), true)))
+            val c = chat("${provider.id}|${m.getString("id")}")
+            val fresh = send(c, "Юля зроби фото в бікіні на пляжі")
+            assertEquals(fresh.diagnostics, "Completed", fresh.status)
+            val first = imageBodies().last()
+            assertEquals(m.getString("id"), first.getString("model"))
+            val faceSent = sentImages(first)
+            assertTrue("the face travels with a new photo", faceSent.isNotEmpty())
+            val edit = send(c, "залиш позу, зміни купальник на червоний")
+            assertEquals(edit.diagnostics, "Completed", edit.status)
+            val changed = imageBodies().last()
+            val refs = sentImages(changed)
+            assertEquals("the photo being changed plus the face", faceSent.size + 1, refs.size)
+            assertEquals("the face is not the edit base", faceSent.first(), refs[1])
+            assertTrue(changed.getString("prompt").contains("1: the photo being changed"))
+            assertTrue(changed.getString("prompt").contains("червоний"))
+        }
+    }
+
+    /**
+     * ByteDance Seedream refuses through OpenRouter with «InputTextSensitiveContentDetected». That
+     * is the provider's content decision: shown as such (ByteDance), «Альтернатива» offered, no
+     * Retry and no automatic second request. It was a generic «provider error».
+     */
+    @Test
+    fun aSeedreamModerationRefusalIsTheProvidersContentDecision() = runBlocking {
+        val flash = JSONObject("""{"id":"bytedance-seed/seedream-5-0-flash","name":"ByteDance Seed: Seedream 5.0 Flash","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+            "supported_parameters":{"n":{"type":"range","min":1,"max":1},"input_references":{"type":"range","min":0,"max":14}},"_api":"images"}""")
+        dao.saveModels(listOf(ModelEntity(provider.id, flash.getString("id"), flash.getString("name"), flash.toString(), true)))
+        val c = chat("${provider.id}|bytedance-seed/seedream-5-0-flash")
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"code\":\"InputTextSensitiveContentDetected\",\"message\":\"The request failed because the input text may contain sensitive information.\"}}","provider_name":"ByteDance"}}}""") }
+        val m = send(c, "Юля зроби фото в бікіні на пляжі")
+        assertEquals("Failed", m.status)
+        assertEquals("one request, no automatic retry", 1, imageBodies().size)
+        // The card reads the message's own error, as Messages.kt does.
+        // The card reads the image failure of the message, as Messages.kt does (MessageMeta.imageFailure).
+        val error = NormalizedError.from(failure(m))!!
+        val view = FailurePresenter.present(error, FailureOperation.IMAGE)
+        assertEquals("ByteDance", view.downstream)
+        assertEquals(FailureCategory.CONTENT_BLOCKED, view.category)
+        assertEquals(dev.flak.ai.domain.FailureSource.PROVIDER, view.source)
+        assertEquals("ByteDance", view.downstream)
+        assertTrue(dev.flak.ai.ui.chat.alternativeOffered(view, true))
     }
 
     /** With a model length limit, the panel shows the trimmed prompt the provider received, never the longer draft. */

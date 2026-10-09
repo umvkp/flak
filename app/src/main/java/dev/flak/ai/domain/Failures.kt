@@ -101,7 +101,10 @@ data class Attribution(val gateway: String?, val provider: String?, val reason: 
 
 object FailurePresenter {
     private val blocked =
-        Regex("(?i)(moderation|content[ _-]?polic|safety[ _-]?(system|filter|check|block)|blocked by|was blocked|flagged|prohibited[ _-]?content|image[ _-]?safety|finish_reason\"?\\s*:\\s*\"?(safety|content_filter)|content_filter|violat(es|ion|ing) (our|the) (policy|policies|usage)|responsible ai|not allowed by)")
+        // ByteDance Seedream (via OpenRouter) refuses with «InputTextSensitiveContentDetected» /
+        // «OutputImageSensitiveContentDetected» and «…may contain sensitive information»: a content
+        // decision, which was shown as a generic provider error without «Альтернатива».
+        Regex("(?i)(moderation|content[ _-]?polic|safety[ _-]?(system|filter|check|block)|blocked by|was blocked|flagged|prohibited[ _-]?content|image[ _-]?safety|finish_reason\"?\\s*:\\s*\"?(safety|content_filter)|content_filter|violat(es|ion|ing) (our|the) (policy|policies|usage)|responsible ai|not allowed by|sensitive ?content ?detected|may contain sensitive (information|content))")
 
     /** The provider refused the request for its content rules (not a technical failure). */
     fun isContentBlock(e: NormalizedError): Boolean = e.kind != ErrorKind.Cancelled && e.kind != ErrorKind.NetworkError && e.kind != ErrorKind.Timeout &&

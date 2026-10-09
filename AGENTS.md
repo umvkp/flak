@@ -43,10 +43,20 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Open defect: `ShellNewChatRaceTest` — the message sent while a new character chat opens was saved nowhere (CI №30, №33). Not relaxed; diagnostics in the assertion (`91263e0`).
 - Tests that set global preferences reset them afterwards: the preferences file outlives the test class. Robolectric has a real `FakeMediaProvider`; read saved media back instead of registering streams. Reply prose is a TextView (not a Compose Text).
 
+### Image pipeline and crash fixes (2026-10-09, after `4b8d947`)
+- A new photo request never asks to pick an old photo: a creation verb anywhere (also after an address without a comma) without a pointer word or position is a new photo; a tie without a demonstrative describes the wanted photo (`ImageReferentResolver.isFreshDescription`).
+- The user's words about the previous character photo fix the relation (`ShotCommands`): «так само»/«повтори» → SAME_SHOT, «залиш позу, зміни …» → EDIT, «інший ракурс» → ANOTHER_ANGLE. Never let the turn decision default these to ANOTHER_FRAME.
+- An attached photo to recreate («зроби як на цьому фото», «повтори з Юлею») is a composition reference for a NEW character photo; the face comes from the character's references. «це фото» in a turn with an attachment names the attachment.
+- The reference legend numbers images in the order sent; on an edit image 1 is the photo being changed. `ImagePromptBudget` labels every section the packets write (case-sensitive).
+- A generator without image input never gets an attachment it would ignore (`ReferenceNotSupported.ATTACHED`).
+- Seedream moderation («…SensitiveContentDetected») is a provider content refusal.
+- Routing regexes: with `(?iu)` (Unicode case only) `\W` matches Cyrillic letters and `\w` does not; use explicit `\p{L}` classes. `RoutingRegexPerformanceTest` guards against backtracking.
+- In Compose effects use `LazyListState.requestScrollToItem`, never `scrollToItem` (it forces a remeasure and crashed mid-layout on Regenerate). Do not declare scroll effects inside `BoxWithConstraints`.
+
 ### FlaK 3.0 in progress (2026-10-08, `b5c8ce5`) — read `docs/FLAK3_PLAN.md` first
 - Keep the version 2.0.0-rc.12 until stage E12. Stages, user decisions, DEVICE-ONLY list and the exact next step are in `docs/FLAK3_PLAN.md`.
 - A style the user names is the photo's style (`RequestedStyle`); never let a character's default style line contradict it.
-- After a provider's image refusal FlaK only offers «Запропонувати альтернативу» (user-confirmed, one text request); never an automatic second request.
+- After a provider's image refusal FlaK only offers «Альтернатива» (user-confirmed, one text request); never an automatic second request.
 - A new-photo request may start with an address or politeness (`ImageReferentResolver` LEAD); never treat it as a pointer into history.
 - A video the character starts itself runs under `ChatEngine.ownVideoKey`; the chat's Stop and next message must not cancel it.
 
