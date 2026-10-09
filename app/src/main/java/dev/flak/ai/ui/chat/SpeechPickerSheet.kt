@@ -5,6 +5,7 @@ package dev.flak.ai.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
@@ -31,7 +34,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -71,14 +76,15 @@ fun SpeechPickerSheet(vm: ChatViewModel, dismiss: () -> Unit) {
     )
 }
 
-/** One provider tab of the voice list. */
+/** One chip of the voice list (a language category) or one provider row. */
 internal data class VoiceTab(val id: String?, val name: String, val count: Int)
 
 /**
- * The voice list every voice choice uses (character profile, chat «Аудіо»), laid out like the
- * model picker: title, search, provider tabs with counts, recent voices, then each speech model
- * with its voices. A row names the voice, its language, model and provider, and has a sample button.
- * Only the exact saved voice is marked selected; nothing else stands in for it.
+ * The voice list every voice choice uses (character profile, chat «Аудіо»), in two levels:
+ * first the connected providers that offer voices (with how many voices and speech models), then
+ * the voices of the chosen provider only — search within it, language categories, one section per
+ * speech model, each voice with its model and a sample button; back returns to the providers.
+ * Voices of different providers are never mixed. Only the exact saved voice is marked selected.
  */
 @Composable
 internal fun VoicePickerContent(
@@ -96,50 +102,50 @@ internal fun VoicePickerContent(
 ) {
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.85f
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf<String?>(null) }
+    // null: the provider list; otherwise the provider whose voices are shown.
+    var provider by rememberSaveable { mutableStateOf<String?>(null) }
     // Category: the voice's language ("" = not stated by the provider).
     var languageTab by rememberSaveable { mutableStateOf<String?>(null) }
     val language = LocalConfiguration.current.locales[0]
     fun languageName(tag: String) = tag.takeIf { it.isNotBlank() }?.let { java.util.Locale.forLanguageTag(it).getDisplayName(language).replaceFirstChar { c -> c.titlecase(language) } }.orEmpty()
+    fun lang(v: VoiceOption) = v.language.substringBefore('-').lowercase()
     fun matches(entry: CatalogEntry, voice: VoiceOption): Boolean {
         val q = query.trim()
         if (q.isEmpty()) return true
-        return listOf(voice.label, voice.id, voice.language, languageName(voice.language), entry.displayName, entry.entity.id, entry.providerName)
+        return listOf(voice.label, voice.id, voice.language, languageName(voice.language), entry.displayName, entry.entity.id)
             .any { it.contains(q, ignoreCase = true) }
     }
-    val filtered = remember(candidates, query, language) {
-        candidates.map { (entry, voices) -> entry to voices.filter { matches(entry, it) } }.filter { it.second.isNotEmpty() }
+    val providers = remember(candidates) {
+        candidates.groupBy { it.first.entity.providerId }.map { (id, list) ->
+            Triple(id, list.first().first.providerName, list.size to list.sumOf { it.second.size })
+        }.sortedBy { it.second.lowercase() }
     }
-    val allLabel = stringResource(R.string.model_picker_all_models)
-    val tabs = remember(filtered, allLabel) {
-        listOf(VoiceTab(null, allLabel, filtered.sumOf { it.second.size })) +
-            filtered.groupBy { it.first.entity.providerId }.map { (id, list) -> VoiceTab(id, list.first().first.providerName, list.sumOf { it.second.size }) }
+    val ofProvider = candidates.filter { it.first.entity.providerId == provider }
+    val filtered = remember(ofProvider, query, language) {
+        ofProvider.map { (entry, voices) -> entry to voices.filter { matches(entry, it) } }.filter { it.second.isNotEmpty() }
     }
-    val byProvider = filtered.filter { tab == null || it.first.entity.providerId == tab }
     val unknownLanguage = stringResource(R.string.voice_picker_language_unknown)
     val allLanguages = stringResource(R.string.voice_picker_all_languages)
-    val languages = remember(byProvider, language, unknownLanguage, allLanguages) {
-        val counts = byProvider.flatMap { it.second }.groupingBy { it.language.substringBefore('-').lowercase() }.eachCount()
+    val languages = remember(filtered, language, unknownLanguage, allLanguages) {
+        val counts = filtered.flatMap { it.second }.groupingBy { lang(it) }.eachCount()
         listOf(VoiceTab(null, allLanguages, counts.values.sum())) +
             counts.entries.sortedWith(compareBy({ it.key.isEmpty() }, { -it.value })).map { (code, n) -> VoiceTab(code, languageName(code).ifBlank { unknownLanguage }, n) }
     }
-    // A language the current provider tab does not have is not a filter (no empty list by accident).
+    // A language this provider does not have is not a filter (no empty list by accident).
     val activeLanguage = languageTab?.takeIf { code -> languages.any { it.id == code } }
-    val shown = byProvider.map { (entry, voices) -> entry to voices.filter { activeLanguage == null || it.language.substringBefore('-').lowercase() == activeLanguage } }
-        .filter { it.second.isNotEmpty() }
+    val shown = filtered.map { (entry, voices) -> entry to voices.filter { activeLanguage == null || lang(it) == activeLanguage } }.filter { it.second.isNotEmpty() }
     val byKey = remember(candidates) { candidates.flatMap { (e, vs) -> vs.map { "${e.ref}|${it.id}" to (e to it) } }.toMap() }
-    val recentShown = if (query.isBlank()) recent.mapNotNull { byKey[it] }.filter { tab == null || it.first.entity.providerId == tab }
-        .filter { activeLanguage == null || it.second.language.substringBefore('-').lowercase() == activeLanguage } else emptyList()
+    val recentShown = recent.mapNotNull { byKey[it] }
 
     @Composable
-    fun VoiceRow(entry: CatalogEntry, voice: VoiceOption, section: String) {
+    fun VoiceRow(entry: CatalogEntry, voice: VoiceOption, section: String, withProvider: Boolean) {
         val key = "${entry.ref}|${voice.id}"
         val playing = preview?.key == key
         FlakSheetRow(
             voice.label,
             onClick = { onPick(entry, voice) },
             selected = selectedModel == entry.ref && selectedVoice == voice.id,
-            subtitle = listOf(languageName(voice.language), entry.displayName, entry.providerName).filter { it.isNotBlank() }.joinToString(" · "),
+            subtitle = listOf(languageName(voice.language), entry.displayName, if (withProvider) entry.providerName else "").filter { it.isNotBlank() }.joinToString(" · "),
             modifier = Modifier.testTag("voice-$section-${entry.entity.id}-${voice.id}"),
             trailing = onPreview?.let {
                 {
@@ -157,52 +163,71 @@ internal fun VoicePickerContent(
 
     FlakBottomSheet(onDismissRequest = dismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).testTag("speech-picker")) {
-            FlakSheetTitle(title)
-            OutlinedTextField(
-                query,
-                { query = it },
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("voice-search"),
-                placeholder = { Text(stringResource(R.string.voice_picker_search)) },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.model_search_clear)) } },
-                singleLine = true,
-                shape = CircleShape,
-            )
-            if (tabs.size > 2)
-                LazyRow(Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("voice-provider-tabs"), contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(tabs, key = { it.id ?: "all" }) { t ->
-                        FilterChip(t.id == tab, { tab = t.id }, label = { Text(t.name + " · " + t.count, maxLines = 1) },
-                            modifier = Modifier.testTag("voice-provider-${t.id ?: "all"}"))
+            val current = provider
+            if (current == null) {
+                FlakSheetTitle(title)
+                LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("voice-providers")) {
+                    if (noneRow != null) item(key = "none") {
+                        FlakSheetRow(noneRow.first, onClick = { onPick(null, null) }, selected = selectedModel == null,
+                            subtitle = noneRow.second, modifier = Modifier.testTag("speech-system"))
+                    }
+                    if (recentShown.isNotEmpty()) {
+                        item(key = "recent-label") { FlakMenuSectionLabel(stringResource(R.string.voice_picker_recent)) }
+                        items(recentShown, key = { "recent|" + it.first.ref + "|" + it.second.id }) { (entry, voice) -> VoiceRow(entry, voice, "recent", withProvider = true) }
+                    }
+                    if (providers.isEmpty()) item {
+                        Text(stringResource(R.string.tools_audio_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+                    } else item(key = "providers-label") { FlakMenuSectionLabel(stringResource(R.string.voice_picker_providers)) }
+                    items(providers, key = { "provider-" + it.first }) { (id, name, counts) ->
+                        val holdsSelection = candidates.any { it.first.entity.providerId == id && it.first.ref == selectedModel }
+                        FlakSheetRow(
+                            name,
+                            onClick = { provider = id; query = ""; languageTab = null },
+                            selected = holdsSelection,
+                            subtitle = pluralStringResource(R.plurals.voice_picker_voices, counts.second, counts.second) + " · " +
+                                pluralStringResource(R.plurals.voice_picker_models, counts.first, counts.first),
+                            modifier = Modifier.testTag("voice-provider-$id"),
+                            trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                        )
                     }
                 }
-            if (languages.size > 2)
-                LazyRow(Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("voice-language-tabs"), contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(languages, key = { it.id ?: "all" }) { t ->
-                        FilterChip(t.id == activeLanguage, { languageTab = t.id }, label = { Text(t.name + " · " + t.count, maxLines = 1) },
-                            modifier = Modifier.testTag("voice-language-${t.id ?: "all"}"))
+            } else {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ provider = null; query = ""; languageTab = null }, Modifier.testTag("voice-back")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.voice_picker_back))
                     }
+                    Text(providers.firstOrNull { it.first == current }?.second.orEmpty(), style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1, modifier = Modifier.testTag("voice-provider-title"))
                 }
-            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("voice-list")) {
-                if (noneRow != null && query.isBlank()) item(key = "none") {
-                    FlakSheetRow(noneRow.first, onClick = { onPick(null, null) }, selected = selectedModel == null,
-                        subtitle = noneRow.second, modifier = Modifier.testTag("speech-system"))
-                }
-                if (recentShown.isNotEmpty()) {
-                    item(key = "recent-label") { FlakMenuSectionLabel(stringResource(R.string.voice_picker_recent)) }
-                    items(recentShown, key = { "recent|" + it.first.ref + "|" + it.second.id }) { (entry, voice) -> VoiceRow(entry, voice, "recent") }
-                }
-                if (candidates.isEmpty()) item {
-                    Text(stringResource(R.string.tools_audio_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
-                } else if (shown.isEmpty()) item {
-                    Text(stringResource(R.string.voice_picker_nothing_found), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp).testTag("voice-nothing"))
-                }
-                shown.forEach { (entry, voices) ->
-                    item(key = "model-" + entry.ref) { FlakMenuSectionLabel(entry.displayName + " · " + entry.providerName) }
-                    items(voices, key = { entry.ref + "|" + it.id }) { voice -> VoiceRow(entry, voice, "all") }
+                OutlinedTextField(
+                    query,
+                    { query = it },
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("voice-search"),
+                    placeholder = { Text(stringResource(R.string.voice_picker_search)) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.model_search_clear)) } },
+                    singleLine = true,
+                    shape = CircleShape,
+                )
+                if (languages.size > 2)
+                    LazyRow(Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("voice-language-tabs"), contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(languages, key = { it.id ?: "all" }) { t ->
+                            FilterChip(t.id == activeLanguage, { languageTab = t.id }, label = { Text(t.name + " · " + t.count, maxLines = 1) },
+                                modifier = Modifier.testTag("voice-language-${t.id ?: "all"}"))
+                        }
+                    }
+                LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("voice-list")) {
+                    if (shown.isEmpty()) item {
+                        Text(stringResource(R.string.voice_picker_nothing_found), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp).testTag("voice-nothing"))
+                    }
+                    // One section per speech model of this provider.
+                    shown.forEach { (entry, voices) ->
+                        item(key = "model-" + entry.ref) { FlakMenuSectionLabel(entry.displayName) }
+                        items(voices, key = { entry.ref + "|" + it.id }) { voice -> VoiceRow(entry, voice, "all", withProvider = false) }
+                    }
                 }
             }
         }

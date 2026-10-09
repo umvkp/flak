@@ -1,5 +1,6 @@
 package dev.flak.ai
 
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -98,58 +99,68 @@ class ChatSpeechTest {
         var picked: Pair<String?, String?>? = null
         compose.setContent { FlakTheme { VoicePickerContent("Аудіо", null, null, candidates, noneRow = "Системний голос" to "", onPick = { e, v -> picked = e?.ref to v?.id }, dismiss = {}) } }
         compose.onNodeWithTag("speech-system").assertIsSelected()
+        compose.onNodeWithTag("voice-provider-${candidates.single().first.entity.providerId}").performClick()
         compose.onNodeWithTag("voice-all-example/tts-nova").performClick()
         assertEquals(candidates.single().first.ref to "nova", picked)
     }
 
     /**
-     * The voice list works like the model picker: search, provider tabs with counts, recent voices,
-     * language · model · provider under each voice, a sample button per voice, and only the exact
-     * saved voice marked (never the first one in its place).
+     * Two levels: the providers that offer voices (voices and models counted), then only the chosen
+     * provider's voices — search within it, language categories, one section per speech model,
+     * a sample button per voice, back to the providers. Voices of providers never mix; only the
+     * exact saved voice is marked (never the first one in its place); «Нещодавні» on the first level.
      */
-    @Test fun theVoiceListSearchesFiltersByProviderShowsRecentAndPreviewsEachVoice() {
+    @Test fun theVoiceListOpensAProviderThenItsVoicesSearchesAndGoesBack() {
         runBlocking {
             dao.save(ProviderEntity(id = "second", name = "Second Provider", baseUrl = "https://second.example/v1"))
-            dao.saveModels(listOf(ModelEntity(providerId = "second", id = "voice/multi", name = "Multi Voice",
-                raw = """{"id":"voice/multi","name":"Multi Voice","architecture":{"input_modalities":["text"],"output_modalities":["speech"]},"supported_voices":["de-DE-Klaus","uk-UA-Polina",{"id":"warm","label":"Warm","language":"en-GB"}]}""")))
+            dao.saveModels(listOf(
+                ModelEntity(providerId = "second", id = "voice/multi", name = "Multi Voice",
+                    raw = """{"id":"voice/multi","name":"Multi Voice","architecture":{"input_modalities":["text"],"output_modalities":["speech"]},"supported_voices":["de-DE-Klaus","uk-UA-Polina",{"id":"warm","label":"Warm","language":"en-GB"}]}"""),
+                ModelEntity(providerId = "second", id = "voice/lite", name = "Lite Voice",
+                    raw = """{"id":"voice/lite","name":"Lite Voice","architecture":{"input_modalities":["text"],"output_modalities":["speech"]},"supported_voices":["uk-UA-Ostap"]}"""),
+            ))
         }
         val candidates = runBlocking { speech.candidates.first() }
         val multi = candidates.single { it.first.entity.id == "voice/multi" }.first
+        val first = candidates.single { it.first.entity.id == "example/tts" }.first
         var previewed: String? = null
         var picked: String? = null
         compose.setContent { FlakTheme { VoicePickerContent("Голос персонажа", multi.ref, "uk-UA-Polina", candidates,
             recent = listOf(multi.ref + "|warm"), onPreview = { e, v -> previewed = e.entity.id + "|" + v.id }, onPick = { _, v -> picked = v?.id }, dismiss = {}) } }
+        // Level 1: providers, no voices of any provider mixed in; recent voices on top.
+        compose.onNodeWithTag("voice-provider-second").assertIsSelected()
+        compose.onNodeWithTag("voice-provider-${first.entity.providerId}").assertIsNotSelected()
         compose.onNodeWithTag("voice-recent-voice/multi-warm").assertExists()
-        // Exact selection only: Polina, not Klaus (the first published voice).
+        compose.onAllNodesWithTag("voice-all-voice/multi-de-DE-Klaus").assertCountEquals(0)
+        compose.onAllNodesWithText("4 voices", substring = true).fetchSemanticsNodes().isNotEmpty().let { assertTrue(it) }
+        // Level 2: only this provider's voices, one section per model.
+        compose.onNodeWithTag("voice-provider-second").performClick()
+        compose.onNodeWithTag("voice-provider-title").assert(hasText("Second Provider"))
+        compose.onAllNodesWithTag("voice-all-example/tts-nova").assertCountEquals(0)
+        compose.onNodeWithTag("voice-list").performScrollToNode(hasTestTag("voice-all-voice/lite-uk-UA-Ostap"))
         compose.onNodeWithTag("voice-list").performScrollToNode(hasTestTag("voice-all-voice/multi-uk-UA-Polina"))
         compose.onNodeWithTag("voice-all-voice/multi-uk-UA-Polina").assertIsSelected()
         compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus").assertIsNotSelected()
-        // Language · model · provider.
-        compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus", useUnmergedTree = true).assertExists()
-        compose.onAllNodesWithText("Multi Voice", substring = true).fetchSemanticsNodes().isNotEmpty().let { assertTrue(it) }
-        // Provider tabs with counts.
-        compose.onNodeWithTag("voice-provider-second").performClick()
-        compose.onAllNodesWithTag("voice-all-example/tts-nova").assertCountEquals(0)
-        compose.onNodeWithTag("voice-provider-all").performClick()
-        // Search by language name or id.
-        compose.onNodeWithTag("voice-search").performTextInput("Klaus")
-        compose.onAllNodesWithTag("voice-all-voice/multi-uk-UA-Polina").assertCountEquals(0)
-        compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus").assertExists()
-        // A sample per voice, and picking it.
-        compose.onNodeWithTag("voice-preview-voice/multi-de-DE-Klaus").performClick()
-        assertEquals("voice/multi|de-DE-Klaus", previewed)
-        compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus").performClick()
-        assertEquals("de-DE-Klaus", picked)
-        compose.onNodeWithTag("voice-search").performTextClearance()
-        // Categories: the voice's language, with counts; a category narrows the list and «recent».
+        // Categories by language.
         compose.onNodeWithTag("voice-language-de").performClick()
         compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus").assertExists()
         compose.onAllNodesWithTag("voice-all-voice/multi-uk-UA-Polina").assertCountEquals(0)
-        compose.onAllNodesWithTag("voice-recent-voice/multi-warm").assertCountEquals(0)
         compose.onNodeWithTag("voice-language-all").performClick()
-        compose.onNodeWithTag("voice-list").performScrollToNode(hasTestTag("voice-recent-voice/multi-warm"))
-        compose.onNodeWithTag("voice-search").performTextInput("zzzz")
+        // Search within the provider.
+        compose.onNodeWithTag("voice-search").performTextInput("Klaus")
+        compose.onAllNodesWithTag("voice-all-voice/multi-uk-UA-Polina").assertCountEquals(0)
+        compose.onNodeWithTag("voice-preview-voice/multi-de-DE-Klaus").performClick()
+        assertEquals("voice/multi|de-DE-Klaus", previewed)
+        compose.onNodeWithTag("voice-search").performTextClearance()
+        compose.onNodeWithTag("voice-search").performTextInput("nova")
         compose.onNodeWithTag("voice-nothing").assertExists()
+        // Back to the providers.
+        compose.onNodeWithTag("voice-back").performClick()
+        compose.onNodeWithTag("voice-providers").assertExists()
+        compose.onNodeWithTag("voice-provider-second").performClick()
+        compose.onNodeWithTag("voice-list").performScrollToNode(hasTestTag("voice-all-voice/multi-de-DE-Klaus"))
+        compose.onNodeWithTag("voice-all-voice/multi-de-DE-Klaus").performClick()
+        assertEquals("de-DE-Klaus", picked)
     }
 
     @Test fun aVoiceKnowsItsLanguage() {

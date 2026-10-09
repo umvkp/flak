@@ -457,4 +457,18 @@
     <string name="voice_picker_all_languages">Все языки</string>
     <string name="voice_picker_language_unknown">Язык не указан</string>
     <string name="chat_mode_exit">Выйти из режима «%1$s»</string>
+    <string name="voice_picker_providers">Провайдеры</string>
+    <string name="voice_picker_back">Назад к провайдерам</string>
+    <plurals name="voice_picker_voices">
+        <item quantity="one">%d голос</item>
+        <item quantity="few">%d голоса</item>
+        <item quantity="many">%d голосов</item>
+        <item quantity="other">%d голоса</item>
+    </plurals>
+    <plurals name="voice_picker_models">
+        <item quantity="one">%d модель</item>
+        <item quantity="few">%d модели</item>
+        <item quantity="many">%d моделей</item>
+        <item quantity="other">%d модели</item>
+    </plurals>
 </resources>

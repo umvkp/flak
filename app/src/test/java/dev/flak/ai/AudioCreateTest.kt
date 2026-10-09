@@ -78,6 +78,8 @@ class AudioCreateTest {
         // Choose the voice in «Аудіо».
         compose.onNodeWithContentDescription("Інструменти і режими").performClick()
         compose.onNodeWithText("Аудіо").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voice-provider-or").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("voice-provider-or").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("voice-all-vendor/tts-Kore").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("voice-all-vendor/tts-Kore").performClick()
         compose.waitForIdle()
