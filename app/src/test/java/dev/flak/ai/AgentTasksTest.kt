@@ -232,6 +232,8 @@ class AgentTasksTest {
         val running = async(kotlinx.coroutines.Dispatchers.IO) { runner.run(again.id, again.at) }
         val conversationId = withTimeout(15_000) { var id = ""; while (id.isBlank()) { id = AgentSchedules.find(prefs, again.id)?.conversationId.orEmpty(); kotlinx.coroutines.delay(20) }; id }
         withTimeout(15_000) { engine.active.first { conversationId in it } }
+        // Stop once the run is recorded: on a slower machine the chat is active a moment before its run row exists.
+        withTimeout(15_000) { while (runs.latest(conversationId) == null) kotlinx.coroutines.delay(20) }
         engine.cancel(conversationId)
         withTimeout(15_000) { running.await() }
         assertEquals("CANCELLED", runs.latest(conversationId)!!.status)

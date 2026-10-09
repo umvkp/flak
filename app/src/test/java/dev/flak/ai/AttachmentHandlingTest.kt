@@ -145,6 +145,8 @@ class AttachmentHandlingTest {
         val before = mediaFiles()
         posted.clear()
         attach(file)
+        // The notice is collected asynchronously; a slower machine (CI) sees it a moment later.
+        runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { while (posted.none { it.contains(expected) }) kotlinx.coroutines.delay(20) } }
         assertTrue("a notice explains it: $posted", posted.any { it.contains(expected) })
         assertTrue("nothing attached: ${draft()}", draft().none { it.getString("name") == file.name })
         assertEquals("no stray file in media", before, mediaFiles())
