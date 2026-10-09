@@ -443,12 +443,19 @@ constructor(
     private var loadedDraftFor: String? = "unset"
     private var draftEditRevision = 0L
     private var attachmentEditRevision = 0L
+    // The chat selection (Session.selectionEpoch) the user last edited the draft / attachments in.
+    // A character's or agent's new chat appears without a new selection (completeOwnerChat): what
+    // was typed since «Новий чат» belongs to it and must not be replaced by its empty saved draft.
+    // The same holds when this loader first runs late, after the user already typed.
+    private var draftEditEpoch = -1L
+    private var attachmentEditEpoch = -1L
 
     private suspend fun loadDraft(id: String?) {
         if (id == loadedDraftFor) return
         loadedDraftFor = id
-        val draftRevision = draftEditRevision
-        val attachmentRevision = attachmentEditRevision
+        val epoch = session.selectionEpoch()
+        val draftRevision = if (draftEditEpoch == epoch) -1L else draftEditRevision
+        val attachmentRevision = if (attachmentEditEpoch == epoch) -1L else attachmentEditRevision
         val c = id?.let { dao.conversation(it) }
         // A slow Room lookup must not overwrite text entered after this chat was selected, or
         // apply an old chat's draft after the user has already switched to another chat.
@@ -545,6 +552,7 @@ constructor(
 
     fun updateDraft(value: String) {
         draftEditRevision++
+        draftEditEpoch = session.selectionEpoch()
         draft.value = value
         draftJob?.cancel()
         val selection = session.selectionEpoch()
@@ -583,6 +591,7 @@ constructor(
 
     fun removeAttachment(item: Attachment) = launch {
         attachmentEditRevision++
+        attachmentEditEpoch = session.selectionEpoch()
         attachments.update { it - item }
         persistAttachments()
     }
@@ -653,6 +662,7 @@ constructor(
             if (item.isImage && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.vision == false)
                 notices.post(str(R.string.chat_vm_model_no_vision), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             attachmentEditRevision++
+            attachmentEditEpoch = session.selectionEpoch()
             attachments.update { it + item }
             persistAttachments()
         } finally {

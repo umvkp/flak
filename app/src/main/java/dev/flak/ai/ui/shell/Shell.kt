@@ -130,23 +130,9 @@ constructor(
     /** A new temporary chat of the same kind as [target] (main chat by default). */
     fun newIncognito(target: Target = Target.Main) =
         session.leaving {
-            viewModelScope.launch {
-                when (target) {
-                    Target.Main -> session.openIncognito()
-                    else -> {
-                        val base =
-                            when (target) {
-                                is Target.Project -> Conversation.project(target.id)
-                                is Target.Agent -> dao.agent(target.id)?.let { Conversation.agent(it) }
-                                is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
-                                Target.Main, Target.Unavailable -> null
-                            } ?: return@launch
-                        val c = base.copy(incognito = true, title = AppLanguageSettings.text(appContext, R.string.shell_temporary_chat_title))
-                        dao.save(c)
-                        session.opened(c)
-                    }
-                }
-            }
+            // An owner's temporary chat is held like a new owner chat (newChatNow): until its row
+            // exists, a message sent now waits for it instead of going into the chat left behind.
+            if (target == Target.Main) session.openIncognito() else newChatNow(target, incognito = true)
         }
 
     fun dismissWhatsNew() {
@@ -199,7 +185,7 @@ constructor(
 
     fun newChat(target: Target = Target.Main) = session.leaving { newChatNow(target) }
 
-    private fun newChatNow(target: Target) {
+    private fun newChatNow(target: Target, incognito: Boolean = false) {
         if (target == Target.Unavailable) {
             notices.error(AppLanguageSettings.text(appContext, R.string.shell_cannot_open_chat))
             return
@@ -226,6 +212,7 @@ constructor(
                         is Target.Agent -> dao.agent(target.id)?.let { Conversation.agent(it) }
                         is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
                     }
+                    ?.let { if (incognito) it.copy(incognito = true, title = AppLanguageSettings.text(appContext, R.string.shell_temporary_chat_title)) else it }
                 if (c != null) dao.save(c)
                 session.completeOwnerChat(pending, c)
             } catch (e: kotlinx.coroutines.CancellationException) {

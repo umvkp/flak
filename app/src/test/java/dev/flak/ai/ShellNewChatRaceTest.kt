@@ -175,6 +175,61 @@ class ShellNewChatRaceTest {
             dao.history(convB.id).any { it.text == "hello during the race" })
     }
 
+    /**
+     * The message was lost before Send: the composer's draft loader ran when the character's chat
+     * appeared (or, in a slow start, when it first saw the new-chat selection) and replaced the
+     * text typed since «Новий чат» with the new chat's empty saved draft. Send then found a blank
+     * draft and did nothing — the race message was «nowhere» (CI 30, 33).
+     */
+    @Test fun textTypedWhileTheCharactersChatOpensStaysInTheComposerAndIsSent() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        characters.save(Character(id = "B", name = "B", memoryMode = "OFF"))
+        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        val chatVm = chatViewModel()
+        shell.newChat(ShellViewModel.Target.Character("B"))
+        chatVm.updateDraft("typed while B opens")
+        withTimeout(5_000) { while (session.current.value == null) delay(20) }
+        val convB = session.current.value!!
+        delay(300) // the loader's Room read of B's (empty) draft
+        assertEquals("text typed after «Новий чат» belongs to the chat that opens", "typed while B opens", chatVm.draft.value)
+        withTimeout(5_000) { chatVm.send().join() }
+        assertTrue(dao.history(convB).any { it.text == "typed while B opens" })
+    }
+
+    /** A character's temporary chat: the chat left behind stayed current during the lookup, so a
+     * message sent then went into it. */
+    @Test fun aMessageSentWhileTheCharactersTemporaryChatOpensGoesIntoIt() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        val old = Conversation.main().also { dao.save(it) }
+        session.open(old.id)
+        characters.save(Character(id = "B", name = "B", memoryMode = "OFF"))
+        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        val chatVm = chatViewModel()
+        shell.newIncognito(ShellViewModel.Target.Character("B"))
+        chatVm.updateDraft("for B's temporary chat")
+        withTimeout(5_000) { chatVm.send().join() }
+        assertTrue("the chat left behind gets nothing", dao.history(old.id).isEmpty())
+        val temp = dao.conversation(session.current.value!!)!!
+        assertEquals("B", temp.ownerId)
+        assertTrue(temp.incognito)
+        assertEquals(temp.id, session.incognito.value)
+        assertTrue(dao.history(temp.id).any { it.text == "for B's temporary chat" })
+    }
+
+    /** The other side: an explicit switch to another chat still shows that chat's own draft. */
+    @Test fun switchingChatsStillLoadsTheOpenedChatsDraft() = runBlocking {
+        session.awaitRestored()
+        val a = Conversation.main().also { dao.save(it) }
+        val b = Conversation.main().copy(draft = "B's saved draft").also { dao.save(it) }
+        session.open(a.id)
+        val vm = chatViewModel()
+        vm.updateDraft("typed in A")
+        session.open(b.id)
+        withTimeout(5_000) { while (vm.draft.value != "B's saved draft") delay(20) }
+    }
+
     @Test fun deletedCharacterCannotTurnThePendingChatIntoAGlobalOne() = runBlocking {
         Fixtures.seedProvider(dao, prefs)
         val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs),
