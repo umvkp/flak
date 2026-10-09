@@ -1,4 +1,4 @@
-> 2026-10-09: FlaK 3.0 — Image Pipeline/референси/картки відмов/креш Regenerate виправлено в source; черга: аудіо, голоси, анімації, ініціативні повідомлення → `3.0.0-rc.2` → Device Audit. Деталі: `docs/FLAK3_PLAN.md`, `HANDOFF.md`.
+> 2026-10-09: FlaK 3.0 — Image Pipeline, креш Regenerate, аудіо й голоси, ініціативні повідомлення (експериментально) — у source `3.0.0-rc.2`/74; далі підписаний APK і Device Audit на Pixel 10. Деталі: `docs/FLAK3_PLAN.md`, `HANDOFF.md`.
 
 # FlaK — поточна черга та перевірений стан (2026-10-08)
 

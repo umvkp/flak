@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 class LumaApplication : Application(), Configuration.Provider {
     @Inject lateinit var preferences: Preferences
     @Inject lateinit var dao: dev.flak.ai.data.LumaDao
+    @Inject lateinit var characters: dev.flak.ai.data.CharacterDao
     override val workManagerConfiguration: Configuration = Configuration.Builder().build()
 
     override fun onCreate() {
@@ -31,6 +32,15 @@ class LumaApplication : Application(), Configuration.Provider {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val enabled = preferences.values.first()["catalogAutoRefresh"] != "false"
             CatalogRefreshWorker.schedule(this@LumaApplication, enabled)
+        }
+        // «Ініціативні повідомлення»: after a restart or reboot the next look is scheduled again
+        // (WorkManager also keeps it); deleted characters leave the list.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                val existing = characters.characters().first().map { it.id }.toSet()
+                dev.flak.ai.domain.proactive.ProactiveSettings.prune(preferences, existing)
+                dev.flak.ai.domain.proactive.ProactiveScheduler.sync(this@LumaApplication, dev.flak.ai.domain.proactive.ProactiveSettings.of(preferences.values.first()))
+            }
         }
         // Summaries of chats deleted with their character, agent or project (and by older
         // versions) are removed; nothing of a deleted conversation stays stored.

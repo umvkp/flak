@@ -180,4 +180,6 @@ Restore дає рядкам нові ID; вкладені ID лишались с
 
 Не змінено свідомо: D7 (слова користувача не йдуть у «Current request», коли фото — власна ініціатива моделі): так задумано. DEVICE-ONLY: усі сценарії на реальних Seedream/Grok, вигляд карток на Pixel 10, Regenerate без крешу.
 
-**Черга (запит 2026-10-09):** Audio Pipeline (голос профілю ↔ Tools ↔ TTS, «DE DE Klaus», «хочу тебе почути»), вибір голосів як bottom sheet «Модель» із прослуховуванням, анімації чату, Proactive Character Messaging; потім `3.0.0-rc.2`/74 і один підсумковий Device Audit.
+**Зроблено (2026-10-09):** Audio Pipeline (`d14f368`) і Proactive Character Messaging — `CHANGELOG.md` → `3.0.0-rc.2`. Версія `3.0.0-rc.2`/74, 1314/1314, lint 0. Далі: підписаний rc.2 → встановлення на Pixel 10 → підсумковий Device Audit (`docs/FLAK3_DEVICE_AUDIT.md`, розділ 12 і повторні перевірки Image Pipeline).
+
+**Була черга (запит 2026-10-09):** Audio Pipeline (голос профілю ↔ Tools ↔ TTS, «DE DE Klaus», «хочу тебе почути»), вибір голосів як bottom sheet «Модель» із прослуховуванням, анімації чату, Proactive Character Messaging; потім `3.0.0-rc.2`/74 і один підсумковий Device Audit.

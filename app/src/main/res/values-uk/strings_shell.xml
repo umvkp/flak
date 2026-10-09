@@ -1253,4 +1253,15 @@
     <string name="model_picker_providers">Провайдери</string>
     <string name="model_pick_action">Вибрати %1$s</string>
     <string name="model_local">локальна</string>
+    <string name="exp_section">Додаткові можливості (експериментально)</string>
+    <string name="exp_section_subtitle">Ініціативні повідомлення та інші експерименти</string>
+    <string name="exp_proactive_title">Ініціативні повідомлення</string>
+    <string name="exp_proactive_description">Вибрані персонажі можуть написати першими, коли вас давно не було, — собою, зі сповіщенням. Не вночі, кілька на день щонайбільше. Android може відкладати їх заради батареї; кожне повідомлення — один платний текстовий запит.</string>
+    <string name="exp_proactive_characters">Персонажі: %1$s</string>
+    <string name="exp_proactive_characters_none">не вибрано</string>
+    <string name="exp_proactive_pick_title">Хто може писати першим</string>
+    <string name="exp_proactive_select_all">Вибрати всіх</string>
+    <string name="exp_proactive_done">Готово</string>
+    <string name="exp_proactive_need_one">Виберіть хоча б одного персонажа, щоб увімкнути</string>
+    <string name="exp_proactive_no_characters">Спершу створіть персонажа</string>
 </resources>

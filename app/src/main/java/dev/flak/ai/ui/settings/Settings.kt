@@ -96,6 +96,7 @@ private val sections =
         Section("storage", R.string.settings_section_storage, R.string.settings_section_storage_subtitle, Icons.Outlined.Storage, "secondary", R.string.settings_group_data),
         Section("privacy", R.string.settings_section_privacy, R.string.settings_section_privacy_subtitle, Icons.Outlined.Shield, "primary", R.string.settings_group_data),
         Section("cleanup", R.string.settings_section_cleanup, R.string.settings_section_cleanup_subtitle, Icons.Outlined.CleaningServices, "error", R.string.settings_group_data),
+        Section("experimental", R.string.exp_section, R.string.exp_section_subtitle, Icons.Outlined.Science, "tertiary", R.string.settings_group_system),
         Section("actions", R.string.settings_section_actions, R.string.settings_section_actions_subtitle, Icons.Outlined.PhoneAndroid, "primary", R.string.settings_group_system),
         Section("developer", R.string.settings_section_developer, R.string.settings_section_developer_subtitle, Icons.Outlined.Code, "secondary", R.string.settings_group_system),
         Section("about", R.string.settings_section_about, R.string.settings_section_about_subtitle, Icons.Outlined.Info, "primary", R.string.settings_group_system),
@@ -274,6 +275,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                     }
                 }
                 "chat" -> chat(settings, vm)
+                "experimental" -> item { ExperimentalFeatures(vm) }
                 "images" -> {
                     val imageRouting = dev.flak.ai.data.ImageRoutingMode.effective(null, null, settings)
                     item {
@@ -347,6 +349,61 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
         val model by images.model.collectAsStateWithLifecycle()
         val raw by images.raw.collectAsStateWithLifecycle()
         ImageParamsSheet(model?.info, draft.parameters, raw, images::param, images::raw) { imageParams = false }
+    }
+}
+
+/**
+ * «Додаткові можливості (експериментально)». «Ініціативні повідомлення»: turning it on the first
+ * time opens the character list (all unchecked); with nobody chosen it stays off. The list can be
+ * changed any time and is kept when the feature is turned off.
+ */
+@Composable
+internal fun ExperimentalFeatures(vm: SettingsViewModel) {
+    val state by vm.proactive.collectAsStateWithLifecycle()
+    val (settings, all) = state
+    var picking by remember { mutableStateOf(false) }
+    var enableAfterPick by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SwitchRow(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
+            if (!on) vm.setProactive(false)
+            else if (settings.characters.isEmpty()) { enableAfterPick = true; picking = true }
+            else vm.setProactive(true)
+        }
+        val names = all.filter { it.id in settings.characters }.joinToString(", ") { it.name }.ifBlank { stringResource(R.string.exp_proactive_characters_none) }
+        dev.flak.ai.ui.components.FlakSheetRow(stringResource(R.string.exp_proactive_characters, names), onClick = { enableAfterPick = false; picking = true },
+            modifier = Modifier.testTag("proactive-characters"))
+    }
+    if (picking)
+        ProactiveCharacterPicker(all, settings.characters,
+            onDone = { chosen ->
+                picking = false
+                if (enableAfterPick) vm.setProactive(chosen.isNotEmpty(), chosen) else vm.setProactive(settings.enabled, chosen)
+                enableAfterPick = false
+            },
+            dismiss = { picking = false; enableAfterPick = false })
+}
+
+/** The FlaK sheet with a checkbox per character, «Вибрати всіх» and «Готово». */
+@Composable
+internal fun ProactiveCharacterPicker(all: List<dev.flak.ai.data.Character>, initial: Set<String>, onDone: (Set<String>) -> Unit, dismiss: () -> Unit) {
+    var chosen by remember { mutableStateOf(initial) }
+    dev.flak.ai.ui.components.FlakBottomSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("proactive-picker")) {
+            dev.flak.ai.ui.components.FlakSheetTitle(stringResource(R.string.exp_proactive_pick_title))
+            if (all.isEmpty()) Hint(stringResource(R.string.exp_proactive_no_characters))
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(all, key = { it.id }) { c ->
+                    dev.flak.ai.ui.components.FlakSheetRow(c.name, onClick = { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id },
+                        selected = c.id in chosen, modifier = Modifier.testTag("proactive-character-${c.id}"),
+                        trailing = { androidx.compose.material3.Checkbox(c.id in chosen, { on -> chosen = if (on) chosen + c.id else chosen - c.id }) })
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ chosen = all.map { it.id }.toSet() }, enabled = all.isNotEmpty(), modifier = Modifier.testTag("proactive-select-all")) { Text(stringResource(R.string.exp_proactive_select_all)) }
+                TextButton({ onDone(chosen) }, modifier = Modifier.testTag("proactive-done")) { Text(stringResource(R.string.exp_proactive_done)) }
+            }
+            if (chosen.isEmpty() && all.isNotEmpty()) Hint(stringResource(R.string.exp_proactive_need_one))
+        }
     }
 }
 

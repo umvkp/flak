@@ -45,7 +45,22 @@ constructor(
     val appInfo: dev.flak.ai.domain.AppInfo,
     val diagnostics: dev.flak.ai.domain.Diagnostics,
     val updates: dev.flak.ai.domain.UpdateChecker,
+    private val characters: dev.flak.ai.data.CharacterDao,
 ) : ViewModel() {
+    /** «Ініціативні повідомлення» and the characters it may use (deleted ones are not listed). */
+    val proactive = combine(dev.flak.ai.domain.proactive.ProactiveSettings.flow(prefs), characters.characters()) { s, list ->
+        val ids = list.map { it.id }.toSet()
+        s.copy(characters = s.characters intersect ids) to list
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), dev.flak.ai.domain.proactive.ProactiveSettings(false, emptySet()) to emptyList())
+
+    /** Turning it on needs at least one character; turning it off keeps the list for next time. */
+    fun setProactive(enabled: Boolean, chosen: Set<String>? = null) = launch {
+        chosen?.let { dev.flak.ai.domain.proactive.ProactiveSettings.setCharacters(prefs, it) }
+        val list = chosen ?: proactive.value.first.characters
+        dev.flak.ai.domain.proactive.ProactiveSettings.setEnabled(prefs, enabled && list.isNotEmpty())
+        dev.flak.ai.domain.proactive.ProactiveScheduler.sync(context, dev.flak.ai.domain.proactive.ProactiveSettings.of(prefs.values.first()))
+    }
+
     val cleaning = MutableStateFlow(false)
     val cleanupCounts = MutableStateFlow<dev.flak.ai.domain.CleanupCounts?>(null)
 

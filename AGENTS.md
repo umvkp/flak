@@ -43,6 +43,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Open defect: `ShellNewChatRaceTest` — the message sent while a new character chat opens was saved nowhere (CI №30, №33). Not relaxed; diagnostics in the assertion (`91263e0`).
 - Tests that set global preferences reset them afterwards: the preferences file outlives the test class. Robolectric has a real `FakeMediaProvider`; read saved media back instead of registering streams. Reply prose is a TextView (not a Compose Text).
 
+### Audio and proactive messages (2026-10-09, 3.0.0-rc.2/74)
+- A chat's voice resolves only through `ChatSpeech.resolve`: the chat's own voice → the character profile voice → the system voice. A missing profile voice is a notice plus the system voice; never substitute another provider voice. Every voice choice uses `VoicePickerContent`; samples go through `SpeechPreview` (cached).
+- When the character has a voice, the request states it (`Options.voiceAvailable`); never let the model claim it cannot speak.
+- Proactive messages (`domain/proactive`): one WorkManager chain `proactive-messages`; `ProactivePolicy` gates without a model call; one text request without tools or media; the character may answer `[SKIP]`. Delivery is best-effort under Doze; never claim exact timing. New experiments go into `ExperimentalFeature` and the «Додаткові можливості» section.
+
 ### Image pipeline and crash fixes (2026-10-09, after `4b8d947`)
 - A new photo request never asks to pick an old photo: a creation verb anywhere (also after an address without a comma) without a pointer word or position is a new photo; a tie without a demonstrative describes the wanted photo (`ImageReferentResolver.isFreshDescription`).
 - The user's words about the previous character photo fix the relation (`ShotCommands`): «так само»/«повтори» → SAME_SHOT, «залиш позу, зміни …» → EDIT, «інший ракурс» → ANOTHER_ANGLE. Never let the turn decision default these to ANOTHER_FRAME.

@@ -1,9 +1,9 @@
 # Mac-сесія 2026-10-09 — стан
 
-- Гілка `claude/laughing-mendel-j7bwnn`. Версія source `3.0.0-rc.1`/73. Підписаний `3.0.0-rc.1` з `ed584a1` (SHA-256 `41c632e7…68ef`) встановлено на Pixel 10 (`/Users/grim/Desktop/FLAK-GIT/releases/FlaK-3.0.0-rc.1/`, поруч резервна копія даних пристрою).
+- Гілка `claude/laughing-mendel-j7bwnn`. Версія source `3.0.0-rc.2`/74. Підписаний `3.0.0-rc.1` з `ed584a1` (SHA-256 `41c632e7…68ef`) встановлено на Pixel 10 (`/Users/grim/Desktop/FLAK-GIT/releases/FlaK-3.0.0-rc.1/`, поруч резервна копія даних пристрою).
 - Після нього в source, ще не на пристрої: гонка нового чату персонажа (`ed584a1`), голосові uk/ru/en (`f81a059`), Image Pipeline і референси (`f266703`, `20fb9ac`, `9aaa680` і далі), креш Regenerate (`a279661`), бектрекінг маршрутизатора. Деталі — `docs/FLAK3_PLAN.md` → «Image Pipeline…», `CHANGELOG.md`.
 - Логи Pixel 10 (2026-10-09): один FATAL `layout state is not idle before measure starts` о 10:28:25 після «Згенерувати ще раз» — виправлено (`a279661`). Інших крешів/ANR у crash-буфері й DropBox немає; main-буфер ротовано (з 11:06).
-- Далі за чергою користувача: Audio Pipeline і голоси, вибір голосів, анімації чату, Proactive Character Messaging; потім `3.0.0-rc.2`/74, підпис GriM v2, один підсумковий Device Audit. GitHub Release — лише після погодження.
+- Audio Pipeline (`d14f368`) і ініціативні повідомлення (експериментально) — у source; версія `3.0.0-rc.2`/74, 1314/1314, lint 0. Далі: підписаний rc.2, Device Audit на Pixel 10. GitHub Release — лише після погодження.
 
 # Передача Mac-сесії — FlaK 3.0.0-rc.1, Device Audit на Pixel 10 (2026-10-09)
 

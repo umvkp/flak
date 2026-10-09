@@ -1247,4 +1247,15 @@
     <string name="model_picker_providers">Providers</string>
     <string name="model_pick_action">Choose %1$s</string>
     <string name="model_local">local</string>
+    <string name="exp_section">Extra features (experimental)</string>
+    <string name="exp_section_subtitle">Initiative messages and other experiments</string>
+    <string name="exp_proactive_title">Initiative messages</string>
+    <string name="exp_proactive_description">Chosen characters may write first when you have been away, as themselves, with a notification. Not at night, at most a few a day. Android may delay them to save battery; each message is one paid text request.</string>
+    <string name="exp_proactive_characters">Characters: %1$s</string>
+    <string name="exp_proactive_characters_none">none chosen</string>
+    <string name="exp_proactive_pick_title">Who may write first</string>
+    <string name="exp_proactive_select_all">Select all</string>
+    <string name="exp_proactive_done">Done</string>
+    <string name="exp_proactive_need_one">Choose at least one character to turn this on</string>
+    <string name="exp_proactive_no_characters">Create a character first</string>
 </resources>
