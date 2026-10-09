@@ -57,7 +57,7 @@ fun InputStream.readBounded(limit: Int): ByteArray {
 
 class OfficeDocumentParser(private val context: Context) : DocumentParser {
     override fun parse(name: String, bytes: ByteArray): String =
-        when (name.substringAfterLast('.').lowercase()) {
+        when (kindOf(name, bytes)) {
             "pdf" -> {
                 if (Build.VERSION.SDK_INT < 35)
                     throw IllegalArgumentException(
@@ -120,4 +120,29 @@ class OfficeDocumentParser(private val context: Context) : DocumentParser {
                 }
             else -> TextDocumentParser().parse(name, bytes)
         }
+}
+
+/**
+ * The document's kind: its extension, or — for a name without one (shared from another app, a
+ * download without it) — its content: «%PDF», or an Office ZIP by the part it holds.
+ */
+internal fun kindOf(name: String, bytes: ByteArray): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    if (ext.isNotBlank() && ext.length <= 5 && ext != name.lowercase()) return ext
+    if (bytes.size >= 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "%PDF") return "pdf"
+    if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte())
+        runCatching {
+            ZipInputStream(bytes.inputStream()).use { zip ->
+                var scanned = 0
+                while (scanned++ < 200) {
+                    val entry = zip.nextEntry ?: break
+                    when {
+                        entry.name.startsWith("word/") -> return "docx"
+                        entry.name.startsWith("xl/") -> return "xlsx"
+                        entry.name.startsWith("ppt/") -> return "pptx"
+                    }
+                }
+            }
+        }
+    return ext
 }
