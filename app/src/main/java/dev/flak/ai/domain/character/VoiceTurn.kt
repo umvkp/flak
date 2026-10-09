@@ -107,8 +107,10 @@ class CharacterVoiceTurn @Inject constructor(
         val turns = JSONArray().put(JSONObject().put("role", "user").put("content", instruction))
         val raw = StringBuilder()
         try {
-            client.chat(provider, ChatRequest(model.id, turns)).collect { event ->
-                if (event is StreamEvent.Text) raw.append(event.value)
+            dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.VOICE_DECISION) {
+                client.chat(provider, ChatRequest(model.id, turns)).collect { event ->
+                    if (event is StreamEvent.Text) raw.append(event.value)
+                }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Throwable) { return null }

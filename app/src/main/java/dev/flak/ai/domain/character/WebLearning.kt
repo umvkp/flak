@@ -175,8 +175,13 @@ constructor(
             append(WebLearningRules.MAX_FACTS_PER_TURN).append(" facts; an empty array if nothing qualifies.")
         }
         val out = StringBuilder()
-        client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false))
-            .collect { if (it is StreamEvent.Text) out.append(it.value) }
+        // Its own record in the chat's usage, whether it runs inside a turn or after it.
+        val cost = kotlinx.coroutines.currentCoroutineContext()[dev.flak.ai.domain.CallCost]?.forPurpose(dev.flak.ai.domain.CallCost.WEB_LEARNING)
+            ?: dev.flak.ai.domain.CallCost(conversation.id, purpose = dev.flak.ai.domain.CallCost.WEB_LEARNING)
+        kotlinx.coroutines.withContext(cost) {
+            client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false))
+                .collect { if (it is StreamEvent.Text) out.append(it.value) }
+        }
         val json = runCatching { JSONObject(out.toString().substringAfter('{', "").let { "{$it" }.substringBeforeLast('}') + "}") }.getOrNull() ?: return 0
         val facts = WebLearningRules.validate(json.optJSONArray("facts") ?: JSONArray(), evidence, listOf(character.name))
         // Web Learning (or memory) was cleared, or the chat deleted, while the distillation ran.

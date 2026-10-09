@@ -130,6 +130,9 @@ fun ContextResetDivider(modifier: Modifier = Modifier) {
 
 /** "Remember this" action; provided only in chats whose owner has long-term memory. */
 val LocalRememberMessage = staticCompositionLocalOf<((Message) -> Unit)?> { null }
+
+/** Loads every recorded request of a reply (its own steps and helper calls); null outside a chat. */
+val LocalTurnUsage = staticCompositionLocalOf<(suspend (Message) -> List<dev.flak.ai.data.Usage>)?> { null }
 val LocalDeviceActionSettings = staticCompositionLocalOf<((String) -> Unit)?> { null }
 val LocalResumeDeviceAction = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
@@ -1226,6 +1229,8 @@ fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
                     stringResource(R.string.chat_output_tokens) to num("completion_tokens", "output_tokens"),
                     stringResource(R.string.chat_total) to num("total_tokens"),
                     stringResource(R.string.chat_reasoning_tokens) to reasoningTokens,
+                    stringResource(R.string.chat_cached_tokens) to u?.let { dev.flak.ai.domain.UsageMath.cached(it) }?.takeIf { it > 0 }?.toString(),
+                    stringResource(R.string.chat_requests) to u?.let { dev.flak.ai.domain.UsageMath.requests(it) }?.takeIf { it > 1 }?.toString(),
                     stringResource(R.string.chat_cost) to num("cost")?.let { "$$it" },
                     stringResource(R.string.chat_ttft) to (meta.ttftBreakdown?.optLong("totalMs")?.takeIf { it > 0 }?.let { stringResource(R.string.chat_ms_since_tap, it) } ?: meta.ttft.takeIf { it > 0 }?.let { stringResource(R.string.chat_ms, it) }),
                     stringResource(R.string.chat_slowest_stage) to meta.ttftBreakdown?.takeIf { it.optString("bottleneck").isNotBlank() }?.let { stringResource(R.string.chat_stage_ms, it.optString("bottleneck"), it.optLong("bottleneckMs")) },
@@ -1237,11 +1242,30 @@ fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
                 .filter { !it.second.isNullOrBlank() }
                 .forEach { (k, v) -> InfoRow(k, v!!) }
             if (u == null) Text(stringResource(R.string.chat_no_usage), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TurnCost(message)
             if (meta.reasoning) Text(stringResource(R.string.chat_hidden_reasoning_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             meta.visual?.let { ImageRuntimeInspector(it) }
             meta.context?.let { ContextInspector(it, meta) }
         }
     }
+}
+
+/** The whole cost of one reply: its own requests plus every helper request made for it, by purpose. */
+@Composable
+private fun TurnCost(message: Message) {
+    val load = LocalTurnUsage.current ?: return
+    val rows by produceState<List<dev.flak.ai.data.Usage>?>(null, message.id) { value = runCatching { load(message) }.getOrNull() }
+    val all = rows?.takeIf { it.isNotEmpty() } ?: return
+    Spacer(Modifier.height(12.dp))
+    Text(stringResource(R.string.chat_turn_cost), style = MaterialTheme.typography.titleMedium)
+    all.groupBy { it.kind }.forEach { (kind, group) ->
+        val s = dev.flak.ai.ui.settings.summarize(group)
+        InfoRow(dev.flak.ai.ui.settings.usagePurposeLabel(kind),
+            "${s.requests} · ${s.input + s.output}" + (s.cost?.let { " · $" + "%.4f".format(it) } ?: ""))
+    }
+    val total = dev.flak.ai.ui.settings.summarize(all)
+    Text(stringResource(R.string.chat_turn_cost_total, total.requests, total.cost?.let { "$" + "%.4f".format(it) } ?: "—"), style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.chat_turn_cost_pending), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Why this picture looks the way it does: intent, subject, references, model and the compiled request. */

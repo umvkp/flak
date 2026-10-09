@@ -763,6 +763,10 @@ constructor(
 
     /** Image model for this chat only. Selecting a generator also routes the next request
      * through it — the composer mode follows the model choice, not the other way around. */
+    /** What one reply cost: its own requests and every helper request made for it. */
+    suspend fun turnUsage(message: Message): List<dev.flak.ai.data.Usage> =
+        dao.usageOfTurn(message.conversationId, "\"${dev.flak.ai.domain.UsageMath.TURN}\":\"${message.id}\"")
+
     fun chooseImageModel(entry: CatalogEntry): Job {
         // Taken now: the picker dismisses (and clears the pending retry) right after this call.
         val retry = generatorRetry.also { generatorRetry = null }

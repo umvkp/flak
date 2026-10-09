@@ -193,7 +193,27 @@ data class UsageSummary(
     val cost: Double?,
     val avgLatency: Long,
     val avgTtft: Long,
+    val cached: Long = 0,
 )
+
+/** A usage row's purpose ([Usage.kind]) in the interface language. */
+@Composable
+fun usagePurposeLabel(kind: String): String = when (kind) {
+    "chat", dev.flak.ai.domain.CallCost.PURPOSE_TURN -> stringResource(R.string.usage_purpose_turn)
+    dev.flak.ai.domain.CallCost.DECISION -> stringResource(R.string.usage_purpose_decision)
+    dev.flak.ai.domain.CallCost.TRUTH_CHECK -> stringResource(R.string.usage_purpose_truth_check)
+    dev.flak.ai.domain.CallCost.WEB_LOOKUP -> stringResource(R.string.usage_purpose_web_lookup)
+    dev.flak.ai.domain.CallCost.REFERENCE_BRIEF -> stringResource(R.string.usage_purpose_reference_brief)
+    dev.flak.ai.domain.CallCost.IMAGE_HELPER -> stringResource(R.string.usage_purpose_image_helper)
+    dev.flak.ai.domain.CallCost.EXTRACTION -> stringResource(R.string.usage_purpose_extraction)
+    dev.flak.ai.domain.CallCost.SUMMARY -> stringResource(R.string.usage_purpose_summary)
+    dev.flak.ai.domain.CallCost.VOICE_DECISION -> stringResource(R.string.usage_purpose_voice_decision)
+    dev.flak.ai.domain.CallCost.WEB_LEARNING -> stringResource(R.string.usage_purpose_web_learning)
+    "image" -> stringResource(R.string.usage_purpose_image)
+    "research" -> stringResource(R.string.usage_purpose_research)
+    "embedding" -> stringResource(R.string.usage_purpose_embedding)
+    else -> kind
+}
 
 fun summarize(rows: List<Usage>): UsageSummary {
     var input = 0L
@@ -201,8 +221,13 @@ fun summarize(rows: List<Usage>): UsageSummary {
     var reasoning = 0L
     var cost = 0.0
     var costKnown = false
+    var requests = 0
+    var cached = 0L
     rows.forEach { u ->
         val o = runCatching { JSONObject(u.raw) }.getOrDefault(JSONObject())
+        // A reply's steps are summed into one row; it counts as the requests it stands for.
+        requests += dev.flak.ai.domain.UsageMath.requests(o)
+        cached += dev.flak.ai.domain.UsageMath.cached(o)
         input += o.optLong("prompt_tokens", o.optLong("input_tokens"))
         output += o.optLong("completion_tokens", o.optLong("output_tokens"))
         reasoning += o.optJSONObject("completion_tokens_details")?.optLong("reasoning_tokens") ?: 0
@@ -213,13 +238,14 @@ fun summarize(rows: List<Usage>): UsageSummary {
     }
     val ttft = rows.filter { it.ttftMs > 0 }
     return UsageSummary(
-        rows.size,
+        requests,
         input,
         output,
         reasoning,
         if (costKnown) cost else null,
         if (rows.isEmpty()) 0 else rows.sumOf { it.latencyMs } / rows.size,
         if (ttft.isEmpty()) 0 else ttft.sumOf { it.ttftMs } / ttft.size,
+        cached,
     )
 }
 
@@ -255,13 +281,16 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
         }
     val total = remember(rows) { summarize(rows) }
     val noProjectLabel = stringResource(R.string.char_no_project)
+    val kinds = remember(rows) { rows.map { it.kind }.distinct().sorted() }
+    val purposeLabels = kinds.associateWith { usagePurposeLabel(it) }
     val groups =
-        remember(rows, breakdown, projects) {
+        remember(rows, breakdown, projects, purposeLabels) {
             rows.groupBy {
                     when (breakdown) {
                         0 -> it.provider
                         1 -> it.model
-                        else -> projects.find { p -> p.id == it.projectId }?.name ?: noProjectLabel
+                        2 -> projects.find { p -> p.id == it.projectId }?.name ?: noProjectLabel
+                        else -> purposeLabels[it.kind] ?: it.kind
                     }
                 }
                 .mapValues { summarize(it.value) }
@@ -287,14 +316,16 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
                     Tile(stringResource(R.string.e9_settings_usage_avg_ttft), if (total.avgTtft > 0) stringResource(R.string.e9_settings_ms_format, total.avgTtft) else "—", Modifier.weight(1f))
                 }
             }
+            if (total.cached > 0) item { Text(stringResource(R.string.usage_cached_tokens, formatTokens(total.cached.toInt())), style = MaterialTheme.typography.bodyMedium) }
             if (total.reasoning > 0) item { Text(stringResource(R.string.e9_settings_usage_reasoning_tokens, formatTokens(total.reasoning.toInt())), style = MaterialTheme.typography.bodyMedium) }
             item { Text(stringResource(R.string.e9_settings_usage_cost_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
 val breakdownByProvider = stringResource(R.string.usage_by_provider)
                  val breakdownByModel = stringResource(R.string.usage_by_model)
                  val breakdownByProject = stringResource(R.string.usage_by_project)
+                 val breakdownByPurpose = stringResource(R.string.usage_by_purpose)
                  val breakdownLabels = remember {
-                     listOf(breakdownByProvider, breakdownByModel, breakdownByProject)
+                     listOf(breakdownByProvider, breakdownByModel, breakdownByProject, breakdownByPurpose)
                  }
                  // A plain Row squeezed the last chip on a 411dp phone until «За проєктом» wrapped to two lines.
                  Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

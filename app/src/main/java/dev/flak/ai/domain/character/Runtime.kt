@@ -532,7 +532,9 @@ constructor(
                 }
             }
         val out = StringBuilder()
-        client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+        dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.EXTRACTION) {
+            client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+        }
         val parsed = ExtractionParser.parse(out.toString())
         val outOfRole = ExtractionParser.outOfCharacter(out.toString())
         // Remembered on the message, so no later extraction or summary treats it as the character's words.

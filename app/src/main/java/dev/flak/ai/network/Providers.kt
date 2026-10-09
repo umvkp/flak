@@ -124,7 +124,7 @@ fun dialect(p: ProviderEntity) = Dialect.of(p.protocol, p.baseUrl)
 @Singleton
 class ProviderClient
 @Inject
-constructor(private val credentials: Credentials, private val http: OkHttpClient) : AiProvider {
+constructor(private val credentials: Credentials, private val http: OkHttpClient, private val meter: dev.flak.ai.domain.UsageMeter? = null) : AiProvider {
     private val _inspections = MutableStateFlow<List<Inspection>>(emptyList())
     val inspections = _inspections.asStateFlow()
 
@@ -578,10 +578,33 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             ConnectionResult(status, 0, n.message)
         }
 
-    override fun chat(config: ProviderEntity, request: ChatRequest): Flow<StreamEvent> =
+    override fun chat(config: ProviderEntity, request: ChatRequest): Flow<StreamEvent> = flow {
+        val started = System.currentTimeMillis()
+        // A stream can report usage in parts (input at the start, output at the end): merged
+        // into one record per request. Recorded even when the caller stops early — it was charged.
+        var usage: JSONObject? = null
+        try {
+            rawChat(config, request).collect { event ->
+                if (event is StreamEvent.Usage) runCatching { JSONObject(event.raw) }.getOrNull()?.let { part ->
+                    val merged = usage ?: JSONObject().also { usage = it }
+                    part.keys().forEach { k -> merged.put(k, part.get(k)) }
+                }
+                emit(event)
+            }
+        } finally {
+            // Helper requests of a chat are recorded here, per request (see CallCost); the reply's own steps by the turn.
+            usage?.let { meter?.record(currentCoroutineContext()[dev.flak.ai.domain.CallCost], config, request.model, it.toString(), System.currentTimeMillis() - started) }
+        }
+    }
+
+    private fun rawChat(config: ProviderEntity, request: ChatRequest): Flow<StreamEvent> =
         callbackFlow {
                 val dialect = dialect(config)
                 val body = buildChatBody(dialect, request)
+                // One sticky-routing key per chat, so its requests stay with a warm prompt cache.
+                if (dialect == Dialect.OPENROUTER) coroutineContext[dev.flak.ai.domain.CallCost]?.let {
+                    body.put("session_id", dev.flak.ai.domain.CallCost.sessionKey(it.conversationId))
+                }
                 val req = request(config, config.chatPath, body)
                 // Transport stages go to the engine right when OkHttp reports them (connection set
                 // up, request sent, headers, first byte), independently of any model output.

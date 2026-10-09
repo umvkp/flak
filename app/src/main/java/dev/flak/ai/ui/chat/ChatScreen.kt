@@ -161,6 +161,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     val readAloudAction = remember(vm) { { message: Message, text: String -> vm.readAloud(message, text); Unit } }
     CompositionLocalProvider(
         LocalRememberMessage provides rememberAction,
+        LocalTurnUsage provides vm::turnUsage,
         LocalDeviceActionSettings provides callbacks.navigate,
         LocalResumeDeviceAction provides vm::resumeDeviceAction,
         LocalPhotoActions provides photoActions,

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usage_by_purpose">By purpose</string>
+    <string name="usage_cached_tokens">Cached input tokens: %1$s</string>
+    <string name="usage_purpose_turn">Reply</string>
+    <string name="usage_purpose_decision">Action decision</string>
+    <string name="usage_purpose_truth_check">Claim check</string>
+    <string name="usage_purpose_web_lookup">Search decision</string>
+    <string name="usage_purpose_reference_brief">Reference analysis</string>
+    <string name="usage_purpose_image_helper">Photo helpers</string>
+    <string name="usage_purpose_extraction">Memory and state</string>
+    <string name="usage_purpose_summary">Conversation summary</string>
+    <string name="usage_purpose_voice_decision">Voice decision</string>
+    <string name="usage_purpose_web_learning">Web learning</string>
+    <string name="usage_purpose_image">Images</string>
+    <string name="usage_purpose_research">Research</string>
+    <string name="usage_purpose_embedding">Embeddings</string>
+    <string name="chat_turn_cost">Cost of this turn</string>
+    <string name="chat_turn_cost_total">Total: %1$d requests · %2$s</string>
+    <string name="chat_turn_cost_pending">Memory and summary requests may still be running after the reply.</string>
+    <string name="chat_cached_tokens">Cached input tokens</string>
+    <string name="chat_requests">Requests</string>
+</resources>

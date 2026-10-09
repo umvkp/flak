@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usage_by_purpose">По назначению</string>
+    <string name="usage_cached_tokens">Кэшированные входные токены: %1$s</string>
+    <string name="usage_purpose_turn">Ответ</string>
+    <string name="usage_purpose_decision">Решение о действии</string>
+    <string name="usage_purpose_truth_check">Проверка утверждений</string>
+    <string name="usage_purpose_web_lookup">Решение о поиске</string>
+    <string name="usage_purpose_reference_brief">Анализ референсов</string>
+    <string name="usage_purpose_image_helper">Вспомогательные для фото</string>
+    <string name="usage_purpose_extraction">Память и состояние</string>
+    <string name="usage_purpose_summary">Сводка разговора</string>
+    <string name="usage_purpose_voice_decision">Решение о голосе</string>
+    <string name="usage_purpose_web_learning">Веб-обучение</string>
+    <string name="usage_purpose_image">Изображения</string>
+    <string name="usage_purpose_research">Исследования</string>
+    <string name="usage_purpose_embedding">Эмбеддинги</string>
+    <string name="chat_turn_cost">Стоимость хода</string>
+    <string name="chat_turn_cost_total">Всего: %1$d запросов · %2$s</string>
+    <string name="chat_turn_cost_pending">Запросы памяти и сводки могут ещё выполняться после ответа.</string>
+    <string name="chat_cached_tokens">Кэшированные входные токены</string>
+    <string name="chat_requests">Запросы</string>
+</resources>
