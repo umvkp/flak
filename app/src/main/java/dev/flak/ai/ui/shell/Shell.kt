@@ -227,6 +227,8 @@ constructor(
 
     fun open(c: Conversation) = session.open(c.id)
 
+    fun openConversation(id: String) = session.open(id)
+
     fun rename(c: Conversation, title: String) = viewModelScope.launch { dao.update(c.copy(title = title)) }
 
     /** Pinned chats stay in the order they were pinned in; a temporary chat cannot be pinned. */
@@ -573,7 +575,16 @@ private fun Shell(shell: ShellViewModel) {
                             },
                         )
                     }
-                    composable("agent/{id}") { e -> AgentEditorRoute(e.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() }) }
+                    composable("agent/{id}") { e ->
+                        val agentId = e.arguments?.getString("id").orEmpty()
+                        AgentEditorRoute(agentId, onBack = { nav.popBackStack() }, openRuns = { nav.navigate("agent/$agentId/runs") })
+                    }
+                    composable("agent/{id}/runs") {
+                        dev.flak.ai.ui.agents.AgentRunsRoute(onBack = { nav.popBackStack() }, openChat = { conversationId ->
+                            shell.openConversation(conversationId)
+                            go(Routes.CHAT)
+                        })
+                    }
                     composable("characters") {
                         CharactersRoute(
                             onBack = { nav.popBackStack() },

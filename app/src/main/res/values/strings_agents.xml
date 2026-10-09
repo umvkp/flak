@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FlaK 3.0 stage E4: scheduled agent tasks, delegation, run analytics. -->
+<resources>
+    <string name="agent_delegation_chat">Delegated tasks</string>
+    <string name="agent_task_chat">Scheduled tasks</string>
+    <string name="agent_task_step_limit_notice">The scheduled task stopped at its step limit. Open the chat to continue it.</string>
+    <string name="agent_runs_title">Tasks and analytics</string>
+    <string name="agent_tasks_section">Scheduled tasks</string>
+    <string name="agent_tasks_empty">No scheduled tasks. A task runs as an ordinary run of this agent in its own chat.</string>
+    <string name="agent_task_add">Schedule a task</string>
+    <string name="agent_task_once">Once</string>
+    <string name="agent_task_daily">Every day</string>
+    <string name="agent_task_weekly">Every week</string>
+    <string name="agent_task_next">next %1$s</string>
+    <string name="agent_task_done">done</string>
+    <string name="agent_task_delete">Delete task</string>
+    <string name="agent_task_instruction">What the agent should do</string>
+    <string name="agent_task_unattended_hint">The task runs while nobody is watching: actions that need your confirmation are not done, and the answer lists them.</string>
+    <string name="agent_task_past">This time has already passed.</string>
+    <string name="agent_runs_section">Run history</string>
+    <string name="agent_runs_empty">No runs yet.</string>
+    <string name="agent_run_running">Running</string>
+    <string name="agent_run_completed">Completed</string>
+    <string name="agent_run_failed">Failed</string>
+    <string name="agent_run_cancelled">Stopped</string>
+    <string name="agent_run_step_limit">Step limit</string>
+    <string name="agent_run_interrupted">Interrupted</string>
+    <string name="agent_run_unknown">Unknown</string>
+    <string name="agent_run_scheduled">Scheduled</string>
+    <string name="agent_run_delegated">Delegated</string>
+    <plurals name="agent_run_steps">
+        <item quantity="one">%1$d step</item>
+        <item quantity="other">%1$d steps</item>
+    </plurals>
+    <plurals name="agent_run_tokens">
+        <item quantity="one">%1$d token</item>
+        <item quantity="other">%1$d tokens</item>
+    </plurals>
+    <string name="agent_run_failed_tools">failed: %1$d</string>
+    <string name="agent_run_delegation">Delegation</string>
+    <string name="agent_run_plan">Plan</string>
+    <string name="agent_run_steps_title">Tool steps</string>
+    <string name="agent_run_stop">Stop</string>
+    <string name="agent_run_open_chat">Open chat</string>
+    <string name="agent_run_seconds">%1$s s</string>
+    <string name="agent_run_minutes">%1$d min %2$d s</string>
+</resources>

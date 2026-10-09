@@ -42,6 +42,14 @@ class LumaApplication : Application(), Configuration.Provider {
                 dev.flak.ai.domain.proactive.ProactiveScheduler.sync(this@LumaApplication, dev.flak.ai.domain.proactive.ProactiveSettings.of(preferences.values.first()))
             }
         }
+        // Scheduled agent tasks: every live schedule has its next run queued again after a restart,
+        // update or reboot; schedules of deleted agents are dropped.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                val agents = dao.agents().first().map { it.id }.toSet()
+                dev.flak.ai.domain.agent.AgentTaskScheduler.sync(this@LumaApplication, dev.flak.ai.domain.agent.AgentSchedules.prune(preferences, agents))
+            }
+        }
         // Summaries of chats deleted with their character, agent or project (and by older
         // versions) are removed; nothing of a deleted conversation stays stored.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

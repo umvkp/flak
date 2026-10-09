@@ -135,6 +135,9 @@ class ConfirmationGate @Inject constructor(private val bridge: ActivityBridge, p
         request(title, detail, confirmLabel, risk, requester) == ConfirmationDecision.CONFIRMED
 
     suspend fun request(title: String, detail: String, confirmLabel: String, risk: ActionRisk, requester: String): ConfirmationDecision {
+        // A scheduled (unattended) run: nobody is there to decide, and nothing decides for the user.
+        if (kotlinx.coroutines.currentCoroutineContext()[dev.flak.ai.domain.agent.UnattendedRun] != null)
+            return ConfirmationDecision.UI_UNAVAILABLE.also { log("UI_UNAVAILABLE", "unattended run") }
         autoAnswer?.let { return if (it) ConfirmationDecision.CONFIRMED else ConfirmationDecision.DECLINED }
         return serial.withLock { ask(title, detail, confirmLabel, risk, requester) }
     }

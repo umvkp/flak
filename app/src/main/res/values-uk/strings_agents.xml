@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FlaK 3.0 stage E4: scheduled agent tasks, delegation, run analytics. -->
+<resources>
+    <string name="agent_delegation_chat">Делеговані задачі</string>
+    <string name="agent_task_chat">Заплановані завдання</string>
+    <string name="agent_task_step_limit_notice">Заплановане завдання зупинилося на ліміті кроків. Відкрийте чат, щоб продовжити.</string>
+    <string name="agent_runs_title">Завдання й аналітика</string>
+    <string name="agent_tasks_section">Заплановані завдання</string>
+    <string name="agent_tasks_empty">Запланованих завдань немає. Завдання виконується як звичайний запуск цього агента у власному чаті.</string>
+    <string name="agent_task_add">Запланувати завдання</string>
+    <string name="agent_task_once">Один раз</string>
+    <string name="agent_task_daily">Щодня</string>
+    <string name="agent_task_weekly">Щотижня</string>
+    <string name="agent_task_next">наступне %1$s</string>
+    <string name="agent_task_done">виконано</string>
+    <string name="agent_task_delete">Видалити завдання</string>
+    <string name="agent_task_instruction">Що має зробити агент</string>
+    <string name="agent_task_unattended_hint">Завдання виконується, поки ніхто не дивиться: дії, що потребують вашого підтвердження, не виконуються, а відповідь їх перелічує.</string>
+    <string name="agent_task_past">Цей час уже минув.</string>
+    <string name="agent_runs_section">Історія запусків</string>
+    <string name="agent_runs_empty">Запусків ще немає.</string>
+    <string name="agent_run_running">Виконується</string>
+    <string name="agent_run_completed">Завершено</string>
+    <string name="agent_run_failed">Помилка</string>
+    <string name="agent_run_cancelled">Зупинено</string>
+    <string name="agent_run_step_limit">Ліміт кроків</string>
+    <string name="agent_run_interrupted">Перервано</string>
+    <string name="agent_run_unknown">Невідомо</string>
+    <string name="agent_run_scheduled">За розкладом</string>
+    <string name="agent_run_delegated">Делеговано</string>
+    <plurals name="agent_run_steps">
+        <item quantity="one">%1$d крок</item>
+        <item quantity="few">%1$d кроки</item>
+        <item quantity="many">%1$d кроків</item>
+        <item quantity="other">%1$d кроку</item>
+    </plurals>
+    <plurals name="agent_run_tokens">
+        <item quantity="one">%1$d токен</item>
+        <item quantity="few">%1$d токени</item>
+        <item quantity="many">%1$d токенів</item>
+        <item quantity="other">%1$d токена</item>
+    </plurals>
+    <string name="agent_run_failed_tools">з помилкою: %1$d</string>
+    <string name="agent_run_delegation">Делегування</string>
+    <string name="agent_run_plan">План</string>
+    <string name="agent_run_steps_title">Кроки інструментів</string>
+    <string name="agent_run_stop">Зупинити</string>
+    <string name="agent_run_open_chat">Відкрити чат</string>
+    <string name="agent_run_seconds">%1$s с</string>
+    <string name="agent_run_minutes">%1$d хв %2$d с</string>
+</resources>

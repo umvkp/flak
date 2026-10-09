@@ -64,6 +64,17 @@ data class ChatSettings(
      * raw JSON, which are otherwise merged after the typed value.
      */
     val ownTemperature: Boolean = false,
+    /**
+     * Nobody is at the screen (a scheduled agent task): an action that needs the user's
+     * confirmation is deferred with a note, never confirmed on the user's behalf.
+     */
+    val unattended: Boolean = false,
+    /** No result notification for this turn (a delegated agent's run; its caller reports it). */
+    val quiet: Boolean = false,
+    /** How deep in `delegate_to_agent` this run is: 0 = the user's or a schedule's own run. */
+    val delegationDepth: Int = 0,
+    /** Agents that delegated down to this run, outermost first (no cycles). */
+    val delegationChain: List<String> = emptyList(),
 ) {
     companion object {
         /**
@@ -293,7 +304,6 @@ constructor(
             val resumableVideos = jobDao.unfinished().filter { videoEnabled && it.kind == GenerationJob.KIND_VIDEO && it.remoteJobId.isNotBlank() && it.state != JobState.CANCEL_REQUESTED.name }
             reconcileInterrupted()
             dao.recoverStreams(bootTime)
-            runs.recover(System.currentTimeMillis())
             for (job in resumableVideos) {
                 val c = dao.conversation(job.conversationId) ?: continue
                 val target = modelRepository.resolve("${job.providerId}|${job.model}") ?: continue
@@ -311,6 +321,11 @@ constructor(
      * message shows "Генерацію перервано" with Retry instead of an endless loader.
      */
     suspend fun reconcileInterrupted() {
+        // An agent run still RUNNING from before this process started died with it (system kill,
+        // force stop): INTERRUPTED, which the next run in that chat continues like a step-limit stop.
+        runs.interrupt(bootTime, System.currentTimeMillis()).takeIf { it > 0 }?.let {
+            dev.flak.ai.domain.background.JobLog.event("AGENT_RUNS_INTERRUPTED", detail = "runs=$it")
+        }
         val unfinished = jobDao.unfinished()
         for (job in unfinished) {
             if (job.created >= bootTime || job.id in runtime.running.value) continue
@@ -900,7 +915,7 @@ constructor(
         // while the user's action is being handled.
         val jobId = uid()
         dev.flak.ai.domain.background.JobLog.event("JOB_CREATED", jobId, "conversation=${conversation.id} provider=${provider.name} model=${model.id}")
-        val job = scope.launch(start = CoroutineStart.LAZY) {
+        val job = scope.launch(if (settings.unattended) dev.flak.ai.domain.agent.UnattendedRun() else kotlin.coroutines.EmptyCoroutineContext, start = CoroutineStart.LAZY) {
             try {
                 // A Send immediately after Stop waits for the old turn's terminal write.
                 previous?.join()
@@ -1338,7 +1353,7 @@ constructor(
      * up) → Thinking (request is with the provider, waiting for the first token) → Streaming →
      * Completed; ToolCall between model steps; Failed / Cancelled from any active state.
      */
-    private inner class Turn(val conversationId: String, val jobId: String, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings) {
+    private inner class Turn(val conversationId: String, val jobId: String, provider: ProviderEntity, model: ModelEntity, val settings: ChatSettings) {
         var answer = Message(conversationId = conversationId, role = "assistant", status = GenerationState.Preparing.name, model = model.id, provider = provider.name)
         val meta = JSONObject()
         // Everything the model wrote; message text is its visible part (service blocks split off).
@@ -1508,7 +1523,7 @@ constructor(
                 jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id,
                     kind = GenerationJob.KIND_ROUTING, providerId = provider.id, provider = provider.name,
                     model = model.id, state = if (stopRequested) JobState.CANCEL_REQUESTED.name else JobState.QUEUED.name,
-                    status = "Готую запит…"))
+                    status = "Готую запит…", notified = settings.quiet))
             } }
             lastSave = System.currentTimeMillis()
             trace.state(answer.status)
@@ -1711,7 +1726,13 @@ constructor(
         val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow) else emptyList()
         // Deep Research tools only for agents that have them enabled.
         val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
-        val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs
+        // Delegation only for an agent that enabled it, while this run may still delegate.
+        val delegationSpecs = if (agent != null && info.capabilities.tools && settings.delegationDepth < dev.flak.ai.domain.agent.AgentDelegation.MAX_DEPTH &&
+            agent.tools.split(',').any { it.trim() == dev.flak.ai.domain.agent.AgentDelegation.TOOL })
+            dao.agents().first().filter { it.id != agent.id && it.id !in settings.delegationChain }.takeIf { it.isNotEmpty() }
+                ?.let { listOf(dev.flak.ai.domain.agent.AgentDelegation.spec(it)) }.orEmpty()
+        else emptyList()
+        val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs + delegationSpecs
         // The plugin searched without the model asking; Web learning keeps only what the answer used.
         if (options.webSearch && !options.webAsTool && dialect == Dialect.OPENROUTER) meta.put("webForced", true)
         val x = TextTurn(r, withNotes, agent, params, webLocal, imageAvailable, videoAvailable, characterAutonomy, toolsAllowed, agentConfig,
@@ -1927,6 +1948,15 @@ constructor(
                 if (call.name !in tools.map { it.name }) throw ToolNotEnabled(call.name)
                 val withheld = privacyGate(x, call, scopeNow)
                 if (withheld != null) withheld
+                // A scheduled run has nobody to confirm: the action is deferred, never confirmed for the user.
+                else if (settings.unattended && dev.flak.ai.domain.agent.Unattended.needsUser(call.name)) {
+                    actionFailures += call.id
+                    meta.put("deferredActions", (meta.optJSONArray("deferredActions") ?: JSONArray())
+                        .put(JSONObject().put("tool", call.name).put("arguments", call.arguments.take(500))))
+                    dev.flak.ai.domain.background.JobLog.event("UNATTENDED_ACTION_DEFERRED", jobId, "tool=${call.name}")
+                    dev.flak.ai.domain.agent.Unattended.deferred(call.name)
+                }
+                else if (call.name == dev.flak.ai.domain.agent.AgentDelegation.TOOL) delegate(x, call)
                 else if (imageRefused && (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"))
                     if (autonomousTool) "No photo was sent. Continue the conversation naturally in text; do not attempt another photo in this turn."
                     else "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
@@ -2119,6 +2149,57 @@ constructor(
             dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SKIPPED", jobId, "reason=conversation_busy")
         }
         return "A video is being generated and will arrive as a separate message in a few minutes. Do not say it was already sent or recorded; you may say it is on its way."
+    }
+
+    /**
+     * `delegate_to_agent`: the named agent runs [call]'s task as an ordinary agent run (its own
+     * instruction, model, tools and step limit) in its own delegation chat, and its final text is
+     * this tool's result. The run is visible there and can be continued like any other.
+     */
+    private suspend fun Turn.delegate(x: TextTurn, call: ToolCall): String {
+        val caller = x.agent ?: return "Tool failed: only an agent can delegate a task."
+        val request = dev.flak.ai.domain.agent.AgentDelegation.parse(call.arguments).getOrElse { return "Tool failed: ${it.message}" }
+        val agents = dao.agents().first()
+        val target = dev.flak.ai.domain.agent.AgentDelegation.find(agents, request.agent)
+            ?: return "Tool failed: there is no agent «${request.agent}». Agents: ${agents.filter { it.id != caller.id }.joinToString { it.name }.ifBlank { "none" }}."
+        dev.flak.ai.domain.agent.AgentDelegation.refusal(caller.id, target, settings.delegationDepth, settings.delegationChain)?.let { return it }
+        val conversation = delegationChat(target)
+        val owner = resolver.resolve(conversation)
+        val modelTarget = models.text(owner) ?: return "Tool failed: «${target.name}» has no usable text model."
+        // A busy delegation chat (an earlier task still running) finishes first; never two runs in one chat.
+        withTimeoutOrNull(5 * 60_000L) { active.first { conversation.id !in it } }
+            ?: return "Tool failed: «${target.name}» is still busy with another task."
+        val task = Message(conversationId = conversation.id, role = "user", text = request.task,
+            meta = JSONObject().put(dev.flak.ai.domain.agent.AgentDelegation.META, JSONObject().put("agentId", caller.id).put("agentName", caller.name)
+                .put("conversationId", conversationId)).toString())
+        dao.save(task)
+        val childSettings = ChatSettings.resolve(preferences.values.first(), ChatConfig.of(conversation), canWeb = true).copy(
+            unattended = settings.unattended, quiet = true,
+            delegationDepth = settings.delegationDepth + 1, delegationChain = settings.delegationChain + caller.id)
+        val child = generate(conversation, modelTarget.provider, modelTarget.model, childSettings)
+            ?: return "Tool failed: «${target.name}» is still busy with another task.".also { dao.delete(task) }
+        dev.flak.ai.domain.background.JobLog.event("AGENT_DELEGATED", jobId, "from=${caller.id} to=${target.id} depth=${childSettings.delegationDepth}")
+        try { child.join() }
+        catch (stopped: CancellationException) {
+            // Stopping the caller stops the work it delegated.
+            withContext(NonCancellable) { cancelAndJoin(conversation.id) }
+            throw stopped
+        }
+        val answer = dao.recentHistory(conversation.id, 20).lastOrNull { it.role == "assistant" && it.created >= task.created }
+        val run = runs.latest(conversation.id)?.takeIf { it.messageId == answer?.id }
+        meta.put("delegations", (meta.optJSONArray("delegations") ?: JSONArray()).put(JSONObject().put("agentId", target.id)
+            .put("conversationId", conversation.id).put("runId", run?.id.orEmpty()).put("status", run?.status.orEmpty())))
+        return dev.flak.ai.domain.agent.AgentDelegation.result(target.name, conversation.title, run?.status, answer)
+    }
+
+    /** The target agent's one chat for delegated tasks (created on first use, recreated if deleted). */
+    private suspend fun delegationChat(target: Agent): Conversation {
+        val key = dev.flak.ai.domain.agent.AgentDelegation.CHAT_KEY + target.id
+        preferences.values.first()[key]?.let { id -> dao.conversation(id)?.takeIf { it.agentId == target.id }?.let { return it } }
+        val created = Conversation.agent(target).copy(title = "${target.name} · ${ui(dev.flak.ai.R.string.agent_delegation_chat)}")
+        dao.save(created)
+        preferences.set(key, created.id)
+        return created
     }
 
     private suspend fun Turn.finishTextTurn(x: TextTurn) = with(x) {

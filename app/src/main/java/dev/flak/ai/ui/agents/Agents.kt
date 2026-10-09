@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -207,6 +208,11 @@ constructor(
     fun delete(a: Agent, deleteChats: Boolean, done: () -> Unit) =
         viewModelScope.launch {
             owners.deleteAgent(a.id, deleteChats)
+            // Its scheduled tasks go with it; nothing runs for a deleted agent.
+            dev.flak.ai.domain.agent.AgentSchedules.all(prefs).filter { it.agentId == a.id }.forEach {
+                dev.flak.ai.domain.agent.AgentSchedules.remove(prefs, it.id)
+                runCatching { dev.flak.ai.domain.agent.AgentTaskScheduler.cancel(context, it.id) }
+            }
             done()
         }
 }
@@ -262,7 +268,7 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
 }
 
 @Composable
-fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = hiltViewModel()) {
+fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, vm: AgentEditorViewModel = hiltViewModel()) {
     val loaded by vm.agent.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
     val search by vm.searchConfigured.collectAsStateWithLifecycle()
@@ -327,6 +333,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, vm: AgentEditorViewModel = 
     Scaffold(
         topBar = {
             ScreenTopBar(if (vm.isNew) "Новий агент" else "Агент", onBack, actions = {
+                if (!vm.isNew) IconButton(openRuns, Modifier.testTag("agent-open-runs")) { Icon(Icons.Outlined.Insights, stringResource(R.string.agent_runs_title)) }
                 if (!vm.isNew) IconButton({ vm.export { shareText(context, it, "${a.name}.flak-agent.json") } }) { Icon(Icons.Outlined.IosShare, "Експортувати агента") }
                 if (!vm.isNew) IconButton({ deleting = true }) { Icon(Icons.Outlined.Delete, "Видалити агента") }
                 TextButton({

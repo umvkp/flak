@@ -59,6 +59,7 @@ object ToolCatalog {
             Entry("start_research", "Deep Research: запуск", "Фонове дослідження з джерелами й перевіреними цитатами (у межах цього чату/проєкту)"),
             Entry("check_research_status", "Deep Research: статус", "Прогрес дослідження, запущеного з цього чату або проєкту"),
             Entry("read_research_report", "Deep Research: звіт", "Підсумок, звіт і джерела завершеного дослідження цього чату/проєкту"),
+            Entry("delegate_to_agent", "Делегування агенту", "Передає задачу іншому агенту (його інструкція, модель, інструменти) і отримує його відповідь; до 2 рівнів"),
         )
 
     fun label(name: String) = all.find { it.name == name }?.label ?: name

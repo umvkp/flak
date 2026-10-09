@@ -342,7 +342,7 @@ data class AgentRun(
     val agentId: String?,
     val conversationId: String,
     val messageId: String,
-    /** RUNNING | COMPLETED | FAILED | CANCELLED | STEP_LIMIT */
+    /** RUNNING | COMPLETED | FAILED | CANCELLED | STEP_LIMIT | INTERRUPTED (the process died mid-run) */
     val status: String = "RUNNING",
     val model: String = "",
     val usage: String = "{}",
@@ -482,7 +482,15 @@ interface RunDao {
 
     @Query("SELECT * FROM AgentRun WHERE conversationId=:id ORDER BY started DESC LIMIT 1") suspend fun latest(id: String): AgentRun?
 
-    @Query("UPDATE AgentRun SET status='CANCELLED', finished=:time WHERE status='RUNNING'") suspend fun recover(time: Long)
+    /** Runs left RUNNING by a process that died before [before]; returns how many. */
+    @Query("UPDATE AgentRun SET status='INTERRUPTED', finished=:time WHERE status='RUNNING' AND started < :before") suspend fun interrupt(before: Long, time: Long): Int
+
+    /** An agent's latest runs in every chat (its analytics). */
+    @Query("SELECT * FROM AgentRun WHERE agentId=:agentId ORDER BY started DESC LIMIT :limit") fun agentRuns(agentId: String, limit: Int): Flow<List<AgentRun>>
+
+    @Query("SELECT * FROM AgentRunStep WHERE runId IN (:ids) ORDER BY started") fun stepsFlow(ids: List<String>): Flow<List<AgentRunStep>>
+
+    @Query("SELECT * FROM AgentRun WHERE id=:id") suspend fun run(id: String): AgentRun?
 
     @Query("DELETE FROM AgentRun WHERE conversationId=:id") suspend fun deleteFor(id: String)
 }

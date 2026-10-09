@@ -29,6 +29,7 @@ object ToolRegistry {
             "current_datetime" -> "TOOL"
             in dev.flak.ai.domain.android.ActionCatalog.names -> "DEVICE_ACTION"
             dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL -> dev.flak.ai.domain.agent.AgentProgress.PLAN_STEP
+            dev.flak.ai.domain.agent.AgentDelegation.TOOL -> dev.flak.ai.domain.agent.AgentDelegation.STEP_TYPE
             else -> "OTHER"
         }
 
