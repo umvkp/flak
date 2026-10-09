@@ -241,7 +241,9 @@ fun ChatScreen(
             val reversed = items.asReversed()
             val keyIndex = savedViewport?.itemKey?.let { key -> reversed.indexOfFirst { it.key == key } } ?: -1
             val index = if (keyIndex >= 0) keyIndex else savedViewport?.index ?: 0
-            list.scrollToItem(index.coerceIn(0, reversed.lastIndex), savedViewport?.offset ?: 0)
+            // requestScrollToItem: applied by the list's next measure. scrollToItem forces a
+            // remeasure on the spot and crashed when an effect resumed mid-layout (Pixel 10, rc.1).
+            list.requestScrollToItem(index.coerceIn(0, reversed.lastIndex), savedViewport?.offset ?: 0)
             androidx.compose.runtime.withFrameNanos { }
             val actualPosition = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == savedViewport?.itemKey }?.offset
             if (actualPosition != null && savedViewport?.anchorPosition != null) {
@@ -617,7 +619,10 @@ private fun MessageList(
         val inserted = lastObservedKey != null && newest?.key != lastObservedKey
         lastObservedKey = newest?.key
         if (inserted && shouldForceFollow(newest)) follow = true
-        if (inserted && follow) list.scrollToItem(0, 0)
+        // Crash on Pixel 10 (3.0.0-rc.1, «layout state is not idle before measure starts»):
+        // scrollToItem forces a remeasure at once, and this effect can resume while the list is
+        // mid-layout. requestScrollToItem moves the anchor in the list's own next measure pass.
+        if (inserted && follow) list.requestScrollToItem(0, 0)
     }
     // Opened from a notification: show that result (its end, when it is the last item).
     LaunchedEffect(focus, items.size) {
@@ -625,23 +630,25 @@ private fun MessageList(
         val index = items.indexOfFirst { it.key == target }
         if (index >= 0) {
             follow = index == items.lastIndex
-            if (follow) list.scrollToItem(0, 0) else list.scrollToItem(items.lastIndex - index)
+            if (follow) list.requestScrollToItem(0, 0) else list.requestScrollToItem(items.lastIndex - index)
             onFocused(target)
         }
+    }
+    // Reverse layout keeps item 0 anchored while the IME changes the viewport. Scrolling to item 0
+    // on every measured IME frame made the list jump between images behind modal sheets, because
+    // those sheets take focus and close the keyboard. Only repair a genuinely displaced anchor
+    // after the composer itself changes size; insertion/focus handling above covers new messages.
+    // Declared here, not inside BoxWithConstraints: an effect in that subcomposition is created
+    // during the measure pass, and bottomInset changes on every IME frame.
+    LaunchedEffect(follow, bottomInset) {
+        if (follow && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0))
+            list.requestScrollToItem(0, 0)
     }
     // Reverse layout anchors the growing newest item at index 0. Repeated timed scrolls compete
     // with IME and image-card remeasurement, so only actual insertion/viewport changes repin it.
     // Full-width list (scrollable everywhere) whose content sits in a readable centered column.
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) ChatSurfaceTokens.compactSideInset else ChatSurfaceTokens.regularSideInset)
-    // Reverse layout keeps item 0 anchored while the IME changes the viewport. Scrolling to item 0
-    // on every measured IME frame made the list jump between images behind modal sheets, because
-    // those sheets take focus and close the keyboard. Only repair a genuinely displaced anchor
-    // after the composer itself changes size; insertion/focus handling above covers new messages.
-    LaunchedEffect(follow, bottomInset) {
-        if (follow && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0))
-            list.scrollToItem(0, 0)
-    }
     LazyColumn(
         state = list,
         reverseLayout = true,
