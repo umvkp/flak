@@ -45,6 +45,39 @@ class NewPhotoReferentTest {
         }
     }
 
+    /**
+     * Device: «Юля зроби фото в бікіні на пляжі» stopped with «Уточніть зображення — підходять
+     * кілька зображень» and never reached Seedream. An address without a comma kept the verb from
+     * being seen as a new-photo request, «фото в …» became a pointer and the words tied two earlier
+     * beach photos. A wanted new photo never asks to pick an old one, whatever the order of words.
+     */
+    @Test
+    fun aNewPhotoWithAnAddressWithoutACommaOrAVerbLaterNeverAsksToPickAnOldPhoto() {
+        val beach = listOf(
+            VisualCandidate("b1", "s1", "{}", "фото в бікіні на пляжі bikini beach"),
+            VisualCandidate("b2", "s2", "{}", "селфі в бікіні на пляжі bikini beach sunset"),
+            VisualCandidate("r", "s3", "{}", "portrait in robe халат"),
+        )
+        listOf(
+            "Юля зроби фото в бікіні на пляжі",
+            "Юля, зроби фото в бікіні на пляжі",
+            "Юлечка моя зроби фото в бікіні на пляжі",
+            "зай, а зроби фото в бікіні на пляжі",
+            "фото в бікіні на пляжі зроби",
+            "Можеш зробити фото в бікіні на пляжі?",
+            "хочу фото в бікіні на пляжі",
+            "Юля сделай фото в бикини на пляже",
+            "Yulia take a photo in a bikini on the beach",
+            "фото в бікіні на пляжі",
+        ).forEach { text ->
+            val selection = ImageReferentResolver.select(text, "r", listOf("r"), beach)
+            assertFalse("$text: a new photo, not a pointer", selection.explicit)
+        }
+        // A real pointer at one of them still resolves, and a real tie is still asked about.
+        assertEquals("b1", ImageReferentResolver.select("Юля, перше фото з пляжу зроби яскравішим", "r", listOf("r"), beach).primary?.image)
+        assertThrows(ImageReferentMissing::class.java) { ImageReferentResolver.select("те фото в бікіні на пляжі", "r", listOf("r"), beach) }
+    }
+
     @Test
     fun aRequestThatPointsAtAnEarlierPhotoStillResolvesIt() {
         // Editing a specific image: a demonstrative or a position, with or without an address.

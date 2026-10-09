@@ -94,7 +94,7 @@
     <string name="video_speed_value">Скорость · %1$s</string>
     <string name="video_loop">Повтор по кругу</string>
     <string name="video_open_external">Открыть в другом приложении</string>
-    <string name="chat_suggest_alternative">Предложить альтернативу</string>
+    <string name="chat_suggest_alternative">Альтернатива</string>
     <string name="chat_alternative_title">Альтернативный запрос</string>
     <string name="chat_alternative_hint">Провайдер отклонил исходный запрос. При желании отредактируйте формулировку — новый запрос будет отправлен только после подтверждения.</string>
     <string name="chat_alternative_loading">Готовлю альтернативу…</string>

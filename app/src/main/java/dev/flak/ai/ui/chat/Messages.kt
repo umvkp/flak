@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 
 package dev.flak.ai.ui.chat
 
@@ -1027,12 +1027,17 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                     if (!cancelled) Text(failureSourceLabel(view), Modifier.padding(top = 2.dp).testTag("failure-source"), style = MaterialTheme.typography.labelSmall, color = palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 22.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (suggested != null && !cancelled) TextButton(suggested.second, Modifier.testTag("use-suggested-model")) { Text(stringResource(R.string.chat_use_model, suggested.first), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (onAlternative != null && !cancelled) TextButton(onAlternative, Modifier.testTag("suggest-alternative")) { Text(stringResource(R.string.chat_suggest_alternative), maxLines = 1) }
-                if (onRetry != null) TextButton(onRetry) { Text(stringResource(R.string.chat_retry)) }
-                if (onChangeModel != null && !cancelled) TextButton(onChangeModel) { Text(stringResource(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) R.string.chat_change_generator else R.string.chat_change_model)) }
-                if (!cancelled) TextButton({ details = true }) { Text(stringResource(R.string.chat_details)) }
+            // Actions wrap onto a second line instead of scrolling past the card's edge: every
+            // button stays whole and inside the card at any width and font scale.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp).testTag("failure-actions"),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (suggested != null && !cancelled) FailureAction(suggested.second, stringResource(R.string.chat_use_model, suggested.first), "use-suggested-model")
+                if (onAlternative != null && !cancelled) FailureAction(onAlternative, stringResource(R.string.chat_suggest_alternative), "suggest-alternative")
+                if (onRetry != null) FailureAction(onRetry, stringResource(R.string.chat_retry), "failure-retry")
+                if (onChangeModel != null && !cancelled) FailureAction(onChangeModel, stringResource(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) R.string.chat_change_generator else R.string.chat_change_model), "failure-change-model")
+                if (!cancelled) FailureAction({ details = true }, stringResource(R.string.chat_details), "failure-details")
             }
         }
     }
@@ -1090,6 +1095,14 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
         )
 }
 
+/** One compact action of a failure card: a 48dp touch target, one line, never wider than the card. */
+@Composable
+private fun FailureAction(onClick: () -> Unit, label: String, tag: String) {
+    TextButton(onClick, Modifier.heightIn(min = 48.dp).testTag(tag), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 fun ErrorCard(error: NormalizedError, diagnostics: String, onRetry: (() -> Unit)?) {
     var details by remember { mutableStateOf(false) }
@@ -1109,10 +1122,10 @@ fun ErrorCard(error: NormalizedError, diagnostics: String, onRetry: (() -> Unit)
                 Spacer(Modifier.height(6.dp))
                 Text(error.message, style = MaterialTheme.typography.bodyMedium)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ details = !details }) { Text(stringResource(if (details) R.string.chat_hide_details else R.string.chat_details)) }
-                Spacer(Modifier.weight(1f))
-                if (onRetry != null) FilledTonalButton(onRetry) { Text(stringResource(R.string.chat_retry)) }
+            // Wraps instead of squeezing a button out of the card at a narrow width or a large font.
+            FlowRow(Modifier.fillMaxWidth().testTag("error-actions"), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.Center) {
+                TextButton({ details = !details }) { Text(stringResource(if (details) R.string.chat_hide_details else R.string.chat_details), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (onRetry != null) FilledTonalButton(onRetry) { Text(stringResource(R.string.chat_retry), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             if (details) {
                 val rows =

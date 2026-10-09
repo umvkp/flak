@@ -63,15 +63,28 @@ object ImageReferentResolver {
      */
     private const val LEAD = "^\\s*(?:[\\p{L}'’]+(?:\\s+[\\p{L}'’]+){0,2}\\s*[,!]\\s*)*(?:(?:будь\\s+ласка|пожалуйста|please|ну|давай|а)\\s*,?\\s+)*"
 
+    /**
+     * A request for a new image, wherever its verb stands: «Юля зроби фото…» (an address without a
+     * comma), «фото в бікіні на пляжі зроби», «можеш зробити…», «хочу фото…», ru and en. The verb
+     * used to be anchored after an optional «Ім'я,» at the very start, so «Юля зроби фото в бікіні на
+     * пляжі» became a pointer into history and stopped on «кілька зображень підходять» (device).
+     */
+    private val creation = Regex("(?iu)(?<![\\p{L}\\p{N}])(?:зроби|зробіть|зробити|зробиш|створи|створіть|створити|намалюй|намалювати|згенеруй|згенерувати|покажи|покажіть|показати|скинь|скиньте|скидай|скинеш|кинь|надішли|надішліть|пришли|відправ|зніми|зняти|сфоткай|сфоткайся|сфоткати|сфотографуй|сфотографуйся|сфотографувати|хочу|хочеться|хотів би|хотіла б|" +
+        "сделай|сделать|сделаешь|создай|нарисуй|сгенерируй|покажи|скинь|пришли|отправь|сними|сфоткай|сфоткайся|сфотографируй|хочу|" +
+        "make|create|draw|generate|render|show|send|take|snap|shoot|i want|i'd like|give me)(?![\\p{L}\\p{N}])")
+    /** Words that name an artifact already in the chat; with them a request edits or reuses it. */
+    private val pointerWord = Regex("(?iu)(?<![\\p{L}])(цей|ця|це|цю|цього|цьому|цієї|той|та|те|ту|того|тому|тієї|этот|эта|это|эту|тот|та|ту|that|this|the one|як на|как на|like the|like in)(?![\\p{L}])")
+
+    private fun pointsByPosition(text: String) = fieldSource.containsMatchIn(text) || absoluteAfter.containsMatchIn(text) || absoluteBefore.containsMatchIn(text) ||
+        latest.containsMatchIn(text) || previous.containsMatchIn(text) || penultimate.containsMatchIn(text) || ago.containsMatchIn(text) ||
+        wordOrdinal.any { it.first.containsMatchIn(text) }
+
     /** Creating a new scene with a descriptive noun is not a pointer into image history. */
     fun isFreshDescription(text: String): Boolean =
         (Regex("(?iu)$LEAD(?:тепер\\s+)?(?:фото|зображення|photo|image)\\s+(?:з|із|у|в|на|from|in|at)(?![\\p{L}])").containsMatchIn(text) &&
             TurnConstraints.from(text).hasSceneChange &&
             !Regex("(?iu)(?<![\\p{L}])(той|те|ту|цей|це|that|this|the one)(?![\\p{L}])").containsMatchIn(text)) ||
-        Regex("(?iu)$LEAD(?:тепер\\s+)?(зроби|зробити|створи|створити|намалюй|намалювати|згенеруй|згенерувати|покажи|показати|скинь|скидай|зніми|сфоткай|сфотографувати|make|create|draw|generate|show|send|take)(?![\\p{L}\\p{N}])").containsMatchIn(text) &&
-            !Regex("(?iu)(?<![\\p{L}])(цей|ця|це|цю|той|та|те|ту|that|this|the one|як на|like the)(?![\\p{L}])").containsMatchIn(text) &&
-            !fieldSource.containsMatchIn(text) && !absoluteAfter.containsMatchIn(text) && !absoluteBefore.containsMatchIn(text) &&
-            !latest.containsMatchIn(text) && !previous.containsMatchIn(text) && !penultimate.containsMatchIn(text) && !ago.containsMatchIn(text)
+        creation.containsMatchIn(text) && !pointerWord.containsMatchIn(text) && !pointsByPosition(text)
 
     private fun number(raw: String): Int? = raw.toIntOrNull() ?: when (raw.lowercase()) {
         "one", "одне" -> 1; "two", "два", "дві" -> 2; "three", "три" -> 3; "four", "чотири" -> 4; "five", "п'ять", "п’ять" -> 5; else -> null
@@ -155,7 +168,12 @@ object ImageReferentResolver {
             if (Regex("(?iu)^\\s*(?:а\\s+)?тепер\\s+$imageWord\\s+(?:з|із|у|в|на|from|in|at)").containsMatchIn(t)) return null
             val wanted = tokens(t)
             if (wanted.isEmpty()) return null
-            val scored = scoreSemantic(t, list)
+            // Only a demonstrative («те фото…», «this photo») names one existing artifact. Without
+            // one, several equal matches mean the words describe a photo the user wants, so the
+            // turn proceeds as a new image instead of asking to pick an old one.
+            val scored = try { scoreSemantic(t, list) } catch (tie: ImageReferentMissing) {
+                if (tie.ambiguous && deictic == null && !demonstrativeCue.containsMatchIn(t)) return null else throw tie
+            }
             if (scored == null) {
                 // A descriptive cue that matches nothing delivered ("фото в білизні", "селфі на
                 // кухні") describes the WANTED new photo; it does not point at an existing

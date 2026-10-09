@@ -179,6 +179,26 @@ class ImageRoutingTest {
         assertNull(dao.latestDeliveredImage(c.id)?.takeIf { it.id == failed.id })
     }
 
+    /**
+     * Device: «Юля зроби фото в бікіні на пляжі» stopped with «Уточніть зображення — підходять
+     * кілька зображень» and never reached the generator. With two earlier beach photos in the chat,
+     * the new request still goes to the provider once, and the request carries the user's words.
+     */
+    @Test
+    fun aNewPhotoRequestReachesTheGeneratorWhenSeveralOlderPhotosMatchItsWords() = runBlocking {
+        val c = chat()
+        listOf("Скинь фото в бікіні на пляжі", "Скинь селфі в бікіні на пляжі на заході сонця").forEach {
+            assertEquals("Completed", send(c, it).status)
+        }
+        assertEquals(2, imageBodies().size)
+        val photo = send(c, "Юля зроби фото в бікіні на пляжі")
+        assertEquals(photo.diagnostics, "Completed", photo.status)
+        assertEquals("one new provider request, no question about old photos", 3, imageBodies().size)
+        assertFalse(JSONObject(photo.meta).has("imageFailure"))
+        assertTrue(imageBodies().last().getString("prompt").contains("бікіні", ignoreCase = true) ||
+            imageBodies().last().getString("prompt").contains("bikini", ignoreCase = true))
+    }
+
     @Test
     fun clarificationIsStructuredAndItsExplicitAnswerCannotBecomeMediaLookup() = runBlocking {
         val c = chat()
