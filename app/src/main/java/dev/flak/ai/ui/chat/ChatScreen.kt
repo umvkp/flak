@@ -622,16 +622,22 @@ private fun MessageList(
     // A new user-authored message is the one unambiguous "take me to the bottom" signal (the user
     // just acted, expecting a reply); any other new item (an assistant reply, a tool card, an image)
     // only keeps the thread pinned if it was ALREADY following — it never steals the reading position.
-    var lastObservedKey by rememberSaveable(state.conversation?.id) { mutableStateOf(items.lastOrNull()?.key) }
-    LaunchedEffect(items.lastOrNull()?.key) {
-        val newest = items.lastOrNull()
-        val inserted = lastObservedKey != null && newest?.key != lastObservedKey
-        lastObservedKey = newest?.key
-        if (inserted && shouldForceFollow(newest)) follow = true
-        // Crash on Pixel 10 (3.0.0-rc.1, «layout state is not idle before measure starts»):
-        // scrollToItem forces a remeasure at once, and this effect can resume while the list is
-        // mid-layout. requestScrollToItem moves the anchor in the list's own next measure pass.
-        if (inserted && follow) list.requestScrollToItem(0, 0)
+    // Pixel 10 recording (19:34): after Send the new message appeared below the visible end and one
+    // or two frames later the whole thread jumped up. The list keeps its position by the key of the
+    // first visible item, so the item inserted at index 0 (reverse layout) stayed under the edge;
+    // an effect then re-pinned index 0 only after that frame was drawn. The anchor is now requested
+    // during composition, so the insertion's own measure pass already shows the new message at the
+    // end and the thread simply moves up with it. requestScrollToItem (never scrollToItem: it forced
+    // a remeasure mid-layout, the Regenerate crash) is meant to be called from composition.
+    val observed = remember(state.conversation?.id) { arrayOf(items.lastOrNull()?.key) }
+    val newest = items.lastOrNull()
+    if (newest?.key != observed[0]) {
+        val inserted = observed[0] != null && newest != null
+        observed[0] = newest?.key
+        val forced = inserted && shouldForceFollow(newest)
+        if (inserted && (follow || forced)) list.requestScrollToItem(0, 0)
+        // The follow flag is state other code reads: written after composition, not during it.
+        if (forced) SideEffect { follow = true }
     }
     // Opened from a notification: show that result (its end, when it is the last item).
     LaunchedEffect(focus, items.size) {
