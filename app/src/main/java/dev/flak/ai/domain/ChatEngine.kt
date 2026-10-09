@@ -723,7 +723,7 @@ constructor(
                 emptyList()
             }
         // The character's words never reach logcat in a release build; only the size of what was cut.
-        unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: " + if (dev.flak.ai.BuildConfig.DEBUG) span.take(160) else "${span.length} chars") }
+        unsupported.forEach { span -> android.util.Log.w("FlaK", "Suppressed unsupported completed image action: " + loggedSpan(span, dev.flak.ai.BuildConfig.DEBUG)) }
         if (unsupported.isEmpty()) return prose to false
         // The Character's words are cut, never replaced by a FlaK line in its mouth: nothing left
         // means an empty reply, shown as a technical state outside the bubble.

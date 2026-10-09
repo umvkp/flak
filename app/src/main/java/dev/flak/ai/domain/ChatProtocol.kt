@@ -720,3 +720,6 @@ object OutOfRoleText {
 }
 
 fun outOfRole(meta: String): Boolean = runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)
+
+/** What logcat may show of a character's words: the text only in a debug build, else its length (AUDIT 2.0 #14). */
+fun loggedSpan(span: String, debug: Boolean): String = if (debug) span.take(160) else "${span.length} chars"
