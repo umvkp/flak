@@ -39,8 +39,11 @@ internal object ChatSurfaceTokens {
     val userBubbleMaxWidthFraction = 0.78f
     val userBubbleHorizontalPadding = 14.dp
     val userBubbleVerticalPadding = 10.dp
-    /** Assistant bubble: left-aligned, content-sized up to ~88% of the chat column — wider than user so long replies stay readable. */
-    val assistantBubbleMaxWidthFraction = 0.88f
+    /**
+     * Assistant bubble: left-aligned, content-sized up to the whole chat column, so a long reply has
+     * the same side inset on the right as on the left (an 88% cap left extra space on the right).
+     */
+    val assistantBubbleMaxWidthFraction = 1f
     val assistantBubbleHorizontalPadding = 14.dp
     val assistantBubbleVerticalPadding = 10.dp
     val darkBackground = Color.Black

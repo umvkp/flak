@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -629,15 +630,33 @@ private fun MessageList(
     // during composition, so the insertion's own measure pass already shows the new message at the
     // end and the thread simply moves up with it. requestScrollToItem (never scrollToItem: it forced
     // a remeasure mid-layout, the Regenerate crash) is meant to be called from composition.
+    // The user's own message is pinned at once; a reply row that appears under it while following
+    // («Пише…», a tool card) is scrolled into view smoothly instead: pinned at once it lifted the
+    // whole thread by its height in one frame (Pixel 10 rc.6 recording).
     val observed = remember(state.conversation?.id) { arrayOf(items.lastOrNull()?.key) }
     val newest = items.lastOrNull()
+    var glideTo by remember(state.conversation?.id) { mutableStateOf<Any?>(null) }
     if (newest?.key != observed[0]) {
         val inserted = observed[0] != null && newest != null
         observed[0] = newest?.key
         val forced = inserted && shouldForceFollow(newest)
-        if (inserted && (follow || forced)) list.requestScrollToItem(0, 0)
-        // The follow flag is state other code reads: written after composition, not during it.
+        if (inserted && forced) list.requestScrollToItem(0, 0)
+        // follow and glideTo are state other code reads: written after composition, not during it.
         if (forced) SideEffect { follow = true }
+        else if (inserted && follow) SideEffect { glideTo = newest?.key }
+    }
+    LaunchedEffect(glideTo) {
+        if (glideTo == null) return@LaunchedEffect
+        // The row is measured in the next frame; then the thread moves up to it over a short tween.
+        repeat(3) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (!follow || isNearEnd(list, 0)) return@repeat
+            val distance = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset
+                else list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size?.plus(list.layoutInfo.mainAxisItemSpacing)
+                    ?: (list.layoutInfo.viewportSize.height / 4)
+            list.animateScrollBy(-distance.toFloat(), androidx.compose.animation.core.tween(220))
+        }
+        glideTo = null
     }
     // Opened from a notification: show that result (its end, when it is the last item).
     LaunchedEffect(focus, items.size) {

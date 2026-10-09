@@ -293,8 +293,8 @@ internal fun Modifier.userBubbleWidth(): Modifier = layout { measurable, constra
 }
 
 /**
- * Assistant bubble width: content-sized, capped at a wider fraction (~88%) than the user bubble
- * so long replies stay readable without forcing the chat column wider than the document.
+ * Assistant bubble width: content-sized, up to the chat column's width (the list's side insets are
+ * the bubble's margins on both sides).
  */
 internal fun Modifier.assistantBubbleWidth(): Modifier = layout { measurable, constraints ->
     val cap = if (constraints.hasBoundedWidth) (constraints.maxWidth * ChatSurfaceTokens.assistantBubbleMaxWidthFraction).toInt() else constraints.maxWidth
