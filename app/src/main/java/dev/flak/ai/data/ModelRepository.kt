@@ -126,8 +126,12 @@ constructor(
     }
 
     suspend fun test(p: ProviderEntity): ConnectionResult {
-        val result = client.testConnection(p)
-        if (result.status == ConnectionStatus.Connected) refresh(p)
+        // Generation is proved with a text model the user already has for this provider (one added
+        // by hand included); without one the provider's own catalog supplies it.
+        val probe = dao.catalog(p.id).firstOrNull { !it.image && info(it).api == dev.flak.ai.domain.ModelApi.CHAT }?.id
+        val result = client.testConnection(p, probe)
+        // A catalog that could not be read leaves the stored models (and hand-added ones) as they are.
+        if (result.status == ConnectionStatus.Connected && result.catalogAvailable) refresh(p)
         return result
     }
 }

@@ -428,4 +428,11 @@
     <string name="e9_character_mood_playful">playful</string>
     <string name="e9_character_mood_neutral">neutral</string>
     <string name="e9_character_no_chats">No chats yet</string>
+    <string name="settings_check_key">Key</string>
+    <string name="settings_check_models">Models</string>
+    <string name="settings_check_generation">Generation</string>
+    <string name="settings_check_ok">yes</string>
+    <string name="settings_check_failed">no</string>
+    <string name="settings_check_skipped">not checked: no model</string>
+    <string name="settings_check_add_manually">The model list is not available for this key: add one with «Add a model manually».</string>
 </resources>

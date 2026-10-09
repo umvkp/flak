@@ -106,7 +106,18 @@ enum class ConnectionStatus(val label: String) {
     Failed("Error"),
 }
 
-data class ConnectionResult(val status: ConnectionStatus, val models: Int, val detail: String)
+/**
+ * [steps] is the separate result of each check where a provider has them (Cloudflare Workers AI:
+ * key, model catalog, generation). [catalogAvailable] false: the catalog could not be read, so the
+ * stored models (including ones added by hand) must not be replaced by an empty list.
+ */
+data class ConnectionResult(val status: ConnectionStatus, val models: Int, val detail: String,
+    val steps: List<ConnectionStep> = emptyList(), val catalogAvailable: Boolean = true)
+
+/** One part of a connection check. [ok] null: not run (nothing to check it with). */
+data class ConnectionStep(val kind: Kind, val ok: Boolean?, val detail: String = "") {
+    enum class Kind { AUTH, MODELS, GENERATION }
+}
 
 fun dialect(p: ProviderEntity) = Dialect.of(p.protocol, p.baseUrl)
 
@@ -125,9 +136,12 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     }
 
     private fun url(p: ProviderEntity, path: String): String {
+        // A Workers AI base is read as its OpenAI-compatible root whatever part of it was pasted
+        // (…/accounts/{id}, …/ai, …/ai/v1/chat/completions): the stored value is not rewritten.
+        val base = CloudflareWorkersAi.openAiBase(p.baseUrl) ?: p.baseUrl
         val url =
             if (path.startsWith("https://")) path
-            else p.baseUrl.trimEnd('/') + "/" + path.trimStart('/')
+            else base.trimEnd('/') + "/" + path.trimStart('/')
         require(url.startsWith("https://")) { "HTTPS endpoint required" }
         return url
     }
@@ -473,7 +487,72 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         return models.distinctBy { it.id }
     }
 
-    suspend fun testConnection(config: ProviderEntity): ConnectionResult =
+    suspend fun testConnection(config: ProviderEntity, probeModel: String? = null): ConnectionResult {
+        CloudflareWorkersAi.accountBase(config.baseUrl)?.takeIf { config.modelsPath == "models" }?.let { account ->
+            return testCloudflare(config, account, probeModel)
+        }
+        return testCatalog(config)
+    }
+
+    private fun connectionStatus(e: Exception, config: ProviderEntity): Pair<ConnectionStatus, String> {
+        val n = e.normalized(config.name)
+        return when (n.kind) {
+            ErrorKind.Unauthorized -> ConnectionStatus.InvalidKey
+            ErrorKind.NetworkError,
+            ErrorKind.Timeout -> ConnectionStatus.NetworkError
+            ErrorKind.RateLimited -> ConnectionStatus.RateLimited
+            ErrorKind.UnsupportedFeature -> ConnectionStatus.Unsupported
+            else -> ConnectionStatus.Failed
+        } to n.message
+    }
+
+    /**
+     * Workers AI in three separate checks: the key (Cloudflare's token verify, account token
+     * first, then user token), the catalog (`ai/models/search`; its failure only means models are
+     * added by hand) and generation (one `chat/completions` request, max_tokens 1, never retried).
+     */
+    private suspend fun testCloudflare(config: ProviderEntity, account: String, probeModel: String?): ConnectionResult {
+        val auth = try {
+            CloudflareWorkersAi.verifyToken(account) { url -> get(config, url) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val (status, detail) = connectionStatus(e, config)
+            return ConnectionResult(if (status == ConnectionStatus.Unsupported) ConnectionStatus.Failed else status, 0, detail,
+                listOf(ConnectionStep(ConnectionStep.Kind.AUTH, false, detail)), catalogAvailable = false)
+        }
+        if (auth != null) return ConnectionResult(ConnectionStatus.InvalidKey, 0, auth,
+            listOf(ConnectionStep(ConnectionStep.Kind.AUTH, false, auth)), catalogAvailable = false)
+        val steps = mutableListOf(ConnectionStep(ConnectionStep.Kind.AUTH, true))
+        val catalog = try {
+            models(config).also { steps += ConnectionStep(ConnectionStep.Kind.MODELS, true, "${it.size}") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            steps += ConnectionStep(ConnectionStep.Kind.MODELS, false, connectionStatus(e, config).second)
+            null
+        }
+        val model = probeModel?.takeIf { it.isNotBlank() }
+            ?: catalog?.firstOrNull { ModelInfo.parse(it.raw).api == ModelApi.CHAT }?.id
+        if (model == null) {
+            steps += ConnectionStep(ConnectionStep.Kind.GENERATION, null)
+            return ConnectionResult(ConnectionStatus.Connected, catalog?.size ?: 0, steps.joinToString(" · ") { it.kind.name + "=" + it.ok },
+                steps, catalogAvailable = catalog != null)
+        }
+        return try {
+            post(config, config.chatPath, CloudflareWorkersAi.probeBody(model), model, networkStage = { _, _ -> })
+            steps += ConnectionStep(ConnectionStep.Kind.GENERATION, true, model)
+            ConnectionResult(ConnectionStatus.Connected, catalog?.size ?: 0, "$model: OK", steps, catalogAvailable = catalog != null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val (status, detail) = connectionStatus(e, config)
+            steps += ConnectionStep(ConnectionStep.Kind.GENERATION, false, "$model: $detail")
+            ConnectionResult(status, catalog?.size ?: 0, "$model: $detail", steps, catalogAvailable = catalog != null)
+        }
+    }
+
+    private suspend fun testCatalog(config: ProviderEntity): ConnectionResult =
         try {
             val count = models(config).size
             ConnectionResult(ConnectionStatus.Connected, count, "$count models")
@@ -802,14 +881,51 @@ object CloudflareWorkersAi {
     const val PAGE_SIZE = 100
     private const val MAX_PAGES = 20
 
-    /** `…/accounts/{account}` for a Workers AI OpenAI-compatible base URL; null for anything else. */
+    /**
+     * `…/accounts/{account}` for a Workers AI URL on api.cloudflare.com; null for anything else.
+     * Accepts what people paste: the OpenAI root `…/ai/v1`, a full endpoint from the docs
+     * (`…/ai/v1/chat/completions`), `…/ai`, `…/ai/run/…` or just `…/accounts/{account}`.
+     */
     fun accountBase(baseUrl: String): String? {
         val uri = runCatching { java.net.URI(baseUrl.trim()) }.getOrNull() ?: return null
         if (!uri.host.orEmpty().equals("api.cloudflare.com", ignoreCase = true)) return null
         val path = uri.path.orEmpty().trimEnd('/')
-        val match = Regex("^(/client/v4/accounts/[^/]+)/ai/v1$").find(path) ?: return null
+        val match = Regex("^(/client/v4/accounts/[^/]+)(/ai(/.*)?)?$").find(path) ?: return null
         return "${uri.scheme}://${uri.rawAuthority}" + match.groupValues[1]
     }
+
+    /** The OpenAI-compatible root `…/accounts/{account}/ai/v1` for any Workers AI URL; null otherwise. */
+    fun openAiBase(baseUrl: String): String? = accountBase(baseUrl)?.let { "$it/ai/v1" }
+
+    /**
+     * Null when the key is an active Cloudflare API token, else the reason. An account-owned token
+     * is verified at `accounts/{id}/tokens/verify`, a user token at `user/tokens/verify`; one of
+     * them answers for a valid token of either kind.
+     */
+    suspend fun verifyToken(account: String, fetch: suspend (String) -> JSONObject): String? {
+        fun active(o: JSONObject) = o.optBoolean("success") && o.optJSONObject("result")?.optString("status") == "active"
+        fun reason(o: JSONObject) = o.optJSONObject("result")?.optString("status")?.takeIf { it.isNotBlank() }?.let { "Token $it" }
+            ?: dev.flak.ai.domain.providerMessage(o.toString()).ifBlank { "Invalid API token" }
+        var lastReason = "Invalid API token"
+        for (url in listOf("$account/tokens/verify", account.substringBefore("/accounts/") + "/user/tokens/verify")) {
+            val response = try {
+                fetch(url)
+            } catch (e: ApiFailure) {
+                // The other kind of token (or a wrong account id) fails here; the next route decides.
+                if (e.kind !in setOf("Unauthorized", "InvalidRequest", "UnsupportedFeature")) throw e
+                lastReason = dev.flak.ai.domain.providerMessage(e.raw).ifBlank { e.raw.take(300) }
+                continue
+            }
+            if (active(response)) return null
+            lastReason = reason(response)
+        }
+        return lastReason
+    }
+
+    /** The cheapest generation that proves the chat route and the model: one output token, no stream. */
+    fun probeBody(model: String): JSONObject = JSONObject().put("model", model)
+        .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
+        .put("max_tokens", 1).put("stream", false)
 
     fun searchUrl(account: String, page: Int) = "$account/ai/models/search?per_page=$PAGE_SIZE&page=$page"
 

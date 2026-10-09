@@ -167,11 +167,32 @@ constructor(
                     ConnectionStatus.Connected -> "${p.name}: " + AppLanguageSettings.text(context, R.string.e9_settings_connected_models, result.models)
                     else -> "${p.name}: ${result.status.label}"
                 },
-                result.detail,
+                if (result.steps.isEmpty()) result.detail else connectionSteps(result),
             )
         } finally {
             testing.update { it - p.id }
         }
+    }
+
+    /** «Ключ: так · Моделі: 87 · Генерація: так (@cf/…)», each check on its own (Cloudflare Workers AI). */
+    private fun connectionSteps(result: dev.flak.ai.network.ConnectionResult): String {
+        fun t(id: Int, vararg args: Any) = AppLanguageSettings.text(context, id, *args)
+        val parts = result.steps.map { step ->
+            val name = t(when (step.kind) {
+                dev.flak.ai.network.ConnectionStep.Kind.AUTH -> R.string.settings_check_key
+                dev.flak.ai.network.ConnectionStep.Kind.MODELS -> R.string.settings_check_models
+                dev.flak.ai.network.ConnectionStep.Kind.GENERATION -> R.string.settings_check_generation
+            })
+            val state = when (step.ok) {
+                true -> if (step.kind == dev.flak.ai.network.ConnectionStep.Kind.MODELS) step.detail else t(R.string.settings_check_ok)
+                false -> t(R.string.settings_check_failed)
+                null -> t(R.string.settings_check_skipped)
+            }
+            val detail = step.detail.takeIf { it.isNotBlank() && !(step.ok == true && step.kind == dev.flak.ai.network.ConnectionStep.Kind.MODELS) }
+            "$name: $state" + (detail?.let { " ($it)" } ?: "")
+        }
+        val manual = result.steps.any { it.kind == dev.flak.ai.network.ConnectionStep.Kind.MODELS && it.ok == false }
+        return parts.joinToString(" · ") + if (manual) "\n" + t(R.string.settings_check_add_manually) else ""
     }
 
     fun deleteProvider(p: ProviderEntity) = launch {

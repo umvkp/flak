@@ -8,6 +8,7 @@ import dev.flak.ai.domain.StreamEvent
 import dev.flak.ai.domain.StreamParser
 import dev.flak.ai.network.CloudflareWorkersAi
 import dev.flak.ai.network.ConnectionStatus
+import dev.flak.ai.network.ConnectionStep
 import dev.flak.ai.network.ProviderClient
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.TestServer
@@ -54,13 +55,152 @@ class CloudflareWorkersAiTest {
         assertNull(CloudflareWorkersAi.accountBase("https://api.openai.com/v1"))
         assertNull(CloudflareWorkersAi.accountBase("https://openrouter.ai/api/v1"))
         assertNull("AI Gateway has its own paths", CloudflareWorkersAi.accountBase("https://gateway.ai.cloudflare.com/v1/abc/gw/workers-ai/v1"))
-        assertNull(CloudflareWorkersAi.accountBase("https://api.cloudflare.com/client/v4/accounts/abc/ai/run"))
+        // What people paste is read as the same account (the native …/ai/run route included).
+        assertEquals("https://api.cloudflare.com/client/v4/accounts/abc", CloudflareWorkersAi.accountBase("https://api.cloudflare.com/client/v4/accounts/abc/ai/run"))
+    }
+
+    @Test
+    fun everyPastedFormOfTheWorkersAiUrlJoinsTheEndpointsOnce() {
+        val root = "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1"
+        for (pasted in listOf(root, "$root/", "$root/chat/completions", "$root/chat/completions/", "$root/models", "$root/embeddings",
+                "https://api.cloudflare.com/client/v4/accounts/abc", "https://api.cloudflare.com/client/v4/accounts/abc/ai",
+                "https://api.cloudflare.com/client/v4/accounts/abc/ai/run/@cf/meta/llama-3.1-8b-instruct", "https://API.cloudflare.com/client/v4/accounts/abc/ai/v1"))
+            assertEquals(pasted, root, CloudflareWorkersAi.openAiBase(pasted)?.replace("API.cloudflare.com", "api.cloudflare.com"))
+        for (other in listOf("https://api.openai.com/v1", "https://openrouter.ai/api/v1", "https://gateway.ai.cloudflare.com/v1/abc/gw/workers-ai/v1",
+                "https://api.cloudflare.com/client/v4/zones/abc", "https://example.com/client/v4/accounts/abc/ai/v1"))
+            assertNull(other, CloudflareWorkersAi.openAiBase(other))
+    }
+
+    private fun verify(status: String = "active") = MockResponse().setBody(JSONObject().put("success", true).put("errors", JSONArray())
+        .put("result", JSONObject().put("id", "t1").put("status", status)).toString())
+
+    private fun completion() = MockResponse().setBody("""{"id":"c0","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"p"},"finish_reason":"length"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}""")
+
+    private fun error(code: Int, cfCode: Int, message: String) = MockResponse().setResponseCode(code)
+        .setBody("""{"success":false,"errors":[{"code":$cfCode,"message":"$message"}],"result":null}""")
+
+    private val accountPath = "/client/v4/accounts/$account"
+
+    @Test
+    fun theConnectionCheckSeparatesKeyModelsAndGeneration() = runBlocking {
+        TestServer.handler = { r ->
+            val path = r.path!!
+            when {
+                path == "$accountPath/tokens/verify" -> verify()
+                path.startsWith("$accountPath/ai/models/search") -> page(model("@cf/meta/llama-3.1-8b-instruct", "Text Generation"), model("@cf/baai/bge-m3", "Text Embeddings"))
+                path == "$accountPath/ai/v1/chat/completions" -> completion()
+                else -> error(404, 7000, "No route for that URI")
+            }
+        }
+        val result = client.testConnection(provider)
+        assertEquals(result.detail, ConnectionStatus.Connected, result.status)
+        assertEquals(listOf(ConnectionStep.Kind.AUTH to true, ConnectionStep.Kind.MODELS to true, ConnectionStep.Kind.GENERATION to true),
+            result.steps.map { it.kind to it.ok })
+        assertTrue(result.catalogAvailable)
+        val probe = TestServer.requests.single { it.path!!.endsWith("/chat/completions") }
+        val body = JSONObject(probe.body.readUtf8())
+        assertEquals("the first text model, not the embedding one", "@cf/meta/llama-3.1-8b-instruct", body.getString("model"))
+        assertEquals("the cheapest possible generation", 1, body.getInt("max_tokens"))
+        assertFalse(body.getBoolean("stream"))
+        assertTrue("never GET /ai/v1/models", TestServer.requests.none { it.path!!.endsWith("/ai/v1/models") })
+        assertTrue(TestServer.requests.all { it.getHeader("Authorization") == "Bearer cf-token" })
+    }
+
+    @Test
+    fun aUserTokenIsVerifiedOnTheUserRoute() = runBlocking {
+        TestServer.handler = { r ->
+            val path = r.path!!
+            when {
+                path == "$accountPath/tokens/verify" -> error(401, 1000, "Invalid API Token")
+                path == "/client/v4/user/tokens/verify" -> verify()
+                path.startsWith("$accountPath/ai/models/search") -> page(model("@cf/meta/llama-3.1-8b-instruct", "Text Generation"))
+                path.endsWith("/chat/completions") -> completion()
+                else -> error(404, 7000, "No route for that URI")
+            }
+        }
+        val result = client.testConnection(provider)
+        assertEquals(result.detail, ConnectionStatus.Connected, result.status)
+        assertEquals(true, result.steps.first { it.kind == ConnectionStep.Kind.AUTH }.ok)
+    }
+
+    @Test
+    fun aKeyThatIsNotActiveStopsBeforeAnyModelOrPaidRequest() = runBlocking {
+        TestServer.handler = { r -> if (r.path!!.endsWith("/tokens/verify")) verify("expired") else completion() }
+        val result = client.testConnection(provider)
+        assertEquals(ConnectionStatus.InvalidKey, result.status)
+        assertTrue(result.detail, result.detail.contains("expired"))
+        assertFalse(result.catalogAvailable)
+        assertTrue("no catalog and no generation request", TestServer.requests.all { it.path!!.endsWith("/tokens/verify") })
+    }
+
+    @Test
+    fun anUnreadableCatalogIsNotAnInvalidKeyAndHandAddedModelsStillGenerate() = runBlocking {
+        TestServer.handler = { r ->
+            val path = r.path!!
+            when {
+                path.endsWith("/tokens/verify") -> verify()
+                path.contains("/ai/models/search") -> error(403, 10000, "Authentication error")
+                path.endsWith("/ai/v1/chat/completions") -> completion()
+                else -> error(404, 7000, "No route for that URI")
+            }
+        }
+        val result = client.testConnection(provider, probeModel = "@cf/qwen/qwen3-30b-a3b-fp8")
+        assertEquals(result.detail, ConnectionStatus.Connected, result.status)
+        assertFalse("stored models must not be replaced by an empty list", result.catalogAvailable)
+        assertEquals(false, result.steps.first { it.kind == ConnectionStep.Kind.MODELS }.ok)
+        assertEquals(true, result.steps.first { it.kind == ConnectionStep.Kind.GENERATION }.ok)
+        assertEquals("@cf/qwen/qwen3-30b-a3b-fp8", JSONObject(TestServer.requests.single { it.path!!.endsWith("/chat/completions") }.body.readUtf8()).getString("model"))
+
+        TestServer.reset()
+        TestServer.handler = { r -> if (r.path!!.endsWith("/tokens/verify")) verify() else error(403, 10000, "Authentication error") }
+        val noModel = client.testConnection(provider)
+        assertEquals(ConnectionStatus.Connected, noModel.status)
+        assertNull("generation not checked without a model", noModel.steps.first { it.kind == ConnectionStep.Kind.GENERATION }.ok)
+        assertTrue(TestServer.requests.none { it.path!!.endsWith("/chat/completions") })
+    }
+
+    @Test
+    fun generationErrorsAreClassified() = runBlocking {
+        fun run(chat: MockResponse): ConnectionStatus {
+            TestServer.reset()
+            TestServer.handler = { r ->
+                when {
+                    r.path!!.endsWith("/tokens/verify") -> verify()
+                    r.path!!.contains("/ai/models/search") -> page(model("@cf/meta/llama-3.1-8b-instruct", "Text Generation"))
+                    else -> chat
+                }
+            }
+            return runBlocking { client.testConnection(provider).status }
+        }
+        assertEquals(ConnectionStatus.Unsupported, run(error(404, 7000, "No route for that URI")))
+        assertEquals(ConnectionStatus.RateLimited, run(error(429, 3036, "Account limited")))
+        assertEquals(ConnectionStatus.InvalidKey, run(error(403, 10000, "Authentication error")))
+        assertEquals(ConnectionStatus.Failed, run(error(400, 5007, "No such model")))
+    }
+
+    @Test
+    fun aPastedChatEndpointStreamsFromTheRightRoute() = runBlocking {
+        val pasted = provider.copy(id = "cf2", baseUrl = "$base/chat/completions").also { credentials.put(it.id, "cf-token") }
+        TestServer.handler = { r ->
+            if (r.path == "$accountPath/ai/v1/chat/completions") TestServer.sse(
+                """{"choices":[{"index":0,"delta":{"content":"Так"}}]}""",
+                """{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""", "[DONE]")
+            else error(404, 7000, "No route for that URI")
+        }
+        val events = client.chat(pasted, ChatRequest("@cf/meta/llama-3.1-8b-instruct", JSONArray().put(JSONObject().put("role", "user").put("content", "?")))).toList()
+        assertEquals("Так", events.filterIsInstance<StreamEvent.Text>().joinToString("") { it.value })
+        val sent = TestServer.requests.single()
+        assertEquals("the endpoint is joined once", "$accountPath/ai/v1/chat/completions", sent.path)
+        assertTrue(JSONObject(sent.body.readUtf8()).getBoolean("stream"))
+        assertEquals("Bearer cf-token", sent.getHeader("Authorization"))
     }
 
     @Test
     fun theConnectionTestListsTheModelsTheOpenAiEndpointsCanRun() = runBlocking {
         TestServer.handler = { r ->
             when {
+                r.path!!.endsWith("/tokens/verify") -> verify()
+                r.path!!.endsWith("/ai/v1/chat/completions") -> completion()
                 r.path!!.startsWith("/client/v4/accounts/$account/ai/models/search") -> page(
                     model("@cf/openai/gpt-oss-20b", "Text Generation", "128000"),
                     model("@cf/baai/bge-m3", "Text Embeddings"),

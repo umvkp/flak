@@ -428,4 +428,11 @@
     <string name="e9_character_mood_playful">игривый</string>
     <string name="e9_character_mood_neutral">нейтральный</string>
     <string name="e9_character_no_chats">Чатов ещё нет</string>
+    <string name="settings_check_key">Ключ</string>
+    <string name="settings_check_models">Модели</string>
+    <string name="settings_check_generation">Генерация</string>
+    <string name="settings_check_ok">да</string>
+    <string name="settings_check_failed">нет</string>
+    <string name="settings_check_skipped">не проверено: нет модели</string>
+    <string name="settings_check_add_manually">Список моделей для этого ключа недоступен: добавьте модель кнопкой «Добавить модель вручную».</string>
 </resources>
