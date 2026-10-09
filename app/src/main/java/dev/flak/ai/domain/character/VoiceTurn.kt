@@ -94,7 +94,7 @@ class CharacterVoiceTurn @Inject constructor(
             jobs.save(child.copy(state = JobState.FAILED.name, status = "", error =
                 JSONObject().put("kind", failure.javaClass.simpleName).put("message", failure.message.orEmpty().take(300)).toString(),
                 updated = System.currentTimeMillis()))
-            dev.flak.ai.domain.background.JobLog.event("VOICE_FAILED", child.id, "parent=$parentId kind=${failure.javaClass.simpleName}")
+            dev.flak.ai.domain.background.JobLog.event("VOICE_FAILED", child.id, "parent=$parentId kind=${failure.javaClass.simpleName} ${failure.message.orEmpty().take(200)}")
             return answer
         }
     }

@@ -71,6 +71,7 @@ constructor(
     private val engine: ChatEngine,
     private val jobs: GenerationJobDao,
     private val visibility: AppVisibility,
+    private val voiceTurn: dev.flak.ai.domain.character.CharacterVoiceTurn,
 ) {
     sealed interface Outcome {
         data object Off : Outcome
@@ -120,9 +121,12 @@ constructor(
         val provider = target.provider
         val model = target.model
         val settingsNow = ChatSettings.resolve(prefs.values.first(), conversation.config, canWeb = false)
+        // A character with a voice is told so, as in an ordinary turn; otherwise an old voice request
+        // in the history makes it claim it cannot speak (seen on Pixel 10). This message itself is text.
+        val voiced = voiceTurn.canSpeak(scope.character)
         val assembled = assembler.assemble(scope, ContextAssembler.Options(
             strategy = settingsNow.strategy, limit = settingsNow.limit, toolsAvailable = false,
-            photoAvailable = false, videoAvailable = false, model = model.id, now = now,
+            photoAvailable = false, videoAvailable = false, voiceAvailable = voiced, model = model.id, now = now,
         ))
         val away = ((now - pulse.lastUserAt) / 3_600_000L).coerceAtLeast(1)
         val time = java.text.SimpleDateFormat("EEEE HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(now))
@@ -130,6 +134,7 @@ constructor(
         val note = HiddenBlocks.runtime(
             "The user is not in this chat right now. Their last message was about $away h ago; local time is $time. " +
                 (if (pulse.unanswered > 0) "Your last message to them is still unanswered. " else "") +
+                (if (voiced) "This message reaches them as text. " else "") +
                 "If you, as yourself, would write to them first now, write exactly that message. If you would not, reply with exactly [SKIP]. Do not mention this note."
         )
         val turns = assembled.turns + Turn("user", note)

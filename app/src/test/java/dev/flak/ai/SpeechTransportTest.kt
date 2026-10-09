@@ -35,7 +35,7 @@ class SpeechTransportTest {
     @Test fun oneSpeechRequestPreservesExactModelVoiceAndText() = runBlocking {
         TestServer.handler = { MockResponse().setHeader("Content-Type", "audio/mpeg")
             .setBody(okio.Buffer().write(byteArrayOf(0xff.toByte(), 0xfb.toByte()) + ByteArray(256))) }
-        val bytes = client.synthesizeSpeech(provider, "provider/tts", "voice-1", "Привіт")
+        val bytes = client.synthesizeSpeech(provider, "provider/tts", "voice-1", "Привіт").bytes
         assertTrue(bytes.isNotEmpty())
         val requests = TestServer.requests.filter { it.path?.endsWith("/audio/speech") == true }
         assertEquals(1, requests.size)
@@ -44,6 +44,35 @@ class SpeechTransportTest {
         assertEquals("voice-1", json.getString("voice"))
         assertEquals("Привіт", json.getString("input"))
         assertEquals("mp3", json.getString("response_format"))
+    }
+
+    /**
+     * Pixel 10: Gemini TTS through OpenRouter answered with raw PCM and FlaK, accepting only MP3,
+     * showed «Не вдалося створити голосове». PCM becomes a playable WAV; the request and the
+     * returned type are in the Network Inspector; anything that is not audio is still refused.
+     */
+    @Test fun rawPcmSpeechBecomesAPlayableWavAndTheRequestIsInspected() = runBlocking {
+        val pcm = ByteArray(4800) { (it % 50).toByte() }
+        TestServer.handler = { MockResponse().setHeader("Content-Type", "audio/pcm").setBody(okio.Buffer().write(pcm)) }
+        val speech = client.synthesizeSpeech(provider, "google/gemini-3.8-flash-lite-tts", "Kore", "Привіт")
+        assertEquals("audio/pcm", speech.contentType)
+        val wav = dev.flak.ai.domain.character.VoicePayload.normalize(speech.bytes, speech.contentType)!!
+        assertTrue(dev.flak.ai.domain.character.VoicePayload.wav(wav))
+        assertEquals("audio/wav", dev.flak.ai.domain.character.VoicePayload.mime(wav))
+        val header = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(1, header.getShort(22).toInt())        // mono
+        assertEquals(24_000, header.getInt(24))             // Gemini rate
+        assertEquals(pcm.size, header.getInt(40))
+        assertArrayEquals(pcm, wav.copyOfRange(44, wav.size))
+        val rate = dev.flak.ai.domain.character.VoicePayload.wavFromPcm(pcm, "audio/L16; rate=16000; channels=2")
+        assertEquals(16_000, java.nio.ByteBuffer.wrap(rate).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(24))
+        // MP3 passes through; JSON or HTML with a 200 is never audio.
+        val mp3 = byteArrayOf(0xff.toByte(), 0xfb.toByte()) + ByteArray(256)
+        assertSame(mp3, dev.flak.ai.domain.character.VoicePayload.normalize(mp3, "audio/mpeg"))
+        assertNull(dev.flak.ai.domain.character.VoicePayload.normalize(("{\"error\":\"x\"}" + " ".repeat(200)).toByteArray(), "application/json"))
+        val seen = client.inspections.value.first()
+        assertTrue(seen.endpoint.endsWith("/audio/speech"))
+        assertTrue(seen.response, seen.response.contains("audio/pcm"))
     }
 
     /**

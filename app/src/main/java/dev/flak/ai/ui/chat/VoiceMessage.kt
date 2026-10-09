@@ -326,14 +326,14 @@ internal fun speedLabel(speed: Float): String = if (speed == speed.toInt().toFlo
 val LocalVoiceJobs = compositionLocalOf<Map<String, String>> { emptyMap() }
 
 /** What the stored audio of a reply is, read without touching the file. */
-internal data class VoiceClip(val path: String, val durationMs: Long) {
+internal data class VoiceClip(val path: String, val durationMs: Long, val mime: String = "audio/mpeg") {
     companion object {
         fun of(raw: String): VoiceClip? {
             val audio = runCatching { JSONObject(raw) }.getOrNull() ?: return null
             if (audio.optString("status") != "ready") return null
             val path = audio.optString("path").takeIf { it.isNotBlank() } ?: return null
             val duration = audio.optLong("durationMs").takeIf { it > 0 } ?: return null
-            return VoiceClip(path, duration)
+            return VoiceClip(path, duration, audio.optString("mime", "audio/mpeg"))
         }
     }
 }
@@ -378,12 +378,12 @@ private fun VoiceNotice(text: String, tag: String) {
 private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Unit) {
     val context = LocalContext.current
     val file = remember(clip.path) { File(clip.path) }
-    // Checked off the main thread: a stored path outside FlaK's media folder or a non-MP3 is never played.
+    // Checked off the main thread: a stored path outside FlaK's media folder or anything but MP3/WAV is never played.
     val valid by produceState<Boolean?>(null, clip.path) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 file.canonicalFile.parentFile == File(context.filesDir, "media").canonicalFile && file.isFile &&
-                    file.inputStream().use { stream -> ByteArray(128).let { header -> stream.read(header) == 128 && VoicePayload.mp3(header) } }
+                    file.inputStream().use { stream -> ByteArray(128).let { header -> stream.read(header) == 128 && VoicePayload.playable(header) } }
             }.getOrDefault(false)
         }
     }
@@ -491,7 +491,7 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                         onClick = {
                             menu = false
                             scope.launch {
-                                when (MediaSaver.save(context, file, "audio/mpeg", SavedMedia.AUDIO, "FlaK-${id.take(8)}.mp3")) {
+                                when (MediaSaver.save(context, file, clip.mime, SavedMedia.AUDIO, "FlaK-${id.take(8)}.${VoicePayload.extension(clip.mime)}")) {
                                     is MediaSaver.Result.Saved -> notices?.post(savedText)
                                     is MediaSaver.Result.Failed -> notices?.post(saveFailedText)
                                     MediaSaver.Result.AlreadyRunning -> Unit
@@ -504,7 +504,7 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                         text = { Text(stringResource(R.string.common_share)) },
                         leadingIcon = { Icon(Icons.Outlined.Share, null) },
                         enabled = valid == true,
-                        onClick = { menu = false; scope.launch { runCatching { shareFile(context, file, "audio/mpeg") } } },
+                        onClick = { menu = false; scope.launch { runCatching { shareFile(context, file, clip.mime) } } },
                         modifier = Modifier.testTag("voice-share"),
                     )
                 }

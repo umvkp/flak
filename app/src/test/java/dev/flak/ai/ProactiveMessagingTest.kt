@@ -126,6 +126,25 @@ class ProactiveMessagingTest {
         assertTrue(shown.any { it.extras.getString(androidx.core.app.NotificationCompat.EXTRA_TITLE) == "Yulia" })
     }
 
+    @Test fun aCharacterWithAVoiceIsToldSoAndThatThisMessageIsText() = runBlocking {
+        // Pixel 10: an old «send me a voice message» in the history made the character write first
+        // «I can't send voice messages». A voiced character's request states its voice, as in a normal turn.
+        val provider = dao.providers().first().first()
+        val speech = JSONObject().put("id", "vendor/tts").put("name", "TTS")
+            .put("architecture", JSONObject().put("output_modalities", org.json.JSONArray().put("speech")))
+            .put("supported_voices", org.json.JSONArray().put("Kore"))
+        dao.saveModels(listOf(ModelEntity(provider.id, "vendor/tts", "TTS", speech.toString())))
+        val conv = character("voiced", awayHours = 12)
+        characters.save(characters.character("voiced")!!.copy(
+            voiceConfig = JSONObject().put("providerId", provider.id).put("modelId", "vendor/tts").put("voice", "Kore").toString()))
+        dao.save(Message(conversationId = conv.id, role = "user", text = "Send me a voice message", created = noon - 11 * hour))
+        choose("voiced")
+        messenger.runOnce(noon, 12) as ProactiveMessenger.Outcome.Sent
+        val body = chatRequests().single().body.readUtf8()
+        assertTrue(body.contains("You have a voice in this chat"))
+        assertTrue(body.contains("This message reaches them as text"))
+    }
+
     @Test fun theCharacterMayDecideNotToWriteAndThenWaits() = runBlocking {
         val yulia = character("yulia", awayHours = 12)
         choose("yulia")

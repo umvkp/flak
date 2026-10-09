@@ -177,7 +177,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     /** One OpenRouter speech request. Call cancellation follows the owning coroutine; no retries. */
     @OptIn(InternalCoroutinesApi::class)
     suspend fun synthesizeSpeech(provider: ProviderEntity, model: String, voice: String, input: String,
-        instructions: String? = null, speed: Double? = null): ByteArray = withContext(Dispatchers.IO) {
+        instructions: String? = null, speed: Double? = null): SpeechAudio = withContext(Dispatchers.IO) {
         require(dialect(provider) != Dialect.ANTHROPIC) { "Character speech transport is unsupported for this provider" }
         val body = JSONObject().put("model", model).put("input", input).put("voice", voice).put("response_format", "mp3")
         // OpenRouter's speech endpoint accepts delivery instructions through the OpenAI
@@ -195,10 +195,12 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         val handle = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) {
             if (it != null) call.cancel()
         }
+        val start = System.currentTimeMillis()
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
                     val error = response.body?.string().orEmpty().take(2000)
+                    inspect(provider, req, body.toString(), response.code, response.headers, error, start, model)
                     throw failure(provider, req, response, error)
                 }
                 val stream = response.body?.byteStream() ?: throw ApiFailure("EmptyResponse", "No speech body", provider = provider.name)
@@ -211,9 +213,13 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                     if (out.size() + read > 25 * 1024 * 1024) throw ApiFailure("InvalidRequest", "Speech output exceeds 25 MB", provider = provider.name)
                     out.write(chunk, 0, read)
                 }
-                out.toByteArray()
+                val type = response.header("Content-Type")
+                // The audio itself is not shown; its type and size are what tells a format mismatch.
+                inspect(provider, req, body.toString(), response.code, response.headers, "<${out.size()} bytes ${type ?: "no content type"}>", start, model)
+                SpeechAudio(out.toByteArray(), type)
             }
         } catch (e: IOException) {
+            inspect(provider, req, body.toString(), 0, null, "${e.javaClass.simpleName}: ${e.message}", start, model)
             if (!currentCoroutineContext().isActive) throw CancellationException("Speech synthesis cancelled")
             throw e
         } finally {
@@ -1122,3 +1128,6 @@ class NetworkStages(private val emit: (NetStage) -> Unit, private val requestSta
 
     override fun responseHeadersEnd(call: Call, response: Response) = once(NetStage.HEADERS)
 }
+
+/** What a speech endpoint returned: the bytes and their declared type (`audio/mpeg`, `audio/pcm`…). */
+class SpeechAudio(val bytes: ByteArray, val contentType: String?)

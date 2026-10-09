@@ -25,6 +25,39 @@ object VoicePayload {
         if (bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) return true
         return bytes[0] == 0xff.toByte() && (bytes[1].toInt() and 0xe0) == 0xe0
     }
+
+    /** A RIFF/WAVE file (FlaK wraps raw PCM speech into one). */
+    fun wav(bytes: ByteArray): Boolean = bytes.size >= 128 &&
+        String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" && String(bytes, 8, 4, Charsets.US_ASCII) == "WAVE"
+
+    fun playable(bytes: ByteArray) = mp3(bytes) || wav(bytes)
+
+    fun mime(bytes: ByteArray) = if (wav(bytes)) "audio/wav" else "audio/mpeg"
+
+    fun extension(mime: String) = if (mime == "audio/wav") "wav" else "mp3"
+
+    /**
+     * Raw 16-bit little-endian PCM (OpenRouter `audio/pcm`, Gemini TTS: 24 kHz mono) as a WAV file
+     * MediaPlayer can play. [contentType] may carry `rate=` and `channels=`.
+     */
+    fun wavFromPcm(pcm: ByteArray, contentType: String?): ByteArray {
+        fun param(name: String) = contentType?.let { Regex("""(?i)\b$name\s*=\s*(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val rate = param("rate") ?: 24_000
+        val channels = param("channels") ?: 1
+        val out = java.nio.ByteBuffer.allocate(44 + pcm.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        out.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVE".toByteArray())
+        out.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(channels.toShort()).putInt(rate)
+            .putInt(rate * channels * 2).putShort((channels * 2).toShort()).putShort(16)
+        out.put("data".toByteArray()).putInt(pcm.size).put(pcm)
+        return out.array()
+    }
+
+    /** What the speech endpoint returned, as a playable file's bytes; null when it is not audio. */
+    fun normalize(bytes: ByteArray, contentType: String?): ByteArray? = when {
+        playable(bytes) -> bytes
+        contentType != null && Regex("(?i)audio/(pcm|l16|raw)").containsMatchIn(contentType) && bytes.size >= 128 -> wavFromPcm(bytes, contentType)
+        else -> null
+    }
 }
 
 /** Same synthesis and validation path for persisted messages and explicit Preview. */
@@ -37,10 +70,12 @@ class CharacterVoiceMedia @Inject constructor(
     suspend fun synthesize(provider: ProviderEntity, modelId: String, voice: String, spoken: String,
         instructions: String? = null, speed: Double? = null, preview: Boolean = false): VoiceAsset = withContext(Dispatchers.IO) {
         if (!MediaModule.AUDIO.enabled(preferences.values.first())) throw MediaModuleDisabled(MediaModule.AUDIO)
-        val bytes = client.synthesizeSpeech(provider, modelId, voice, spoken, instructions, speed)
-        require(VoicePayload.mp3(bytes)) { "Provider did not return MP3 audio" }
+        val speech = client.synthesizeSpeech(provider, modelId, voice, spoken, instructions, speed)
+        val bytes = VoicePayload.normalize(speech.bytes, speech.contentType)
+            ?: throw IllegalArgumentException("Provider did not return audio (${speech.contentType ?: "no content type"}, ${speech.bytes.size} bytes)")
+        val mime = VoicePayload.mime(bytes)
         val folder = File(if (preview) context.cacheDir else context.filesDir, "media").apply { mkdirs() }
-        val file = File(folder, "voice-${dev.flak.ai.data.uid()}.mp3")
+        val file = File(folder, "voice-${dev.flak.ai.data.uid()}.${VoicePayload.extension(mime)}")
         val pending = File(folder, ".${file.name}.tmp")
         try {
             pending.writeBytes(bytes)
@@ -51,7 +86,7 @@ class CharacterVoiceMedia @Inject constructor(
             } finally { retriever.release() }
             require(duration > 0) { "Speech media has no playable duration" }
             check(pending.renameTo(file)) { "Could not commit speech media" }
-            VoiceAsset(file.absolutePath, duration)
+            VoiceAsset(file.absolutePath, duration, mime)
         } catch (failure: Throwable) {
             pending.delete()
             file.delete()
@@ -75,7 +110,7 @@ class CharacterVoiceMedia @Inject constructor(
         if (!runCatching { file.inputStream().use { stream ->
             val header = ByteArray(128)
             val size = stream.read(header)
-            size >= 128 && VoicePayload.mp3(header)
+            size >= 128 && VoicePayload.playable(header)
         } }.getOrDefault(false)) return null
         return VoiceAsset(path, audio.optLong("durationMs"), audio.optString("mime", "audio/mpeg"))
     }
