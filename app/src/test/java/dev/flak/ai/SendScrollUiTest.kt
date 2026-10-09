@@ -98,6 +98,8 @@ class SendScrollUiTest {
 
     /** Sends [text] and checks every frame until the reply settles. */
     private fun sendAndWatch(text: String) {
+        // While a reply streams the button is Stop: the next send is as soon as Send is back.
+        compose.waitUntil(15_000) { idle(); compose.onAllNodesWithContentDescription("Надіслати").fetchSemanticsNodes().isNotEmpty() || !engine.active.value.any() }
         val field = compose.onNodeWithContentDescription("Повідомлення")
         field.performTextInput(text)
         compose.waitForIdle()
