@@ -90,6 +90,8 @@ class AttachmentHandlingTest {
     @Before
     fun setUp() {
         hilt.inject()
+        // Notices are checked in Ukrainian; CI machines run in English.
+        dev.flak.ai.data.AppLanguageSettings.set(androidx.test.core.app.ApplicationProvider.getApplicationContext(), dev.flak.ai.data.AppLanguage.UKRAINIAN)
         TestServer.reset()
         Dispatchers.setMain(UnconfinedTestDispatcher())
         TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Готово."), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
