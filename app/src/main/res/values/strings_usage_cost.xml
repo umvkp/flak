@@ -20,4 +20,5 @@
     <string name="chat_turn_cost_pending">Memory and summary requests may still be running after the reply.</string>
     <string name="chat_cached_tokens">Cached input tokens</string>
     <string name="chat_requests">Requests</string>
+    <string name="chat_error_connection_dropped">The connection to the provider was cut (a network change, power saving or the server closing it). Text already received is kept; Retry writes the reply again.</string>
 </resources>

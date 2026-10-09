@@ -1121,7 +1121,10 @@ fun ErrorCard(error: NormalizedError, diagnostics: String, onRetry: (() -> Unit)
                 Spacer(Modifier.width(10.dp))
                 Text(error.kind.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             }
-            if (error.message.isNotBlank() && error.message != error.kind.title) {
+            if (error.connectionDropped) {
+                Spacer(Modifier.height(6.dp))
+                Text(stringResource(R.string.chat_error_connection_dropped), style = MaterialTheme.typography.bodyMedium)
+            } else if (error.message.isNotBlank() && error.message != error.kind.title) {
                 Spacer(Modifier.height(6.dp))
                 Text(error.message, style = MaterialTheme.typography.bodyMedium)
             }

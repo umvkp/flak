@@ -20,4 +20,5 @@
     <string name="chat_turn_cost_pending">Запросы памяти и сводки могут ещё выполняться после ответа.</string>
     <string name="chat_cached_tokens">Кэшированные входные токены</string>
     <string name="chat_requests">Запросы</string>
+    <string name="chat_error_connection_dropped">Связь с провайдером оборвалась (смена сети, энергосбережение или сервер закрыл соединение). Уже полученный текст сохранён; «Повторить» напишет ответ заново.</string>
 </resources>

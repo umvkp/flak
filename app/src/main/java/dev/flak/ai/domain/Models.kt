@@ -223,6 +223,9 @@ open class ApiFailure(
 }
 
 /** Stored with a failed message so the UI can show a short text plus expandable diagnostics. */
+/** Words of an IOException that cut an open connection (see [NormalizedError.connectionDropped]). */
+private val DROPPED = listOf("connection abort", "connection reset", "broken pipe", "unexpected end of stream", "stream was reset", "Socket closed")
+
 data class NormalizedError(
     val kind: ErrorKind,
     val message: String,
@@ -234,6 +237,14 @@ data class NormalizedError(
 ) {
     /** Fills the endpoint from the provider's base URL when the failure itself had none (DNS, connect). */
     fun orEndpoint(url: String): NormalizedError = if (endpoint.isBlank() && url.isNotBlank()) copy(endpoint = url) else this
+
+    /**
+     * An open connection was cut (network change, power saving, the server closing it), as
+     * opposed to a provider that could not be reached at all. Its OS text («Software caused
+     * connection abort») explains nothing to the user; the text already received stays.
+     */
+    val connectionDropped: Boolean
+        get() = kind == ErrorKind.NetworkError && DROPPED.any { raw.contains(it, ignoreCase = true) || message.contains(it, ignoreCase = true) }
 
     fun toJson(): JSONObject =
         JSONObject()

@@ -12,6 +12,7 @@ import dev.flak.ai.domain.FailureCategory
 import dev.flak.ai.domain.FailureOperation
 import dev.flak.ai.domain.FailurePresenter
 import dev.flak.ai.domain.NormalizedError
+import dev.flak.ai.domain.ErrorKind
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -109,6 +110,35 @@ class NetworkFailureTest {
         assertEquals("Failed", answer.status)
         assertEquals("one potentially billable POST", 1, TestServer.requests.count { it.path!!.contains("/chat/completions") })
         assertTrue("a transport failure is visible", JSONObject(answer.meta).has("error"))
+    }
+
+    /** «SocketException: Software caused connection abort» mid-reply (Pixel 10, 2026-10-09). */
+    @Test
+    fun aConnectionCutMidReplyKeepsTheReceivedTextOnceAndIsNeverReplayed() {
+        engine.networkRetryDelays = listOf(0L, 0L)
+        TestServer.handler = {
+            TestServer.sse(Fixtures.chunk("Перша частина. "), *Array(3000) { Fixtures.chunk("далі ") }, Fixtures.finish(), "[DONE]")
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        }
+        val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
+        val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+        // Without tools the reply streams on screen as it arrives (with tools offered, or in a
+        // character chat, a step's prose stays provisional until the step ends and is never shown).
+        val chat = Conversation(chatConfig = dev.flak.ai.data.ChatConfig(tools = false).toJson()).also { runBlocking { dao.save(it) } }
+
+        val answer = send(chat, provider, model, "Привіт", force = false)
+        assertEquals("Failed", answer.status)
+        assertEquals("the received text stays, exactly once: «${answer.text}» ${answer.diagnostics} meta=${answer.meta.take(600)}", 1, Regex("Перша частина").findAll(answer.text).count())
+        assertEquals("a POST that reached the provider is never replayed (it was charged)", 1, TestServer.requests.count { it.path!!.contains("/chat/completions") })
+        val error = NormalizedError.from(JSONObject(answer.meta).optJSONObject("error"))!!
+        assertTrue("explained as a cut connection, not the OS text: ${error.raw}", error.connectionDropped)
+    }
+
+    @Test
+    fun aProviderThatCannotBeReachedIsNotACutConnection() {
+        assertFalse(NormalizedError(ErrorKind.NetworkError, "Unable to resolve host", raw = "UnknownHostException: Unable to resolve host").connectionDropped)
+        assertFalse(NormalizedError(ErrorKind.ServerError, "connection reset").connectionDropped)
+        assertTrue(NormalizedError(ErrorKind.NetworkError, "Software caused connection abort", raw = "SocketException: Software caused connection abort").connectionDropped)
     }
 
     @Test
