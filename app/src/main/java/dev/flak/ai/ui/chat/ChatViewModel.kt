@@ -306,10 +306,15 @@ constructor(
 
     fun stopSpeechPreview() = speech.preview.stop()
 
+    /** Agents and characters «@» can name here: never the open chat's own owner (by type and id). */
     private val mentionCandidates: Flow<List<dev.flak.ai.domain.Mentions.Candidate>> =
-        combine(dao.agents(), characters.characters()) { agents, chars ->
-            agents.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.AGENT, it.id, it.name) } +
-                chars.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.CHARACTER, it.id, it.name) }
+        combine(dao.agents(), characters.characters(), conversation) { agents, chars, c ->
+            dev.flak.ai.domain.Mentions.excludingOwner(
+                agents.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.AGENT, it.id, it.name) } +
+                    chars.map { dev.flak.ai.domain.Mentions.Candidate(dev.flak.ai.domain.Mention.CHARACTER, it.id, it.name) },
+                c?.type,
+                c?.ownerId,
+            )
         }.distinctUntilChanged()
 
     /** Chat-level choices: the open chat's own, or those made in a chat that is not created yet. */
@@ -1180,9 +1185,8 @@ constructor(
     private suspend fun sendChat(text: String, files: List<Attachment>) {
         if (files.isEmpty() && isClearCommand(text)) return clearContext()
         // «@агент» / «@персонаж»: kept on the user turn, so the engine and Retry see the same one.
-        // The agent of this very chat needs no mention.
+        // The chat's own agent or character needs no mention (mentionCandidates leaves it out).
         val mention = dev.flak.ai.domain.Mentions.find(text, mentionCandidates.first())
-            ?.takeIf { !(it.type == dev.flak.ai.domain.Mention.AGENT && state.value.ownerType == ConversationType.AGENT && state.value.ownerId == it.id) }
         val (provider, model) = mention?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }?.let { agentModel(it.id) } ?: textModel()
         val c = ensureConversation()
         if (c.id in engine.active.value) {
