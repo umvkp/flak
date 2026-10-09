@@ -1338,13 +1338,16 @@ constructor(
             } else notices.post(str(R.string.video_acceptance_unknown))
             return@launch
         }
-        val (provider, model) = textModel()
         val c = ensureConversation()
         // A second tap while the previous attempt runs is ignored (no race, no duplicate answer).
         if (c.id in engine.active.value) return@launch
         // The failed/previous answer is replaced by the new attempt; the user turn is reused as is.
         val history = dao.history(c.id)
         val lastUser = history.indexOfLast { it.role == "user" }
+        // A turn addressed to «@агент» is regenerated with that agent's model, as it was sent
+        // (Pixel 10: in a character chat without its own text model Regenerate silently failed).
+        val (provider, model) = dev.flak.ai.domain.Mention.of(history.getOrNull(lastUser)?.meta)
+            ?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }?.let { agentModel(it.id) } ?: textModel()
         if (lastUser >= 0) {
             val replaced = history.drop(lastUser + 1)
             // The replaced reply's state, positions and topics go with it.

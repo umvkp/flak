@@ -230,4 +230,32 @@ class ChatRetryTest {
         assertTrue(after.single().text.startsWith("Відповідь 1"))
         assertEquals("exactly one request after the user's Retry", 1, answers.get())
     }
+
+    /**
+     * Pixel 10 (rc.4): «@Кірк …» answered in Юлія's chat with the agent's model, but «Згенерувати ще
+     * раз» used the chat's own text model — none was set — and silently did nothing. The turn is
+     * regenerated as it was sent: as the agent, with its model.
+     */
+    @Test
+    fun regeneratingAnAgentsTurnUsesTheAgentsModelInAChatWithoutItsOwn() = runBlocking {
+        val textModel = prefs.values.first()["textModel"]
+        prefs.set("textModel", "")
+        try {
+            val agent = Agent(id = "kirk", name = "Кірк", instruction = "AGENT_KIRK", model = "${provider.id}|${model.id}")
+            dao.save(agent)
+            val ch = Character(id = "retry-agent", name = "Юлія", instructions = "Ти Юлія.")
+            characters.save(ch)
+            val c = Conversation.character(ch).also { dao.save(it) }
+            dao.save(Message(conversationId = c.id, role = "user", text = "@Кірк скільки буде 2+2?", created = 1_000,
+                meta = JSONObject().put(dev.flak.ai.domain.Mention.KEY, dev.flak.ai.domain.Mention(dev.flak.ai.domain.Mention.AGENT, agent.id, agent.name).toJson()).toString()))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "4.", status = "Completed", created = 1_001, model = model.id, provider = provider.name))
+            session.open(c.id)
+            vm().retry()
+            settle(c)
+            val reply = afterLastUser(dao.history(c.id)).single()
+            assertNotEquals("4.", reply.text)
+            assertEquals(model.id, reply.model)
+            assertEquals("Кірк", JSONObject(reply.meta).getJSONObject(dev.flak.ai.domain.AS_AGENT_META).getString("name"))
+        } finally { prefs.set("textModel", textModel.orEmpty()) }
+    }
 }
