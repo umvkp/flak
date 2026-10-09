@@ -46,6 +46,13 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Fixed (`ed584a1`): `ShellNewChatRaceTest` — the draft loader replaced text typed while a new character chat opened (CI №30, №33). Never relax that test.
 - Tests that set global preferences reset them afterwards: the preferences file outlives the test class. Robolectric has a real `FakeMediaProvider`; read saved media back instead of registering streams. Reply prose is a TextView (not a Compose Text).
 
+### rc.8–rc.9 (2026-10-10, 3.0.0-rc.9/81)
+- Every model request of a chat runs under `CallCost` (coroutine context: chat, reply, purpose). The reply's steps are summed into one Usage row (`UsageMath`); every helper request is recorded by `UsageMeter` with its purpose; a chat picture's usage goes to the chat and reply. A new helper call is wrapped in `metered(purpose)`; never add an unrecorded model call.
+- OpenRouter requests of a chat carry `session_id` = `CallCost.sessionKey(chatId)` (sticky routing, prompt cache). Measured before: Ember-1 billed every input token in full. Cache savings are not measured yet.
+- A reply of an agent called with «@» (`AS_AGENT_META`) is another participant's: a character reads it as an attributed note cut to 600 chars, extraction never takes it, the summary names the agent. An agent called into a character's chat reads the character's lines whole and each photo's `generationRecord`.
+- Photo attribute lock: an «avoid» item that shares a content word with any locked value is dropped (`SameThing`); never send the generator «show X» and «do not show X».
+- Yulia's real context (Pixel 10): user-written instructions ≈7.9k of ≈12.7k estimated tokens; no summary/history/memory duplication. Never trim user-written role sections to save tokens.
+
 ### rc.3–rc.4 (2026-10-09, 3.0.0-rc.4/76)
 - A reply is out of role when the provider marks it, when `OutOfRoleText` recognises an unmistakable refusal (AI/language model, provider policy, declining the role-play; uk/ru/en, every model), or when the extractor lists it in `out_of_character_replies`; stored history is read the same way (`outOfRole(message)`), never rewritten. Never add per-model rules for this.
 - Message menus open through `rememberImeSafeOpener` (focus cleared for good, menu after the IME is down). Read the IME height via `LocalImeBottom`, never in a message's composition.
