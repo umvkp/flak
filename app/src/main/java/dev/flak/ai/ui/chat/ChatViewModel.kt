@@ -262,16 +262,44 @@ constructor(
 
     private val overrides: Flow<Map<ModelSlot, String>> = owner.map { it.overrides }
 
+    /** The open character's profile voice (Character.voiceConfig): the chat's default «Аудіо». */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val characterVoice: Flow<String?> =
+        conversation.flatMapLatest { c -> c?.characterId?.let { id -> characters.characters().map { list -> list.firstOrNull { it.id == id }?.voiceConfig } } ?: flowOf(null) }
+            .distinctUntilChanged()
+
+    /** What the Tools row names is what «Озвучити» will speak with (ChatSpeech.resolve), never a guessed voice. */
     private val speechLabel: Flow<String?> =
-        combine(conversation, session.pending, speech.candidates) { c, pending, _ -> c?.config ?: pending.config }
-            .map { config -> speech.choice(config)?.let { "${it.entry.displayName} · ${it.voice.label}" } }
+        combine(conversation, session.pending, speech.candidates, characterVoice) { c, pending, _, voice -> (c?.config ?: pending.config) to voice }
+            .map { (config, voice) ->
+                when (val r = speech.resolve(config, voice)) {
+                    is ChatSpeech.Resolved.Ready -> "${r.choice.entry.displayName} · ${r.choice.voice.label}" +
+                        if (r.fromCharacter) " · " + str(R.string.tools_audio_from_profile) else ""
+                    is ChatSpeech.Resolved.Unavailable -> str(R.string.tools_audio_unavailable, r.voice.ifBlank { r.model })
+                    ChatSpeech.Resolved.System -> null
+                }
+            }
             .distinctUntilChanged()
 
     /** Speech models and voices for the «Аудіо» picker. */
     val speechCandidates = speech.candidates.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** «Аудіо»: a speech model and voice for this chat, or null for the system voice. */
-    fun chooseSpeech(entry: CatalogEntry?, voice: String?) = updateConfig { it.copy(speechModel = entry?.ref, speechVoice = voice?.takeIf { entry != null }) }
+    /** «Аудіо»: a speech model and voice for this chat, or null (the character's profile voice, else the system voice). */
+    fun chooseSpeech(entry: CatalogEntry?, voice: String?) = launch {
+        speech.preview.stop()
+        if (entry != null && voice != null) speechCandidates.value.firstOrNull { it.first.ref == entry.ref }?.second?.firstOrNull { it.id == voice }?.let { speech.remember(entry, it) }
+        updateConfig { it.copy(speechModel = entry?.ref, speechVoice = voice?.takeIf { entry != null }) }.join()
+    }
+
+    val speechRecent = speech.recent.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val speechPreviewState = speech.preview.state
+
+    /** «Прослухати» a voice in the picker (one short cached sample per voice). */
+    fun previewSpeech(entry: CatalogEntry, voice: dev.flak.ai.domain.character.VoiceOption) = launch {
+        speech.preview.toggle(entry, voice).onFailure { notices.post(str(R.string.voice_picker_sample_failed, it.message ?: it.javaClass.simpleName)) }
+    }
+
+    fun stopSpeechPreview() = speech.preview.stop()
 
     private val mentionCandidates: Flow<List<dev.flak.ai.domain.Mentions.Candidate>> =
         combine(dao.agents(), characters.characters()) { agents, chars ->
@@ -918,13 +946,18 @@ constructor(
         stopPlayer()
         // «Аудіо» of this chat: the provider's speech model; without one, the system voice below.
         val config = session.current.value?.let { cid -> state.value.conversation?.takeIf { it.id == cid }?.config } ?: session.pending.value.config
-        if (config.speechModel != null) {
-            speaking = launch {
-                val choice = speech.choice(config)
-                if (choice == null) {
-                    notices.post(str(R.string.chat_vm_speech_model_missing))
-                    systemSpeak(id, text)
-                    return@launch
+        speaking = launch {
+                // One source: the chat's «Аудіо», else the character's profile voice, else the system voice.
+                val voiceConfig = characterVoice.first()
+                val choice = when (val r = speech.resolve(config, voiceConfig)) {
+                    is ChatSpeech.Resolved.Ready -> r.choice
+                    is ChatSpeech.Resolved.Unavailable -> {
+                        // Said, never replaced by another provider voice.
+                        notices.post(str(R.string.chat_vm_speech_model_missing))
+                        systemSpeak(id, text)
+                        return@launch
+                    }
+                    ChatSpeech.Resolved.System -> { systemSpeak(id, text); return@launch }
                 }
                 val asset = runCatching { speech.synthesize(choice, text) }.getOrElse { failure ->
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
@@ -934,10 +967,7 @@ constructor(
                 }
                 if (_readingMessageId.value != id) { java.io.File(asset.path).delete(); return@launch }
                 play(id, asset.path)
-            }
-            return
         }
-        systemSpeak(id, text)
     }
 
     private var speaking: kotlinx.coroutines.Job? = null

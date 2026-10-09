@@ -668,6 +668,7 @@ constructor(
             videoAvailable = scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null,
             voiceReply = scopeNow is ConversationScope.CharacterChat && dao.recentHistory(scopeNow.conversation.id, 6)
                 .lastOrNull { it.role == "user" }?.let { voiceTurn.deliversRequestedVoice(scopeNow.character, it.text) } == true,
+            voiceAvailable = scopeNow is ConversationScope.CharacterChat && voiceTurn.canSpeak(scopeNow.character),
             web = web,
             toolsAvailable = info.capabilities.tools && dev.flak.ai.data.ChatConfig.of(scopeNow.conversation).tools != false,
             modelContext = info.context,

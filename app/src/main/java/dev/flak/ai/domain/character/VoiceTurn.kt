@@ -30,8 +30,15 @@ class CharacterVoiceTurn @Inject constructor(
      * fact (ContextAssembler.Options.voiceReply): without it the model answered «I can't send voice
      * messages» and FlaK then spoke exactly that.
      */
-    suspend fun deliversRequestedVoice(character: Character, userText: String): Boolean {
-        if (CharacterVoicePolicy.intent(character, userText) != VoiceIntent.EXPLICIT) return false
+    suspend fun deliversRequestedVoice(character: Character, userText: String): Boolean =
+        CharacterVoicePolicy.intent(character, userText) == VoiceIntent.EXPLICIT && canSpeak(character)
+
+    /**
+     * The character has a working voice: the Audio module is on and its profile voice still exists.
+     * Then the text model is told, as a plain fact, that it can answer with a voice message; without
+     * it Юлія, with a voice set up, told the user she had no voice and could not record one.
+     */
+    suspend fun canSpeak(character: Character): Boolean {
         if (!MediaModule.AUDIO.enabled(preferences.values.first())) return false
         val config = runCatching { JSONObject(character.voiceConfig) }.getOrNull() ?: return false
         val renderer = models.resolve("${config.optString("providerId")}|${config.optString("modelId")}") ?: return false

@@ -281,7 +281,11 @@ fun ChatScreen(
                 .padding(padding)
                 .fillMaxSize()
                 .consumeWindowInsets(padding)
-                .imePadding(),
+                // One bottom inset: the keyboard when it is open, the navigation bar otherwise.
+                // The composer used its own navigationBarsPadding, which imePadding consumed the
+                // moment the keyboard passed the bar: the composer lost the bar's height in one
+                // frame, the list's bottom padding followed and the messages jumped.
+                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
         ) {
             // Scaffold's safeDrawing inset already clears the status bar. Adding
             // statusBarsPadding here applied that inset twice on Pixel 10.
@@ -359,7 +363,7 @@ fun ChatScreen(
                     .padding(top = 12.dp)
             ) {
                 // Composer aligns with the readable chat column on wide windows.
-                Composer(state, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).navigationBarsPadding().padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
+                Composer(state, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
             }
             }
         }

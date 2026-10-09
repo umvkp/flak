@@ -27,7 +27,14 @@ object CharacterVoicePolicy {
             ?: if (character.autonomousVoice) VoiceIntent.AUTONOMOUS else VoiceIntent.NONE
 }
 
-data class VoiceOption(val id: String, val label: String)
+/** [language]: a BCP 47 tag when the provider publishes one or the id starts with it («de-DE-Klaus»). */
+data class VoiceOption(val id: String, val label: String, val language: String = "") {
+    companion object {
+        private val idLocale = Regex("^([a-z]{2,3})[-_]([A-Za-z]{2})(?=[-_]|$)")
+        fun languageOf(id: String, published: String = ""): String =
+            published.trim().replace('_', '-').ifBlank { idLocale.find(id)?.let { "${it.groupValues[1]}-${it.groupValues[2].uppercase()}" }.orEmpty() }
+    }
+}
 
 /** Output capability alone does not prove that FlaK can call this speech endpoint. */
 object CharacterVoiceSupport {
@@ -46,9 +53,10 @@ object CharacterVoiceSupport {
             ?: return emptyList()
         return (0 until options.length()).mapNotNull { index ->
             when (val option = options.opt(index)) {
-                is String -> option.takeIf { it.isNotBlank() }?.let { VoiceOption(it, label(it)) }
+                is String -> option.takeIf { it.isNotBlank() }?.let { VoiceOption(it, label(it), VoiceOption.languageOf(it)) }
                 is JSONObject -> option.optString("id").takeIf { it.isNotBlank() }?.let { id ->
-                    VoiceOption(id, option.optString("label").ifBlank { option.optString("name") }.ifBlank { label(id) })
+                    VoiceOption(id, option.optString("label").ifBlank { option.optString("name") }.ifBlank { label(id) },
+                        VoiceOption.languageOf(id, option.optString("language").ifBlank { option.optString("locale") }.ifBlank { option.optString("lang") }))
                 }
                 else -> null
             }
@@ -95,13 +103,15 @@ object CharacterVoiceIntent {
 
     /** Saying it aloud is the request itself. */
     private val spokenManner = words(
-        "голосом", "вголос", "уголос", "вслух", "out loud", "aloud", "in (?:your|a|ur) (?:own )?voice", "with your voice", "by voice", "as (?:a |an )?(?:voice|audio)",
+        "голосом", "вголос", "уголос", "вслух", "озвуч", "озвучь", "озвучиш", "озвучишь", "озвучте", "out loud", "aloud", "in (?:your|a|ur) (?:own )?voice", "with your voice", "by voice", "as (?:a |an )?(?:voice|audio)",
     )
 
     /** A wish to hear the character (an indirect request). */
     private val wantsToHear = words(
         "(?:хочу|хотів би|хотіла б|хотел бы|хотела бы|дай|дайте|можна|можно|можу я)\\s+(?:\\p{L}+\\s+)?(?:почути|услышать|послухати|послушать)\\s+(?:твій|твой|ваш|тебе|вас)(?:\\s+голос)?",
         "(?:want|wanna|would love|'d love|like|need|let me)\\s+(?:to\\s+)?hear\\s+(?:your voice|you say|you speak|you)",
+        // the object before the verb: «хочу тебе почути», «хочу твій голос почути», «хочу тебя услышать»
+        "(?:хочу|хотів би|хотіла б|хотел бы|хотела бы|дай|можна|можно)\\s+(?:тебе|тебя|вас|твій голос|твой голос|твій голосок)\\s+(?:\\p{L}+\\s+)?(?:почути|услышать|послухати|послушать)",
     )
 
     private val request = words(

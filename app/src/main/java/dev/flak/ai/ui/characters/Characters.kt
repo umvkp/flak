@@ -300,6 +300,8 @@ constructor(
     private val models: ModelRepository,
     private val preferences: Preferences,
     private val voiceMedia: CharacterVoiceMedia,
+    /** Voice candidates, recent voices and «Прослухати» shared with the chat's «Аудіо». */
+    private val speech: dev.flak.ai.domain.ChatSpeech,
 ) : ViewModel() {
     val id: String = savedState["id"] ?: ""
     val character = characters.characterFlow(id).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -310,14 +312,6 @@ constructor(
     val chats = dao.ownerChats(ConversationType.CHARACTER.name, id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val photos = MutableStateFlow<List<CharacterPhoto>>(emptyList())
-    val voiceModels = models.catalog.map { catalog ->
-        val providers = dao.providers().first().associateBy { it.id }
-        catalog.mapNotNull { entry ->
-            val provider = providers[entry.entity.providerId] ?: return@mapNotNull null
-            val voices = CharacterVoiceSupport.voices(provider, entry.info)
-            if (voices.isEmpty()) null else Triple(provider, entry.entity, voices)
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val voiceGlobal = preferences.values.map { it["characterVoiceEnabled"] == "true" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val voiceModuleEnabled = preferences.values.map { MediaModule.AUDIO.enabled(it) }
@@ -334,14 +328,10 @@ constructor(
 
     fun clearKnowledge() { viewModelScope.launch { characters.clearKnowledge(id) } }
 
-    val voicePreviewBusy = MutableStateFlow(false)
-    val voicePreviewPlaying = MutableStateFlow(false)
-    val voicePreviewReady = MutableStateFlow(false)
-    val voicePreviewVoice = MutableStateFlow("")
     val voiceCatalogRefreshing = MutableStateFlow(false)
-    private var voicePreviewPlayer: MediaPlayer? = null
-    private var voicePreviewAsset: VoiceAsset? = null
-    private var voicePreviewJob: kotlinx.coroutines.Job? = null
+    val voiceCandidates = speech.candidates.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val voiceRecent = speech.recent.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val voicePreview = speech.preview.state
 
     fun setVoiceGlobal(enabled: Boolean) = viewModelScope.launch { preferences.set("characterVoiceEnabled", enabled.toString()) }
     fun voiceInfo(model: ModelEntity) = models.info(model)
@@ -360,67 +350,20 @@ constructor(
         }
     }
 
-    fun previewVoice(provider: ProviderEntity, model: ModelEntity, voice: VoiceOption, config: JSONObject) {
-        if (voicePreviewBusy.value || !voiceModuleEnabled.value) return
-        clearPreview()
-        voicePreviewBusy.value = true
-        voicePreviewVoice.value = voice.id
-        voicePreviewJob = viewModelScope.launch {
-            try {
-                val info = models.info(model)
-                val asset = voiceMedia.synthesize(provider, model.id, voice.id,
-                    "Привіт! Це короткий зразок мого голосу українською.",
-                    CharacterVoiceSupport.instructions(config, info), CharacterVoiceSupport.speed(config, info), preview = true)
-                voicePreviewAsset = asset
-                val player = MediaPlayer()
-                voicePreviewPlayer = player
-                player.setDataSource(asset.path)
-                player.setOnCompletionListener {
-                    if (voicePreviewPlayer === it) stopPreview()
-                }
-                player.setOnErrorListener { failed, _, _ ->
-                    if (voicePreviewPlayer === failed) stopPreview()
-                    notices.post(AppLanguageSettings.text(context, R.string.e9_character_voice_sample_play_failed))
-                    true
-                }
-                player.setOnPreparedListener { voicePreviewReady.value = true; it.start(); voicePreviewPlaying.value = true }
-                player.prepareAsync()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                if (voicePreviewJob === kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]) clearPreview()
-                throw cancelled
-            }
-            catch (failure: Exception) {
-                if (voicePreviewJob === kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]) {
-                    clearPreview()
-                    notices.post(AppLanguageSettings.text(context, R.string.e9_character_voice_preview_failed, failure.message ?: failure.javaClass.simpleName))
-                }
-            }
+    /** «Прослухати» a voice, with this character's voice profile and speed when the model takes them. */
+    fun previewVoice(entry: dev.flak.ai.data.CatalogEntry, voice: VoiceOption, config: JSONObject) {
+        if (!voiceModuleEnabled.value) return
+        viewModelScope.launch {
+            val info = models.info(entry.entity)
+            speech.preview.toggle(entry, voice, CharacterVoiceSupport.instructions(config, info), CharacterVoiceSupport.speed(config, info))
+                .onFailure { notices.post(AppLanguageSettings.text(context, R.string.e9_character_voice_preview_failed, it.message ?: it.javaClass.simpleName)) }
         }
     }
 
-    fun pauseOrResumePreview() {
-        voicePreviewPlayer?.let { player ->
-            if (player.isPlaying) { player.pause(); voicePreviewPlaying.value = false }
-            else { player.start(); voicePreviewPlaying.value = true }
-        }
-    }
+    fun stopPreview() = speech.preview.stop()
 
-    fun stopPreview() {
-        voicePreviewJob?.cancel()
-        voicePreviewJob = null
-        clearPreview()
-    }
-
-    private fun clearPreview() {
-        voicePreviewPlayer?.runCatching { release() }
-        voicePreviewPlayer = null
-        voicePreviewAsset?.path?.let { File(it).delete() }
-        voicePreviewAsset = null
-        voicePreviewBusy.value = false
-        voicePreviewPlaying.value = false
-        voicePreviewReady.value = false
-        voicePreviewVoice.value = ""
-    }
+    /** The voice is part of the profile draft; it becomes «recent» for every voice picker. */
+    fun rememberVoice(entry: dev.flak.ai.data.CatalogEntry, voice: VoiceOption) { viewModelScope.launch { speech.remember(entry, voice) } }
 
     override fun onCleared() {
         stopPreview()
@@ -593,25 +536,18 @@ private val tabs = listOf(R.string.e9_character_tab_profile, R.string.agent_inst
 
 @Composable
 private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
-    val available by vm.voiceModels.collectAsStateWithLifecycle()
+    val candidates by vm.voiceCandidates.collectAsStateWithLifecycle()
+    val recent by vm.voiceRecent.collectAsStateWithLifecycle()
+    val preview by vm.voicePreview.collectAsStateWithLifecycle()
     val global by vm.voiceGlobal.collectAsStateWithLifecycle()
     val moduleEnabled by vm.voiceModuleEnabled.collectAsStateWithLifecycle()
-    val busy by vm.voicePreviewBusy.collectAsStateWithLifecycle()
-    val playing by vm.voicePreviewPlaying.collectAsStateWithLifecycle()
-    val ready by vm.voicePreviewReady.collectAsStateWithLifecycle()
-    val previewVoice by vm.voicePreviewVoice.collectAsStateWithLifecycle()
     val refreshing by vm.voiceCatalogRefreshing.collectAsStateWithLifecycle()
     val config = remember(c.voiceConfig) { runCatching { JSONObject(c.voiceConfig) }.getOrDefault(JSONObject()) }
-    val selected = available.firstOrNull { (provider, model) ->
-        provider.id == config.optString("providerId") && model.id == config.optString("modelId")
-    }
-    val providers = available.map { it.first }.distinctBy { it.id }
-    val selectedProvider = providers.firstOrNull { it.id == config.optString("providerId") }
-    val voices = selected?.third.orEmpty()
+    val modelRef = config.optString("providerId").takeIf { it.isNotBlank() }?.let { "$it|${config.optString("modelId")}" }
+    val selected = candidates.firstOrNull { it.first.ref == modelRef }
     val voiceId = config.optString("voice")
-    val valid = voices.any { it.id == voiceId }
-    var providerMenu by remember { mutableStateOf(false) }
-    var modelMenu by remember { mutableStateOf(false) }
+    val voice = selected?.second?.firstOrNull { it.id == voiceId }
+    var picking by remember { mutableStateOf(false) }
     fun setConfig(key: String, value: String) = update(c.copy(voiceConfig = JSONObject(c.voiceConfig).put(key, value).toString()))
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -626,62 +562,26 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
         item { ListItem(headlineContent = { Text(stringResource(R.string.char_decide_voice_autonomously)) },
             supportingContent = { Text(stringResource(R.string.char_direct_voice_request_hint)) },
             trailingContent = { Switch(c.autonomousVoice, { update(c.copy(autonomousVoice = it)) }) }) }
+        // One row names the voice in use (voice · language · model · provider) and opens the voice list.
         item {
-            Box(Modifier.listTextInset()) {
-                OutlinedButton({ providerMenu = true }) {
-                    Text(selectedProvider?.name ?: stringResource(R.string.e9_character_pick_voice_provider))
-                }
-                dev.flak.ai.ui.components.FlakDropdownMenu(providerMenu, { providerMenu = false }) {
-                    providers.forEach { provider -> DropdownMenuItem(text = { Text(provider.name) }, onClick = {
-                        providerMenu = false
-                        update(c.copy(voiceConfig = JSONObject().put("providerId", provider.id)
-                            .put("profile", config.optString("profile")).toString()))
-                    }) }
-                }
-            }
-        }
-        item {
-            Box(Modifier.listTextInset()) {
-                OutlinedButton({ modelMenu = true }, enabled = selectedProvider != null) {
-                    Text(selected?.second?.name ?: stringResource(R.string.e9_character_pick_voice_model))
-                }
-                dev.flak.ai.ui.components.FlakDropdownMenu(modelMenu, { modelMenu = false }) {
-                    available.filter { it.first.id == selectedProvider?.id }.forEach { (provider, model, _) ->
-                        DropdownMenuItem(text = { Text(model.name) }, onClick = {
-                            modelMenu = false
-                            update(c.copy(voiceConfig = JSONObject().put("providerId", provider.id)
-                                .put("modelId", model.id).put("profile", config.optString("profile"))
-                                .put("voice", "").toString()))
-                        })
-                    }
-                }
-            }
+            dev.flak.ai.ui.components.FlakSheetRow(
+                voice?.label ?: stringResource(R.string.voice_picker_choose),
+                onClick = { picking = true },
+                subtitle = selected?.let { (entry, _) -> listOfNotNull(entry.displayName, entry.providerName).joinToString(" · ") },
+                modifier = Modifier.testTag("character-voice-picker"),
+            )
         }
         item { OutlinedButton(vm::refreshVoiceCatalog, Modifier.listTextInset(), enabled = !refreshing) {
             Text(stringResource(if (refreshing) R.string.e9_character_refreshing_catalog else R.string.e9_character_refresh_voice_models))
         } }
-        if (available.isEmpty()) item { Text(stringResource(R.string.char_no_voice_models), Modifier.listTextInset(),
+        if (candidates.isEmpty()) item { Text(stringResource(R.string.char_no_voice_models), Modifier.listTextInset(),
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (selected != null && !valid) item { Text(stringResource(R.string.char_select_available_voice), Modifier.listTextInset(),
+        // A saved voice the catalog no longer has is said, never replaced by another one.
+        if (modelRef != null && voice == null) item { Text(stringResource(R.string.char_select_available_voice), Modifier.listTextInset().testTag("character-voice-unavailable"),
             color = MaterialTheme.colorScheme.error) }
         if (selected != null) {
-            item { SectionLabel(stringResource(R.string.char_available_voices)) }
-            items(voices, key = { it.id }) { option ->
-                Row(Modifier.fillMaxWidth().listTextInset(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(valid && voiceId == option.id, { setConfig("voice", option.id) })
-                    Text(option.label, Modifier.weight(1f).clickable { setConfig("voice", option.id) })
-                    TextButton(onClick = { vm.previewVoice(selected.first, selected.second, option, config) },
-                        enabled = moduleEnabled && !busy) { Text(stringResource(if (busy && previewVoice == option.id && !ready) R.string.e9_character_preparing else R.string.e9_character_listen)) }
-                }
-            }
-            if (busy) item {
-                Row(Modifier.listTextInset(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.char_sample_format, CharacterVoiceSupport.label(previewVoice)), Modifier.weight(1f))
-                    TextButton(vm::pauseOrResumePreview, enabled = ready) { Text(stringResource(if (playing) R.string.char_pause else R.string.char_play)) }
-                    TextButton(vm::stopPreview) { Text(stringResource(R.string.char_stop)) }
-                }
-            }
-            val supportsInstructions = "instructions" in vm.voiceInfo(selected.second).capabilities.parameters
+            val info = selected.first.info
+            val supportsInstructions = "instructions" in info.capabilities.parameters
             item { OutlinedTextField(config.optString("profile"), { setConfig("profile", it) },
                 Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_profile)) },
                 supportingText = { Text(stringResource(if (supportsInstructions) R.string.e9_character_voice_profile_hint
@@ -689,13 +589,34 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
             item { OutlinedTextField(config.optString("instructions"), { setConfig("instructions", it) },
                 Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_instructions)) }, enabled = supportsInstructions,
                 supportingText = { Text(stringResource(R.string.char_voice_instructions_hint)) }) }
-            if ("speed" in vm.voiceInfo(selected.second).capabilities.parameters) item {
+            if ("speed" in info.capabilities.parameters) item {
                 val speed = config.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f)
                 Text(stringResource(R.string.char_speed_format, speed), Modifier.listTextInset())
                 Slider(speed, { setConfig("speed", "%.2f".format(java.util.Locale.US, it)) }, Modifier.listTextInset(), valueRange = 0.5f..2f)
             }
         }
     }
+    if (picking)
+        dev.flak.ai.ui.chat.VoicePickerContent(
+            title = stringResource(R.string.char_voice_label),
+            selectedModel = modelRef,
+            selectedVoice = voiceId,
+            candidates = candidates,
+            recent = recent,
+            preview = preview,
+            onPreview = if (moduleEnabled) { entry, option -> vm.previewVoice(entry, option, config) } else null,
+            onPick = { entry, option ->
+                if (entry != null && option != null) {
+                    vm.rememberVoice(entry, option)
+                    // Provider, model and voice change together; the voice profile text stays.
+                    update(c.copy(voiceConfig = JSONObject(c.voiceConfig.ifBlank { "{}" }).put("providerId", entry.entity.providerId)
+                        .put("modelId", entry.entity.id).put("voice", option.id).toString()))
+                }
+                vm.stopPreview()
+                picking = false
+            },
+            dismiss = { vm.stopPreview(); picking = false },
+        )
 }
 
 @Composable

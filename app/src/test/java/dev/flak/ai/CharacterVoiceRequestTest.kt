@@ -119,6 +119,14 @@ class CharacterVoiceRequestTest {
             dao.save(Message(conversationId = c.id, role = "user", text = text))
             kotlinx.coroutines.withTimeout(20_000) { engine.generate(dao.conversation(c.id)!!, provider, model, dev.flak.ai.domain.ChatSettings())!!.join() }
             assertEquals(text, spoken, lastChat().contains("delivered to the user as a voice message"))
+            // A character with a working voice always knows it has one (Юлія said she had none).
+            assertTrue(text, lastChat().contains("You have a voice in this chat") || spoken)
         }
+        // Without a working voice nothing is claimed.
+        characters.save(character.copy(voiceConfig = ""))
+        val c = Conversation.character(character).also { dao.save(it) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Привіт"))
+        kotlinx.coroutines.withTimeout(20_000) { engine.generate(dao.conversation(c.id)!!, provider, model, dev.flak.ai.domain.ChatSettings())!!.join() }
+        assertFalse(lastChat().contains("You have a voice"))
     }
 }

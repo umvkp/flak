@@ -78,6 +78,7 @@ class CharacterVoiceTest {
             "Could you answer as a voice message?",
             // mixed and in a longer turn
             "Send мені голосове", "скинь voice message", "Привіт! Як ти? Надішли голосове, сумую.",
+            "хочу тебе почути", "Хочу твій голос почути", "озвуч це", "Озвуч, будь ласка", "хочу тебя услышать",
             "I listened to your voice message yesterday, send me another one",
         ).forEach { assertEquals(it, VoiceIntent.EXPLICIT, CharacterVoicePolicy.intent(c, it)) }
         listOf(

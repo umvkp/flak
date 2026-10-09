@@ -863,6 +863,8 @@ constructor(
         val videoAvailable: Boolean = true,
         /** The user asked for a voice message and FlaK will speak this Character's reply (CharacterVoiceTurn). */
         val voiceReply: Boolean = false,
+        /** This Character has a working voice (CharacterVoiceTurn.canSpeak): it can answer with a voice message. */
+        val voiceAvailable: Boolean = false,
         /** How web search runs in this turn's request (decided once by the engine). */
         val web: dev.flak.ai.domain.WebAccess = dev.flak.ai.domain.WebAccess.OFF,
         /** Whether this request offers function tools at all (model tool calling and the chat's "Інструменти"). */
@@ -1062,6 +1064,8 @@ constructor(
         // A fact of this request, like the media line above: the reply is delivered as speech.
         if (scope is ConversationScope.CharacterChat && o.voiceReply)
             parts += ContextPart(PartKind.CHARACTER_STATE, "Your reply to this message is delivered to the user as a voice message: FlaK speaks your text in your voice.", 0, required = true, title = "Voice capability")
+        else if (scope is ConversationScope.CharacterChat && o.voiceAvailable)
+            parts += ContextPart(PartKind.CHARACTER_STATE, "You have a voice in this chat: when the user asks to hear you or for a voice message, FlaK speaks your reply in your voice.", 0, required = true, title = "Voice capability")
         if (scope is ConversationScope.CharacterChat)
             CharacterCapabilities.render(scope.character, o.web, files = scope.project != null, tools = o.toolsAvailable)?.let { parts += ContextPart(PartKind.CHARACTER_CAPABILITIES, it, 0, required = true) }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.

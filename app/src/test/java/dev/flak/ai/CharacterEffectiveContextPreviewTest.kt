@@ -70,6 +70,7 @@ class CharacterEffectiveContextPreviewTest {
     @Inject lateinit var models: ModelRepository
     @Inject lateinit var preferences: Preferences
     @Inject lateinit var voiceMedia: CharacterVoiceMedia
+    @Inject lateinit var speech: dev.flak.ai.domain.ChatSpeech
 
     private val mainDispatcher = UnconfinedTestDispatcher()
 
@@ -104,6 +105,7 @@ class CharacterEffectiveContextPreviewTest {
             models,
             preferences,
             voiceMedia,
+            speech,
         )
 
     /** Bounded: a real regression must fail with a clear timeout, never hang. */
