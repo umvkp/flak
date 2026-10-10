@@ -482,6 +482,9 @@ interface RunDao {
 
     @Query("SELECT * FROM AgentRun WHERE conversationId=:id ORDER BY started DESC LIMIT 1") suspend fun latest(id: String): AgentRun?
 
+    /** A chat's runs, oldest first (the agent workspace). */
+    @Query("SELECT * FROM AgentRun WHERE conversationId=:id ORDER BY started") suspend fun runsOf(id: String): List<AgentRun>
+
     /** Runs left RUNNING by a process that died before [before]; returns how many. */
     @Query("UPDATE AgentRun SET status='INTERRUPTED', finished=:time WHERE status='RUNNING' AND started < :before") suspend fun interrupt(before: Long, time: Long): Int
 

@@ -191,6 +191,11 @@ object SensitiveData {
 
     fun isSecret(item: String) = secret.containsMatchIn(item) || password.containsMatchIn(item)
 
+    /** [text] with API keys, tokens and «password: …» values replaced (exports never carry them). */
+    fun maskSecrets(text: String): String = password.replace(secret.replace(text, SECRET_MASK), SECRET_MASK)
+
+    const val SECRET_MASK = "[secret removed]"
+
     private fun luhn(digits: String): Boolean {
         if (digits.length !in 13..19) return false
         var sum = 0
