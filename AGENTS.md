@@ -46,6 +46,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Fixed (`ed584a1`): `ShellNewChatRaceTest` — the draft loader replaced text typed while a new character chat opened (CI №30, №33). Never relax that test.
 - Tests that set global preferences reset them afterwards: the preferences file outlives the test class. Robolectric has a real `FakeMediaProvider`; read saved media back instead of registering streams. Reply prose is a TextView (not a Compose Text).
 
+### rc.10 (2026-10-10, 3.0.0-rc.10/82) — Chat UI
+- The message list is bottom-aligned (`spacedBy(gap, Alignment.Bottom)`): a short conversation sits on the composer. Never use `spacedBy(gap)` alone on the reversed list.
+- Nothing opaque may be added over the list without the same amount in its bottom `contentPadding`. The jump-to-latest button floats above the composer and shows only after the user left the end; the composer backdrop never grows for it.
+- The Tools sheet follows its content up to 85% of the screen; never freeze a sheet's height at its first layout.
+- Chat UI plan and evidence: `docs/CHAT_UI_STABILIZATION.md`.
+
 ### rc.8–rc.9 (2026-10-10, 3.0.0-rc.9/81)
 - Every model request of a chat runs under `CallCost` (coroutine context: chat, reply, purpose). The reply's steps are summed into one Usage row (`UsageMath`); every helper request is recorded by `UsageMeter` with its purpose; a chat picture's usage goes to the chat and reply. A new helper call is wrapped in `metered(purpose)`; never add an unrecorded model call.
 - OpenRouter requests of a chat carry `session_id` = `CallCost.sessionKey(chatId)` (sticky routing, prompt cache). Measured before: Ember-1 billed every input token in full. Cache savings are not measured yet.
