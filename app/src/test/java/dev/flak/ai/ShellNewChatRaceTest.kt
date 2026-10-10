@@ -22,6 +22,8 @@ import dev.flak.ai.ui.shell.ShellViewModel
 import dev.flak.ai.ui.shell.newChatTarget
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -99,8 +101,22 @@ class ShellNewChatRaceTest {
         Dispatchers.setMain(mainDispatcher)
     }
 
+    /**
+     * Every ViewModel a test made. Their `viewModelScope` work (a draft save, a config write) can
+     * still be resuming on Dispatchers.Main when the next test sets it: the full suite failed with
+     * «Dispatchers.Main is used concurrently with setting it» (2026-10-10). Cancelled before reset.
+     */
+    private val viewModels = mutableListOf<androidx.lifecycle.ViewModel>()
+
+    private fun <T : androidx.lifecycle.ViewModel> track(vm: T): T = vm.also { synchronized(viewModels) { viewModels += it } }
+
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        synchronized(viewModels) { viewModels.forEach { it.viewModelScope.cancel() }; viewModels.clear() }
+        // Background work of the engine (extraction, summary) resumes off Main; let it settle first.
+        runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { engine.background.first { it == 0 } } }
+        Dispatchers.resetMain()
+    }
 
     /** Delegates every CharacterDao call to the real one, except `character(id)` — the exact
      * suspend point `ShellViewModel.newChatNow()` awaits — which is held open for [delayMs].
@@ -115,8 +131,8 @@ class ShellNewChatRaceTest {
         }
     }
 
-    private fun chatViewModel() =
-        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
+    private fun chatViewModel() = track(
+        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao)))
 
     @Test fun toolbarNewChatKeepsTheCurrentOwner() {
         val character = Character(id = "yulia", name = "Юлія", textModel = "video-provider|text-model")
@@ -138,7 +154,7 @@ class ShellNewChatRaceTest {
         assertEquals("sanity: A is the active conversation before the switch", convA.id, session.current.value)
 
         characters.save(Character(id = "B", name = "B", memoryMode = "OFF"))
-        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        val shell = track(ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext()))
         val chatVm = chatViewModel()
 
         // The exact real-device sequence: "New Character" → open chat for B, done from the UI
@@ -185,7 +201,7 @@ class ShellNewChatRaceTest {
         Fixtures.seedProvider(dao, prefs)
         session.awaitRestored()
         characters.save(Character(id = "B", name = "B", memoryMode = "OFF"))
-        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        val shell = track(ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext()))
         val chatVm = chatViewModel()
         shell.newChat(ShellViewModel.Target.Character("B"))
         chatVm.updateDraft("typed while B opens")
@@ -205,7 +221,7 @@ class ShellNewChatRaceTest {
         val old = Conversation.main().also { dao.save(it) }
         session.open(old.id)
         characters.save(Character(id = "B", name = "B", memoryMode = "OFF"))
-        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        val shell = track(ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, DelayedCharacterDao(characters, delayMs = 300), notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext()))
         val chatVm = chatViewModel()
         shell.newIncognito(ShellViewModel.Target.Character("B"))
         chatVm.updateDraft("for B's temporary chat")
@@ -232,9 +248,9 @@ class ShellNewChatRaceTest {
 
     @Test fun deletedCharacterCannotTurnThePendingChatIntoAGlobalOne() = runBlocking {
         Fixtures.seedProvider(dao, prefs)
-        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs),
+        val shell = track(ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs),
             session, engine, characters, notices, gate, appInfo, incognitoChats, updates,
-            dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+            dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext()))
         shell.newChat(ShellViewModel.Target.Character("deleted-character"))
         withTimeout(5_000) { while (session.target() != Session.Target.Unavailable) delay(20) }
         val before = dao.conversations().first().map { it.id }.toSet()
@@ -268,7 +284,7 @@ class ShellNewChatRaceTest {
         val stale = dao.conversation(c.id)!!
         dao.memoryConfig(c.id, "{\"lastExtraction\":7}")
         dao.draftAttachments(c.id, "[{\"name\":\"a.png\"}]")
-        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, characters, notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        val shell = track(ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, characters, notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext()))
         shell.rename(stale, "Нова назва").join()
         shell.togglePin(stale).join()
         session.open(c.id)

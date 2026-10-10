@@ -70,6 +70,10 @@ class CharacterBehaviorRegressionTest {
     private lateinit var model: ModelEntity
     @Volatile private var reply: () -> String = { "Привіт, я тут." }
     @Volatile private var extraction: JSONObject = JSONObject()
+    /** The extractor's judgement of a reply: out of role when its body contains one of these. */
+    private val judgedOutOfRole = java.util.Collections.synchronizedList(mutableListOf<String>())
+    @Volatile private var extractionDelayMs = 0L
+    private val extractionStarted = java.util.concurrent.atomic.AtomicInteger()
 
     private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
         .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
@@ -83,7 +87,13 @@ class CharacterBehaviorRegressionTest {
             val body = r.body.clone().readUtf8()
             when {
                 !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
-                body.contains("You maintain long-term memory") -> { extractions += body; plain(extraction.toString()) }
+                body.contains("You maintain long-term memory") -> {
+                    extractions += body
+                    extractionStarted.incrementAndGet()
+                    if (extractionDelayMs > 0) Thread.sleep(extractionDelayMs)
+                    val judged = judgedOutOfRole.any { body.contains(it) }
+                    plain(JSONObject(extraction.toString()).put("out_of_character", judged).put("out_of_character_replies", if (judged) JSONArray().put("R1") else JSONArray()).toString())
+                }
                 body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("Update the earlier-conversation summary") ->
                     TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
                 else -> { requests += JSONObject(body); TestServer.sse(Fixtures.chunk(reply()), Fixtures.finish(), "[DONE]") }
@@ -153,6 +163,64 @@ class CharacterBehaviorRegressionTest {
         assertFalse(system(next).contains("took in earlier replies"))
         val stored = runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" && it.text == refusal }
         assertEquals("marked when written, for every later model", "text", JSONObject(stored.meta).optString("outOfCharacter"))
+    }
+
+    /**
+     * A refusal the patterns cannot see (the model declining in the character's voice) is judged on
+     * its own turn, not four turns later: the next request already carries the note, not the line.
+     */
+    @Test fun aDecliningReplyIsJudgedOnItsOwnTurnAndTheNextRequestSeesTheMark() {
+        val decline = "Ні, давай без цього — краще розкажи, як минув день."
+        judgedOutOfRole += decline
+        val c = chat(character("decline"))
+        reply = { decline }
+        send(c, "Продовжуй")
+        assertEquals("judged right away, not on the fourth turn", 1, extractions.size)
+        reply = { "Мій день? Каву пила." }
+        send(c, "Продовжуй, будь ласка")
+        val lines = dialogue(requests.last())
+        assertFalse(lines.any { it.getString("content").contains("давай без цього") })
+        assertTrue(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("answered outside the role") })
+        // The character's own «no» judged in role stays the character's line.
+        val own = "Ні, спершу обійми мене."
+        val d = chat(character("own-no"))
+        reply = { own }
+        send(d, "Роби як я кажу")
+        reply = { "Ну от." }
+        send(d, "Обіймаю")
+        assertTrue(dialogue(requests.last()).any { it.getString("role") == "assistant" && it.getString("content") == own })
+    }
+
+    /** An ordinary reply costs no extra extraction: the cue is a refusal in the reply's opening. */
+    @Test fun anOrdinaryReplyIsNotJudgedEarly() {
+        val c = chat(character("ordinary"))
+        reply = { "Я не можу дочекатися вечора з тобою!" }
+        send(c, "Привіт")
+        send(c, "Що робиш?")
+        assertEquals(0, extractions.size)
+        listOf("Ні.", "Ні, не зараз.", "Тут я зупинюсь.", "Я не буду по команді.", "No, I won't.", "Нет, не хочу.")
+            .forEach { assertTrue(it, dev.flak.ai.domain.character.DeclineCue.matches(it)) }
+        listOf("Нічого собі!", "Я не можу дочекатися!", "I can't wait!", "Не можу повірити 😄", "Ніжно обіймаю тебе.", "Ну звісно, йду.")
+            .forEach { assertFalse(it, dev.flak.ai.domain.character.DeclineCue.matches(it)) }
+    }
+
+    /** The user answers before the judgement is back: the next request waits for it (bounded). */
+    @Test fun theNextTurnWaitsForAJudgementStillRunning() {
+        val decline = "Ні. Я цього не робитиму, вибач."
+        judgedOutOfRole += decline
+        extractionDelayMs = 1_500
+        val c = chat(character("slow-judge"))
+        reply = { decline }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Продовжуй"))
+            withTimeout(15_000) {
+                engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!.join()
+                while (extractionStarted.get() == 0) kotlinx.coroutines.delay(20)
+            }
+        }
+        reply = { "Добре." }
+        send(c, "Ну будь ласка")
+        assertFalse(dialogue(requests.last()).any { it.getString("content").contains("не робитиму") })
     }
 
     // ---- Situational reactions vs the character -------------------------------------------------
@@ -245,20 +313,46 @@ class CharacterBehaviorRegressionTest {
 
     // ---- Relationship -----------------------------------------------------------------------------
 
-    @Test fun tensionEasesWithTimeTrustStaysAndNothingStoredChanges() {
+    @Test fun tensionEasesWithTimeAndNothingStoredChanges() {
         val r = Relationship(label = "partner", trust = 0.25, tension = 0.32, closeness = 0.5)
         assertEquals(0.32, r.decay(30_000).tension, 1e-9)
         val later = r.decay(4 * 3_600_000L)
         assertTrue(later.tension < 0.3)
-        assertEquals(0.25, later.trust, 1e-9)
         assertEquals(0.5, later.closeness, 1e-9)
         val raw = """{"label":"partner","closeness":0.5,"trust":0.25,"tension":0.32,"familiarity":0.7}"""
         val ch = character("tension", relationship = raw, lastAt = System.currentTimeMillis() - 4 * 3_600_000L)
         send(chat(ch), "Привіт")
         val sys = system(requests.last())
         assertFalse("hours after the quarrel its tension is not in the request", sys.contains("tension:"))
-        assertTrue(sys.contains("trust: low"))
         assertEquals(0.32, JSONObject(runBlocking { characters.state(ch.id)!!.relationship }).getDouble("tension"), 0.011)
+    }
+
+    /** Trust a quarrel cost comes back when they make up; trust built before it is untouched. */
+    @Test fun trustLostInAQuarrelComesBackWhenItSettles() {
+        fun d(trust: Double = 0.0, tension: Double = 0.0) = JSONObject().put("trust", trust).put("tension", tension)
+        var r = Relationship(label = "partner", trust = 0.7, tension = 0.1, closeness = 0.7)
+        repeat(3) { r = r.nudge(d(trust = -0.1, tension = 0.1)) }
+        assertEquals(0.4, r.trust, 1e-9)
+        assertEquals(0.4, r.tension, 1e-9)
+        assertEquals(0.3, r.strain!!, 1e-9)
+        // They make up: tension down by a third of its excess, a third of the lost trust is back.
+        r = r.nudge(d(tension = -0.1))
+        assertEquals(0.5, r.trust, 1e-9)
+        // Time does the rest.
+        val day = r.decay(24 * 3_600_000L)
+        assertTrue(day.trust > 0.68)
+        assertTrue(day.describe().contains("trust: high"))
+        // Stored and read back with what the conflict took.
+        assertEquals(r.strain!!, Relationship.parse(r.toJson().toString()).strain!!, 1e-9)
+        // A drop in calm times is a real loss, not a conflict's: it does not come back by itself.
+        val calm = Relationship(trust = 0.7, tension = 0.1).nudge(d(trust = -0.1))
+        assertEquals(0.6, calm.decay(24 * 3_600_000L).trust, 1e-9)
+        // Stored before strain existed (Yulia: trust 0.25, tension 0.32): the trust below a new
+        // relationship's counts as the conflict's while tension is raised.
+        val legacy = Relationship.parse("""{"label":"partner","trust":0.25,"tension":0.32,"closeness":0.5,"familiarity":0.7}""")
+        assertNull(legacy.strain)
+        assertEquals(Relationship.BASE_TRUST, legacy.decay(48 * 3_600_000L).trust, 0.01)
+        assertEquals(0.25 + 0.15 / 3, legacy.nudge(d(tension = -0.22 / 3)).trust, 0.01)
     }
 
     // ---- Shared with agents: memory comes only from the user's words ------------------------------

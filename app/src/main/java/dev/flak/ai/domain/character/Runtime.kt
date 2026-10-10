@@ -178,6 +178,28 @@ data class MemoryCandidate(val content: String, val type: String, val certainty:
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
 const val OPEN_LOOP_WINDOW = 30
 
+/** How long the next turn waits at most for the judgement of a declining reply ([ContinuityEngine.awaitJudgement]). */
+const val JUDGEMENT_WAIT_MS = 6_000L
+
+/**
+ * A reply that opens by declining the user: «Ні.», «не буду», «не можу», «тут я зупинюсь», "I won't".
+ * Only a cue to judge the reply now (one extraction, which reads every new reply for the model
+ * stepping out of the role); it never judges anything itself, so a character's own «ні» costs at
+ * most that one call and stays the character's. «не можу дочекатися» and the like are not cues.
+ */
+object DeclineCue {
+    private val cue = Regex("(?iu)" +
+        "^[\\s*_\"«(]*(ні|нет|no|nope)(?![\\p{L}])|" +
+        "(?<![\\p{L}])(не\\s+(буду|стану|хочу|буду\\s+по)|не\\s+можу(?!\\s+(дочека|повір|натіш|відірв|встоя|наговор|надивит))|" +
+        "не\\s+могу(?!\\s+(дождат|повер|наглядет))|не\\s+зараз|тут\\s+я\\s+зупин\\p{L}*|я\\s+зупинюс\\p{L}*|остановлюс\\p{L}*)(?![\\p{L}])|" +
+        "(?<![\\p{L}])(i\\s+won't|i\\s+will\\s+not|i\\s+can't(?!\\s+wait)|i\\s+cannot|i'd\\s+rather\\s+not|i'm\\s+not\\s+going\\s+to)(?![\\p{L}])")
+
+    fun matches(reply: String): Boolean = cue.containsMatchIn(dev.flak.ai.domain.HiddenBlocks.visible(reply).trim().take(OPENING))
+
+    /** Where a refusal shows: the opening of the reply. A «no» deep in a long scene is the story's. */
+    const val OPENING = 320
+}
+
 /** How much of a character's instructions the extractor reads when the profile has no fields to judge by. */
 const val SAVED_INSTRUCTIONS_CHARS = 1_200
 
@@ -389,7 +411,7 @@ constructor(
     }
 
     /** Extraction is due every few user turns, or when the user states something memorable. */
-    fun extractionDue(userTurnsSinceLast: Int, lastUserText: String, afterMediaFailure: Boolean = false): Boolean {
+    fun extractionDue(userTurnsSinceLast: Int, lastUserText: String, afterMediaFailure: Boolean = false, afterDecline: Boolean = false): Boolean {
         // «Я люблю тебе» / "I love you" is affection, not a fact about the user: a cue only when the
         // liking is not aimed straight at the addressee. Before, a companion chat where the user says
         // it often made the paid extraction due every turn; the regular cadence still covers it.
@@ -398,7 +420,31 @@ constructor(
         // reply and the failure is still in the window. Judged turns later, only the latest reply was
         // checked for being out of role, the failure had left the window, and «I can't, it's against
         // my principles» became the character's boundary (LongDialogBacktest).
-        return afterMediaFailure || userTurnsSinceLast >= 4 || cue.containsMatchIn(lastUserText)
+        // A reply that declines the user is judged while it is the latest one (DeclineCue): judged up
+        // to four turns later, an unrecognised refusal was replayed as the character's line meanwhile.
+        return afterMediaFailure || afterDecline || userTurnsSinceLast >= 4 || cue.containsMatchIn(lastUserText)
+    }
+
+    /**
+     * The latest reply declines the user and has not been judged yet: true when it is the newest
+     * message, unmarked and [DeclineCue] sees a refusal in its opening. Only schedules the judgement.
+     */
+    fun awaitsJudgement(history: List<Message>): Boolean {
+        val reply = history.lastOrNull() ?: return false
+        return reply.role == "assistant" && reply.status == "Completed" && !dev.flak.ai.domain.outOfRole(reply) && DeclineCue.matches(reply.text)
+    }
+
+    /**
+     * A judgement of the latest reply still running when the next turn starts: the next request waits
+     * for it, bounded, so a refusal the extractor marks is never replayed as the character's words.
+     * Nothing waits unless that reply declined and an extraction of this character is running.
+     */
+    suspend fun awaitJudgement(characterId: String, history: List<Message>, timeoutMs: Long = JUDGEMENT_WAIT_MS) {
+        val reply = history.lastOrNull { it.role == "assistant" } ?: return
+        if (dev.flak.ai.domain.outOfRole(reply) || !DeclineCue.matches(reply.text)) return
+        val lock = extractionLocks["CHARACTER/$characterId"] ?: return
+        if (!lock.isLocked) return
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { lock.lock(); lock.unlock() }
     }
 
     /** The turn before [lastUser] ended in a failed or refused photo, or this reply's own photo failed. */
@@ -530,7 +576,7 @@ constructor(
                     // confirmed again by the next extraction (Pixel 10, 2026-10-10).
                     append("A reaction to what the user just said or did (hurt, annoyance, wanting an apology, wanting to slow down or to be asked differently) is a DISCOMFORT or DESIRE of this moment, never a BOUNDARY, OPINION or preference. ")
                     append("A short or blunt request is an ordinary request between them; a reply that resists it or reads it as an order or disrespect with no reason in the story or the saved character is not a position of the character: take no stance from it. ")
-                    append("When the exchange shows a reaction settled (they made up, apologised, moved on), mark the positions it caused resolved, with that as the cause. ")
+                    append("When the exchange shows a reaction settled (they made up, apologised, moved on), mark the positions it caused resolved, with that as the cause, and let the relationship show it: tension down, the trust the conflict cost back. ")
                     append("When a position changed, give the cause the exchange shows (new information, an event, a clarification, their own second thoughts); mark one that no longer applies as resolved. ")
                 }
                 // Free text is written in the exchange's own language: an English paraphrase of a Ukrainian

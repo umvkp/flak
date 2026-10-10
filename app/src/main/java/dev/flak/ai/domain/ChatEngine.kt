@@ -672,6 +672,11 @@ constructor(
     private suspend fun assembleTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
         model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
         info: ModelInfo, web: WebAccess, extraReserve: Int = 0): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
+        // The previous reply declined the user and its judgement (out of role or the character's own
+        // «no») is still running: this request is built after it, so an unrecognised refusal is not
+        // replayed as the character's line (bounded; nothing waits otherwise).
+        if (scopeNow is ConversationScope.CharacterChat)
+            continuity.awaitJudgement(scopeNow.character.id, dao.recentHistory(scopeNow.conversation.id, 6).filterNot { it.id == answerId })
         val summaryStarted = System.nanoTime()
         val (summary, summaryThrough) = summarize(scopeNow, provider, model, settings)
         val summaryMs = (System.nanoTime() - summaryStarted) / 1_000_000
@@ -2463,7 +2468,7 @@ constructor(
                     val since = runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject()).optLong("lastExtraction")
                     val user = rows.lastOrNull { it.role == "user" }
                     return continuity.extractionDue(rows.count { it.role == "user" && it.created > since }, user?.text.orEmpty(),
-                        mediaAware && continuity.followsMediaFailure(rows, user))
+                        mediaAware && continuity.followsMediaFailure(rows, user), afterDecline = mediaAware && continuity.awaitsJudgement(rows))
                 }
                 if (scope is ConversationScope.CharacterChat) visual.expirePendingProposalIfWindowClosed(scope.conversation.id, lastUser?.id)
                 when (scope) {

@@ -537,9 +537,19 @@ data class Relationship(
     val trust: Double = 0.4,
     val tension: Double = 0.1,
     val closeness: Double = 0.2,
+    /**
+     * Trust a conflict took while tension was raised: it comes back as the tension eases (making up,
+     * or time). Before, trust lost in a quarrel stayed lost after they made up, and the character
+     * stayed distant (Yulia, 2026-10-10: trust 0.25 hours after the reconciliation). null: stored
+     * before this existed; then the trust below a new relationship's while tension is raised counts.
+     */
+    val strain: Double? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject().put("label", label).put("familiarity", familiarity).put("trust", trust).put("tension", tension).put("closeness", closeness)
+            .apply { strain?.let { put("strain", it) } }
+
+    private fun strainNow(): Double = strain ?: if (tension > BASE_TENSION) (BASE_TRUST - trust).coerceAtLeast(0.0) else 0.0
 
     fun describe(): String =
         buildList {
@@ -553,19 +563,35 @@ data class Relationship(
     fun nudge(o: JSONObject?, maxStep: Double = 0.1): Relationship {
         if (o == null) return this
         fun step(v: Double, key: String) = (v + o.optDouble(key, 0.0).let { if (it.isNaN()) 0.0 else it }.coerceIn(-maxStep, maxStep)).coerceIn(0.0, 1.0)
-        return copy(familiarity = step(familiarity, "familiarity"), trust = step(trust, "trust"), tension = step(tension, "tension"), closeness = step(closeness, "closeness"))
+        var nextTrust = step(trust, "trust")
+        val nextTension = step(tension, "tension")
+        var held = strainNow()
+        // Trust lost while things are tense is the conflict's; trust given back pays it off first.
+        if (nextTrust < trust && (tension > BASE_TENSION || nextTension > BASE_TENSION)) held += trust - nextTrust
+        if (nextTrust > trust) held = (held - (nextTrust - trust)).coerceAtLeast(0.0)
+        // Tension easing (they made up) returns the same share of what the conflict took.
+        if (nextTension < tension && tension > BASE_TENSION && held > 0) {
+            val back = held * ((tension - nextTension) / (tension - BASE_TENSION)).coerceIn(0.0, 1.0)
+            nextTrust = (nextTrust + back).coerceAtMost(1.0)
+            held -= back
+        }
+        return copy(familiarity = step(familiarity, "familiarity"), trust = nextTrust, tension = nextTension, closeness = step(closeness, "closeness"), strain = held)
     }
 
     /**
-     * Tension is the strain of a moment and eases with time like stress; trust, closeness and
-     * familiarity are what the two built and stay. Applied when the state is read, never written:
+     * Tension is the strain of a moment and eases with time like stress; the trust it took
+     * ([strain]) comes back with it; closeness, familiarity and the rest of trust are what the two
+     * built and stay. Applied when the state is read, never written:
      * the stored values are the user's history. Without it one quarrel kept «tension» in every
      * request for days (Yulia, 2026-10-10: 0.32 hours after they made up).
      */
     fun decay(elapsedMs: Long, halfLifeHours: Double = 6.0): Relationship {
         if (elapsedMs <= 60_000 || tension <= BASE_TENSION) return this
         val k = exp(-ln(2.0) * (elapsedMs / 3_600_000.0) / halfLifeHours)
-        return copy(tension = BASE_TENSION + (tension - BASE_TENSION) * k)
+        // The trust the conflict took comes back in the same share as its tension eases ([strain]).
+        val held = strainNow()
+        val back = held * (1 - k)
+        return copy(tension = BASE_TENSION + (tension - BASE_TENSION) * k, trust = (trust + back).coerceAtMost(1.0), strain = held - back)
     }
 
     /** Every exchange adds a little familiarity; nothing else changes without a cause. */
@@ -574,6 +600,9 @@ data class Relationship(
     companion object {
         /** Where tension settles when nothing strains the relationship (the default of a new one). */
         const val BASE_TENSION = 0.1
+
+        /** A new relationship's trust: what a conflict's loss is counted against when no [strain] is stored. */
+        const val BASE_TRUST = 0.4
 
         fun parse(raw: String, label: String = ""): Relationship {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
@@ -584,6 +613,7 @@ data class Relationship(
                 o.optDouble("trust", 0.4),
                 o.optDouble("tension", 0.1),
                 o.optDouble("closeness", 0.2),
+                if (o.has("strain")) o.optDouble("strain", 0.0).takeUnless { it.isNaN() } else null,
             )
         }
     }
