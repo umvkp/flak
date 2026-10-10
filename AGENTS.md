@@ -44,6 +44,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Never edit a user's character instructions to fix behavior. Report contradictions with line numbers and proposed edits (`docs/CHARACTER_BEHAVIOR_AUDIT.md`).
 - Work done for a reply in another chat (delegation) carries `CallCost.rootTurnId`. Usage rows are stamped through `UsageMath.attribute`. Every background call of a turn runs under that turn's `CallCost` (`docs/COST_OPTIMIZATION.md` → «Cost of one message»).
 
+### Photo quality (2026-10-10, `docs/PHOTO_QUALITY_AUDIT.md`)
+- A generated photo is stored and saved exactly as the provider sent it; never re-encode, downscale or recompress it.
+- The full-screen viewer decodes for the screen until the user zooms. After that it decodes the original (`ViewerDecode`, long side up to 4096). Never let zoom magnify a screen-sized decode.
+- Judge photo quality per model, from the files, on one common scale (long side 1024). Never change the user's image model, quality profile or references to fix sharpness.
+
 ### rc.13 rules (2026-10-10)
 - Every move of the chat list goes through `ChatScrollController` (`ui/chat/ChatScroll.kt`); never call `scrollToItem`/`animateScrollBy`/`requestScrollToItem` on the chat `LazyListState` from elsewhere, and never pass the follow flag around as a MutableState.
 - No card or chip inside the composer for the active mode (removed in 1.0, came back in rc.4): the mode shows on the Tools button, the hint and the Send glyph; the Tools radio leaves it. Guard UI removals by geometry (`LandingModesTest` composer height), not by one content description.

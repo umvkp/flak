@@ -700,6 +700,19 @@ private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     }
 }
 
+/**
+ * Decode size of the full-screen viewer. Fitted to the screen, Coil decodes a 3072×4096 photo with
+ * inSampleSize 2 (1536×2048), and zoom used to magnify that half-size copy, so a zoomed 4K photo
+ * looked softer than the file is. Once the user zooms, the original pixels are decoded instead,
+ * bounded by [MAX_SIDE] so one bitmap stays drawable.
+ */
+internal object ViewerDecode {
+    const val MAX_SIDE = 4096
+
+    /** null: the screen-fitted size Coil resolves from the layout. */
+    fun size(zoomed: Boolean): coil.size.Size? = if (zoomed) coil.size.Size(MAX_SIDE, MAX_SIDE) else null
+}
+
 @Composable
 fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier, onTap: () -> Unit = {}) {
     if (!file.isFile) {
@@ -711,11 +724,22 @@ fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier
     var scale by remember { mutableFloatStateOf(1f) }
     var x by remember { mutableFloatStateOf(0f) }
     var y by remember { mutableFloatStateOf(0f) }
+    // Sticky: zooming out again keeps the original pixels instead of decoding the file twice more.
+    var zoomed by remember(file) { mutableStateOf(false) }
+    var fittedKey by remember(file) { mutableStateOf<coil.memory.MemoryCache.Key?>(null) }
+    val context = LocalContext.current
+    val request = remember(file, zoomed) {
+        coil.request.ImageRequest.Builder(context).data(file).apply {
+            // The screen-fitted copy stays on screen while the original decodes.
+            ViewerDecode.size(zoomed)?.let { size(it).placeholderMemoryCacheKey(fittedKey) }
+        }.build()
+    }
     val motion = LocalMotion.current
     val animatedScale by animateFloatAsState(scale, motion.spring(), label = "zoom")
     val state = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 6f)
         if (scale > 1f) {
+            zoomed = true
             x += pan.x
             y += pan.y
         } else {
@@ -724,7 +748,7 @@ fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier
         }
     }
     AsyncImage(
-        file,
+        request,
         description,
         modifier
             .pointerInput(Unit) {
@@ -735,7 +759,10 @@ fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier
                             scale = 1f
                             x = 0f
                             y = 0f
-                        } else scale = 2.5f
+                        } else {
+                            scale = 2.5f
+                            zoomed = true
+                        }
                     },
                 )
             }
@@ -747,5 +774,6 @@ fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier
                 translationY = y
             },
         contentScale = ContentScale.Fit,
+        onSuccess = { if (!zoomed) fittedKey = it.result.memoryCacheKey },
     )
 }
