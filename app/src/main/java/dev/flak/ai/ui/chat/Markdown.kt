@@ -101,11 +101,38 @@ class MarkdownRenderer(context: Context, dark: Boolean, textSizePx: Float) {
      * Markwon plugins (tables in particular) keep per-render visitor state, so one shared instance
      * must never parse two documents concurrently.
      */
-    fun parse(markdown: String): Spanned =
-        synchronized(this) { cache.get(markdown) ?: markwon.toMarkdown(markdown).also { cache.put(markdown, it) } }
+    fun parse(markdown: String): Spanned {
+        cache.get(markdown)?.let { return it }
+        parsing.lock()
+        try {
+            return cache.get(markdown) ?: markwon.toMarkdown(markdown).also { cache.put(markdown, it) }
+        } finally {
+            parsing.unlock()
+        }
+    }
 
-    /** Already-rendered blocks (e.g. scrolled back into view) come back instantly at full height. */
-    fun cached(markdown: String): Spanned? = synchronized(this) { cache.get(markdown) }
+    /**
+     * For the main thread's first frame: parses only when no background parse holds Markwon, else
+     * null (the caller parses off the main thread). The cache read and this used to share one lock
+     * with every background parse, so the main thread waited behind each streamed token's re-parse.
+     */
+    fun parseNow(markdown: String): Spanned? {
+        cache.get(markdown)?.let { return it }
+        if (!parsing.tryLock()) return null
+        try {
+            return cache.get(markdown) ?: markwon.toMarkdown(markdown).also { cache.put(markdown, it) }
+        } finally {
+            parsing.unlock()
+        }
+    }
+
+    /** Already-rendered blocks (e.g. scrolled back into view) come back instantly at full height. LruCache is thread-safe. */
+    fun cached(markdown: String): Spanned? = cache.get(markdown)
+
+    /** A streamed prefix superseded by a longer text of the same block: it only pushed finished messages out of the cache. */
+    fun forget(markdown: String) { cache.remove(markdown) }
+
+    private val parsing = java.util.concurrent.locks.ReentrantLock()
 
     // Bound by source characters instead of item count: a few long streamed answers could
     // otherwise retain hundreds of full documents after the user had left the chat.
@@ -313,10 +340,13 @@ private fun tableCells(line: String): List<String>? {
 }
 
 /** Marks inline numeric citations as links so a tap opens the source card. */
+/** Compiled once: this ran on every recomposition of every prose block while a reply streamed. */
+private val citationMarker = Regex("\\[(\\d{1,3})\\](?!\\()")
+
 fun linkCitations(text: String, count: Int): String =
     if (count == 0) text
     else
-        Regex("\\[(\\d{1,3})\\](?!\\()").replace(text) { m ->
+        citationMarker.replace(text) { m ->
             val n = m.groupValues[1].toInt()
             if (n in 1..count) "[${m.value}](flak-source:$n)" else m.value
         }
@@ -377,7 +407,8 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
     // Parse off the main thread; keep the last rendered text while the next one is prepared.
     // Cached or short text renders synchronously, so an item has its final height on its first frame
     // (no pop-in while scrolling); long uncached text is parsed off the main thread.
-    var rendered by remember { mutableStateOf(renderer.cached(markdown) ?: if (markdown.length < 1500) renderer.parse(markdown) else null) }
+    var rendered by remember { mutableStateOf(renderer.cached(markdown) ?: if (markdown.length < 1500) renderer.parseNow(markdown) else null) }
+    var renderedSource by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(markdown, renderer) {
         // The synchronous small-text path above only ever runs once, for this composable's first
         // frame (so a scrolled-back item has its final height immediately, no pop-in). Every later
@@ -385,6 +416,9 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
         // growing string parsed from scratch on every ~50 ms tick is exactly what turns streaming
         // jerky, however short the text still is.
         rendered = renderer.cached(markdown) ?: withContext(Dispatchers.Default) { renderer.parse(markdown) }
+        val previous = renderedSource
+        renderedSource = markdown
+        if (previous != null && previous != markdown && markdown.startsWith(previous)) renderer.forget(previous)
     }
     AndroidView(
         factory = { context ->
