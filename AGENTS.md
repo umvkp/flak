@@ -28,6 +28,14 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 ### Current state (2026-10-10)
 - `3.0.0-rc.13`/85 on `claude/laughing-mendel-j7bwnn`: APK from `f64283b` (SHA-256 `7c92f9576d64b986e0dbd051e4948f5b2085b442694161403cec0311a87ed7fb`, GriM v2), installed on Pixel 10; device results and open items: `HANDOFF.md` (first section), `docs/FLAK3_PLAN.md` → «rc.13». Every GitHub Release only with the user's approval.
 
+### Character behavior rules (2026-10-10, `docs/CHARACTER_BEHAVIOR_AUDIT.md`)
+- The model's own output never returns to a request as authoritative state without its provenance. That covers history, stances, relationship, memory and summary, in every mode.
+- A stance belongs to the chat it was taken in (`Stance.conversationId`). It becomes the character's own (`""`) only when the character holds it again in another chat. Show stances only through `StanceBook.visible`. Never render the whole book into a chat, and never rewrite stored stances to place old ones (`stanceOrigins` reads only).
+- No stance kind, header or FlaK line may tell the model to keep or defend a position («asked again is not a reason…», «still current»). A moment's reaction is DISCOMFORT/DESIRE, not BOUNDARY/OPINION.
+- Relationship `tension` eases with time when read (`Relationship.decay`). Stored relationship values are the user's and are not rewritten.
+- A memory needs a quote from a user message for every owner (CHARACTER, AGENT, ORDINARY). An assistant's or agent's own conclusion, estimate or refusal is never a fact.
+- `OutOfRoleText` also matches the model talking about the role or about writing the scene. A character's in-story refusal or disagreement must never match; add a negative case for every new pattern.
+
 ### rc.13 rules (2026-10-10)
 - Every move of the chat list goes through `ChatScrollController` (`ui/chat/ChatScroll.kt`); never call `scrollToItem`/`animateScrollBy`/`requestScrollToItem` on the chat `LazyListState` from elsewhere, and never pass the follow flag around as a MutableState.
 - No card or chip inside the composer for the active mode (removed in 1.0, came back in rc.4): the mode shows on the Tools button, the hint and the Send glyph; the Tools radio leaves it. Guard UI removals by geometry (`LandingModesTest` composer height), not by one content description.

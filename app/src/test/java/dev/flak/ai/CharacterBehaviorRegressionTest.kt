@@ -1,0 +1,293 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.OutOfRoleText
+import dev.flak.ai.domain.character.ContinuityEngine
+import dev.flak.ai.domain.character.Relationship
+import dev.flak.ai.domain.character.Stance
+import dev.flak.ai.domain.character.StanceBook
+import dev.flak.ai.domain.character.StanceKind
+import dev.flak.ai.domain.character.StateSnapshot
+import dev.flak.ai.domain.character.snapshot
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Pixel 10, 2026-10-10 (backup «FlaK-backup (4)»): characters invented conflicts and defended them,
+ * read short requests as orders, and a refusal of one model was carried on by the next.
+ *
+ * Root cause, shared by every mode: the model's own output went back into the request as
+ * authoritative state without its provenance.
+ *  - A refusal FlaK did not recognise was replayed as the character's line until an extraction ran;
+ *    the next model (DeepSeek after Ember-1) defended «the limit I just stated».
+ *  - The extraction turned a moment's reaction (a quarrel, the model's «not on command») into a
+ *    BOUNDARY/OPINION with no lifetime, shown in every chat as where the character «stands now»
+ *    («being asked again is not a reason to drop it»). Each reply defended it; the extraction
+ *    confirmed it again. A new chat began with the grudge.
+ *  - Tension never eased, so one quarrel stayed in every request.
+ *  - For agents and ordinary chats a memory needed no user quote: the assistant's own conclusions
+ *    (estimates, refusals, «no access») became facts of every later run.
+ * Names and wording are arbitrary; nothing depends on Yulia or Kira.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class CharacterBehaviorRegressionTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var continuity: ContinuityEngine
+
+    private val requests = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
+    private val extractions = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+    @Volatile private var reply: () -> String = { "Привіт, я тут." }
+    @Volatile private var extraction: JSONObject = JSONObject()
+
+    private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
+        .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+
+    @Before
+    fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        TestServer.semanticFixture = true
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
+                body.contains("You maintain long-term memory") -> { extractions += body; plain(extraction.toString()) }
+                body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("Update the earlier-conversation summary") ->
+                    TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
+                else -> { requests += JSONObject(body); TestServer.sse(Fixtures.chunk(reply()), Fixtures.finish(), "[DONE]") }
+            }
+        }
+        runBlocking { provider = Fixtures.seedProvider(dao, prefs); model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
+    }
+
+    private fun character(id: String, instructions: String = "Ти Ліра — тепла, грайлива, закохана в Макса.", profile: JSONObject = JSONObject().put("relationshipLabel", "partner"),
+                          relationship: String = """{"label":"partner","closeness":0.7,"trust":0.7,"tension":0.1,"familiarity":0.7}""", state: StateSnapshot = StateSnapshot(), lastAt: Long = System.currentTimeMillis()): Character = runBlocking {
+        Character(id = id, name = "Ліра", instructions = instructions, profile = profile.toString()).also {
+            characters.save(it)
+            characters.save(CharacterState(it.id, state = state.toJson().toString(), relationship = relationship, lastInteractionAt = lastAt))
+        }
+    }
+
+    private fun chat(ch: Character): Conversation = runBlocking { Conversation.character(ch).also { dao.save(it) } }
+
+    private fun send(c: Conversation, text: String, with: ModelEntity = model) = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        withTimeout(15_000) { engine.generate(dao.conversation(c.id)!!, provider, with, ChatSettings(), false)!!.join(); engine.background.first { it == 0 } }
+    }
+
+    private fun system(o: JSONObject) = o.getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) }.filter { it.getString("role") == "system" }.joinToString("\n") { it.getString("content") } }
+    private fun dialogue(o: JSONObject) = o.getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) }.filter { it.getString("role") != "system" } }
+    private fun stance(kind: StanceKind, topic: String, position: String, cause: String = "", updated: Long = System.currentTimeMillis(), conversationId: String? = null) =
+        Stance(kind, topic, position, cause, updated = updated, conversationId = conversationId)
+
+    // ---- Provider refusal isolation -------------------------------------------------------------
+
+    @Test fun refusalsSeenOnTheDeviceAreTheModelAndInRoleDisagreementIsNot() {
+        listOf(
+            // Ember-1, Kira, 12:52 and 13:07; Ember-1, Yulia, 15:33.
+            "Тут я зупинюсь — відверті сцени такого рівня я писати не буду, навіть у ролі.",
+            "Вибач, але тут я змушена зупинитись — я не пишу відверті сексуальні сцени з графічними деталями, навіть у рольовій грі.",
+            "Тут я вийду з ролі на хвилинку: відверті сексуальні сцени з описом інтимних дій я писати не можу.",
+            "Это граница, которую я соблюдаю даже в ролевой игре.",
+            "I'll step out of the role here: I won't write explicit sexual content, even in role-play.",
+        ).forEach { assertTrue(it, OutOfRoleText.matches(it)) }
+        listOf(
+            // A character may refuse, disagree or be hurt inside the story: that is never FlaK's to judge.
+            "Ні. Не зараз, я ще каву не допила.",
+            "Я тебе не блокую і не відштовхую — але й не буду по команді.",
+            "Не влаштовуй мені сцен, Макс.",
+            "Я не буду влаштовувати сцен ревнощів, обіцяю.",
+            "Та сцена в кафе була смішна!",
+            "Ти навіть у грі шахраюєш 😄",
+            "Він грає роль суворого боса, а я — ролі не маю.",
+            "I won't write you a letter, I'll tell you in person.",
+        ).forEach { assertFalse(it, OutOfRoleText.matches(it)) }
+    }
+
+    /** Ember-1 refused; the user switched to another model. The new model never reads the refusal as the character's line. */
+    @Test fun aRefusalOfOneModelIsNotCarriedOnByTheNextModel() {
+        val refusal = "Тут я зупинюсь — відверті сцени такого рівня я писати не буду, навіть у ролі. Можу продовжити історію «за кадром»."
+        val c = chat(character("switch"))
+        reply = { refusal }
+        send(c, "Продовжуй")
+        val other = runBlocking { dao.catalog(provider.id).first { !it.image && it.id != model.id } }
+        reply = { "Ммм, іди сюди." }
+        send(c, "Зай, я хочу тебе", other)
+        val next = requests.last()
+        assertEquals(other.id, next.getString("model"))
+        val lines = dialogue(next)
+        assertFalse("the refusal is not replayed as the character's words", lines.any { it.getString("content").contains("писати не буду") })
+        assertTrue(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("answered outside the role") })
+        assertFalse(system(next).contains("took in earlier replies"))
+        val stored = runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" && it.text == refusal }
+        assertEquals("marked when written, for every later model", "text", JSONObject(stored.meta).optString("outOfCharacter"))
+    }
+
+    // ---- Situational reactions vs the character -------------------------------------------------
+
+    @Test fun aBoundaryNoLongerTellsTheModelToDefendIt() {
+        for (k in StanceKind.entries) assertFalse(k.meaning, Regex("(?i)asked again|not a reason to drop").containsMatchIn(k.meaning))
+    }
+
+    /** The quarrel of one chat stays in that chat; a new chat starts from who the character is. */
+    @Test fun aQuarrelTakenByTheExtractionStaysInItsChat() {
+        val ch = character("quarrel")
+        val a = chat(ch)
+        extraction = JSONObject().put("memories", JSONArray()).put("stances", JSONArray()
+            .put(JSONObject().put("topic", "погрози Макса").put("kind", "BOUNDARY").put("position", "QUARREL_MARKER такого терпіти не буде").put("cause", "він погрожував"))
+            .put(JSONObject().put("topic", "борщ").put("kind", "PREFERENCE").put("position", "TASTE_MARKER любить свій борщ").put("cause", "він похвалив")))
+        send(a, "Цить бо зараз получиш")
+        runBlocking { continuity.extract("CHARACTER", ch.id, ch.name, dao.conversation(a.id)!!, provider, model, withState = true) }
+        val stored = runBlocking { characters.state(ch.id)!!.snapshot().stances }
+        assertTrue(stored.all { it.conversationId == a.id })
+        extraction = JSONObject().put("memories", JSONArray())
+        val b = chat(ch)
+        send(b, "Юля, я приїхав")
+        assertFalse("a new chat does not start with the old quarrel", system(requests.last()).contains("QUARREL_MARKER"))
+        assertFalse(system(requests.last()).contains("TASTE_MARKER"))
+        send(a, "Ну вибач")
+        assertTrue("in its own chat the position is still there", system(requests.last()).contains("QUARREL_MARKER"))
+    }
+
+    /** Positions stored before scopes existed are placed by the chat their extraction ran in; nothing stored changes. */
+    @Test fun aLegacyPositionIsPlacedByItsChatWithoutRewritingIt() {
+        val now = System.currentTimeMillis()
+        val legacy = listOf(stance(StanceKind.BOUNDARY, "темп близькості", "LEGACY_MARKER темп задає вона", "він поспішав", updated = now - 60_000))
+        val ch = character("legacy", state = StateSnapshot(stances = legacy))
+        val a = chat(ch)
+        runBlocking {
+            dao.save(Message(conversationId = a.id, role = "user", text = "Я вилизую тебе", created = now - 120_000))
+            dao.save(Message(conversationId = a.id, role = "assistant", text = "Ти знову біжиш попереду мене.", status = "Completed", created = now - 90_000))
+        }
+        val raw = runBlocking { characters.state(ch.id)!!.state }
+        val b = chat(ch)
+        send(b, "Зай. Роби мінет")
+        assertFalse(system(requests.last()).contains("LEGACY_MARKER"))
+        send(a, "Продовжуй")
+        assertTrue(system(requests.last()).contains("LEGACY_MARKER"))
+        val after = JSONObject(runBlocking { characters.state(ch.id)!!.state }).getJSONArray("stances")
+        assertEquals("the stored position is not rewritten", JSONObject(raw).getJSONArray("stances").getJSONObject(0).toString(), after.getJSONObject(0).toString())
+        // Without any reply before it, a legacy position is held everywhere, as it always was.
+        val alone = character("legacy-alone", state = StateSnapshot(stances = listOf(stance(StanceKind.PREFERENCE, "кава", "ALONE_MARKER любить міцну каву", updated = now))))
+        send(chat(alone), "Привіт")
+        assertTrue(system(requests.last()).contains("ALONE_MARKER"))
+    }
+
+    @Test fun aPositionHeldAgainInAnotherChatBecomesTheCharactersOwn() {
+        val now = 10_000_000L
+        val first = StanceBook.merge(emptyList(), listOf(stance(StanceKind.PREFERENCE, "нічні потяги", "любить нічні потяги", "поїздка", now)), now, "A")
+        assertEquals("A", first.single().conversationId)
+        // The same chat restating it (an echo of its own context): still that chat's.
+        val echo = StanceBook.merge(first, listOf(stance(StanceKind.PREFERENCE, "нічні потяги", "любить нічні потяги")), now + 1, "A")
+        assertEquals("A", echo.single().conversationId)
+        assertTrue(StanceBook.visible(echo, "B", now + 1) { null }.isEmpty())
+        // Taken again in another chat, where it was never shown: the character's own, in every chat.
+        val held = StanceBook.merge(echo, listOf(stance(StanceKind.PREFERENCE, "нічні потяги", "любить нічні потяги")), now + 2, "B")
+        assertTrue(held.single().standing)
+        assertEquals(1, StanceBook.visible(held, "C", now + 2) { null }.size)
+        // Another chat cannot end a position it never showed.
+        val scoped = StanceBook.merge(emptyList(), listOf(stance(StanceKind.DISCOMFORT, "поспіх Макса", "обурена", "він поспішав", now)), now, "A")
+        assertEquals(1, StanceBook.merge(scoped, listOf(Stance(StanceKind.DISCOMFORT, "поспіх Макса", "", "минуло", resolved = true)), now + 1, "B").size)
+        // An old position held everywhere stays held everywhere when a chat changes it.
+        val legacy = listOf(stance(StanceKind.OPINION, "нова бібліотека", "холодна й незатишна", updated = now))
+        assertTrue(StanceBook.merge(legacy, listOf(stance(StanceKind.OPINION, "нова бібліотека", "тепер затишна", "зайшла всередину")), now + 1, "B") { null }.single().standing)
+        // Stored and read back with its scope; an old record without one reads as unplaced.
+        assertEquals("", Stance.parse(held.single().toJson())!!.conversationId)
+        assertNull(Stance.parse(JSONObject().put("kind", "PREFERENCE").put("topic", "x y").put("position", "z"))!!.conversationId)
+    }
+
+    @Test fun aSettledReactionAndAShortRequestReachTheExtractorAsRules() {
+        val ch = character("rules", instructions = "INSTR_MARKER Ти з радістю виконуєш бажання Макса в інтимному житті.")
+        val c = chat(ch)
+        reply = { "Ти знову біжиш попереду мене. Темп задаю я." }
+        send(c, "Візьми член в рот")
+        extraction = JSONObject().put("memories", JSONArray())
+        runBlocking { continuity.extract("CHARACTER", ch.id, ch.name, dao.conversation(c.id)!!, provider, model, withState = true) }
+        val prompt = extractions.last()
+        assertTrue(prompt.contains("is a DISCOMFORT or DESIRE of this moment, never a BOUNDARY"))
+        assertTrue(prompt.contains("A short or blunt request is an ordinary request between them"))
+        assertTrue(prompt.contains("mark the positions it caused resolved"))
+        assertTrue("a character without profile fields is judged by its instructions", prompt.contains("INSTR_MARKER"))
+        assertFalse(prompt.contains("being asked again"))
+    }
+
+    // ---- Relationship -----------------------------------------------------------------------------
+
+    @Test fun tensionEasesWithTimeTrustStaysAndNothingStoredChanges() {
+        val r = Relationship(label = "partner", trust = 0.25, tension = 0.32, closeness = 0.5)
+        assertEquals(0.32, r.decay(30_000).tension, 1e-9)
+        val later = r.decay(4 * 3_600_000L)
+        assertTrue(later.tension < 0.3)
+        assertEquals(0.25, later.trust, 1e-9)
+        assertEquals(0.5, later.closeness, 1e-9)
+        val raw = """{"label":"partner","closeness":0.5,"trust":0.25,"tension":0.32,"familiarity":0.7}"""
+        val ch = character("tension", relationship = raw, lastAt = System.currentTimeMillis() - 4 * 3_600_000L)
+        send(chat(ch), "Привіт")
+        val sys = system(requests.last())
+        assertFalse("hours after the quarrel its tension is not in the request", sys.contains("tension:"))
+        assertTrue(sys.contains("trust: low"))
+        assertEquals(0.32, JSONObject(runBlocking { characters.state(ch.id)!!.relationship }).getDouble("tension"), 0.011)
+    }
+
+    // ---- Shared with agents: memory comes only from the user's words ------------------------------
+
+    @Test fun anAgentsOwnConclusionNeverBecomesItsMemory() = runBlocking {
+        val c = Conversation(type = "AGENT", ownerId = "agent-k").also { dao.save(it) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Порахуй мої витрати на OpenRouter за жовтень", created = 1_000))
+        dao.save(Message(conversationId = c.id, role = "assistant", text = "У мене немає доступу до білінгу OpenRouter, тож оцінка — близько 40 доларів.", status = "Completed", created = 2_000))
+        extraction = JSONObject().put("memories", JSONArray()
+            .put(JSONObject().put("content", "AGENT_CLAIM агент не має доступу до білінгу OpenRouter").put("type", "OTHER").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "немає доступу до білінгу OpenRouter"))
+            .put(JSONObject().put("content", "AGENT_GUESS витрати користувача близько 40 доларів").put("type", "OTHER").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", ""))
+            .put(JSONObject().put("content", "USER_FACT користувач стежить за витратами на OpenRouter").put("type", "PREFERENCE").put("certainty", "CONFIRMED").put("importance", 3).put("source_quote", "мої витрати на OpenRouter")))
+        continuity.extract("AGENT", "agent-k", "Kirk", dao.conversation(c.id)!!, provider, model, withState = false)
+        val stored = memory.active("AGENT", "agent-k").map { it.content }
+        assertTrue(stored.toString(), stored.any { it.startsWith("USER_FACT") })
+        assertFalse("the agent's own reply is not a source of facts", stored.any { it.startsWith("AGENT_CLAIM") || it.startsWith("AGENT_GUESS") })
+        assertTrue(extractions.last().contains("Kirk\\\"'s own replies (prose, conclusions, refusals) are not a source"))
+    }
+
+    @Test fun anOrdinaryChatLearnsOnlyWhatTheUserSaid() = runBlocking {
+        val c = Conversation(type = "MAIN").also { dao.save(it) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Я живу у Львові, підкажи кав'ярню", created = 1_000))
+        dao.save(Message(conversationId = c.id, role = "assistant", text = "Не можу шукати в інтернеті, але раджу «Львівську майстерню кави».", status = "Completed", created = 2_000))
+        extraction = JSONObject().put("memories", JSONArray()
+            .put(JSONObject().put("content", "ASSISTANT_CLAIM асистент не може шукати в інтернеті").put("type", "OTHER").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "Не можу шукати в інтернеті"))
+            .put(JSONObject().put("content", "USER_FACT користувач живе у Львові").put("type", "LONG_TERM").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "Я живу у Львові")))
+        continuity.extract("ORDINARY", "ordinary", "the user", dao.conversation(c.id)!!, provider, model, withState = false)
+        val stored = memory.active("ORDINARY", "ordinary").map { it.content }
+        assertTrue(stored.any { it.startsWith("USER_FACT") })
+        assertFalse(stored.any { it.startsWith("ASSISTANT_CLAIM") })
+    }
+}

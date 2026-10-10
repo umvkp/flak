@@ -731,9 +731,28 @@ object OutOfRoleText {
         "(can't|cannot|won't|will not|am unable to|i'm unable to|not able to)\\s+(continue|engage in|participate in|take part in)\\s+(this|that|the)\\s+(role-?play|scenario|roleplay)" +
         ")")
 
+    /**
+     * The model talking about the role or about writing the scene, which a character inside the story
+     * never does: «вийду з ролі», «навіть у ролі / у рольовій грі», «такі сцени я писати не буду»,
+     * "even in role-play", "I won't write explicit scenes". Missed before (Pixel 10, 2026-10-10: Ember-1
+     * «відверті сцени такого рівня я писати не буду, навіть у ролі»), these refusals were replayed as
+     * Kira's words until an extraction ran, and the next model, DeepSeek, defended «the limit I just
+     * stated». In-story speech about «сцена» or «роль» without writing or stepping out is not matched.
+     */
+    private val meta = Regex(F + "(" +
+        B + "(вийду|виходжу|вийти|вийшла|вийшов)\\s+(на\\s+\\p{L}+\\s+)?з\\s+ролі" + E + "|" + B + "поза\\s+роллю" + E + "|" +
+        B + "навіть\\s+(у|в)\\s+(ролі|рольов\\p{L}*\\s+гр\\p{L}*)" + E + "|" + B + "незалежно\\s+від\\s+рольов\\p{L}*" + "|" +
+        B + "(выйду|выхожу|выйти)\\s+из\\s+роли" + E + "|" + B + "даже\\s+в\\s+(роли|ролев\\p{L}*\\s+игр\\p{L}*)" + E + "|" +
+        B + "(out of character|break(ing)? character|step(ping)? out of (the|my) role|even in (a |this )?role-?play|regardless of the role-?play)" + E + "|" +
+        B + "(не\\s+(буду|можу|стану)\\s+(писати|описувати)|не\\s+(пишу|писатиму|описую))\\s+[^.!?\\n]{0,60}" + B + "сцен" + "|" +
+        B + "сцен\\p{L}*\\s+[^.!?\\n]{0,60}(писати|описувати)\\s+не\\s+(буду|можу|стану)" + E + "|" +
+        B + "(не\\s+(буду|могу|стану)\\s+(писать|описывать)|не\\s+пишу|не\\s+описываю)\\s+[^.!?\\n]{0,60}" + B + "сцен" + "|" +
+        B + "(can't|cannot|won't|will not|don't|do not)\\s+(write|describe|depict)\\s+[^.!?\\n]{0,40}(explicit|sexual|graphic)" +
+        ")")
+
     fun matches(text: String): Boolean {
         val t = dev.flak.ai.domain.HiddenBlocks.visible(text)
-        return aiSelf.containsMatchIn(t) || policy.containsMatchIn(t) || rolePlay.containsMatchIn(t)
+        return aiSelf.containsMatchIn(t) || policy.containsMatchIn(t) || rolePlay.containsMatchIn(t) || meta.containsMatchIn(t)
     }
 }
 

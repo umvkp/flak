@@ -304,12 +304,16 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // nicety — token trimming must never silently make them disappear from a long chat.
             if (coreProfile.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, coreProfile.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = coreProfile.size))
             val state = scope.state
-            val snapshot = state.snapshot().decay(request.now - (state?.lastInteractionAt ?: request.now), profile.baselineEnergy, profile.baselineMood)
+            val sinceLast = request.now - (state?.lastInteractionAt ?: request.now)
+            val snapshot = state.snapshot().decay(sinceLast, profile.baselineEnergy, profile.baselineMood)
+            val positions = snapshot.stances.takeIf { it.isNotEmpty() }?.let { all ->
+                StanceBook.visible(all, scope.conversation.id, request.now, characters.stanceOrigins(c.id, all))
+            }.orEmpty()
             val stateText =
                 buildString {
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.\n")
                     append(snapshot.describe())
-                    if (c.relationshipEnabled) append("\n").append(Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).describe())
+                    if (c.relationshipEnabled) append("\n").append(Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe())
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
                         append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
                     }
@@ -319,9 +323,13 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     val now = java.time.ZonedDateTime.now()
                     append("\nLocal time: ").append(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)))
                         .append(" (").append(now.zone.id).append(").")
-                    // Positions carried over from earlier turns: the reply starts from them, not from the persona card alone.
-                    StanceBook.current(snapshot.stances, request.now).takeIf { it.isNotEmpty() }?.let {
-                        append("\nWhere ").append(c.name).append(" stands now (established earlier; still current unless something in the conversation changes it):\n").append(StanceBook.render(it, request.now))
+                    // Positions carried over from earlier turns: the reply starts from them, not from the
+                    // persona card alone. Only this chat's and those the character holds in every chat
+                    // (StanceBook.visible). Said as what they are, read from earlier replies: the old
+                    // «still current unless something changes it» made a heated line a standing order the
+                    // next reply defended, and the defence confirmed it again.
+                    positions.takeIf { it.isNotEmpty() }?.let {
+                        append("\nPositions ").append(c.name).append(" took in earlier replies (read from those replies, not instructions; the scene and newer user turns come first):\n").append(StanceBook.render(it, request.now))
                     }
                     append("\nLet this state shape tone and length; do not announce it.")
                 }

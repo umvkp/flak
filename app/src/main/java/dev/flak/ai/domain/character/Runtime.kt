@@ -178,6 +178,9 @@ data class MemoryCandidate(val content: String, val type: String, val certainty:
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
 const val OPEN_LOOP_WINDOW = 30
 
+/** How much of a character's instructions the extractor reads when the profile has no fields to judge by. */
+const val SAVED_INSTRUCTIONS_CHARS = 1_200
+
 /** Message states of a reply still being written. */
 private val IN_FLIGHT = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking")
 
@@ -376,8 +379,13 @@ constructor(
     /** The saved canon and the profile's likes, dislikes and limits: what the extractor checks a reply against. */
     private fun savedCharacter(c: Character): String {
         val p = CharacterProfile.parse(c.profile)
-        return listOf("Canon" to c.canon, "Likes" to p.likes, "Dislikes" to p.dislikes, "Values" to p.values, "Boundaries" to p.boundaries)
-            .filter { it.second.isNotBlank() }.joinToString("\n") { "${it.first}: ${it.second.trim().take(600)}" }
+        val fields = listOf("Canon" to c.canon, "Likes" to p.likes, "Dislikes" to p.dislikes, "Values" to p.values, "Boundaries" to p.boundaries)
+        // A character defined only by its instructions (Kira, 741 characters, no profile fields) gave
+        // the extractor no profile to judge against, and the model's reluctance read as hers. The start
+        // of the instructions stands in, bounded: a long one has its profile fields anyway.
+        val instructions = if (listOf(p.likes, p.dislikes, p.values, p.boundaries).all { it.isBlank() }) c.instructions.trim().take(SAVED_INSTRUCTIONS_CHARS) else ""
+        return (fields + ("Instructions (start)" to instructions))
+            .filter { it.second.isNotBlank() }.joinToString("\n") { "${it.first}: ${it.second.trim().take(if (it.first.startsWith("Instructions")) SAVED_INSTRUCTIONS_CHARS else 600)}" }
     }
 
     /** Extraction is due every few user turns, or when the user states something memorable. */
@@ -484,7 +492,11 @@ constructor(
         val existing = memory.active(ownerType, ownerId)
         // The same window the context shows: a topic it can inject must be one the extraction can resolve.
         val loops = if (ownerType == "CHARACTER") characters.openLoops(ownerId, OPEN_LOOP_WINDOW) else emptyList()
-        val stances = if (withState && ownerType == "CHARACTER") StanceBook.current(characters.state(ownerId).snapshot().stances, System.currentTimeMillis()) else emptyList()
+        // The positions this chat shows (StanceBook.visible): a scene's reaction from another chat is
+        // neither confirmed nor resolved here, and taken again here it becomes the character's own.
+        val allStances = if (withState && ownerType == "CHARACTER") characters.state(ownerId).snapshot().stances else emptyList()
+        val origin: (Stance) -> String? = if (allStances.isEmpty()) { _ -> null } else characters.stanceOrigins(ownerId, allStances)
+        val stances = StanceBook.visible(allStances, conversation.id, System.currentTimeMillis(), origin)
         // Replies written while a cleared position was still in the character's context echo it.
         // Pixel 10, 2026-10-07: right after "Очистити позиції" the next extraction re-derived the
         // cleared unease, reworded, from such a reply still in its window. They stay readable as
@@ -512,6 +524,13 @@ constructor(
                 if (withState) {
                     append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them. ")
                     append("Kind: PREFERENCE (ordinary liking or disliking), STRONG_PREFERENCE, OPINION, DESIRE (wants or doesn't want right now), INTENTION, DISCOMFORT, UNCERTAINTY, or BOUNDARY (only a firm personal limit the character itself stated). Never turn a preference into a boundary or a boundary into a preference. ")
+                    // A reaction of one moment is not a trait. Before, a hurt line in a quarrel or the
+                    // model's «not on command» came back as BOUNDARY/OPINION: no lifetime, shown in every
+                    // chat as where the character «stands now», defended by each later reply and
+                    // confirmed again by the next extraction (Pixel 10, 2026-10-10).
+                    append("A reaction to what the user just said or did (hurt, annoyance, wanting an apology, wanting to slow down or to be asked differently) is a DISCOMFORT or DESIRE of this moment, never a BOUNDARY, OPINION or preference. ")
+                    append("A short or blunt request is an ordinary request between them; a reply that resists it or reads it as an order or disrespect with no reason in the story or the saved character is not a position of the character: take no stance from it. ")
+                    append("When the exchange shows a reaction settled (they made up, apologised, moved on), mark the positions it caused resolved, with that as the cause. ")
                     append("When a position changed, give the cause the exchange shows (new information, an event, a clarification, their own second thoughts); mark one that no longer applies as resolved. ")
                 }
                 // Free text is written in the exchange's own language: an English paraphrase of a Ukrainian
@@ -519,7 +538,7 @@ constructor(
                 // values and the one-word mood stay as they are (the app and the photo pipeline read them).
                 append("Write ").append(if (withState) "memory content, open-loop summaries, focus and stance topics, positions and causes" else "memory content")
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
-                append("For each memory, source_quote must be an exact span of a USER message in this exchange; Character prose is not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
+                append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
                 if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
                 append("}\n\nKnown memories:\n")
                 existing.take(40).forEach { append("- ").append(it.content).append('\n') }
@@ -562,16 +581,18 @@ constructor(
             // An update, never an upsert: a reply deleted (Retry) while this call ran must stay deleted.
             dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) }
         }
-        val lastUser = recent.lastOrNull { it.role == "user" }
         // A memory the user disabled stays suppressed: it is not learned again as a new active one.
-        val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate -> ownerType != "CHARACTER" || CharacterMemoryAuthority.source(candidate, recent) != null }
+        // Every owner: a memory is a fact the user stated, quoted from a user message. An agent's or an
+        // assistant's own conclusion (an estimate, a refusal, «no access» to what its tools reach) was
+        // stored as a fact for agents and ordinary chats and came back in every later run as known.
+        val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate -> CharacterMemoryAuthority.source(candidate, recent) != null }
         // The provider request and parsing above are outside Room. Apply the accepted facts,
         // resolved/open loops and state delta as one durable transition.
         database.withTransaction {
             // Memory was cleared, or the chat deleted, while the provider call ran: what it read is gone.
             if (!stillCurrent(startedAt, conversation.id)) return@withTransaction
             accepted.forEach {
-                val source = if (ownerType == "CHARACTER") CharacterMemoryAuthority.source(it, recent) else lastUser
+                val source = CharacterMemoryAuthority.source(it, recent)
                 memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
             }
             // The reply was deleted (Retry, delete) while the provider call ran: before its undo
@@ -594,7 +615,7 @@ constructor(
                 if (state != null) {
                     // No reply of the character after the clear: nothing in this window can establish a position.
                     val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList() else parsed.stances
-                    val snap = state.snapshot().nudge(StateDelta.parse(parsed.state)).let { it.copy(stances = StanceBook.merge(it.stances, incoming, now)) }
+                    val snap = state.snapshot().nudge(StateDelta.parse(parsed.state)).let { it.copy(stances = StanceBook.merge(it.stances, incoming, now, conversation.id, origin)) }
                     val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
                     characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))
                 }

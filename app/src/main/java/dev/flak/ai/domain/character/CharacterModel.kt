@@ -260,7 +260,10 @@ enum class StanceKind(val label: String, val meaning: String, val lifetimeHours:
     INTENTION("intention", "what they decided or plan to do; they follow through unless something changes", 72),
     DISCOMFORT("discomfort", "something that bothers them; not a rule, and it doesn't vanish unless something eases it", 24),
     UNCERTAINTY("undecided", "genuinely unsure or torn; can go either way", 24),
-    BOUNDARY("boundary", "a firm limit of their own; being asked again is not a reason to drop it, though they may revise it for a reason of their own", null);
+    // No «being asked again is not a reason to drop it» any more: that line told the model to defend
+    // every limit it had once voiced, and a refusal (the model's, or a heated moment's) came back as
+    // a rule the character kept repeating (Pixel 10, 2026-10-10: Yulia, Kira on Ember-1 and DeepSeek).
+    BOUNDARY("boundary", "a limit of their own they stated about themselves; it can change like any of their positions", null);
 
     companion object {
         fun of(value: String?): StanceKind? {
@@ -282,9 +285,19 @@ data class Stance(
     val updated: Long = 0,
     /** Only on an incoming update: the position no longer applies. Never stored. */
     val resolved: Boolean = false,
+    /**
+     * Where the position belongs ([StanceBook.visible]): the id of the conversation it was taken in
+     * (a reaction of that scene), "" once the character held it again in another conversation (part
+     * of who they are now), null for a position stored before scopes existed (placed by its origin).
+     */
+    val conversationId: String? = null,
 ) {
+    /** Held across conversations: shown in every chat of the character. */
+    val standing: Boolean get() = conversationId == ""
+
     fun toJson(): JSONObject =
         JSONObject().put("kind", kind.name).put("topic", topic).put("position", position).put("cause", cause).put("previous", previous).put("updated", updated)
+            .apply { conversationId?.let { put("conversationId", it) } }
 
     companion object {
         fun parse(o: JSONObject?): Stance? {
@@ -294,7 +307,8 @@ data class Stance(
             val position = o.optString("position").trim().take(240)
             val resolved = o.optBoolean("resolved", false)
             if (topic.isBlank() || (position.isBlank() && !resolved)) return null
-            return Stance(kind, topic, position, o.optString("cause").trim().take(200), o.optString("previous").trim().take(240), o.optLong("updated", 0), resolved)
+            val scope = if (o.has("conversationId") && !o.isNull("conversationId")) o.optString("conversationId") else null
+            return Stance(kind, topic, position, o.optString("cause").trim().take(200), o.optString("previous").trim().take(240), o.optLong("updated", 0), resolved, scope)
         }
     }
 }
@@ -386,11 +400,28 @@ object StanceBook {
      * quietly downgraded or dropped by bookkeeping: only a change the conversation gives a cause for
      * replaces it.
      */
-    fun merge(existing: List<Stance>, incoming: List<Stance>, now: Long): List<Stance> {
+    fun merge(existing: List<Stance>, incoming: List<Stance>, now: Long, conversationId: String? = null, origin: (Stance) -> String? = { null }): List<Stance> {
         val out = current(existing, now).toMutableList()
-        incoming.forEach { s ->
-            val i = out.indexOfFirst { sameTopic(it.topic, s.topic) }
+        incoming.forEach { incomingStance ->
+            val i = out.indexOfFirst { sameTopic(it.topic, incomingStance.topic) }
             val old = out.getOrNull(i)
+            // A position taken again in another conversation, where the first one was never shown
+            // (it belongs to its own scene), is the character's own and not an echo: it becomes part
+            // of who they are in every chat. Taken in the same conversation, it stays that scene's.
+            val place = old?.let { if (it.standing) "" else it.conversationId ?: origin(it) ?: "" }
+            val elsewhere = conversationId != null && place != null && place != "" && place != conversationId
+            val s = incomingStance.copy(conversationId = when {
+                conversationId == null -> incomingStance.conversationId
+                // Held everywhere already (or stored before scopes, with no chat to place it in).
+                place == "" || elsewhere -> ""
+                else -> conversationId
+            })
+            // This chat never showed that position, so it cannot end it.
+            if (elsewhere && s.resolved) return@forEach
+            if (elsewhere) {
+                out[i] = s.copy(previous = if (!old!!.position.equals(s.position, true)) old.position else old.previous, updated = now, resolved = false)
+                return@forEach
+            }
             if (old != null && old.kind == StanceKind.BOUNDARY && (s.resolved || s.kind != StanceKind.BOUNDARY) && s.cause.isBlank()) return@forEach
             if (s.resolved) {
                 if (i >= 0) out.removeAt(i)
@@ -421,6 +452,25 @@ object StanceBook {
     /** Slots kept for positions other than boundaries, however many boundaries there are. */
     const val MIN_OTHER = 4
 
+    /**
+     * The positions that belong in [conversationId]: those taken in it and those the character holds
+     * across conversations. A position taken in one chat is that scene's reaction, not a trait: a
+     * quarrel's «I won't put up with this» or a model's «not on command» went into every new chat
+     * and the character started it already resentful (Pixel 10, 2026-10-10: «Я ж не встигла забути,
+     * як ти зі мною говорив» in a new chat three hours after making up). It becomes the character's
+     * own only when they hold it again in another conversation ([merge]). [origin] places a position
+     * stored before scopes existed: the conversation its extraction ran in, or null (held everywhere,
+     * as it always was).
+     */
+    fun visible(stances: List<Stance>, conversationId: String, now: Long, origin: (Stance) -> String?): List<Stance> =
+        current(stances, now).filter { s ->
+            when {
+                s.standing -> true
+                s.conversationId != null -> s.conversationId == conversationId
+                else -> origin(s).let { it == null || it == conversationId }
+            }
+        }
+
     /** Prompt text: one line per position, then what each kind present means. */
     fun render(stances: List<Stance>, now: Long = System.currentTimeMillis()): String =
         buildString {
@@ -439,6 +489,18 @@ object StanceBook {
         }
 
     fun parse(a: JSONArray?): List<Stance> = a?.let { (0 until it.length()).mapNotNull { i -> Stance.parse(it.optJSONObject(i)) } }.orEmpty()
+}
+
+/**
+ * Places positions stored before they carried a conversation ([Stance.conversationId] null): an
+ * extraction runs right after the character's reply, so the chat of the latest reply before the
+ * position was written is the one it was taken in. Read only; nothing stored is rewritten. A position
+ * with no such reply (or no time) stays held everywhere, as before.
+ */
+suspend fun dev.flak.ai.data.CharacterDao.stanceOrigins(characterId: String, stances: List<Stance>): (Stance) -> String? {
+    val origins = stances.filter { it.conversationId == null && it.updated > 0 }.map { it.updated }.distinct()
+        .associateWith { latestReplyChat(characterId, it) }
+    return { s -> if (s.conversationId != null) s.conversationId.ifBlank { null } else origins[s.updated] }
 }
 
 data class StateDelta(
@@ -494,10 +556,25 @@ data class Relationship(
         return copy(familiarity = step(familiarity, "familiarity"), trust = step(trust, "trust"), tension = step(tension, "tension"), closeness = step(closeness, "closeness"))
     }
 
+    /**
+     * Tension is the strain of a moment and eases with time like stress; trust, closeness and
+     * familiarity are what the two built and stay. Applied when the state is read, never written:
+     * the stored values are the user's history. Without it one quarrel kept «tension» in every
+     * request for days (Yulia, 2026-10-10: 0.32 hours after they made up).
+     */
+    fun decay(elapsedMs: Long, halfLifeHours: Double = 6.0): Relationship {
+        if (elapsedMs <= 60_000 || tension <= BASE_TENSION) return this
+        val k = exp(-ln(2.0) * (elapsedMs / 3_600_000.0) / halfLifeHours)
+        return copy(tension = BASE_TENSION + (tension - BASE_TENSION) * k)
+    }
+
     /** Every exchange adds a little familiarity; nothing else changes without a cause. */
     fun afterInteraction() = copy(familiarity = (familiarity + 0.01).coerceAtMost(1.0))
 
     companion object {
+        /** Where tension settles when nothing strains the relationship (the default of a new one). */
+        const val BASE_TENSION = 0.1
+
         fun parse(raw: String, label: String = ""): Relationship {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             return Relationship(

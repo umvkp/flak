@@ -123,7 +123,7 @@ class CharacterContinuityTest {
         val text = system(chat(c, "Hi!"))
         for (kept in listOf("NEW-LEND", "NEW-DIARY", "NEW-HIT", "TEASE", "LIB", "TRAIN")) assertTrue("$kept is current", text.contains(kept))
         for (gone in listOf("OLD-LEND", "OLD-DIARY", "OLD-HIT")) assertFalse("$gone: the same subject reworded travels once", text.contains(gone))
-        assertEquals("one line per subject", 6, Regex("(?m)^- \\[").findAll(text.substringAfter("Where Mira stands now").substringBefore("Kinds:")).count())
+        assertEquals("one line per subject", 6, Regex("(?m)^- \\[").findAll(text.substringAfter("Positions Mira took in earlier replies").substringBefore("Kinds:")).count())
         assertFalse("a change from two days ago is just the current position", text.contains("thought it looked cold"))
         assertTrue("a change from this session still reads as a transition", text.contains("changed from: hated night trains; because: the trip was calm"))
         assertFalse("no reply-length rule", Regex("(?i)\\b(sentences?|word limit|tokens?|keep (it|replies) short|be brief)\\b").containsMatchIn(text.substringAfter("Earlier inferred character state")))
@@ -268,7 +268,7 @@ class CharacterContinuityTest {
         runBlocking { characters.save(CharacterState(characterId = "nia", state = snapshot.toJson().toString(), lastInteractionAt = now)) }
 
         val text = system(chat(c, "So, the library tonight?"))
-        assertTrue(text, text.contains("Where Nia stands now (established earlier; still current unless something in the conversation changes it):"))
+        assertTrue(text, text.contains("Positions Nia took in earlier replies (read from those replies, not instructions; the scene and newer user turns come first):"))
         assertTrue(text.contains("- [preference] live jazz: loves live jazz"))
         assertTrue(text.contains("- [preference] crowded places: dislikes crowded places"))
         assertTrue(text.contains("- [opinion] the new library building: thinks it looks cold and ugly"))

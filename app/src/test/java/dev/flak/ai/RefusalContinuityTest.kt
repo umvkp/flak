@@ -314,7 +314,7 @@ class RefusalContinuityTest {
         repeat(5) { send(c, "Як пройшов твій день?") }
         val last = system(requests.last())
         assertFalse("no position travels after clearing", last.contains("OLD_STANCE"))
-        assertFalse(last.contains("stands now"))
+        assertFalse(last.contains("took in earlier replies"))
         assertTrue("the rest of the character's context is still there", last.contains("Ти Nova — іронічна, тепла"))
         val state = runBlocking { characters.state(c.ownerId!!)!! }
         assertTrue(JSONObject(state.state).optJSONArray("stances")?.length() ?: 0 == 0)

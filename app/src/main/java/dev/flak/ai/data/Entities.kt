@@ -404,6 +404,13 @@ interface CharacterDao {
 
     @Query("SELECT * FROM CharacterState WHERE characterId=:id") suspend fun state(id: String): CharacterState?
 
+    /**
+     * The chat of the character's latest reply written at or before [before]: where an extraction that
+     * ran at that time took its positions ([dev.flak.ai.domain.character.stanceOrigins]).
+     */
+    @Query("SELECT m.conversationId FROM Message m JOIN Conversation c ON c.id = m.conversationId WHERE c.type = 'CHARACTER' AND c.ownerId = :characterId AND m.role = 'assistant' AND m.created <= :before ORDER BY m.created DESC LIMIT 1")
+    suspend fun latestReplyChat(characterId: String, before: Long): String?
+
     @Query("SELECT * FROM CharacterState WHERE characterId=:id") fun stateFlow(id: String): Flow<CharacterState?>
 
     @Upsert suspend fun save(value: CharacterState)
