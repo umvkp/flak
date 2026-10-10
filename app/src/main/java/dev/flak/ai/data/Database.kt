@@ -352,6 +352,32 @@ interface LumaDao {
     @Query("UPDATE Conversation SET draftAttachments=:attachments WHERE id=:id")
     suspend fun draftAttachments(id: String, attachments: String)
 
+    // One column at a time: a whole-row update from a copy read earlier (a rename dialog opened
+    // seconds before, a settings change) undid what was written meanwhile — the memory-extraction
+    // cursor, the draft cleared by Send, the pin.
+    @Query("UPDATE Conversation SET title=:title WHERE id=:id")
+    suspend fun renameConversation(id: String, title: String)
+
+    @Query("UPDATE Conversation SET pinned=:pinned, pinnedAt=:pinnedAt WHERE id=:id")
+    suspend fun pinConversation(id: String, pinned: Boolean, pinnedAt: Long)
+
+    @Query("SELECT chatConfig FROM Conversation WHERE id=:id")
+    suspend fun chatConfigOf(id: String): String?
+
+    @Query("UPDATE Conversation SET chatConfig=:config WHERE id=:id")
+    suspend fun chatConfig(id: String, config: String)
+
+    @Query("UPDATE Conversation SET modelOverride=:modelRef, chatConfig=:config WHERE id=:id")
+    suspend fun chatConfigAndModel(id: String, config: String, modelRef: String)
+
+    /** Reads, changes and writes one chat's settings in a transaction; false when the chat is gone. */
+    @Transaction
+    suspend fun editChatConfig(id: String, transform: (ChatConfig) -> ChatConfig): Boolean {
+        val raw = chatConfigOf(id) ?: return false
+        chatConfig(id, transform(ChatConfig.parse(raw)).toJson())
+        return true
+    }
+
     @Query("UPDATE ModelEntity SET lastUsed=:time WHERE providerId=:provider AND id=:id")
     suspend fun touchModel(provider: String, id: String, time: Long)
 

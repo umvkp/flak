@@ -255,4 +255,29 @@ class ShellNewChatRaceTest {
         delay(400)
         assertEquals("", dao.conversation(b.id)?.draft)
     }
+
+    /**
+     * Concurrency audit: rename wrote the whole row from the copy captured when its dialog opened, so
+     * the memory-extraction cursor and the draft written since came back old. Pin and chat settings
+     * had the same read-then-write-whole-row shape. Each now writes its own column only.
+     */
+    @Test
+    fun renamePinAndSettingsNeverUndoWhatWasWrittenMeanwhile() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        val c = Conversation(title = "Стара назва").also { dao.save(it) }
+        val stale = dao.conversation(c.id)!!
+        dao.memoryConfig(c.id, "{\"lastExtraction\":7}")
+        dao.draftAttachments(c.id, "[{\"name\":\"a.png\"}]")
+        val shell = ShellViewModel(dao, prefs, ThemeRepository(ApplicationProvider.getApplicationContext(), prefs), session, engine, characters, notices, gate, appInfo, incognitoChats, updates, dev.flak.ai.domain.background.AppVisibility(), ApplicationProvider.getApplicationContext())
+        shell.rename(stale, "Нова назва").join()
+        shell.togglePin(stale).join()
+        session.open(c.id)
+        chatViewModel().updateConfig { it.copy(reasoning = "high") }.join()
+        val now = dao.conversation(c.id)!!
+        assertEquals("Нова назва", now.title)
+        assertTrue(now.pinned)
+        assertEquals("high", now.config.reasoning)
+        assertEquals("the extraction cursor written meanwhile stays", "{\"lastExtraction\":7}", now.memoryConfig)
+        assertEquals("the draft written meanwhile stays", "[{\"name\":\"a.png\"}]", now.draftAttachments)
+    }
 }
