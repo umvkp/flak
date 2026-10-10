@@ -976,6 +976,34 @@ class VisualEngineTest {
         assertEquals(generated + 2, imageBodies().size)
     }
 
+    /** Pixel 10 rc.9: the same sweater asked again was sent with «the outfit must visibly differ from the previous photo». */
+    @Test
+    fun anOutfitTheUserNamesIsNeverAlsoToldToDifferFromThePreviousPhoto() {
+        val chat = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "kitchen").put("clothing", "grey sweater, blue jeans")
+        assertEquals("Completed", send(chat, "Зроби фото на кухні в сірому светрі і джинсах").status)
+        continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
+        sceneBrief = JSONObject().put("wardrobe_relation", "CHANGE").put("clothing", "grey oversized sweater, blue jeans")
+            .put("posture", "seated on the windowsill, photographed from the side, turned toward the camera, looking into the camera and smiling")
+            .put("action", "seated on the windowsill, photographed from the side, turned toward the camera, looking into the camera and smiling")
+        val again = send(chat, "А тепер ще одне фото: ти на підвіконні в сірому светрі оверсайз і синіх джинсах, знято збоку")
+        val prompt = runBlocking { visual.snapshotFor(again.id)!! }.prompt
+        assertFalse("no «differ» for the outfit the user named: $prompt", prompt.contains("visibly differ"))
+        assertTrue(prompt.contains("sweater"))
+        assertEquals("the same action and pose are said once: $prompt", 1, Regex("seated on the windowsill").findAll(prompt).count())
+        assertFalse("no word cut in half", Regex("shot from t;|from t;").containsMatchIn(prompt))
+    }
+
+    @Test
+    fun aSceneSummaryCutsAtAWordAndSaysARepeatedValueOnce() {
+        val long = "seated on the windowsill, turned toward the camera, looking into the camera and smiling; shot from the side in warm evening window light"
+        val summary = dev.flak.ai.domain.character.visualSceneSummary(dev.flak.ai.domain.character.VisualScene(location = "home kitchen", action = long, posture = long, clothing = "grey sweater, blue jeans"))
+        assertEquals(1, Regex("seated on the windowsill").findAll(summary).count())
+        val cut = dev.flak.ai.domain.character.wholeWords(long, 100)
+        assertTrue("ends on a whole word: $cut", long.split(' ').map { it.trimEnd(',', ';') }.contains(cut.substringAfterLast(' ')))
+        assertTrue(summary.contains("outfit: grey sweater, blue jeans"))
+    }
+
     @Test
     fun wardrobeChangeAndAnotherFrameDoNotPreserveTheOldOutfitOrSeed() {
         val chat = chat(Conversation.character(runBlocking { characters.character("A")!! }))

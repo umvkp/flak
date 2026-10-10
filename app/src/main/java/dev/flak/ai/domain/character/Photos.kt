@@ -1207,10 +1207,20 @@ private fun conciseAppearance(identity: VisualIdentity, limit: Int): String =
         }.joinToString("; ")
 
 /** Allowlisted visual fields only, never the serialized state or its non-visual metadata. */
-private fun visualSceneSummary(scene: VisualScene): String =
-    listOf("place" to scene.location, "action" to scene.action, "outfit" to scene.clothing,
-        "pose" to scene.posture, "props" to scene.heldObjects, "light" to scene.lighting)
-        .filter { it.second.isNotBlank() }.joinToString("; ") { (key, value) -> "$key: ${value.take(100)}" }
+internal fun visualSceneSummary(scene: VisualScene): String {
+    fun cut(value: String) = wholeWords(value.trim(), SCENE_VALUE_LIMIT)
+    // The scene brief often writes the same words for action and pose: said once, as the pose.
+    val action = cut(scene.action).takeUnless { it.equals(cut(scene.posture), ignoreCase = true) }.orEmpty()
+    return listOf("place" to cut(scene.location), "action" to action, "outfit" to cut(scene.clothing),
+        "pose" to cut(scene.posture), "props" to cut(scene.heldObjects), "light" to cut(scene.lighting))
+        .filter { it.second.isNotBlank() }.joinToString("; ") { (key, value) -> "$key: $value" }
+}
+
+private const val SCENE_VALUE_LIMIT = 140
+
+/** At most [limit] characters, cut at a word: «shot from t» lost «from the side» (Pixel 10 rc.9). */
+internal fun wholeWords(text: String, limit: Int): String =
+    if (text.length <= limit) text else text.take(limit).substringBeforeLast(' ').trimEnd(',', ';', ' ')
 
 
 /** The exact, small text packet sent with the selected image references. */

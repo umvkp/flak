@@ -1292,6 +1292,11 @@ constructor(
                 .put("wardrobeRelation", wardrobeRelation.name)
                 .apply { referenceBrief?.let { put("referenceBrief", it.toJson()) } }
         val explicit = ExplicitAttributes.extract(userText)
+        // The user named the clothes: those are the clothes, whatever the previous photo wore.
+        // Pixel 10 rc.9: the scene brief chose CHANGE for a request that named the same sweater
+        // and jeans as the previous photo, and the generator was told both «grey sweater, blue
+        // jeans» and «the outfit must visibly differ from the previous photo».
+        if (explicit.outfit.isNotEmpty()) wardrobeRelation = WardrobeRelation.KEEP
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
         val constraints = TurnConstraints.from(userText)
