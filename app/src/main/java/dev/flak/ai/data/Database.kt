@@ -676,6 +676,13 @@ interface LumaDao {
     @Query("SELECT * FROM Usage WHERE conversationId=:conversationId AND raw LIKE '%' || :marker || '%' ORDER BY created")
     suspend fun usageOfTurn(conversationId: String, marker: String): List<Usage>
 
+    /**
+     * [usageOfTurn] plus the rows of agent runs this reply delegated (in their own chats; [rootMarker]
+     * is `"flak_root_turn":"<id>"`), so a reply's cost includes the work it handed to other agents.
+     */
+    @Query("SELECT * FROM Usage WHERE (conversationId=:conversationId AND raw LIKE '%' || :marker || '%') OR raw LIKE '%' || :rootMarker || '%' ORDER BY created")
+    suspend fun usageOfTurnTree(conversationId: String, marker: String, rootMarker: String): List<Usage>
+
     @Upsert suspend fun save(value: Research)
 
     @Query("SELECT * FROM Research ORDER BY rowid DESC") fun research(): Flow<List<Research>>

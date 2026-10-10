@@ -27,4 +27,24 @@
     <string name="usage_deleted_chat">Deleted chat</string>
     <string name="usage_untitled_chat">Untitled chat</string>
     <string name="usage_no_character">No character</string>
+    <string name="usage_purpose_proactive">Character wrote first</string>
+    <string name="usage_purpose_delegation">Delegated agents</string>
+    <string name="usage_per_message">Average per message (%1$d messages): %2$s requests, %3$s input, %4$s output, %5$s</string>
+    <string name="chat_input_breakdown">Where the input tokens went</string>
+    <string name="chat_input_breakdown_note">FlaK\'s estimate (characters ÷ 3) of one request of this reply; the provider\'s count is above. Every tool round sends it again.</string>
+    <string name="chat_input_instructions">Instructions</string>
+    <string name="chat_input_canon">Canon</string>
+    <string name="chat_input_profile">Profile</string>
+    <string name="chat_input_relevant">Relevant sections</string>
+    <string name="chat_input_state">State and positions</string>
+    <string name="chat_input_capabilities">Capabilities</string>
+    <string name="chat_input_memory">Memory</string>
+    <string name="chat_input_summary">Summary</string>
+    <string name="chat_input_open_loops">Open topics</string>
+    <string name="chat_input_knowledge">Knowledge and files</string>
+    <string name="chat_input_media">Photos and visual state</string>
+    <string name="chat_input_history">History</string>
+    <string name="chat_input_current">This message</string>
+    <string name="chat_input_notes">Turn notes</string>
+    <string name="chat_input_tools">Tool definitions</string>
 </resources>

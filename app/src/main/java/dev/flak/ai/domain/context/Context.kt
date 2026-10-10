@@ -847,6 +847,12 @@ data class ContextReport(
      * separately from the character entity.
      */
     val sections: Map<String, Int> = emptyMap(),
+    /**
+     * Estimated input tokens of this request per [InputBreakdown] category (instructions, canon,
+     * profile, state + positions, memory, summary, open topics, history, current turn …). The
+     * categories add up to what the assembler fitted; the engine adds turn notes and tool definitions.
+     */
+    val input: Map<String, Int> = emptyMap(),
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -875,6 +881,7 @@ data class ContextReport(
             .put("memoryIds", JSONArray(memoryIds))
             .put("historyTokens", historyTokens)
             .put("sections", JSONObject(sections))
+            .put("input", InputBreakdown.toJson(input))
 
     companion object {
         fun from(o: JSONObject?): ContextReport? =
@@ -905,6 +912,7 @@ data class ContextReport(
                     it.optJSONArray("memoryIds")?.strings() ?: emptyList(),
                     it.optInt("historyTokens"),
                     it.optJSONObject("sections")?.let { s -> s.keys().asSequence().associateWith { k -> s.optInt(k) } } ?: emptyMap(),
+                    InputBreakdown.from(it.optJSONObject("input")),
                 )
             }
     }
@@ -1288,6 +1296,7 @@ constructor(
                 memoryIds = included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids },
                 historyTokens = historyTokens,
                 sections = sectionTokens,
+                input = InputBreakdown.of(included, fitted.history, current),
             )
         mark("PROMPT_BUILD")
         return AssembledContext(scope, out, system, report, included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids }, timings)

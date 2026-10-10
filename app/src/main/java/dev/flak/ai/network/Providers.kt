@@ -882,7 +882,10 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         if (config.protocol == "ANTHROPIC")
             throw ApiFailure("UnsupportedFeature", "Anthropic API has no embeddings endpoint", provider = config.name)
         val body = JSONObject().put("model", model).put("input", JSONArray(inputs))
+        val started = System.currentTimeMillis()
         val result = post(config, "embeddings", body, model)
+        // A chat's query embedding is recorded like any helper request (purpose set by the caller, see CallCost).
+        result.optJSONObject("usage")?.let { meter?.record(currentCoroutineContext()[dev.flak.ai.domain.CallCost], config, model, it.toString(), System.currentTimeMillis() - started) }
         val data = result.optJSONArray("data") ?: JSONArray()
         return (0 until data.length())
             .map { data.getJSONObject(it) }

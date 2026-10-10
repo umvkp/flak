@@ -1252,6 +1252,7 @@ fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
                 .forEach { (k, v) -> InfoRow(k, v!!) }
             if (u == null) Text(stringResource(R.string.chat_no_usage), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TurnCost(message)
+            meta.context?.input?.takeIf { it.isNotEmpty() }?.let { InputShares(it) }
             if (meta.reasoning) Text(stringResource(R.string.chat_hidden_reasoning_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             meta.visual?.let { ImageRuntimeInspector(it) }
             meta.context?.let { ContextInspector(it, meta) }
@@ -1267,7 +1268,8 @@ private fun TurnCost(message: Message) {
     val all = rows?.takeIf { it.isNotEmpty() } ?: return
     Spacer(Modifier.height(12.dp))
     Text(stringResource(R.string.chat_turn_cost), style = MaterialTheme.typography.titleMedium)
-    all.groupBy { it.kind }.forEach { (kind, group) ->
+    // An agent run this reply delegated is recorded in that agent's own chat; it is shown as one line.
+    all.groupBy { if (it.conversationId != message.conversationId) dev.flak.ai.domain.UsageReport.DELEGATION else it.kind }.forEach { (kind, group) ->
         val s = dev.flak.ai.ui.settings.summarize(group)
         InfoRow(dev.flak.ai.ui.settings.usagePurposeLabel(kind),
             "${s.requests} · ${s.input + s.output}" + (s.cost?.let { " · $" + "%.4f".format(it) } ?: ""))
@@ -1275,6 +1277,38 @@ private fun TurnCost(message: Message) {
     val total = dev.flak.ai.ui.settings.summarize(all)
     Text(stringResource(R.string.chat_turn_cost_total, total.requests, total.cost?.let { "$" + "%.4f".format(it) } ?: "—"), style = MaterialTheme.typography.labelLarge)
     Text(stringResource(R.string.chat_turn_cost_pending), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Where this reply's input tokens went, per context category (FlaK's estimate; shares of one request). */
+@Composable
+private fun InputShares(input: Map<String, Int>) {
+    Spacer(Modifier.height(12.dp))
+    Text(stringResource(R.string.chat_input_breakdown), style = MaterialTheme.typography.titleMedium)
+    val shares = dev.flak.ai.domain.context.InputBreakdown.shares(input)
+    Column(Modifier.testTag("input-breakdown")) {
+        input.forEach { (key, tokens) -> InfoRow(inputCategoryLabel(key), "≈$tokens · ${shares[key] ?: 0}%") }
+    }
+    Text(stringResource(R.string.chat_input_breakdown_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun inputCategoryLabel(key: String): String = when (key) {
+    dev.flak.ai.domain.context.InputBreakdown.INSTRUCTIONS -> stringResource(R.string.chat_input_instructions)
+    dev.flak.ai.domain.context.InputBreakdown.CANON -> stringResource(R.string.chat_input_canon)
+    dev.flak.ai.domain.context.InputBreakdown.PROFILE -> stringResource(R.string.chat_input_profile)
+    dev.flak.ai.domain.context.InputBreakdown.RELEVANT -> stringResource(R.string.chat_input_relevant)
+    dev.flak.ai.domain.context.InputBreakdown.STATE -> stringResource(R.string.chat_input_state)
+    dev.flak.ai.domain.context.InputBreakdown.CAPABILITIES -> stringResource(R.string.chat_input_capabilities)
+    dev.flak.ai.domain.context.InputBreakdown.MEMORY -> stringResource(R.string.chat_input_memory)
+    dev.flak.ai.domain.context.InputBreakdown.SUMMARY -> stringResource(R.string.chat_input_summary)
+    dev.flak.ai.domain.context.InputBreakdown.OPEN_LOOPS -> stringResource(R.string.chat_input_open_loops)
+    dev.flak.ai.domain.context.InputBreakdown.KNOWLEDGE -> stringResource(R.string.chat_input_knowledge)
+    dev.flak.ai.domain.context.InputBreakdown.MEDIA -> stringResource(R.string.chat_input_media)
+    dev.flak.ai.domain.context.InputBreakdown.HISTORY -> stringResource(R.string.chat_input_history)
+    dev.flak.ai.domain.context.InputBreakdown.CURRENT -> stringResource(R.string.chat_input_current)
+    dev.flak.ai.domain.context.InputBreakdown.NOTES -> stringResource(R.string.chat_input_notes)
+    dev.flak.ai.domain.context.InputBreakdown.TOOLS -> stringResource(R.string.chat_input_tools)
+    else -> key
 }
 
 /** Why this picture looks the way it does: intent, subject, references, model and the compiled request. */

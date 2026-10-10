@@ -53,11 +53,13 @@ class UsageBreakdownUiTest {
             characters.save(yulia)
             val chat = Conversation.character(yulia).copy(title = "Вечір з Юлею")
             dao.save(chat)
-            fun raw(p: Int, c: Int, cost: Double?) = JSONObject().put("prompt_tokens", p).put("completion_tokens", c).apply { cost?.let { put("cost", it) } }.toString()
-            dao.save(Usage(conversationId = chat.id, provider = provider.name, model = "fireworks/ember-1", raw = raw(16_000, 150, 0.0556), latencyMs = 1, kind = "chat"))
-            dao.save(Usage(conversationId = chat.id, provider = provider.name, model = "anthropic/claude-opus-5.5", raw = raw(1_000, 100, null), latencyMs = 1, kind = "summary"))
+            fun raw(p: Int, c: Int, cost: Double?, turn: String) = JSONObject().put("prompt_tokens", p).put("completion_tokens", c)
+                .put(dev.flak.ai.domain.UsageMath.TURN, turn).apply { cost?.let { put("cost", it) } }.toString()
+            // Message «m1»: its reply and the summary it paid for; message «m2» in a chat deleted since.
+            dao.save(Usage(conversationId = chat.id, provider = provider.name, model = "fireworks/ember-1", raw = raw(16_000, 150, 0.0556, "m1"), latencyMs = 1, kind = "chat"))
+            dao.save(Usage(conversationId = chat.id, provider = provider.name, model = "anthropic/claude-opus-5.5", raw = raw(1_000, 100, null, "m1"), latencyMs = 1, kind = "summary"))
             // A deleted chat's usage stays: it is named, never shown as its id.
-            dao.save(Usage(conversationId = "gone-chat-id", provider = provider.name, model = "fireworks/ember-1", raw = raw(500, 10, 0.001), latencyMs = 1, kind = "chat"))
+            dao.save(Usage(conversationId = "gone-chat-id", provider = provider.name, model = "fireworks/ember-1", raw = raw(500, 10, 0.001, "m2"), latencyMs = 1, kind = "chat"))
         }
         ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(15_000) { idle(); compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithContentDescription("Відкрити меню").fetchSemanticsNodes().isNotEmpty() }
@@ -68,6 +70,9 @@ class UsageBreakdownUiTest {
         compose.waitUntil(5_000) { idle(); compose.onAllNodesWithTag("usage-estimate").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("usage-estimate").assertTextContains("0.0060", substring = true).assertTextContains("1", substring = true)
         compose.onNodeWithText("$0.0566").assertExists()
+        // Per message (section 6): 2 messages, 1.5 requests each; the reported cost and the estimate are averaged apart.
+        compose.onNodeWithTag("usage-per-message").performScrollTo().assertTextContains("(2 повідомлень)", substring = true)
+            .assertTextContains("запитів 1.5", substring = true).assertTextContains("$0.0283", substring = true).assertTextContains("≈$0.0030", substring = true)
         compose.onNodeWithText("За персонажем").performScrollTo().performClick()
         compose.waitUntil(5_000) { idle(); compose.onAllNodesWithText("Юлія").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Без персонажа").assertExists()

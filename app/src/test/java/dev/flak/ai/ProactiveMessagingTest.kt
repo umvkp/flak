@@ -145,6 +145,30 @@ class ProactiveMessagingTest {
         assertTrue(body.contains("This message reaches them as text"))
     }
 
+    /**
+     * Section 6 (cost per message): the request that wrote the message is recorded once, as «proactive»,
+     * for the message it became; a look that ends in [SKIP] keeps its row (it was billed) under the chat.
+     */
+    @Test fun theRequestBehindAProactiveMessageIsCountedForThatMessage() = runBlocking {
+        val yulia = character("yulia", awayHours = 12)
+        choose("yulia")
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk(reply), Fixtures.finish(), Fixtures.usage(9_000, 40, 0.03), "[DONE]")
+            else MockResponse().setResponseCode(404)
+        }
+        val sent = messenger.runOnce(noon, 12) as ProactiveMessenger.Outcome.Sent
+        val rows = kotlinx.coroutines.withTimeout(5_000) {
+            var found = emptyList<Usage>()
+            while (found.isEmpty()) { found = dao.usage().first().filter { it.conversationId == yulia.id }; kotlinx.coroutines.delay(20) }
+            found
+        }
+        val row = rows.single()
+        assertEquals(dev.flak.ai.domain.CallCost.PROACTIVE, row.kind)
+        assertEquals(sent.messageId, JSONObject(row.raw).getString(dev.flak.ai.domain.UsageMath.TURN))
+        assertEquals(0.03, JSONObject(row.raw).getDouble("cost"), 1e-9)
+        assertEquals(1, dao.usageOfTurnTree(yulia.id, dev.flak.ai.domain.UsageMath.turnMarker(sent.messageId), dev.flak.ai.domain.UsageMath.rootMarker(sent.messageId)).size)
+    }
+
     /** Concurrency audit: the user wrote while the message was being written — it is not sent into the live chat. */
     @Test fun aMessageWrittenWhileTheUserCameBackIsNotSent() = runBlocking {
         val yulia = character("yulia", awayHours = 12)

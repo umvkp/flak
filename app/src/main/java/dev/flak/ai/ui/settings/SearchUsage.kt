@@ -213,6 +213,8 @@ fun usagePurposeLabel(kind: String): String = when (kind) {
     dev.flak.ai.domain.CallCost.SUMMARY -> stringResource(R.string.usage_purpose_summary)
     dev.flak.ai.domain.CallCost.VOICE_DECISION -> stringResource(R.string.usage_purpose_voice_decision)
     dev.flak.ai.domain.CallCost.WEB_LEARNING -> stringResource(R.string.usage_purpose_web_learning)
+    dev.flak.ai.domain.CallCost.PROACTIVE -> stringResource(R.string.usage_purpose_proactive)
+    dev.flak.ai.domain.UsageReport.DELEGATION -> stringResource(R.string.usage_purpose_delegation)
     "image" -> stringResource(R.string.usage_purpose_image)
     "research" -> stringResource(R.string.usage_purpose_research)
     "embedding" -> stringResource(R.string.usage_purpose_embedding)
@@ -302,6 +304,7 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
             }
         }
     val total = remember(rows, price) { summarize(rows, price) }
+    val perMessage = remember(rows, price) { dev.flak.ai.domain.UsageReport.perMessage(rows, price) }
     val noProjectLabel = stringResource(R.string.char_no_project)
     val usageLabels = dev.flak.ai.domain.UsageReport.Labels(stringResource(R.string.usage_deleted_chat), stringResource(R.string.usage_untitled_chat), stringResource(R.string.usage_no_character))
     val kinds = remember(rows) { rows.map { it.kind }.distinct().sorted() }
@@ -346,6 +349,19 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
             }
             if (total.cached > 0) item { Text(stringResource(R.string.usage_cached_tokens, formatTokens(total.cached.toInt())), style = MaterialTheme.typography.bodyMedium) }
             if (total.reasoning > 0) item { Text(stringResource(R.string.e9_settings_usage_reasoning_tokens, formatTokens(total.reasoning.toInt())), style = MaterialTheme.typography.bodyMedium) }
+            // What one message costs on average: every request made for it (reply, helpers, background, delegated runs).
+            perMessage.takeIf { it.messages > 0 }?.let { m ->
+                item {
+                    val t = m.total
+                    val cost = listOfNotNull(
+                        t.reportedCost.takeIf { t.reportedRequests > 0 }?.let { "$" + "%.4f".format(m.average(it)) },
+                        t.estimatedCost.takeIf { t.estimatedRequests > 0 }?.let { "≈$" + "%.4f".format(m.average(it)) },
+                    ).joinToString(" · ").ifBlank { "—" }
+                    Text(stringResource(R.string.usage_per_message, m.messages, "%.1f".format(m.average(t.requests)),
+                        formatTokens(m.average(t.input).toInt()), formatTokens(m.average(t.output).toInt()), cost),
+                        Modifier.testTag("usage-per-message"), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             item { Text(stringResource(R.string.e9_settings_usage_cost_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
 val breakdownByProvider = stringResource(R.string.usage_by_provider)

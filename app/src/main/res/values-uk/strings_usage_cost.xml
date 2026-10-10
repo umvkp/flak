@@ -27,4 +27,24 @@
     <string name="usage_deleted_chat">Видалений чат</string>
     <string name="usage_untitled_chat">Без назви</string>
     <string name="usage_no_character">Без персонажа</string>
+    <string name="usage_purpose_proactive">Персонаж написав першим</string>
+    <string name="usage_purpose_delegation">Делеговані агенти</string>
+    <string name="usage_per_message">У середньому на повідомлення (%1$d повідомлень): запитів %2$s, вхід %3$s, вихід %4$s, %5$s</string>
+    <string name="chat_input_breakdown">Куди пішли вхідні токени</string>
+    <string name="chat_input_breakdown_note">Оцінка FlaK (символи ÷ 3) для одного запиту цієї відповіді; кількість від провайдера — вище. Кожен крок з інструментами надсилає його знову.</string>
+    <string name="chat_input_instructions">Інструкції</string>
+    <string name="chat_input_canon">Канон</string>
+    <string name="chat_input_profile">Профіль</string>
+    <string name="chat_input_relevant">Доречні розділи</string>
+    <string name="chat_input_state">Стан і позиції</string>
+    <string name="chat_input_capabilities">Можливості</string>
+    <string name="chat_input_memory">Пам\'ять</string>
+    <string name="chat_input_summary">Підсумок</string>
+    <string name="chat_input_open_loops">Відкриті теми</string>
+    <string name="chat_input_knowledge">Знання й файли</string>
+    <string name="chat_input_media">Фото й візуальний стан</string>
+    <string name="chat_input_history">Історія</string>
+    <string name="chat_input_current">Це повідомлення</string>
+    <string name="chat_input_notes">Нотатки ходу</string>
+    <string name="chat_input_tools">Опис інструментів</string>
 </resources>

@@ -1143,6 +1143,26 @@ class ImageRoutingTest {
         assertEquals(1, JSONArray(dao.message(failed.id)!!.images).length())
     }
 
+    /**
+     * Section 6 (cost per message): a retried picture is more of the same reply. Before, a retry ran
+     * without the chat's CallCost: its usage row was filed under the image's own id (no chat, no reply).
+     */
+    @Test
+    fun aRetriedPictureIsCountedForTheReplyItRepairs() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c)
+        val b64 = java.util.Base64.getEncoder().encodeToString(png(4))
+        imageAnswer = { MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64)))
+            .put("usage", JSONObject().put("prompt_tokens", 300).put("completion_tokens", 4000).put("cost", 0.04)).toString()) }
+        val before = dao.usage().first().map { it.id }.toSet()
+        assertNull(engine.retryImage(failed.id))
+        val added = dao.usage().first().filter { it.id !in before }
+        val image = added.single { it.kind == "image" }
+        assertEquals("the picture's cost belongs to the chat", c.id, image.conversationId)
+        assertEquals("and to the reply it repairs", failed.id, JSONObject(image.raw).getString(dev.flak.ai.domain.UsageMath.TURN))
+        assertTrue(dao.usageOfTurn(c.id, dev.flak.ai.domain.UsageMath.turnMarker(failed.id)).any { it.id == image.id })
+    }
+
     @Test
     fun retryAfterTheOriginalGeneratorWasRemovedUsesTheCurrentCompatibleOneAndSaysSo() = runBlocking {
         val c = chat()

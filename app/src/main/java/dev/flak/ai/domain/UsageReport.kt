@@ -92,6 +92,30 @@ object UsageReport {
 
     fun total(rows: List<Usage>, price: (Usage) -> Price?) = rows.fold(Totals()) { acc, u -> acc + totals(u, price(u)) }
 
+    /** Purpose label of a delegated agent run's rows when they are shown under the reply that delegated them. */
+    const val DELEGATION = "delegation"
+
+    /**
+     * The user-visible message a row was paid for: the outermost reply of a delegated agent run, else
+     * the reply it is stamped with (its own steps, helpers, background work, pictures). Null for rows
+     * that belong to no message (research, file indexing, rows recorded before turns were stamped).
+     */
+    fun messageOf(row: Usage): String? = runCatching { JSONObject(row.raw) }.getOrNull()?.let { o ->
+        o.optString(UsageMath.ROOT_TURN).ifBlank { o.optString(UsageMath.TURN) }.ifBlank { null }
+    }
+
+    /** Usage of the messages in [rows]: how many messages, and their summed [Totals] (divide for an average). */
+    data class PerMessage(val messages: Int, val total: Totals) {
+        fun average(v: Long) = if (messages == 0) 0.0 else v.toDouble() / messages
+        fun average(v: Int) = average(v.toLong())
+        fun average(v: Double) = if (messages == 0) 0.0 else v / messages
+    }
+
+    fun perMessage(rows: List<Usage>, price: (Usage) -> Price?): PerMessage {
+        val stamped = rows.mapNotNull { r -> messageOf(r)?.let { it to r } }
+        return PerMessage(stamped.map { it.first }.distinct().size, total(stamped.map { it.second }, price))
+    }
+
     /** The agents' tool result: totals plus one breakdown, numbers only (never message text). */
     fun json(rows: List<Usage>, group: Group, chats: Map<String, ChatLabel>, scope: String, days: Int, price: (Usage) -> Price?): JSONObject =
         JSONObject()
@@ -99,6 +123,8 @@ object UsageReport {
             .put("scope", scope)
             .put("period_days", if (days <= 0) "all" else days)
             .put("total", total(rows, price).toJson())
+            .put("per_message", perMessage(rows, price).let { m -> m.total.toJson().put("messages", m.messages)
+                .put("note", "sums over every request made for a message the user saw: the reply's steps, its helper and background requests, its pictures and the agent runs it delegated; divide by messages for the average") })
             .put("group_by", group.name.lowercase())
             .put("groups", JSONArray(group(rows, group, chats, price).take(MAX_GROUPS).map { (k, t) -> t.toJson().put("key", k) }))
             .put("note", "reported_cost_usd is what the provider billed per request; estimated_cost_usd is FlaK's catalog-price estimate for requests without a reported cost. Provider-side account data (balance, invoices, other apps) is not in these records.")

@@ -27,4 +27,24 @@
     <string name="usage_deleted_chat">Удалённый чат</string>
     <string name="usage_untitled_chat">Без названия</string>
     <string name="usage_no_character">Без персонажа</string>
+    <string name="usage_purpose_proactive">Персонаж написал первым</string>
+    <string name="usage_purpose_delegation">Делегированные агенты</string>
+    <string name="usage_per_message">В среднем на сообщение (%1$d сообщений): запросов %2$s, вход %3$s, выход %4$s, %5$s</string>
+    <string name="chat_input_breakdown">Куда ушли входные токены</string>
+    <string name="chat_input_breakdown_note">Оценка FlaK (символы ÷ 3) для одного запроса этого ответа; количество от провайдера — выше. Каждый шаг с инструментами отправляет его снова.</string>
+    <string name="chat_input_instructions">Инструкции</string>
+    <string name="chat_input_canon">Канон</string>
+    <string name="chat_input_profile">Профиль</string>
+    <string name="chat_input_relevant">Уместные разделы</string>
+    <string name="chat_input_state">Состояние и позиции</string>
+    <string name="chat_input_capabilities">Возможности</string>
+    <string name="chat_input_memory">Память</string>
+    <string name="chat_input_summary">Сводка</string>
+    <string name="chat_input_open_loops">Открытые темы</string>
+    <string name="chat_input_knowledge">Знания и файлы</string>
+    <string name="chat_input_media">Фото и визуальное состояние</string>
+    <string name="chat_input_history">История</string>
+    <string name="chat_input_current">Это сообщение</string>
+    <string name="chat_input_notes">Заметки хода</string>
+    <string name="chat_input_tools">Описание инструментов</string>
 </resources>

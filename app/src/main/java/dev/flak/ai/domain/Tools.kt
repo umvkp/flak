@@ -679,7 +679,7 @@ constructor(
                     // In a chat the picture is part of that chat's reply and its cost (CallCost).
                     val cost = kotlinx.coroutines.currentCoroutineContext()[CallCost]
                     dao.save(Usage(conversationId = cost?.conversationId ?: image.id, provider = provider.name, model = model.id,
-                        raw = JSONObject(it.toString()).apply { cost?.let { c -> put(UsageMath.TURN, c.turnId) } }.toString(),
+                        raw = JSONObject(it.toString()).apply { cost?.let { c -> UsageMath.attribute(this, c.turnId, c) } }.toString(),
                         latencyMs = System.currentTimeMillis() - started, kind = "image"))
                 }
                 image

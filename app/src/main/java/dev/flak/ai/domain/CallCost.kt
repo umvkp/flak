@@ -25,11 +25,23 @@ import org.json.JSONObject
  * purpose is recorded per request by [UsageMeter]. Before this, helper calls were never recorded,
  * so the app's usage screen showed only part of what the provider charged.
  */
-class CallCost(val conversationId: String, turnId: String = "", val purpose: String = PURPOSE_TURN) : AbstractCoroutineContextElement(Key) {
+class CallCost(
+    val conversationId: String,
+    turnId: String = "",
+    val purpose: String = PURPOSE_TURN,
+    /**
+     * The user's reply this work was done for when it runs in another chat: an agent's run started by
+     * `delegate_to_agent` (any depth) belongs to the outermost reply that delegated it. Empty otherwise.
+     */
+    val rootTurnId: String = "",
+) : AbstractCoroutineContextElement(Key) {
     /** The reply row is created after the job starts; the turn fills it in then. */
     @Volatile var turnId: String = turnId
 
-    fun forPurpose(purpose: String) = CallCost(conversationId, turnId, purpose)
+    fun forPurpose(purpose: String) = CallCost(conversationId, turnId, purpose, rootTurnId)
+
+    /** The reply a run started from this one belongs to (see [rootTurnId]). */
+    val outermostTurnId: String get() = rootTurnId.ifBlank { turnId }
 
     companion object Key : CoroutineContext.Key<CallCost> {
         const val PURPOSE_TURN = "turn"
@@ -42,6 +54,10 @@ class CallCost(val conversationId: String, turnId: String = "", val purpose: Str
         const val SUMMARY = "summary"
         const val VOICE_DECISION = "voice_decision"
         const val WEB_LEARNING = "web_learning"
+        /** A message the character wrote first (proactive messages); recorded for the message it became. */
+        const val PROACTIVE = "proactive"
+        /** The query embedding of a turn's project knowledge retrieval. */
+        const val EMBEDDING = "embedding"
     }
 }
 
@@ -58,6 +74,19 @@ object UsageMath {
     /** How many provider requests a stored usage row stands for (a turn's steps are summed into one row). */
     const val REQUESTS = "flak_requests"
     const val TURN = "flak_turn"
+    /** The outermost reply of a delegated agent run's usage (see [CallCost.rootTurnId]). */
+    const val ROOT_TURN = "flak_root_turn"
+
+    /** Stamps a usage row with the reply it belongs to and, for a delegated run, the reply that delegated it. */
+    fun attribute(raw: JSONObject, turnId: String, cost: CallCost?): JSONObject {
+        raw.put(TURN, turnId)
+        cost?.rootTurnId?.takeIf { it.isNotBlank() }?.let { raw.put(ROOT_TURN, it) }
+        return raw
+    }
+
+    /** `LIKE` markers of every row of one reply: its own and those of agent runs it delegated. */
+    fun turnMarker(turnId: String) = "\"$TURN\":\"$turnId\""
+    fun rootMarker(turnId: String) = "\"$ROOT_TURN\":\"$turnId\""
 
     fun add(total: JSONObject, step: JSONObject): JSONObject {
         counters.forEach { k -> if (step.has(k)) total.put(k, total.optLong(k) + step.optLong(k)) }
@@ -87,7 +116,7 @@ class UsageMeter @Inject constructor(private val dao: dagger.Lazy<LumaDao>) {
     fun record(cost: CallCost?, provider: ProviderEntity, model: String, usage: String, latencyMs: Long) {
         if (cost == null || cost.purpose == CallCost.PURPOSE_TURN) return
         val raw = runCatching { JSONObject(usage) }.getOrNull() ?: return
-        raw.put(UsageMath.TURN, cost.turnId).put(UsageMath.REQUESTS, 1)
+        UsageMath.attribute(raw, cost.turnId, cost).put(UsageMath.REQUESTS, 1)
         scope.launch {
             runCatching {
                 dao.get().save(Usage(conversationId = cost.conversationId, provider = provider.name, model = model, raw = raw.toString(),

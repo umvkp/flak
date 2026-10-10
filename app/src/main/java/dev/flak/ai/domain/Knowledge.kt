@@ -80,7 +80,7 @@ constructor(private val dao: LumaDao, private val models: ModelRepository, priva
                     val (provider, model) = models.selected(ModelSlot.EMBEDDING) ?: return@runCatching emptyList()
                     val candidates = dao.embeddedDocuments(projectId, model.id)
                     if (candidates.isEmpty() || query.isBlank()) return@runCatching emptyList()
-                    val q = client.embed(provider, model.id, listOf(query.take(8000))).single()
+                    val q = metered(CallCost.EMBEDDING) { client.embed(provider, model.id, listOf(query.take(8000))) }.single()
                     candidates
                         .map { it to cosine(q, decodeVector(it.embedding!!)) }
                         .sortedByDescending { it.second }

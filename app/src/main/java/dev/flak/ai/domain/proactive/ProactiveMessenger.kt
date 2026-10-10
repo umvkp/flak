@@ -21,7 +21,6 @@ import dev.flak.ai.data.JobState
 import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.Message
 import dev.flak.ai.data.Preferences
-import dev.flak.ai.data.Usage
 import dev.flak.ai.data.config
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatRequest
@@ -139,19 +138,16 @@ constructor(
         )
         val turns = assembled.turns + Turn("user", note)
         val raw = StringBuilder()
-        var usage: String? = null
-        val started = System.currentTimeMillis()
-        // Under the chat's CallCost (no usage row from the meter: this request records its own below).
-        withTimeout(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id)) {
+        // The message this look may become: its usage row names it, so «Деталі відповіді» of a message
+        // the character wrote first shows what it cost. A look that ends in [SKIP] keeps its row
+        // (it was billed) under the chat with purpose «proactive»; the id then names no message.
+        val messageId = dev.flak.ai.data.uid()
+        // Recorded per request by the UsageMeter (purpose PROACTIVE), like every other helper request.
+        withTimeout(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id, messageId, dev.flak.ai.domain.CallCost.PROACTIVE)) {
             client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider)), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options)).collect { event ->
-                when (event) {
-                    is StreamEvent.Text -> raw.append(event.value)
-                    is StreamEvent.Usage -> usage = event.raw
-                    else -> Unit
-                }
+                if (event is StreamEvent.Text) raw.append(event.value)
             }
         } }
-        usage?.let { dao.save(Usage(conversationId = conversation.id, provider = provider.name, model = model.id, raw = it, latencyMs = System.currentTimeMillis() - started)) }
         val text = HiddenBlocks.split(raw.toString()).visible.trim()
         if (text.isBlank() || text.contains("[SKIP]", ignoreCase = true)) {
             JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=character")
@@ -169,7 +165,7 @@ constructor(
             JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=chat_changed")
             return Outcome.Skipped(character.id, "the chat changed while the message was written")
         }
-        val message = Message(conversationId = conversation.id, role = "assistant", text = text, model = model.id, provider = provider.name,
+        val message = Message(id = messageId, conversationId = conversation.id, role = "assistant", text = text, model = model.id, provider = provider.name,
             meta = JSONObject().put(META, true).toString())
         dao.save(message)
         dao.touchConversation(conversation.id, message.created)

@@ -799,9 +799,9 @@ constructor(
         if (c != null) dao.modelOverride(c.id, entry.ref) else session.updatePending { it.copy(model = entry.ref) }
     }
 
-    /** What one reply cost: its own requests and every helper request made for it. */
+    /** What one reply cost: its own requests, every helper request made for it and the agent runs it delegated. */
     suspend fun turnUsage(message: Message): List<dev.flak.ai.data.Usage> =
-        dao.usageOfTurn(message.conversationId, "\"${dev.flak.ai.domain.UsageMath.TURN}\":\"${message.id}\"")
+        dao.usageOfTurnTree(message.conversationId, dev.flak.ai.domain.UsageMath.turnMarker(message.id), dev.flak.ai.domain.UsageMath.rootMarker(message.id))
 
     /**
      * Image model for this chat only. [enterImageMode] is true only when the user picked the
