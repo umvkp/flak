@@ -28,7 +28,7 @@
     <string name="e9_settings_usage_avg_ttft">Ср. TTFT</string>
     <string name="e9_settings_ms_format">%1$d мс</string>
     <string name="e9_settings_usage_reasoning_tokens">Reasoning-токены: %1$s</string>
-    <string name="e9_settings_usage_cost_hint">Стоимость показывается, только когда её вернул провайдер; приложение не выдумывает цены.</string>
+    <string name="e9_settings_usage_cost_hint">Стоимость — то, что сообщил провайдер. Для запросов без неё отдельно показана оценка по цене из каталога.</string>
     <string name="e9_settings_usage_empty_title">Данных пока нет</string>
     <string name="e9_settings_usage_empty_hint">Здесь появятся токены, задержки и стоимость, когда провайдер их возвращает.</string>
     <string name="e9_settings_cleanup_chats_done">Все чаты удалены (%1$d)</string>

@@ -65,6 +65,18 @@ object ToolCatalog {
     fun label(name: String) = all.find { it.name == name }?.label ?: name
 }
 
+const val USAGE_TOOL = "flak_usage"
+
+/** Offered to every agent (read-only, this device's own records, no network): see [LocalTools.usage]. */
+val USAGE_SPEC = ToolSpec(
+    USAGE_TOOL,
+    "Read FlaK's own recorded API usage on this device: requests, input/output/cached tokens, provider-reported cost and FlaK's catalog-price estimate, grouped by provider, model, purpose (reply, memory extraction, summary, decisions, image…), chat or character. Use it for any question about what chats, characters or models cost; it does not see provider account balances or invoices.",
+    JSONObject("""{"type":"object","properties":{
+      "scope":{"type":"string","enum":["this_chat","this_character","all"],"description":"this_chat: the current chat; this_character: every chat of the character whose chat this is; all: every chat"},
+      "days":{"type":"integer","description":"period in days back from now; 0 = all time; default 30"},
+      "group_by":{"type":"string","enum":["provider","model","purpose","chat","character"]}}}"""),
+)
+
 class LocalTools
 @Inject
 constructor(
@@ -75,6 +87,7 @@ constructor(
     private val images: ImageService,
     private val httpClient: OkHttpClient,
     private val sheets: dev.flak.ai.domain.connectors.GoogleSheetsTools,
+    private val characters: CharacterDao,
 ) {
     /**
      * Whether *some* web search backend is usable. DuckDuckGo's built-in HTML search needs no key,
@@ -99,6 +112,7 @@ constructor(
             )
         )
         add(ToolSpec("current_datetime", "Current local date, time and time zone of the user's device.", schema("""{"type":"object","properties":{}}""")))
+        add(USAGE_SPEC)
         add(
             ToolSpec(
                 "generate_image",
@@ -140,6 +154,48 @@ constructor(
         }
     }
 
+    /**
+     * `flak_usage`: FlaK's own recorded requests ([UsageReport]) — numbers only, never message text.
+     * The current chat comes from the turn's [CallCost]; «this_character» covers every chat of the
+     * character whose chat this is (an agent called with «@» into it reads that character's usage).
+     */
+    private suspend fun usage(a: JSONObject): String = withContext(Dispatchers.IO) {
+        val days = a.optInt("days", 30).coerceIn(0, 3650)
+        val since = if (days == 0) 0L else System.currentTimeMillis() - days * 86_400_000L
+        val group = runCatching { UsageReport.Group.valueOf(a.optString("group_by").uppercase()) }.getOrDefault(UsageReport.Group.PURPOSE)
+        val current = currentCoroutineContext()[CallCost]?.conversationId?.let { dao.conversation(it) }
+        val scope = a.optString("scope").ifBlank { "this_chat" }
+        val all = dao.usageSince(since)
+        val chats = all.map { it.conversationId }.distinct().associateWith { id ->
+            dao.conversation(id)?.let { c -> UsageReport.ChatLabel(c.title, c.characterId?.let { characters.character(it)?.name }) }
+        }.filterValues { it != null }.mapValues { it.value!! }
+        val rows = when (scope) {
+            "all" -> all
+            "this_character" -> {
+                val character = current?.characterId ?: return@withContext JSONObject().put("error", "This chat is not a character's chat; use scope this_chat or all.").toString()
+                val ids = all.map { it.conversationId }.distinct().filter { dao.conversation(it)?.characterId == character }.toSet()
+                all.filter { it.conversationId in ids }
+            }
+            else -> {
+                current ?: return@withContext JSONObject().put("error", "No current chat; use scope all.").toString()
+                all.filter { it.conversationId == current.id }
+            }
+        }
+        val providers = dao.providers().first().associate { it.name to it.id }
+        val catalogs = HashMap<String, List<ModelEntity>>()
+        val prices = rows.map { it.provider to it.model }.distinct().associateWith { (provider, model) ->
+            providers[provider]?.let { id -> catalogs.getOrPut(id) { dao.catalog(id) } }?.find { it.id == model }
+                ?.let { UsageReport.Price.of(it.raw) }
+        }
+        val price: (dev.flak.ai.data.Usage) -> UsageReport.Price? = { prices[it.provider to it.model] }
+        val label = when (scope) {
+            "all" -> "all chats"
+            "this_character" -> "every chat of " + (current?.characterId?.let { characters.character(it)?.name } ?: "this character")
+            else -> "this chat" + (current?.title?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+        }
+        UsageReport.json(rows, group, chats, label, days, price).toString()
+    }
+
     suspend fun run(call: ToolCall, projectId: String?, config: JSONObject = JSONObject()): String {
         val a = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrElse { throw IllegalArgumentException("Tool arguments are not valid JSON") }
         return when (call.name) {
@@ -160,6 +216,7 @@ constructor(
                 JSONArray(results.map { it.put("fetched", false) }).toString()
             }
             "url_reader" -> PageReader().read(a.getString("url")).put("fetched", true).toString()
+            USAGE_TOOL -> usage(a)
             "calculator" -> {
                 val expression = a.optString("expression").ifBlank {
                     // Legacy schema: {a, b, operation}

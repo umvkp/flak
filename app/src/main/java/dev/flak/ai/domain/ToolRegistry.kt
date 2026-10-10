@@ -26,7 +26,8 @@ object ToolRegistry {
             "check_research_status",
             "read_research_report" -> "RESEARCH"
             "calculator",
-            "current_datetime" -> "TOOL"
+            "current_datetime",
+            USAGE_TOOL -> "TOOL"
             in dev.flak.ai.domain.android.ActionCatalog.names -> "DEVICE_ACTION"
             dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL -> dev.flak.ai.domain.agent.AgentProgress.PLAN_STEP
             dev.flak.ai.domain.agent.AgentDelegation.TOOL -> dev.flak.ai.domain.agent.AgentDelegation.STEP_TYPE
@@ -64,7 +65,10 @@ object ToolRegistry {
                 val config = JSONObject(scope.agent.config.ifBlank { "{}" }).put("id", scope.agent.id)
                 val names = scope.agent.tools.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
                 if (webLocal) names += setOf("web_search", "url_reader")
-                // Every agent can keep a plan of a multi-step task (AgentProgress).
+                // Every agent can keep a plan of a multi-step task (AgentProgress) and read FlaK's own
+                // usage records (USAGE_TOOL): asked what a chat or character costs, an agent without it
+                // could only guess (Kirk in Yulia's chat, 2026-10-10).
+                names += USAGE_TOOL
                 Selection(local.specs(scope.project?.id, config).filter { it.name in names && (it.name != "generate_image" || imageAvailable) } +
                     dev.flak.ai.domain.agent.AgentProgress.planSpec, config)
             }

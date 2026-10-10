@@ -28,7 +28,7 @@
     <string name="e9_settings_usage_avg_ttft">Сер. TTFT</string>
     <string name="e9_settings_ms_format">%1$d мс</string>
     <string name="e9_settings_usage_reasoning_tokens">Reasoning токени: %1$s</string>
-    <string name="e9_settings_usage_cost_hint">Вартість показується лише коли її повернув провайдер; застосунок ціни не вигадує.</string>
+    <string name="e9_settings_usage_cost_hint">Вартість — те, що повідомив провайдер. Для запитів без неї окремо показано оцінку за ціною з каталогу.</string>
     <string name="e9_settings_usage_empty_title">Даних ще немає</string>
     <string name="e9_settings_usage_empty_hint">Тут з’являться токени, затримки й вартість, коли провайдер їх повертає.</string>
     <string name="e9_settings_cleanup_chats_done">Усі чати видалено (%1$d)</string>

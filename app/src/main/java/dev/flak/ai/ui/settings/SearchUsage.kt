@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -194,6 +195,9 @@ data class UsageSummary(
     val avgLatency: Long,
     val avgTtft: Long,
     val cached: Long = 0,
+    /** FlaK's catalog-price estimate for requests the provider reported no cost for ([dev.flak.ai.domain.UsageReport]). */
+    val estimated: Double = 0.0,
+    val estimatedRequests: Int = 0,
 )
 
 /** A usage row's purpose ([Usage.kind]) in the interface language. */
@@ -215,7 +219,8 @@ fun usagePurposeLabel(kind: String): String = when (kind) {
     else -> kind
 }
 
-fun summarize(rows: List<Usage>): UsageSummary {
+fun summarize(rows: List<Usage>, price: (Usage) -> dev.flak.ai.domain.UsageReport.Price? = { null }): UsageSummary {
+    val report = dev.flak.ai.domain.UsageReport.total(rows, price)
     var input = 0L
     var output = 0L
     var reasoning = 0L
@@ -246,19 +251,36 @@ fun summarize(rows: List<Usage>): UsageSummary {
         if (rows.isEmpty()) 0 else rows.sumOf { it.latencyMs } / rows.size,
         if (ttft.isEmpty()) 0 else ttft.sumOf { it.ttftMs } / ttft.size,
         cached,
+        report.estimatedCost,
+        report.estimatedRequests,
     )
 }
 
 @HiltViewModel
-class UsageViewModel @Inject constructor(dao: LumaDao) : ViewModel() {
+class UsageViewModel @Inject constructor(dao: LumaDao, characterDao: CharacterDao) : ViewModel() {
     val usage = dao.usage().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Chat title and character name per chat, for the «За чатом» / «За персонажем» breakdowns. */
+    val chats = combine(dao.conversations(), characterDao.characters()) { conversations, characters ->
+        val names = characters.associate { it.id to it.name }
+        conversations.associate { it.id to dev.flak.ai.domain.UsageReport.ChatLabel(it.title, it.characterId?.let(names::get)) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /** Catalog prices by (provider name, model id): the estimate for requests without a reported cost. */
+    val prices = combine(dao.providers(), dao.models()) { providers, models ->
+        val names = providers.associate { it.id to it.name }
+        models.mapNotNull { m -> names[m.providerId]?.let { (it to m.id) to dev.flak.ai.domain.UsageReport.Price.of(m.raw) } }.toMap()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 }
 
 @Composable
 fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
     val usage by vm.usage.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
+    val chats by vm.chats.collectAsStateWithLifecycle()
+    val prices by vm.prices.collectAsStateWithLifecycle()
+    val price: (Usage) -> dev.flak.ai.domain.UsageReport.Price? = remember(prices) { { u -> prices[u.provider to u.model] } }
     var period by remember { mutableStateOf(1) }
     var breakdown by remember { mutableStateOf(0) }
     val todayLabel = stringResource(R.string.usage_period_today)
@@ -279,21 +301,23 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
                 usage.filter { it.created >= start }
             }
         }
-    val total = remember(rows) { summarize(rows) }
+    val total = remember(rows, price) { summarize(rows, price) }
     val noProjectLabel = stringResource(R.string.char_no_project)
     val kinds = remember(rows) { rows.map { it.kind }.distinct().sorted() }
     val purposeLabels = kinds.associateWith { usagePurposeLabel(it) }
     val groups =
-        remember(rows, breakdown, projects, purposeLabels) {
+        remember(rows, breakdown, projects, purposeLabels, chats, price) {
             rows.groupBy {
                     when (breakdown) {
                         0 -> it.provider
                         1 -> it.model
                         2 -> projects.find { p -> p.id == it.projectId }?.name ?: noProjectLabel
-                        else -> purposeLabels[it.kind] ?: it.kind
+                        3 -> purposeLabels[it.kind] ?: it.kind
+                        4 -> dev.flak.ai.domain.UsageReport.key(it, dev.flak.ai.domain.UsageReport.Group.CHARACTER, chats)
+                        else -> dev.flak.ai.domain.UsageReport.key(it, dev.flak.ai.domain.UsageReport.Group.CHAT, chats)
                     }
                 }
-                .mapValues { summarize(it.value) }
+                .mapValues { summarize(it.value, price) }
                 .toList()
                 .sortedByDescending { it.second.input + it.second.output }
         }
@@ -316,6 +340,9 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
                     Tile(stringResource(R.string.e9_settings_usage_avg_ttft), if (total.avgTtft > 0) stringResource(R.string.e9_settings_ms_format, total.avgTtft) else "—", Modifier.weight(1f))
                 }
             }
+            if (total.estimatedRequests > 0) item {
+                Text(stringResource(R.string.usage_estimated_cost, "%.4f".format(total.estimated), total.estimatedRequests), Modifier.testTag("usage-estimate"), style = MaterialTheme.typography.bodyMedium)
+            }
             if (total.cached > 0) item { Text(stringResource(R.string.usage_cached_tokens, formatTokens(total.cached.toInt())), style = MaterialTheme.typography.bodyMedium) }
             if (total.reasoning > 0) item { Text(stringResource(R.string.e9_settings_usage_reasoning_tokens, formatTokens(total.reasoning.toInt())), style = MaterialTheme.typography.bodyMedium) }
             item { Text(stringResource(R.string.e9_settings_usage_cost_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -324,8 +351,10 @@ val breakdownByProvider = stringResource(R.string.usage_by_provider)
                  val breakdownByModel = stringResource(R.string.usage_by_model)
                  val breakdownByProject = stringResource(R.string.usage_by_project)
                  val breakdownByPurpose = stringResource(R.string.usage_by_purpose)
+                 val breakdownByCharacter = stringResource(R.string.usage_by_character)
+                 val breakdownByChat = stringResource(R.string.usage_by_chat)
                  val breakdownLabels = remember {
-                     listOf(breakdownByProvider, breakdownByModel, breakdownByProject, breakdownByPurpose)
+                     listOf(breakdownByProvider, breakdownByModel, breakdownByProject, breakdownByPurpose, breakdownByCharacter, breakdownByChat)
                  }
                  // A plain Row squeezed the last chip on a 411dp phone until «За проєктом» wrapped to two lines.
                  Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -337,7 +366,8 @@ val breakdownByProvider = stringResource(R.string.usage_by_provider)
                 Column {
                     Row {
                         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Text("${s.requests} · ${formatTokens((s.input + s.output).toInt())}" + (s.cost?.let { " · $" + "%.4f".format(it) } ?: ""), style = MaterialTheme.typography.labelMedium)
+                        Text("${s.requests} · ${formatTokens((s.input + s.output).toInt())}" + (s.cost?.let { " · $" + "%.4f".format(it) } ?: "") +
+                            (if (s.estimatedRequests > 0) " · ≈$" + "%.4f".format(s.estimated) else ""), style = MaterialTheme.typography.labelMedium)
                     }
                     Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
                         Box(Modifier.fillMaxWidth(((s.input + s.output).toFloat() / max).coerceIn(0.02f, 1f)).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.primary))

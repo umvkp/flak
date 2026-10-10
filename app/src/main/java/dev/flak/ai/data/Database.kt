@@ -582,6 +582,8 @@ interface LumaDao {
 
     @Query("SELECT * FROM Usage ORDER BY created DESC") fun usage(): Flow<List<Usage>>
 
+    @Query("SELECT * FROM Usage WHERE created >= :since ORDER BY created") suspend fun usageSince(since: Long): List<Usage>
+
     /** Every recorded request of one reply: the reply itself and its helper calls ([marker] is `"flak_turn":"<id>"`). */
     @Query("SELECT * FROM Usage WHERE conversationId=:conversationId AND raw LIKE '%' || :marker || '%' ORDER BY created")
     suspend fun usageOfTurn(conversationId: String, marker: String): List<Usage>

@@ -21,4 +21,7 @@
     <string name="chat_cached_tokens">Cached input tokens</string>
     <string name="chat_requests">Requests</string>
     <string name="chat_error_connection_dropped">The connection to the provider was cut (a network change, power saving or the server closing it). Text already received is kept; Retry writes the reply again.</string>
+    <string name="usage_by_character">By character</string>
+    <string name="usage_by_chat">By chat</string>
+    <string name="usage_estimated_cost">Estimate from catalog prices: ≈$%1$s for %2$d requests without a provider-reported cost</string>
 </resources>

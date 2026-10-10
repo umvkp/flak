@@ -28,7 +28,7 @@
     <string name="e9_settings_usage_avg_ttft">Avg. TTFT</string>
     <string name="e9_settings_ms_format">%1$d ms</string>
     <string name="e9_settings_usage_reasoning_tokens">Reasoning tokens: %1$s</string>
-    <string name="e9_settings_usage_cost_hint">Cost is shown only when the provider returns it; the app never makes up prices.</string>
+    <string name="e9_settings_usage_cost_hint">Cost: what the provider reported. An estimate from the catalog price is shown separately for requests without a reported cost.</string>
     <string name="e9_settings_usage_empty_title">No data yet</string>
     <string name="e9_settings_usage_empty_hint">Tokens, latency and cost will appear here when the provider returns them.</string>
     <string name="e9_settings_cleanup_chats_done">All chats deleted (%1$d)</string>

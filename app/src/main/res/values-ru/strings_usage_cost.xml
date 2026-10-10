@@ -21,4 +21,7 @@
     <string name="chat_cached_tokens">Кэшированные входные токены</string>
     <string name="chat_requests">Запросы</string>
     <string name="chat_error_connection_dropped">Связь с провайдером оборвалась (смена сети, энергосбережение или сервер закрыл соединение). Уже полученный текст сохранён; «Повторить» напишет ответ заново.</string>
+    <string name="usage_by_character">По персонажу</string>
+    <string name="usage_by_chat">По чату</string>
+    <string name="usage_estimated_cost">Оценка по ценам каталога: ≈$%1$s за %2$d запросов без стоимости от провайдера</string>
 </resources>
