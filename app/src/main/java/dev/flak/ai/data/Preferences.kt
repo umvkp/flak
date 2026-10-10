@@ -29,6 +29,17 @@ class Preferences @Inject constructor(@ApplicationContext private val context: C
         context.store.edit { it[stringPreferencesKey(key)] = value }
     }
 
+    /**
+     * Several keys in one DataStore edit: [transform] sees the current values and returns the keys to
+     * write, or null to write nothing. Readers never see half of a change.
+     */
+    suspend fun edit(transform: (Map<String, String>) -> Map<String, String>?) {
+        context.store.edit { values ->
+            val current = values.asMap().mapKeys { it.key.name }.mapValues { it.value.toString() }
+            transform(current)?.forEach { (k, v) -> values[stringPreferencesKey(k)] = v }
+        }
+    }
+
     /** Removes every key starting with one of [prefixes]; returns how many were removed. */
     suspend fun removeWithPrefix(vararg prefixes: String): Int {
         var removed = 0

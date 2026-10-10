@@ -89,11 +89,9 @@ class UpdateChecker @Inject constructor(private val prefs: Preferences, http: Ok
     }
 
     suspend fun setSource(value: String) {
-        prefs.set(SOURCE, value.trim())
-        // A different source means the cached answer is not about it.
-        prefs.set(LATEST, "")
-        prefs.set(CHECKED, "0")
-        prefs.set(ERROR, "")
+        // A different source means the cached answer is not about it. One edit: a check finishing
+        // meanwhile never sees the new source with the old answer.
+        prefs.edit { mapOf(SOURCE to value.trim(), LATEST to "", CHECKED to "0", ERROR to "") }
     }
 
     /** Automatic check: only with a source and when the cached result is older than a day. */
@@ -107,14 +105,18 @@ class UpdateChecker @Inject constructor(private val prefs: Preferences, http: Ok
     suspend fun check(): UpdateState {
         val s = state()
         if (!s.configured) return s
-        val result = runCatching { fetch(s.source) }
-        prefs.set(CHECKED, now().toString())
-        result
-            .onSuccess { release ->
-                prefs.set(LATEST, release?.toJson()?.toString().orEmpty())
-                prefs.set(ERROR, if (release == null) "Джерело не містить жодної версії FlaK" else "")
-            }
-            .onFailure { e -> prefs.set(ERROR, e.message ?: e.javaClass.simpleName) }
+        // Cancellation is not a failed check (runCatching used to save it as the error).
+        val result = try { Result.success(fetch(s.source)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        // Written only while the source is still the one checked: a source changed during the request
+        // never gets the old source's answer.
+        prefs.edit { current ->
+            if (current[SOURCE].orEmpty() != s.source) null
+            else result.fold(
+                { release -> mapOf(CHECKED to now().toString(), LATEST to release?.toJson()?.toString().orEmpty(),
+                    ERROR to if (release == null) "Джерело не містить жодної версії FlaK" else "") },
+                { e -> mapOf(CHECKED to now().toString(), ERROR to (e.message ?: e.javaClass.simpleName)) },
+            )
+        }
         return state()
     }
 
