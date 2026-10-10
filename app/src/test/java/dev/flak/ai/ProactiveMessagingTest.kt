@@ -145,6 +145,21 @@ class ProactiveMessagingTest {
         assertTrue(body.contains("This message reaches them as text"))
     }
 
+    /** Concurrency audit: the user wrote while the message was being written — it is not sent into the live chat. */
+    @Test fun aMessageWrittenWhileTheUserCameBackIsNotSent() = runBlocking {
+        val yulia = character("yulia", awayHours = 12)
+        choose("yulia")
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) {
+                // The user opens the chat and writes during the provider call.
+                runBlocking { dao.save(Message(conversationId = yulia.id, role = "user", text = "Я тут!", created = System.currentTimeMillis())) }
+                TestServer.sse(Fixtures.chunk(reply), Fixtures.finish(), "[DONE]")
+            } else MockResponse().setResponseCode(404)
+        }
+        assertTrue(messenger.runOnce(noon, 12) is ProactiveMessenger.Outcome.Skipped)
+        assertTrue("no «you were away» message after the user's live line", dao.history(yulia.id).none { it.role == "assistant" && it.text == reply })
+    }
+
     @Test fun theCharacterMayDecideNotToWriteAndThenWaits() = runBlocking {
         val yulia = character("yulia", awayHours = 12)
         choose("yulia")

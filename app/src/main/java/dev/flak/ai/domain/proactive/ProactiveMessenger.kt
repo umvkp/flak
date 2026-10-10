@@ -141,8 +141,7 @@ constructor(
         val raw = StringBuilder()
         var usage: String? = null
         val started = System.currentTimeMillis()
-        // The chat's sticky-routing key (no usage row from the meter: this request records its own below),
-        // so a message the character starts reuses the chat's warm prompt cache like a reply does.
+        // Under the chat's CallCost (no usage row from the meter: this request records its own below).
         withTimeout(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id)) {
             client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider)), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options)).collect { event ->
                 when (event) {
@@ -162,6 +161,14 @@ constructor(
         val norm = { s: String -> s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() }
         if (dao.recentHistory(conversation.id, 30).any { it.role == "assistant" && norm(it.text) == norm(text) })
             return Outcome.Skipped(character.id, "repeats a recent message")
+        // The request took up to 90 s: if the user wrote (or a reply started) meanwhile, a «you have been
+        // away» message would land in the middle of a live conversation. Deleted chats are skipped too.
+        val latest = dao.recentHistory(conversation.id, 80).filter { it.role != "tool" }
+        if (dao.conversation(conversation.id) == null || conversation.id in engine.active.value ||
+            (latest.lastOrNull { it.role == "user" }?.created ?: 0L) != pulse.lastUserAt || (latest.lastOrNull()?.created ?: 0L) != pulse.lastMessageAt) {
+            JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=chat_changed")
+            return Outcome.Skipped(character.id, "the chat changed while the message was written")
+        }
         val message = Message(conversationId = conversation.id, role = "assistant", text = text, model = model.id, provider = provider.name,
             meta = JSONObject().put(META, true).toString())
         dao.save(message)
