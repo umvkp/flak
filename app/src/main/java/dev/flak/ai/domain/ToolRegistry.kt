@@ -10,6 +10,9 @@ import org.json.JSONObject
  * the user switched web search on. Models without tool calling never receive a schema.
  */
 object ToolRegistry {
+    /** Tools without side effects or confirmation: several of them in one step run in parallel. */
+    val PARALLEL_SAFE = setOf("web_search", "url_reader", "calculator", "current_datetime", dev.flak.ai.domain.USAGE_TOOL, "project_search", "file_reader")
+
     data class Selection(val tools: List<ToolSpec>, val agentConfig: JSONObject)
 
     /** Step type recorded for an agent run, per tool. */

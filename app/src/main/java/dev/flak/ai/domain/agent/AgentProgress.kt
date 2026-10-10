@@ -53,6 +53,11 @@ object AgentProgress {
             { "Tool failed: invalid plan (${it.message}). Send the whole plan again." },
         )
 
+    /** FlaK's note when an agent answered with steps of its plan still open (once per run). */
+    fun openStepsNote(open: List<PlanStep>): String =
+        "Your plan still has open steps:\n" + render(open) + "\nContinue them now with your tools, or, if a step cannot be done, mark it in update_plan and say why in your answer. " +
+            "When the task is complete, mark every step done and give the finished result."
+
     fun render(plan: List<PlanStep>): String =
         plan.joinToString("\n") { "- [" + when (it.status) { "done" -> "x"; "in_progress" -> "~"; else -> " " } + "] " + it.title }
 

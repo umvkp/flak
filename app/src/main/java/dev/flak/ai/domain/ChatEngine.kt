@@ -1465,6 +1465,8 @@ constructor(
         var finishReason = ""
         // The character's own video is started at most once per reply.
         var videoStarted = false
+        // An agent that answered with its own plan still open is told so once per run.
+        var planChecked = false
         val usage = JSONObject()
         // A provider can emit an image tool call even when no image tool was offered. Leave
         // one text-only step to recover without creating an image job or showing a failure.
@@ -1789,12 +1791,27 @@ constructor(
         modelStep?.let { runs.save(it.copy(status = "DONE", output = if (calls.isEmpty()) "${text.length} chars" else calls.joinToString { c -> c.name }, finished = System.currentTimeMillis())) }
         if (calls.isNotEmpty()) anyToolCalls = true
         if (calls.isEmpty()) {
+            // The agent answered while steps of its own plan are still open and its step budget is not
+            // spent: once per run it hears which ones, and continues them or says why they cannot be done.
+            val open = if (agentRun != null && !planChecked && step + 1 < maxSteps && text.isNotBlank()) openPlanSteps(agentRun!!.id) else emptyList()
+            if (open.isNotEmpty()) {
+                planChecked = true
+                messages.put(JSONObject().put("role", "assistant").put("content", text.toString()))
+                messages.put(JSONObject().put("role", "system").put("content", dev.flak.ai.domain.agent.AgentProgress.openStepsNote(open)))
+                if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
+                dev.flak.ai.domain.background.JobLog.event("AGENT_PLAN_OPEN", jobId, "open=${open.size}")
+                return true
+            }
             done = true
             return true
         }
         messages.put(assistantToolTurn(dialect, "", calls, opaque))
         val results = mutableListOf<Pair<ToolCall, String>>()
-        for (call in calls) results += call to toolCall(x, call)
+        // Independent reads of one step (several searches, pages, calculations) run together; anything
+        // with a side effect, a confirmation or an image stays in the model's order, one at a time.
+        if (calls.size > 1 && calls.all { it.name in ToolRegistry.PARALLEL_SAFE })
+            results += coroutineScope { calls.map { call -> async { call to toolCall(x, call) } }.awaitAll() }
+        else for (call in calls) results += call to toolCall(x, call)
         // A failed image action must never stand as scene truth (handled above: the tool
         // result the model sees is the real, classified failure, plus a guaranteed next step
         // grounded in it) — but the text this step already streamed to the screen is real,
@@ -2029,7 +2046,7 @@ constructor(
                     outcome.forModel()
                 } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
                 else if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) dev.flak.ai.domain.agent.AgentProgress.planResult(call.arguments)
-                else localTools.run(call, scopeNow.project?.id, agentConfig)
+                else readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) }
             } catch (e: CancellationException) {
                 imageChild?.let { cancelImageChild(it) }
                 throw e
@@ -2057,7 +2074,7 @@ constructor(
         }
         if (call.name == "web_search")
             runCatching { JSONArray(result) }.getOrNull()?.let { arr ->
-                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> citations.putIfAbsent(c.url, c) } }
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> synchronized(citations) { citations.putIfAbsent(c.url, c) } } }
             }
         val failed = result.startsWith("Tool failed") || call.id in actionFailures
         if (autonomousTool && meta.has("autonomousImageFailure")) dao.delete(record)
@@ -2065,6 +2082,22 @@ constructor(
         toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
         result
     }
+
+    /**
+     * A dropped connection in a search or a page read ended the model's attempt with «Tool failed»,
+     * though repeating a GET is harmless: one more try after a short pause. The second failure is real
+     * and the model sees it.
+     */
+    internal suspend fun readWithRetry(tool: String, block: suspend () -> String): String =
+        try { block() } catch (e: java.io.IOException) {
+            if (tool !in RETRYABLE_READS) throw e
+            dev.flak.ai.domain.background.JobLog.warn("TOOL_RETRY", "tool=$tool", e)
+            delay(toolRetryDelayMs)
+            block()
+        }
+
+    /** Pause before a read tool's second try (tests set it to 0). */
+    internal var toolRetryDelayMs = 800L
 
     /**
      * Assistant-mode privacy boundary for one outbound tool call ([dev.flak.ai.domain.character.ToolPrivacyBoundary]).
@@ -2210,6 +2243,14 @@ constructor(
     private val delegationRuns = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     /** The target agent's one chat for delegated tasks (created on first use, recreated if deleted). */
+    private val RETRYABLE_READS = setOf("web_search", "url_reader")
+
+    /** The open steps of the run's latest plan (pending or in progress). */
+    private suspend fun openPlanSteps(runId: String): List<dev.flak.ai.domain.agent.AgentProgress.PlanStep> =
+        runs.steps(runId).lastOrNull { it.type == dev.flak.ai.domain.agent.AgentProgress.PLAN_STEP && it.status == "DONE" }
+            ?.let { dev.flak.ai.domain.agent.AgentProgress.parsePlan(it.input).getOrNull() }
+            ?.filter { it.status != "done" }.orEmpty()
+
     /** Two delegations to the same agent at once each found no chat and made one: lookup and creation are serialized. */
     private val delegationChats = kotlinx.coroutines.sync.Mutex()
 

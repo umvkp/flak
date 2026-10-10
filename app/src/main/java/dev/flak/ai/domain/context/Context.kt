@@ -150,7 +150,7 @@ class ProjectContextProvider @Inject constructor() : ContextProvider {
     }
 }
 
-const val AGENT_RUNTIME_NOTE = "You run inside FlaK, an AI chat app on the user's Android phone. Your tools are exactly the ones offered with this request; use them for the task instead of describing what you would do. When a task needs data none of them reaches (a provider account or billing page, other apps, files not shared with you), say which data you cannot access; never present an estimate or assumption as a finding."
+const val AGENT_RUNTIME_NOTE = "You run inside FlaK, an AI chat app on the user's Android phone. Your tools are exactly the ones offered with this request; use them for the task instead of describing what you would do. When a task needs data none of them reaches (a provider account or billing page, other apps, files not shared with you), say which data you cannot access; never present an estimate or assumption as a finding. For a task of several steps: keep a plan with update_plan (when offered), do the work with your tools — independent reads (several searches, pages, files) can be requested together in one step and run in parallel — check what the results actually say, retry or take another route when a step fails, and finish with the complete result, ready to use, rather than a description of how it could be done."
 
 class AgentContextProvider @Inject constructor(private val agentReferences: AgentReferenceDao) : ContextProvider {
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
@@ -599,6 +599,14 @@ fun generationRecord(meta: JSONObject, delivered: Int): String? {
 /** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
 const val OUT_OF_ROLE_NOTE =
     "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
+
+/**
+ * The same fact in an agent's chat. The character wording («not the character's words … part of the
+ * story») told an agent nothing about its task, and a refusal of one model read as the agent's own
+ * earlier decision kept the next model refusing too.
+ */
+const val AGENT_OUT_OF_ROLE_NOTE =
+    "[On this turn the provider's model answered with a refusal or a notice instead of doing the task. FlaK showed that reply as it came. It was that model's response, not a rule of this agent, a limit of its tools or a decision about the task; the work goes on from the user's latest message.]"
 
 /** FlaK-owned truth about a video turn, read from its persisted state, never from model prose. */
 const val AUDIO_CLIP_NOTE = "[FlaK turned the user's text above into an audio clip with a speech model at the user's request. This is not your reply.]"
@@ -1079,7 +1087,7 @@ constructor(
                         // is not replayed as the character's previous line: replayed, the model read its
                         // own assistant-voice refusal as the character's words and kept the role broken.
                         // Nothing here asks for what was refused; the provider's policy is untouched.
-                        else if (dev.flak.ai.domain.outOfRole(m)) HiddenBlocks.runtime(OUT_OF_ROLE_NOTE)
+                        else if (dev.flak.ai.domain.outOfRole(m)) HiddenBlocks.runtime(if (scope is ConversationScope.AgentChat) AGENT_OUT_OF_ROLE_NOTE else OUT_OF_ROLE_NOTE)
                         else if (imgs.isNotEmpty() || turnMeta.has("imageFailure")) HiddenBlocks.runtime(note) else note
                     } else m.text
                 Turn(m.role, text, images, if (i >= firstKept) documents(m) else emptyList())
