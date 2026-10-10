@@ -16,6 +16,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +56,8 @@ class UsageBreakdownUiTest {
             fun raw(p: Int, c: Int, cost: Double?) = JSONObject().put("prompt_tokens", p).put("completion_tokens", c).apply { cost?.let { put("cost", it) } }.toString()
             dao.save(Usage(conversationId = chat.id, provider = provider.name, model = "fireworks/ember-1", raw = raw(16_000, 150, 0.0556), latencyMs = 1, kind = "chat"))
             dao.save(Usage(conversationId = chat.id, provider = provider.name, model = "anthropic/claude-opus-5.5", raw = raw(1_000, 100, null), latencyMs = 1, kind = "summary"))
+            // A deleted chat's usage stays: it is named, never shown as its id.
+            dao.save(Usage(conversationId = "gone-chat-id", provider = provider.name, model = "fireworks/ember-1", raw = raw(500, 10, 0.001), latencyMs = 1, kind = "chat"))
         }
         ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(15_000) { idle(); compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithContentDescription("Відкрити меню").fetchSemanticsNodes().isNotEmpty() }
@@ -64,10 +67,13 @@ class UsageBreakdownUiTest {
         // Opus 5.5 catalog price: 1000 × $4/M + 100 × $20/M = $0.0060, for one request without a reported cost.
         compose.waitUntil(5_000) { idle(); compose.onAllNodesWithTag("usage-estimate").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("usage-estimate").assertTextContains("0.0060", substring = true).assertTextContains("1", substring = true)
-        compose.onNodeWithText("$0.0556").assertExists()
+        compose.onNodeWithText("$0.0566").assertExists()
         compose.onNodeWithText("За персонажем").performScrollTo().performClick()
         compose.waitUntil(5_000) { idle(); compose.onAllNodesWithText("Юлія").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Без персонажа").assertExists()
         compose.onNodeWithText("За чатом").performScrollTo().performClick()
         compose.waitUntil(5_000) { idle(); compose.onAllNodesWithText("Вечір з Юлею").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Видалений чат").assertExists()
+        assertTrue(compose.onAllNodesWithText("gone-chat-id", substring = true).fetchSemanticsNodes().isEmpty())
     }
 }

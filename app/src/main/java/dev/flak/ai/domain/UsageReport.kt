@@ -69,16 +69,23 @@ object UsageReport {
         return base.copy(unpricedRequests = requests)
     }
 
-    fun key(row: Usage, group: Group, chats: Map<String, ChatLabel>): String = when (group) {
+    /** Names for rows without one; the Usage screen passes its localized strings. */
+    data class Labels(val deletedChat: String = "deleted chat", val untitledChat: String = "untitled chat", val noCharacter: String = "no character")
+
+    /**
+     * A chat's usage outlives the chat (deleting a chat keeps its cost history), so a row's chat may be
+     * gone: it is named «deleted chat», never shown as its raw id (Pixel 10, rc.13).
+     */
+    fun key(row: Usage, group: Group, chats: Map<String, ChatLabel>, labels: Labels = Labels()): String = when (group) {
         Group.PROVIDER -> row.provider
         Group.MODEL -> row.model
         Group.PURPOSE -> row.kind
-        Group.CHAT -> chats[row.conversationId]?.title?.ifBlank { null } ?: row.conversationId.ifBlank { "—" }
-        Group.CHARACTER -> chats[row.conversationId]?.character ?: "—"
+        Group.CHAT -> chats[row.conversationId]?.let { it.title.ifBlank { labels.untitledChat } } ?: labels.deletedChat
+        Group.CHARACTER -> chats[row.conversationId]?.character ?: labels.noCharacter
     }
 
-    fun group(rows: List<Usage>, group: Group, chats: Map<String, ChatLabel>, price: (Usage) -> Price?): List<Pair<String, Totals>> =
-        rows.groupBy { key(it, group, chats) }
+    fun group(rows: List<Usage>, group: Group, chats: Map<String, ChatLabel>, price: (Usage) -> Price?, labels: Labels = Labels()): List<Pair<String, Totals>> =
+        rows.groupBy { key(it, group, chats, labels) }
             .mapValues { (_, r) -> r.fold(Totals()) { acc, u -> acc + totals(u, price(u)) } }
             .toList()
             .sortedByDescending { it.second.input + it.second.output }

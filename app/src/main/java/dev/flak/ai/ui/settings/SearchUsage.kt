@@ -303,18 +303,19 @@ fun UsageRoute(onBack: () -> Unit, vm: UsageViewModel = hiltViewModel()) {
         }
     val total = remember(rows, price) { summarize(rows, price) }
     val noProjectLabel = stringResource(R.string.char_no_project)
+    val usageLabels = dev.flak.ai.domain.UsageReport.Labels(stringResource(R.string.usage_deleted_chat), stringResource(R.string.usage_untitled_chat), stringResource(R.string.usage_no_character))
     val kinds = remember(rows) { rows.map { it.kind }.distinct().sorted() }
     val purposeLabels = kinds.associateWith { usagePurposeLabel(it) }
     val groups =
-        remember(rows, breakdown, projects, purposeLabels, chats, price) {
+        remember(rows, breakdown, projects, purposeLabels, chats, price, usageLabels) {
             rows.groupBy {
                     when (breakdown) {
                         0 -> it.provider
                         1 -> it.model
                         2 -> projects.find { p -> p.id == it.projectId }?.name ?: noProjectLabel
                         3 -> purposeLabels[it.kind] ?: it.kind
-                        4 -> dev.flak.ai.domain.UsageReport.key(it, dev.flak.ai.domain.UsageReport.Group.CHARACTER, chats)
-                        else -> dev.flak.ai.domain.UsageReport.key(it, dev.flak.ai.domain.UsageReport.Group.CHAT, chats)
+                        4 -> dev.flak.ai.domain.UsageReport.key(it, dev.flak.ai.domain.UsageReport.Group.CHARACTER, chats, usageLabels)
+                        else -> dev.flak.ai.domain.UsageReport.key(it, dev.flak.ai.domain.UsageReport.Group.CHAT, chats, usageLabels)
                     }
                 }
                 .mapValues { summarize(it.value, price) }

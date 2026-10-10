@@ -24,4 +24,7 @@
     <string name="usage_by_character">За персонажем</string>
     <string name="usage_by_chat">За чатом</string>
     <string name="usage_estimated_cost">Оцінка за цінами каталогу: ≈$%1$s за %2$d запитів без вартості від провайдера</string>
+    <string name="usage_deleted_chat">Видалений чат</string>
+    <string name="usage_untitled_chat">Без назви</string>
+    <string name="usage_no_character">Без персонажа</string>
 </resources>

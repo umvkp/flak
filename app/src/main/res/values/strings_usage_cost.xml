@@ -24,4 +24,7 @@
     <string name="usage_by_character">By character</string>
     <string name="usage_by_chat">By chat</string>
     <string name="usage_estimated_cost">Estimate from catalog prices: ≈$%1$s for %2$d requests without a provider-reported cost</string>
+    <string name="usage_deleted_chat">Deleted chat</string>
+    <string name="usage_untitled_chat">Untitled chat</string>
+    <string name="usage_no_character">No character</string>
 </resources>
