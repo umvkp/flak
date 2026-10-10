@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
@@ -38,6 +39,7 @@ class SessionConcurrencyTest {
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
 
     @Inject lateinit var session: Session
+    @Inject lateinit var prefs: dev.flak.ai.data.Preferences
 
     @Before fun setUp() = hilt.inject()
 
@@ -105,5 +107,19 @@ class SessionConcurrencyTest {
         // A late completion of the replaced hold changes nothing.
         session.completeOwnerChat(pending, Conversation(id = "late"))
         assertEquals(Session.Target.Current("other"), session.target())
+    }
+
+    /** Concurrency audit №8: each selection saved itself in its own coroutine, so quick selections landed in any order. */
+    @Test
+    fun theChatToReopenIsTheLastOneSelected() = kotlinx.coroutines.runBlocking {
+        repeat(20) { round ->
+            (1..30).forEach { session.open("chat-$round-$it") }
+            kotlinx.coroutines.withTimeout(5_000) {
+                while (prefs.values.first()["currentConversation"] != "chat-$round-30") kotlinx.coroutines.delay(5)
+            }
+            kotlinx.coroutines.delay(50)
+            assertEquals("no older selection lands after the newest", "chat-$round-30", prefs.values.first()["currentConversation"])
+        }
+        session.open(null)
     }
 }

@@ -78,6 +78,19 @@ class Session @Inject constructor(private val preferences: Preferences) {
 
     suspend fun awaitRestored() = restored.await()
 
+    private val rememberLock = kotlinx.coroutines.sync.Mutex()
+    private val rememberSeq = java.util.concurrent.atomic.AtomicLong()
+
+    /**
+     * Saves the chat to reopen after a restart. Each selection used to write in its own coroutine, so two
+     * quick selections could land in either order and a stale (or just deleted) chat came back. Writes
+     * are serialized and an older selection never overwrites a newer one.
+     */
+    private fun remember(id: String) {
+        val seq = rememberSeq.incrementAndGet()
+        scope.launch { rememberLock.withLock { if (seq == rememberSeq.get()) preferences.set("currentConversation", id) } }
+    }
+
     /**
      * Settings of the chat that is not created yet (a new chat is created on its first message):
      * whether it is temporary, and what the user already chose in it. Reset whenever another
@@ -145,7 +158,7 @@ class Session @Inject constructor(private val preferences: Preferences) {
             held
         }
         replaced?.complete(null)
-        scope.launch { preferences.set("currentConversation", id.orEmpty()) }
+        remember(id.orEmpty())
     }
 
     /** A new temporary chat: nothing is created until the first message. */
@@ -171,8 +184,8 @@ class Session @Inject constructor(private val preferences: Preferences) {
         replaced?.complete(null)
         if (c.incognito) {
             _incognito.value = c.id
-            scope.launch { preferences.set("currentConversation", "") }
-        } else scope.launch { preferences.set("currentConversation", c.id) }
+            remember("")
+        } else remember(c.id)
     }
 
     /** Holds a new owner chat while its owner is loaded and the row is saved. */
@@ -215,7 +228,7 @@ class Session @Inject constructor(private val preferences: Preferences) {
             }
             conversation?.incognito
         }
-        if (incognito != null) scope.launch { preferences.set("currentConversation", if (incognito) "" else conversation!!.id) }
+        if (incognito != null) remember(if (incognito) "" else conversation!!.id)
         pending.complete(conversation)
     }
 
