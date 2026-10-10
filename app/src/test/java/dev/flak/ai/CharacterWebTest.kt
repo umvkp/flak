@@ -141,7 +141,9 @@ class CharacterWebTest {
         bodies.drop(before).map(::JSONObject)
     }
 
-    private fun system(body: JSONObject) = body.getJSONArray("messages").getJSONObject(0).getString("content")
+    /** Every system text of the request: the fixed prompt and this turn's state right before the latest message. */
+    private fun system(body: JSONObject) = body.getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
+        .filter { it.getString("role") == "system" }.joinToString("\n\n") { it.getString("content") }
     private fun tools(body: JSONObject) = body.optJSONArray("tools")?.let { t -> (0 until t.length()).mapNotNull { t.getJSONObject(it).optJSONObject("function")?.getString("name") } }.orEmpty()
     private fun serverTools(body: JSONObject) = body.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).optString("type") }.filter { it != "function" } }.orEmpty()
     private fun answer(c: Conversation) = runBlocking { dao.recentHistory(c.id, 10).last { it.role == "assistant" } }

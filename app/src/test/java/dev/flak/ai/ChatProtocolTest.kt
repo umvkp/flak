@@ -302,4 +302,18 @@ class ChatProtocolTest {
         val anthropic = toolResultTurns(Dialect.ANTHROPIC, listOf(call to "4"))
         assertEquals("tool_result", anthropic.single().getJSONArray("content").getJSONObject(0).getString("type"))
     }
+
+    /** Prompt-cache layout: the per-turn system text stays in place only where a later system message is accepted. */
+    @Test fun perTurnContextStaysBeforeTheLatestMessageExceptOnGenericServers() {
+        val turns = listOf(Turn("system", "FIXED"), Turn("user", "u1"), Turn("assistant", "a1"), Turn("system", "STATE", perTurn = true), Turn("user", "u2"))
+        assertEquals(turns, cacheLayout(turns, Dialect.OPENROUTER))
+        assertEquals(turns, cacheLayout(turns, Dialect.ANTHROPIC))
+        val generic = cacheLayout(turns, Dialect.OPENAI_COMPATIBLE)
+        assertEquals(listOf("system", "user", "assistant", "user"), generic.map { it.role })
+        assertEquals("FIXED\n\nSTATE", generic.first().text)
+        // Anthropic joins every system text into its `system` field: fixed first, then this turn's.
+        val anthropic = buildChatBody(Dialect.ANTHROPIC, ChatRequest("claude", turnsJson(turns, true)))
+        assertEquals("FIXED\n\nSTATE", anthropic.getString("system"))
+        assertEquals(3, anthropic.getJSONArray("messages").length())
+    }
 }

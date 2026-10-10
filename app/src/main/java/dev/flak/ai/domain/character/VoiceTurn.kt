@@ -101,9 +101,11 @@ class CharacterVoiceTurn @Inject constructor(
 
     private suspend fun autonomousDecision(character: Character, transcript: String,
         provider: ProviderEntity, model: ModelEntity): String? {
+        // Only the choice comes back: the finalized reply itself is what FlaK speaks. Asking for it to be
+        // repeated as "spoken" paid for the whole reply again in output tokens, and any whitespace the
+        // model changed lost the voice message.
         val instruction = "Decide whether this finalized reply by ${character.name} should be a voice message in this conversation. " +
-            "Return only JSON: {\"modality\":\"TEXT\"} or {\"modality\":\"VOICE\",\"spoken\":the exact finalized reply}. " +
-            "Do not rewrite, shorten, or paraphrase the reply.\nFinalized reply:\n$transcript"
+            "Return only JSON: {\"modality\":\"TEXT\"} or {\"modality\":\"VOICE\"}.\nFinalized reply:\n$transcript"
         val turns = JSONArray().put(JSONObject().put("role", "user").put("content", instruction))
         val raw = StringBuilder()
         try {
@@ -117,7 +119,6 @@ class CharacterVoiceTurn @Inject constructor(
         val json = raw.toString().substringAfter('{', "").substringBeforeLast('}', "")
             .takeIf { it.isNotBlank() }?.let { runCatching { JSONObject("{$it}") }.getOrNull() } ?: return null
         if (json.optString("modality") != ResponseModality.VOICE.name) return null
-        val spoken = json.optString("spoken")
-        return spoken.takeIf { it.trim().replace("\r\n", "\n") == transcript.trim().replace("\r\n", "\n") }
+        return transcript
     }
 }

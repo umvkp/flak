@@ -129,4 +129,26 @@ class CharacterVoiceRequestTest {
         kotlinx.coroutines.withTimeout(20_000) { engine.generate(dao.conversation(c.id)!!, provider, model, dev.flak.ai.domain.ChatSettings())!!.join() }
         assertFalse(lastChat().contains("You have a voice"))
     }
+
+    /**
+     * Cost: the autonomous voice decision asked the model to repeat the whole reply as "spoken" and
+     * dropped the voice when one character differed, paying for the reply twice in output tokens.
+     * Only the choice comes back now; the finalized reply is what is spoken. The speech endpoint is a mock.
+     */
+    @Test fun theAutonomousVoiceDecisionReturnsOnlyTheChoiceAndSpeaksTheReplyAsWritten() = runBlocking {
+        val base = TestServer.handler
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            if (body.contains("should be a voice message")) TestServer.sse(Fixtures.chunk("{\"modality\":\"VOICE\"}"), Fixtures.finish(), "[DONE]")
+            else base(r)
+        }
+        character = character.copy(autonomousVoice = true, voiceEnabled = true)
+        prefs.set("characterVoiceEnabled", "true")
+        val reply = try { turn("Привіт") } finally { prefs.set("characterVoiceEnabled", "") }
+        val decision = TestServer.requests.map { it.body.clone().readUtf8() }.single { it.contains("should be a voice message") }
+        assertFalse("the reply is not asked back", decision.contains("spoken"))
+        assertEquals("one speech request", 1, speechRequests())
+        assertEquals("the finalized reply, as written", reply.text,
+            JSONObject(TestServer.requests.last { it.path!!.endsWith("/audio/speech") }.body.readUtf8()).getString("input"))
+    }
 }

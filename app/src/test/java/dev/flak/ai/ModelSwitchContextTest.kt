@@ -195,10 +195,12 @@ class ModelSwitchContextTest {
         val body = turnAfterSwitch(provider, model, previousModel = "anthropic/claude-opus-5.5")
         assertEquals(model.id, body.getString("model"))
         val messages = JSONArray(body.getJSONArray("messages").toString()).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-        assertEquals("exactly one system message", 1, messages.count { it.getString("role") == "system" })
-        assertEquals("system first", "system", messages.first().getString("role"))
+        // The fixed instructions lead; this turn's changing state rides right before the latest message
+        // (prompt-cache layout, docs/COST_OPTIMIZATION.md) — nowhere else between them and the history.
+        val systems = messages.indices.filter { messages[it].getString("role") == "system" }
+        assertEquals("the fixed system prompt and this turn's state", listOf(0, messages.lastIndex - 1), systems)
         checkSystem(text(messages.first()))
-        checkConversation(messages.drop(1))
+        checkConversation(messages.drop(1).filterIndexed { i, _ -> i != messages.lastIndex - 2 })
     }
 
     @Test

@@ -14,7 +14,7 @@ object CharacterIntentDecisionPolicy {
     private val videoCue = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|clip|відеозапис|відео-файл|зніми відео|зняти відео|запиши відео|відео-повідомлення|відео-запис|video|movie)(?![\\p{L}])")
     // Voice/audio: "скажи", "озвуч", "голосове", "voice message", "audio reply".
     private val voiceCue = Regex("(?iu)(?<![\\p{L}])(голосове|голосом|озвуч|скажи|виголоси|voice|audio message|voice message|аудіо|аудіо-повідомлення|аудиозапис|мовлення|tts)(?![\\p{L}])")
-    private val contextualCue = Regex("(?iu)(?<![\\p{L}])(ще|давай|скинь|скидай|покажи|зроби|спробуй|тепер|інший|інше|такий|таку|намалюй|згенеруй|створи|зроби-бо|роби|same|again|another|show|send|make|try|draw|generate|create)(?![\\p{L}])")
+    private val contextualCue = Regex("(?iu)(?<![\\p{L}])(ще|давай|скинь|скидай|покажи|зроби|спробуй|тепер|інший|інше|такий|таку|намалюй|згенеруй|створи|зроби-бо|роби|same|again|another|show|send|make|try|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look)(?![\\p{L}])")
     private val worldCue = Regex("(?iu)(?<![\\p{L}])(біля|поряд|вдома|додому|зараз я в|зараз я у|я в|я у|ми в|ми у|ти в|ти у|at home|inside|outside|near|we are in|i am in)(?![\\p{L}])")
 
     /**
@@ -65,9 +65,11 @@ object CharacterIntentDecisionPolicy {
         if (photoCue.containsMatchIn(text)) return true
         if (contextualCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true
         val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
-        // After an image, a short fragment can be a pose/crop/wardrobe correction even without
-        // image keywords. Keep the semantic route for these ambiguous follow-ups.
-        if (context.hasActiveImage && words <= 6 && text.trim().lastOrNull() !in listOf('.', '?', '!') && !greeting.containsMatchIn(text)) return true
+        // Right after an image, a short fragment can be a pose/crop/wardrobe correction even without
+        // image keywords. Keep the semantic route for these ambiguous follow-ups. Without an image in
+        // the recent turns there is nothing such a fragment could correct: it is conversation.
+        if (!context.imageInRecentTurns) return false
+        if (words <= 6 && text.trim().lastOrNull() !in listOf('.', '?', '!') && !greeting.containsMatchIn(text)) return true
         return words <= 3 && !greeting.containsMatchIn(text)
     }
 }

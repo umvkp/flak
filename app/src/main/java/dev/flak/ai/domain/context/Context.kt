@@ -55,6 +55,12 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_REFERENCES("Character reference files"),
 }
 
+/** Kinds whose text differs between consecutive turns of the same chat. */
+val PER_TURN_KINDS = setOf(
+    PartKind.CHARACTER_STATE, PartKind.CHARACTER_RELEVANT, PartKind.SHARED_WORLD, PartKind.VISUAL_STATE, PartKind.VISUAL_HISTORY,
+    PartKind.ACTIVE_EDIT, PartKind.OPEN_LOOPS, PartKind.PENDING_PROPOSAL, PartKind.MEMORY, PartKind.KNOWLEDGE, PartKind.CHARACTER_KNOWLEDGE,
+)
+
 /** The chosen model does not accept image input; images are never sent as text instead. */
 class ImageInputUnsupported(model: String) : IllegalArgumentException("Модель ${model.ifBlank { "" }} не приймає зображення (немає vision). Оберіть модель з підтримкою зображень або приберіть зображення.")
 
@@ -72,6 +78,13 @@ data class ContextPart(
     val title: String = kind.defaultTitle,
     /** Memory scope this part was retrieved from (section 49): "CHARACTER:<id>", "AGENT:<id>", or "ORDINARY_CHAT_MEMORY". Empty for non-memory parts. */
     val namespace: String = "",
+    /**
+     * Changes from turn to turn (time, inferred state, positions, retrieved memories, open topics,
+     * visual state). Sent right before the message it answers, never inside the leading system
+     * prefix: there it changed the prompt above the whole history every turn and no provider prefix
+     * cache could reuse more than the instructions (see [dev.flak.ai.domain.cacheLayout]).
+     */
+    val perTurn: Boolean = kind in PER_TURN_KINDS,
 ) {
     val tokens
         get() = estimateTokens(body) + 8
@@ -1107,13 +1120,13 @@ constructor(
         // Minimal capability only (can / cannot send media now); routing and blocking stay in code.
         if (scope is ConversationScope.CharacterChat && (!o.photoAvailable || !o.videoAvailable)) {
             val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
-            parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media in this chat.", 0, required = true, title = "Media capability")
+            parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media in this chat.", 0, required = true, title = "Media capability", perTurn = false)
         }
         // A fact of this request, like the media line above: the reply is delivered as speech.
         if (scope is ConversationScope.CharacterChat && o.voiceReply)
             parts += ContextPart(PartKind.CHARACTER_STATE, "Your reply to this message is delivered to the user as a voice message: FlaK speaks your text in your voice.", 0, required = true, title = "Voice capability")
         else if (scope is ConversationScope.CharacterChat && o.voiceAvailable)
-            parts += ContextPart(PartKind.CHARACTER_STATE, "You have a voice in this chat: when the user asks to hear you or for a voice message, FlaK speaks your reply in your voice.", 0, required = true, title = "Voice capability")
+            parts += ContextPart(PartKind.CHARACTER_STATE, "You have a voice in this chat: when the user asks to hear you or for a voice message, FlaK speaks your reply in your voice.", 0, required = true, title = "Voice capability", perTurn = false)
         if (scope is ConversationScope.CharacterChat)
             CharacterCapabilities.render(scope.character, o.web, files = scope.project != null, tools = o.toolsAvailable)?.let { parts += ContextPart(PartKind.CHARACTER_CAPABILITIES, it, 0, required = true) }
         // "Пам'ять" off in this chat's settings: no long-term memories in its context.
@@ -1155,10 +1168,15 @@ constructor(
         val fitted = TokenBudget.fit(parts, older, current, budget, query = request.retrieval)
         current = fitted.current
         mark("TOKEN_BUDGET")
-        val system = render(fitted.parts)
+        // What stays the same from turn to turn leads the request; what changes rides right before the
+        // message it answers, so the instructions and the earlier history form one reusable prefix.
+        val stable = render(fitted.parts.filterNot { it.perTurn })
+        val perTurn = render(fitted.parts.filter { it.perTurn })
+        val system = listOf(stable, perTurn).filter { it.isNotBlank() }.joinToString("\n\n")
         val out = buildList {
-            if (system.isNotBlank()) add(Turn("system", system))
+            if (stable.isNotBlank()) add(Turn("system", stable))
             addAll(fitted.history)
+            if (perTurn.isNotBlank()) add(Turn("system", perTurn, perTurn = true))
             add(current)
         }
         val names =

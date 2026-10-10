@@ -98,7 +98,12 @@ data class CatalogModel(
  * [images] are image inputs (data URLs, never text), [documents] are extracted file texts
  * (name → text), [text] is the user's own words, sent verbatim.
  */
-data class Turn(val role: String, val text: String, val images: List<String> = emptyList(), val documents: List<Pair<String, String>> = emptyList())
+/**
+ * [perTurn]: the system turn with this request's changing context (state, time, memories, open topics),
+ * placed right before the message it answers so everything above it stays a cacheable prefix
+ * ([dev.flak.ai.domain.context.ContextAssembler], [cacheLayout]).
+ */
+data class Turn(val role: String, val text: String, val images: List<String> = emptyList(), val documents: List<Pair<String, String>> = emptyList(), val perTurn: Boolean = false)
 
 data class ToolSpec(val name: String, val description: String, val schema: JSONObject)
 

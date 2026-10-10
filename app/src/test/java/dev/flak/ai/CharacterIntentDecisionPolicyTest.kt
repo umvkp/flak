@@ -29,4 +29,21 @@ class CharacterIntentDecisionPolicyTest {
     @Test fun pendingImageOperationKeepsSemanticDecision() {
         assertTrue(needs("Добре, продовжуй", context.copy(pendingCharacterPhoto = true)))
     }
+
+    /**
+     * Cost: a photo delivered once kept [RouterContext.hasActiveImage] true for the chat's whole life,
+     * so every short line of a long companion chat bought a paid action decision. A short fragment is
+     * a possible photo correction only while an image is among the recent turns.
+     */
+    @Test fun shortConversationWithoutARecentImageBuysNoDecision() {
+        val old = context.copy(imageInRecentTurns = false, lastTurnWasImage = false)
+        for (line in listOf("Добраніч, Юлю", "Сумую", "Цілую тебе", "Обіймаю", "Я втомився")) assertFalse(line, needs(line, old))
+        val none = RouterContext(ConversationType.CHARACTER)
+        assertFalse(needs("Добраніч, Юлю", none))
+        // Right after a photo the same short fragment may correct it.
+        assertTrue(needs("Ближче і в профіль", context.copy(imageInRecentTurns = true)))
+        assertTrue(needs("Сумую", context.copy(imageInRecentTurns = true)))
+        // A request to see the character never depends on an earlier photo.
+        for (line in listOf("Хочу тебе побачити", "Покажись", "Як ти виглядаєш?", "А фото?")) assertTrue(line, needs(line, none))
+    }
 }

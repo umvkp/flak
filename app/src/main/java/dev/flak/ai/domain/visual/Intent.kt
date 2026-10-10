@@ -83,6 +83,13 @@ data class RouterContext(
     val hasActiveImage: Boolean = false,
     /** The previous assistant turn delivered an image. */
     val lastTurnWasImage: Boolean = false,
+    /**
+     * An image is among the recent turns (the router's window), so a short fragment ("у сукні",
+     * "ближче") can be a correction of it. [hasActiveImage] stays true for the chat's whole life once a
+     * photo was delivered; on its own it sent every short line of a long companion chat ("Сумую",
+     * "Добраніч, Юлю") to a paid action decision.
+     */
+    val imageInRecentTurns: Boolean = hasActiveImage || lastTurnWasImage,
     /** The active image is a photo of the current character. */
     val activeImageIsCharacter: Boolean = false,
     /** Recent turns discuss something visual (a logo, a room, an outfit, a scene…). */

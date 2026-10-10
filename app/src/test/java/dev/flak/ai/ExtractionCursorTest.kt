@@ -102,4 +102,42 @@ class ExtractionCursorTest {
         assertFalse("the later turn is new to the second extraction: $line", line.contains("[already processed]"))
         assertTrue("the first turn stays processed", second.lines().first { it.contains("я працюю вчителем") }.contains("[already processed]"))
     }
+
+    /**
+     * Cost (docs/COST_OPTIMIZATION.md): a cue phrase makes every turn due, and the whole window of ten
+     * lines went out again each time, almost all of it «[already processed]». Only the last two
+     * extracted lines travel, shortened, as context for the new ones; a run with nothing new is not sent.
+     */
+    @Test
+    fun onlyTheLastProcessedLinesTravelAndARunWithNothingNewIsNotSent() {
+        val now = System.currentTimeMillis()
+        val chat = runBlocking { Conversation.character(characters.character("cursor-yu")!!).also { dao.save(it) } }
+        val long = "Довга репліка про ранок, каву й малювання біля вікна. ".repeat(20)
+        runBlocking {
+            for (i in 0 until 5) {
+                dao.save(Message(conversationId = chat.id, role = "user", text = "OLD_$i я люблю каву", created = now - 60_000 + i * 2_000))
+                dao.save(Message(conversationId = chat.id, role = "assistant", text = "OLD_REPLY_$i $long", status = "Completed", created = now - 59_000 + i * 2_000))
+            }
+        }
+        runBlocking { continuity.extract("CHARACTER", "cursor-yu", "Юля", dao.conversation(chat.id)!!, provider, model, withState = true) }
+        assertEquals(1, extractions.size)
+        runBlocking {
+            dao.save(Message(conversationId = chat.id, role = "user", text = "NEW_LINE я люблю чай", created = now - 20_000))
+            dao.save(Message(conversationId = chat.id, role = "assistant", text = "NEW_REPLY Чай теж добре.", status = "Completed", created = now - 19_000))
+        }
+        runBlocking { continuity.extract("CHARACTER", "cursor-yu", "Юля", dao.conversation(chat.id)!!, provider, model, withState = true) }
+        val second = extractions.last()
+        val processed = second.lines().filter { it.contains(": [already processed] ") }
+        assertEquals("two extracted lines as context: $processed", 2, processed.size)
+        assertTrue("they are the ones right before the new exchange", processed[0].contains("OLD_4 ") && processed[1].contains("OLD_REPLY_4"))
+        assertTrue("shortened", processed.all { it.length < 500 })
+        assertFalse("older extracted lines are not sent again", second.contains("OLD_REPLY_2") || second.contains("OLD_0 "))
+        assertTrue("the new exchange is there whole", second.contains("NEW_LINE я люблю чай") && second.contains("NEW_REPLY Чай теж добре."))
+
+        // Nothing new since: the same window is not paid for again.
+        val sent = extractions.size
+        val learned = runBlocking { continuity.extract("CHARACTER", "cursor-yu", "Юля", dao.conversation(chat.id)!!, provider, model, withState = true) }
+        assertEquals(0, learned)
+        assertEquals("no request without a new line", sent, extractions.size)
+    }
 }

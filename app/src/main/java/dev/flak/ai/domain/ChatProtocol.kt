@@ -609,6 +609,24 @@ fun documentText(name: String, text: String) = "[Файл: $name]\n$text\n[Кі�
  * Anthropic). Order follows the composer: images, then files, then the user's text. Images are
  * always native image parts; the user's text is passed through byte-for-byte.
  */
+/**
+ * Provider prompt caches reuse only an exact prefix of the request (Fireworks, OpenAI, DeepSeek…).
+ * The assembler therefore sends what changes every turn as its own system turn right before the
+ * message it answers ([Turn.perTurn]); the instructions, profile and the whole earlier history above
+ * it stay byte-identical from one turn to the next. OpenRouter and Anthropic take a system message
+ * there (Anthropic's dialect joins all system text into its `system` field anyway). A generic
+ * OpenAI-compatible server may reject a system message after the first one, so there the per-turn
+ * text goes back to the end of the leading system message, as it was before.
+ */
+fun cacheLayout(turns: List<Turn>, dialect: Dialect): List<Turn> {
+    if (dialect != Dialect.OPENAI_COMPATIBLE || turns.none { it.perTurn }) return turns
+    val extra = turns.filter { it.perTurn }.joinToString("\n\n") { it.text }
+    val rest = turns.filterNot { it.perTurn }
+    val first = rest.indexOfFirst { it.role == "system" }
+    return if (first < 0) listOf(Turn("system", extra)) + rest
+    else rest.mapIndexed { i, t -> if (i == first) t.copy(text = t.text + "\n\n" + extra) else t }
+}
+
 fun turnsJson(turns: List<Turn>, anthropic: Boolean): JSONArray =
     JSONArray(
         turns.map { t ->

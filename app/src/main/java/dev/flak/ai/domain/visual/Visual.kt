@@ -557,6 +557,7 @@ constructor(
             characterName = (scope as? ConversationScope.CharacterChat)?.character?.name,
             hasActiveImage = active != null,
             lastTurnWasImage = lastAssistant?.let { imagesOf(it).isNotEmpty() } == true,
+            imageInRecentTurns = before.any { imagesOf(it).isNotEmpty() || it.role == "assistant" && hasImageFailure(it) },
             activeImageIsCharacter = activeIsCharacter,
             visualTopic = MultimodalIntentRouter.visualTopic(before.filter { it.role == "user" || it.status == GenerationState.Completed.name }.map { it.text }) || state?.context?.let { !VisualContext.parse(it).isEmpty } == true,
             attachedImages = user?.let { imagesOf(it).size } ?: 0,

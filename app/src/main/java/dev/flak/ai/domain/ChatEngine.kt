@@ -1691,7 +1691,7 @@ constructor(
         val withNotes = if (notes.isEmpty()) assembled else assembled.copy(turns = assembled.turns + notes.map { dev.flak.ai.domain.Turn("system", it) })
         val dialect = dialect(activeProvider)
         val serializationStarted = System.nanoTime()
-        val messages = turnsJson(withNotes.turns, dialect == Dialect.ANTHROPIC)
+        val messages = turnsJson(cacheLayout(withNotes.turns, dialect), dialect == Dialect.ANTHROPIC)
         assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
         val params =
             JSONObject(settings.rawParameters.ifBlank { "{}" })
@@ -1855,7 +1855,7 @@ constructor(
                 activeModel = nextModel
                 activeInfo = ModelInfo.parse(nextModel.raw, nextModel.image)
                 dialect = dialect(nextProvider)
-                messages = turnsJson(assembled.turns, dialect == Dialect.ANTHROPIC)
+                messages = turnsJson(cacheLayout(assembled.turns, dialect), dialect == Dialect.ANTHROPIC)
                 selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable, videoAvailable)
                 tools = if (toolsAllowed) selection.tools else emptyList()
                 answer = answer.copy(model = nextModel.id, provider = nextProvider.name)

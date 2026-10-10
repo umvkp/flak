@@ -141,15 +141,17 @@ constructor(
         val raw = StringBuilder()
         var usage: String? = null
         val started = System.currentTimeMillis()
-        withTimeout(90_000) {
-            client.chat(provider, ChatRequest(model.id, turnsJson(turns, dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options)).collect { event ->
+        // The chat's sticky-routing key (no usage row from the meter: this request records its own below),
+        // so a message the character starts reuses the chat's warm prompt cache like a reply does.
+        withTimeout(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id)) {
+            client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider)), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options)).collect { event ->
                 when (event) {
                     is StreamEvent.Text -> raw.append(event.value)
                     is StreamEvent.Usage -> usage = event.raw
                     else -> Unit
                 }
             }
-        }
+        } }
         usage?.let { dao.save(Usage(conversationId = conversation.id, provider = provider.name, model = model.id, raw = it, latencyMs = System.currentTimeMillis() - started)) }
         val text = HiddenBlocks.split(raw.toString()).visible.trim()
         if (text.isBlank() || text.contains("[SKIP]", ignoreCase = true)) {
