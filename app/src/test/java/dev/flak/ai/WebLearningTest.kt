@@ -14,6 +14,7 @@ import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import javax.inject.Inject
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -43,6 +44,7 @@ class WebLearningTest {
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var learning: dev.flak.ai.domain.character.CharacterWebLearning
 
     private val bodies = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val learningRequests = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -185,6 +187,18 @@ class WebLearningTest {
         runBlocking { prefs.set("webLearning.${ch.id}", "$today|${WebLearningRules.MAX_SESSIONS_PER_DAY}") }
         send(Conversation.character(ch), "When do the Perseids peak?")
         assertTrue("no distillation once today's budget is used", learningRequests.isEmpty())
+    }
+
+    /** Concurrency audit №7: two chats finishing together both passed a separate read of the budget. */
+    @Test
+    fun theDailyBudgetHoldsWhenAnswersFinishTogether() = runBlocking {
+        val today = java.time.LocalDate.now().toString()
+        prefs.set("webLearning.race", "$today|${WebLearningRules.MAX_SESSIONS_PER_DAY - 1}")
+        val now = System.currentTimeMillis()
+        val taken = (1..20).map { async(kotlinx.coroutines.Dispatchers.IO) { learning.takeSession("race", now) } }.map { it.await() }
+        assertEquals("exactly the one session left today", 1, taken.count { it })
+        assertEquals("$today|${WebLearningRules.MAX_SESSIONS_PER_DAY}", prefs.values.first()["webLearning.race"])
+        prefs.set("webLearning.race", "")
     }
 
     @Test

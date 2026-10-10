@@ -204,14 +204,19 @@ constructor(
     }
 
     /** Daily budget per character; false when today's distillations are used up. */
-    private suspend fun takeSession(characterId: String, now: Long): Boolean {
+    internal suspend fun takeSession(characterId: String, now: Long): Boolean {
         val key = "webLearning.$characterId"
         val day = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
-        val (storedDay, count) = prefs.values.first()[key].orEmpty().split('|').let { it.getOrNull(0).orEmpty() to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
-        val used = if (storedDay == day) count else 0
-        if (used >= WebLearningRules.MAX_SESSIONS_PER_DAY) return false
-        prefs.set(key, "$day|${used + 1}")
-        return true
+        // Read and increment in one DataStore edit: two chats of the same character finishing together
+        // both passed a separate read, so one more paid distillation ran than the budget allows.
+        var taken = false
+        prefs.update(key) { raw ->
+            val (storedDay, count) = raw.orEmpty().split('|').let { it.getOrNull(0).orEmpty() to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+            val used = if (storedDay == day) count else 0
+            taken = used < WebLearningRules.MAX_SESSIONS_PER_DAY
+            if (taken) "$day|${used + 1}" else raw.orEmpty()
+        }
+        return taken
     }
 
     private suspend fun prune(characterId: String) {
