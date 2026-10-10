@@ -65,19 +65,25 @@ import org.json.JSONObject
 sealed interface ChatItem {
     val key: String
 
+    // Immutable: a row whose message did not change is equal to the previous one and skips
+    // recomposition. With the unstable List field every visible row recomposed on each streamed token.
+    @androidx.compose.runtime.Immutable
     data class User(val message: Message) : ChatItem {
         override val key = message.id
     }
 
+    @androidx.compose.runtime.Immutable
     data class Assistant(val message: Message, val tools: List<Message>, val last: Boolean) : ChatItem {
         override val key = message.id
     }
 
     /** Divider left by `/clear`: the model does not see anything above it. */
+    @androidx.compose.runtime.Immutable
     data class ContextReset(val message: Message) : ChatItem {
         override val key = message.id
     }
 
+    @androidx.compose.runtime.Immutable
     data class Tool(val message: Message) : ChatItem {
         override val key = message.id
     }

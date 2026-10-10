@@ -220,6 +220,10 @@ fun ChatScreen(
     onViewportChange: (String?, ChatViewport) -> Unit = { _, _ -> },
 ) {
     val items = remember(state.messages) { chatItems(state.messages) }
+    // The composer and the top bar never read the messages: they get the same instance while nothing
+    // else changes, so a streamed token (a new messages list) does not recompose them.
+    val chromeKey = state.copy(messages = emptyList(), contextTokens = 0)
+    val chrome = remember(chromeKey) { chromeKey }
     val conversationId = state.conversation?.id
     val selectionState = remember(conversationId) { ChatSelectionState() }
     val list = remember(conversationId) {
@@ -279,7 +283,7 @@ fun ChatScreen(
             // Scaffold's safeDrawing inset already clears the status bar. Adding
             // statusBarsPadding here applied that inset twice on Pixel 10.
             ChatTopBar(
-                state,
+                chrome,
                 callbacks,
                 Modifier
                     .fillMaxWidth(),
@@ -333,7 +337,7 @@ fun ChatScreen(
                 val fadePx = with(density) { ChatSurfaceTokens.composerFade.roundToPx() }
                 Box(Modifier.fillMaxWidth().onSizeChanged { if (composerHeight != it.height + fadePx) composerHeight = it.height + fadePx }) {
                     // Composer aligns with the readable chat column on wide windows.
-                    Composer(state, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
+                    Composer(chrome, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
                 }
               }
             }
