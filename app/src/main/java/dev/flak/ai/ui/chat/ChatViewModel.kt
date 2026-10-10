@@ -218,6 +218,12 @@ constructor(
      */
     val draftGeneration = MutableStateFlow(0)
     private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
+    /** Serializes every change of a draft's attachments: read the saved list, change it, save it. */
+    private val attachmentWrites = Mutex()
+
+    /** Values this composer saved recently; their late Room echoes are not "another writer". */
+    private val writtenAttachments = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
     private val mode = MutableStateFlow(ComposerMode.CHAT)
     /** Immediate UI mirror while a per-chat selection is being committed to Room. */
     private val presetSelectionPending = MutableStateFlow<Map<String, dev.flak.ai.domain.visual.ImagePresetState>>(emptyMap())
@@ -468,9 +474,13 @@ constructor(
         }
         // Room is the source of truth for draft attachments, so other screens (gallery → chat)
         // can add to the draft and the composer reflects it.
+        // Only another writer's value is adopted: an echo of this composer's own earlier write
+        // arriving late put an older list back while a later attach was suspended, and that attach
+        // then saved the older list (several files picked at once lost some of them).
         viewModelScope.launch {
             conversation.collect { c ->
-                if (c != null && c.id == loadedDraftFor && c.draftAttachments != encodeAttachments(attachments.value))
+                if (c != null && c.id == loadedDraftFor && !attachmentWrites.isLocked && c.draftAttachments !in writtenAttachments &&
+                    c.draftAttachments != encodeAttachments(attachments.value))
                     attachments.value = decodeAttachments(c.draftAttachments)
             }
         }
@@ -630,16 +640,32 @@ constructor(
     /** Reasoning for this chat only. */
     fun setReasoning(effort: String?) = updateConfig { it.copy(reasoning = effort.orEmpty()) }
 
-    private suspend fun persistAttachments() {
-        val c = ensureConversation()
-        dao.draftAttachments(c.id, encodeAttachments(attachments.value))
-    }
+    /**
+     * Applies [change] to [target]'s saved draft attachments (the open chat when null) and saves the
+     * result; the composer shows it only while that chat is open. Starts from the saved list, so a
+     * gallery → chat addition made meanwhile is kept. [change] returning null leaves the draft as is.
+     */
+    private suspend fun editAttachments(target: Conversation? = null, change: (List<Attachment>) -> List<Attachment>?): List<Attachment>? =
+        attachmentWrites.withLock {
+            val c = target ?: ensureConversation()
+            val saved = dao.conversation(c.id)?.draftAttachments?.let(::decodeAttachments) ?: emptyList()
+            val next = change(saved) ?: return@withLock null
+            val encoded = encodeAttachments(next)
+            synchronized(writtenAttachments) {
+                writtenAttachments += encoded
+                if (writtenAttachments.size > 16) writtenAttachments.remove(writtenAttachments.first())
+            }
+            dao.draftAttachments(c.id, encoded)
+            if (session.current.value == c.id) {
+                attachmentEditRevision++
+                attachmentEditEpoch = session.selectionEpoch()
+                attachments.value = next
+            }
+            next
+        }
 
     fun removeAttachment(item: Attachment) = launch {
-        attachmentEditRevision++
-        attachmentEditEpoch = session.selectionEpoch()
-        attachments.update { it - item }
-        persistAttachments()
+        editAttachments { it - item }
     }
 
     /**
@@ -647,9 +673,10 @@ constructor(
      * provider's MIME); documents are extracted to text. Bytes are never turned into prompt text.
      */
     fun attach(uri: Uri) = launch {
-        attaching.value = true
+        attaching.value = attachesRunning.incrementAndGet() > 0
         try {
             val conversation = ensureConversation()
+            var library: LibraryItem? = null
             val item =
                 withContext(Dispatchers.IO) {
                     var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
@@ -678,7 +705,7 @@ constructor(
                             // The file is real and durable the moment it's written here, independent of
                             // whether this draft is ever sent — so it belongs in the Library now, not
                             // only once (if ever) the message is persisted.
-                            dao.save(LibraryItem(path = file.absolutePath, mime = sniffed, kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED, displayName = name, size = bytes.size.toLong(), conversationId = conversation.id))
+                            library = LibraryItem(path = file.absolutePath, mime = sniffed, kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED, displayName = name, size = bytes.size.toLong(), conversationId = conversation.id).also { dao.save(it) }
                             Attachment(name, "$sniffed|${file.absolutePath}", bytes.size.toLong(), sniffed)
                         }
                         declared.startsWith("image/") -> throw IllegalArgumentException(str(R.string.chat_vm_not_an_image, name))
@@ -700,21 +727,24 @@ constructor(
                         }
                     }
                 }
-            if (item.isImage && attachments.value.count { it.isImage } >= MAX_IMAGES) {
+            // Added to the chat it was attached in (its Library item points there), even when the
+            // user opened another chat while the file was read; the limit counts that chat's draft.
+            val added = editAttachments(conversation) { saved -> if (item.isImage && saved.count { it.isImage } >= MAX_IMAGES) null else saved + item }
+            if (added == null) {
                 notices.post(str(R.string.chat_vm_too_many_images, MAX_IMAGES, item.name))
                 withContext(Dispatchers.IO) { File(item.value.substringAfter('|')).delete() }
+                library?.let { dao.delete(it) }
                 return@launch
             }
             if (item.isImage && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.vision == false)
                 notices.post(str(R.string.chat_vm_model_no_vision), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
-            attachmentEditRevision++
-            attachmentEditEpoch = session.selectionEpoch()
-            attachments.update { it + item }
-            persistAttachments()
         } finally {
-            attaching.value = false
+            attaching.value = attachesRunning.decrementAndGet() > 0
         }
     }
+
+    /** Several picked files attach together; the indicator stays until the last one is done. */
+    private val attachesRunning = java.util.concurrent.atomic.AtomicInteger()
 
     fun pasteText(text: String) = updateDraft(draft.value + text)
 

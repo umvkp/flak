@@ -231,4 +231,28 @@ class AttachmentHandlingTest {
         // The original document's bytes (a ZIP) never travel.
         assertFalse(body.toString().contains("UEsDB"))
     }
+
+    /**
+     * Picking several files at once (ChatScreen: uris.forEach(vm::attach)) ran the attaches together:
+     * the Room collector put an older draft back into memory while a later attach was suspended, and
+     * that attach then saved the older list — a picked file silently disappeared.
+     */
+    @Test
+    fun severalFilesPickedAtOnceAreAllKept() {
+        val files = (1..5).map { picked("photo-$it.png", png(6 + it, 4)) }
+        runBlocking { withTimeout(30_000) { files.map { vm.attach(Uri.fromFile(it)) }.forEach { it.join() } } }
+        assertEquals("every picked file is in the saved draft", 5, draft().size)
+        assertEquals("and in the composer", 5, runBlocking { withTimeout(5_000) { vm.state.first { it.attachments.size >= 5 }.attachments.size } })
+    }
+
+    /** An attach that finishes after the user switched chats goes to the chat it was started in. */
+    @Test
+    fun anAttachFinishingAfterAChatSwitchStaysWithItsChat() {
+        val other = Conversation(title = "Інший").also { runBlocking { dao.save(it) } }
+        val job = vm.attach(Uri.fromFile(picked("late.png", png())))
+        runBlocking { session.open(other.id) }
+        runBlocking { withTimeout(30_000) { job.join() } }
+        assertEquals("the file is in the chat it was attached in", 1, draft().size)
+        assertEquals("never in the chat opened meanwhile", "[]", runBlocking { dao.conversation(other.id)!!.draftAttachments.ifBlank { "[]" } })
+    }
 }

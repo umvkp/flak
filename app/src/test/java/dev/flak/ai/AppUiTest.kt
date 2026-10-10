@@ -951,17 +951,14 @@ class AppUiTest {
         // Status is readable without colour.
         // (Rows now show the full model id on its own line, so fewer rows fit on screen: every visible
         // listed model — 120..130 — must carry the status, whatever their number.)
-        val visibleListed = (120..130).count { compose.onAllNodesWithText("Zeta Model %03d".format(it)).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(visibleListed >= 5)
-        // Availability is asynchronous: wait for the visible rows to settle instead of sampling one frame
-        // (the single sample failed in the full suite while a row was still checking).
+        // Per row: a listed model's own row (model-row) must carry the status. Counting texts found
+        // anywhere also counted rows composed outside the viewport without their status yet.
+        fun row(n: Int) = hasTestTag("model-row") and hasAnyDescendant(hasText("Zeta Model %03d".format(n)))
+        fun rowsShown() = (120..130).filter { compose.onAllNodes(row(it), useUnmergedTree = true).fetchSemanticsNodes().any { n -> n.boundsInRoot.height > 0 } }
+        assertTrue(rowsShown().size >= 5)
         // The check is a real model-list request on Dispatchers.IO with a 12 s timeout: allow it that long.
-        try {
-            waitFor(30_000) { compose.onAllNodes(hasContentDescription("Доступна")).fetchSemanticsNodes().size >= visibleListed - 1 }
-        } catch (e: Throwable) {
-            val statuses = compose.onAllNodes(hasAnyAncestor(hasTestTag("model-list")) and hasContentDescription("", substring = true), useUnmergedTree = true)
-                .fetchSemanticsNodes().mapNotNull { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.joinToString() }
-            throw AssertionError("visible listed rows: $visibleListed; statuses: $statuses", e)
+        waitFor(30_000) {
+            rowsShown().all { n -> compose.onAllNodes(row(n) and hasAnyDescendant(hasContentDescription("Доступна")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
         // A model the provider no longer lists is not shown as working.
         compose.onNodeWithTag("model-list").performScrollToNode(hasText("Zeta Model 116"))
