@@ -59,6 +59,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Photo attribute lock: an «avoid» item that shares a content word with any locked value is dropped (`SameThing`); never send the generator «show X» and «do not show X».
 - Yulia's real context (Pixel 10): user-written instructions ≈7.9k of ≈12.7k estimated tokens; no summary/history/memory duplication. Never trim user-written role sections to save tokens.
 
+### rc.11 — API cost (2026-10-10, 3.0.0-rc.11/83)
+- Anything that changes from turn to turn (time, inferred state, positions, memories, open topics, visual state, retrieved knowledge) is a `perTurn` part: it travels as its own system turn right before the latest message, never in the leading system prompt. Fixed text leads, so the instructions and the earlier history are a byte-identical prefix for the provider's cache. New per-turn content goes into `PER_TURN_KINDS` (or `perTurn = true`); never put a timestamp or a retrieved item into the fixed prompt. Serialize turns through `cacheLayout(turns, dialect)`.
+- OpenRouter requests carry `session_id` and `user` = `CallCost.sessionKey(chat)`; never content.
+- A short line goes to the paid action decision only while an image is in the recent turns (`imageInRecentTurns`), never because a photo exists somewhere in the chat.
+- Measure cost changes with `CostBenchmarkTest` (mock server, before/after); cache savings are unconfirmed until the provider reports `cached_tokens`. Details: `docs/COST_OPTIMIZATION.md`.
+
 ### rc.3–rc.4 (2026-10-09, 3.0.0-rc.4/76)
 - A reply is out of role when the provider marks it, when `OutOfRoleText` recognises an unmistakable refusal (AI/language model, provider policy, declining the role-play; uk/ru/en, every model), or when the extractor lists it in `out_of_character_replies`; stored history is read the same way (`outOfRole(message)`), never rewritten. Never add per-model rules for this.
 - Message menus open through `rememberImeSafeOpener` (focus cleared for good, menu after the IME is down). Read the IME height via `LocalImeBottom`, never in a message's composition.
