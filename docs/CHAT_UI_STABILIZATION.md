@@ -20,11 +20,15 @@ Working plan; each step is done only with evidence (test or Pixel 10). No Full S
 
 Result of step 2: seven scroll owners (restore, pin in composition on Send, glideTo, notification focus, repin on composer size, jump button, user drag). None of the reported defects came from them competing; the causes were layout: list alignment, an opaque overlay not counted in the list's bottom padding, a frozen sheet height. A larger scroll refactor was not needed for these defects.
 
-## 3. Refactor to one owner
-- One scroll controller (follow / not follow, one place that scrolls), one bottom inset (composer + IME), FAB derived from list state only, menus anchored outside the list.
-- Keep design, animations and behaviour.
+## 3. Refactor to one owner (rc.13, done)
+- [x] `ChatScrollController` (`ui/chat/ChatScroll.kt`) owns every move of the list: follow flag, pin of the user's message in composition, glide to a new reply row, notification focus, repin after the composer resized, «До останнього», restore after the viewer, saved viewport. `ChatScreen`/`MessageList` only call it; the follow flag is no longer a MutableState passed between composables.
+- [x] Defect found while moving it: a drag during the glide cancelled `animateScrollBy`, the effect ended with its target still set. Glides now run under `collectLatest` and always clear their own target.
+- [x] One bottom inset (ime ∪ navigation bars on the outer column) was already in place; the FAB is derived from the list state (`showJump`); no in-input mode card inside the composer (see §6).
+- Design, animations and behaviour unchanged.
 
 ## 4. Regression tests (positions, not presence)
+- [x] `ChatScrollControllerTest` (7): a drag leaves the end and a reply never steals the reading position; the user's own message is at the end in every frame it is laid out; a reply row glides into view while following; a drag during a glide clears it; jump returns and follows; a saved viewport comes back on the same item; focus on an older item without following.
+- [x] Existing: `SendScrollUiTest` (every frame, keyboard open, quick sends), `JumpToLatestClearanceUiTest`, `ChatScrollEffectGuardTest`, `ChatSurfaceRc6Test`, `ImeSafeMenuTest`, `LandingModesTest` (composer height equal in every mode).
 - First message, short/long chats, streaming, rapid sends, chat switch, IME open/close, mode switch, state restore, FAB, menu.
 - Make SendScrollUiTest deterministic in CI (failed in CI №… for rc.9, passes locally).
 
@@ -36,3 +40,6 @@ Result of step 2: seven scroll owners (restore, pin in composition on Send, glid
 - [x] Tools: all seven presets and Deep Research in view; collapse returns to the compact sheet.
 - [x] Image mode from Tools: chip with the generator, ✕ exits; a generator chosen in chat settings keeps chat mode.
 - Open: SendScrollUiTest failed once in CI (rc.9 push) and passes locally (3/3); watch CI.
+
+## 6. Mode card regression (rc.13)
+- The in-input «Зображення · Seedream 4.5 ✕» card was removed in the 1.0 chat/image pass (`docs/CHAT_IMAGE_DEFECTS_HANDOFF.md` block 2) and came back in 3.0 rc.4 (`b56b1f9`, start-screen modes looked dead). Its guard only checked one content description («Вимкнути Зображення»), so the new card's different description passed. Removed again; the mode shows on the highlighted Tools button (state description), the hint and the Send glyph; the Tools radio leaves it. `LandingModesTest` now checks the composer height and any « · » text inside it.

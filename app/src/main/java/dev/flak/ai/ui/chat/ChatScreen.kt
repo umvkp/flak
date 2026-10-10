@@ -15,8 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -237,33 +235,18 @@ fun ChatScreen(
     // Whether the thread follows its end (new text stays visible above the composer).
     // Navigation to the media viewer disposes this screen. Preserve the user's scrolled-away
     // choice alongside LazyListState, or the initial size effect will snap back to the newest item.
-    val follow = remember(conversationId) { mutableStateOf(savedViewport?.follow ?: true) }
+    // The one owner of the list position (ChatScrollController): follow, pins, glide, jump, restore.
+    val nearEndPx = with(density) { 56.dp.roundToPx() }
+    val scroll = remember(conversationId) { ChatScrollController(list, savedViewport?.follow ?: true, nearEndPx) }
     var viewportRestored by remember(conversationId) { mutableStateOf(savedViewport == null || savedViewport.follow) }
     LaunchedEffect(conversationId, composerHeight, items.size) {
-        if (!viewportRestored && composerHeight > 0 && items.isNotEmpty()) {
-            val reversed = items.asReversed()
-            val keyIndex = savedViewport?.itemKey?.let { key -> reversed.indexOfFirst { it.key == key } } ?: -1
-            val index = if (keyIndex >= 0) keyIndex else savedViewport?.index ?: 0
-            // requestScrollToItem: applied by the list's next measure. scrollToItem forces a
-            // remeasure on the spot and crashed when an effect resumed mid-layout (Pixel 10, rc.1).
-            list.requestScrollToItem(index.coerceIn(0, reversed.lastIndex), savedViewport?.offset ?: 0)
-            androidx.compose.runtime.withFrameNanos { }
-            val actualPosition = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == savedViewport?.itemKey }?.offset
-            if (actualPosition != null && savedViewport?.anchorPosition != null) {
-                list.scrollBy((savedViewport.anchorPosition - actualPosition).toFloat())
-            }
+        if (!viewportRestored && composerHeight > 0 && items.isNotEmpty() && savedViewport != null) {
+            scroll.restore(savedViewport, items.asReversed())
             viewportRestored = true
         }
     }
     var leavingForViewer by remember(conversationId) { mutableStateOf(false) }
-    fun currentViewport(): ChatViewport {
-        val index = list.firstVisibleItemIndex
-        // Accessibility/programmatic scrolling does not emit a drag interaction. The measured
-        // position is authoritative when leaving for the viewer.
-        val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-        return ChatViewport(items.asReversed().getOrNull(index)?.key, index, list.firstVisibleItemScrollOffset,
-            follow.value && isNearEnd(list, with(density) { 56.dp.roundToPx() }), anchor?.offset)
-    }
+    fun currentViewport(): ChatViewport = scroll.viewport(items.asReversed())
     LaunchedEffect(conversationId, list, items) {
         snapshotFlow { currentViewport() }.distinctUntilChanged().collect { viewport ->
             if (!leavingForViewer) onViewportChange(conversationId, viewport)
@@ -304,8 +287,7 @@ fun ChatScreen(
                 // while following, the list is pinned to the end and a button there would only flicker
                 // in and out with a streaming reply.
                 // Keyed on the list: a new chat (or the first load) gets a new LazyListState.
-                val atBottom by remember(list) { derivedStateOf { !list.canScrollBackward } }
-                val showJump = items.isNotEmpty() && !atBottom && !follow.value
+                val showJump = items.isNotEmpty() && scroll.showJump
                 AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
                     if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp)) { Landing(state, callbacks, onSuggestion) }
                     else
@@ -327,7 +309,7 @@ fun ChatScreen(
                             bottomInset = composerDp,
                             focus = focus,
                             onFocused = onFocused,
-                        followState = follow,
+                        scroll = scroll,
                         onLoadEarlier = onLoadEarlier,
                     )
                     }
@@ -365,10 +347,7 @@ fun ChatScreen(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = composerDp + ChatSurfaceTokens.jumpButtonGap),
             ) {
                 SmallFloatingActionButton(
-                    {
-                        follow.value = true
-                        scope.launch { list.scrollToItem(0, 0) }
-                    },
+                    { scope.launch { scroll.jumpToLatest() } },
                     modifier = Modifier.testTag("chat-jump-to-latest")
                         .shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false),
                     shape = CircleShape,
@@ -578,7 +557,7 @@ private fun MessageList(
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     focus: String? = null,
     onFocused: (String) -> Unit = {},
-    followState: MutableState<Boolean> = remember { mutableStateOf(true) },
+    scroll: ChatScrollController,
     onLoadEarlier: () -> Unit = {},
 ) {
     // Bottom anchor: the list is laid out bottom-up (reverseLayout), so the newest message always sits
@@ -590,8 +569,6 @@ private fun MessageList(
     // growth of its last item, or that same trick ignoring contentPadding on the way there). The
     // user's own drag switches following off at once and decides again when the scroll settles (near
     // the end → follow); programmatic scrolls never change it.
-    var follow by followState
-    val nearEndPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.roundToPx() }
     val reversedItems = remember(items) { items.asReversed() }
     // History prepend: ChatViewModel.loadEarlier() previously had nothing calling it anywhere in
     // the UI — a conversation past its initial window (PAGE messages) had no way to reach its own
@@ -609,25 +586,9 @@ private fun MessageList(
             .distinctUntilChanged()
             .collect { nearOldestLoaded -> if (nearOldestLoaded) onLoadEarlier() }
     }
-    LaunchedEffect(list) {
-        var userScroll = false
-        launch {
-            list.interactionSource.interactions.collect {
-                if (it is androidx.compose.foundation.interaction.DragInteraction.Start) {
-                    userScroll = true
-                    follow = false
-                }
-            }
-        }
-        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling && userScroll) {
-                // Decide on the settled layout (after the fling's last frame).
-                androidx.compose.runtime.withFrameNanos { }
-                follow = isNearEnd(list, nearEndPx)
-                userScroll = false
-            }
-        }
-    }
+    // Every move of the list goes through ChatScrollController (one owner, docs/CHAT_UI_STABILIZATION.md §3).
+    LaunchedEffect(scroll) { scroll.trackUser() }
+    LaunchedEffect(scroll) { scroll.runGlides() }
     // DEVICE FAIL (dev.20 section 42): this used to force `follow = true` on ANY size change,
     // including a background tool-card/image/reply appended to the CURRENT turn while the user had
     // deliberately scrolled up to reread earlier history — yanking their viewport back down mid-read.
@@ -644,38 +605,13 @@ private fun MessageList(
     // The user's own message is pinned at once; a reply row that appears under it while following
     // («Пише…», a tool card) is scrolled into view smoothly instead: pinned at once it lifted the
     // whole thread by its height in one frame (Pixel 10 rc.6 recording).
-    val observed = remember(state.conversation?.id) { arrayOf(items.lastOrNull()?.key) }
-    val newest = items.lastOrNull()
-    var glideTo by remember(state.conversation?.id) { mutableStateOf<Any?>(null) }
-    if (newest?.key != observed[0]) {
-        val inserted = observed[0] != null && newest != null
-        observed[0] = newest?.key
-        val forced = inserted && shouldForceFollow(newest)
-        if (inserted && forced) list.requestScrollToItem(0, 0)
-        // follow and glideTo are state other code reads: written after composition, not during it.
-        if (forced) SideEffect { follow = true }
-        else if (inserted && follow) SideEffect { glideTo = newest?.key }
-    }
-    LaunchedEffect(glideTo) {
-        if (glideTo == null) return@LaunchedEffect
-        // The row is measured in the next frame; then the thread moves up to it over a short tween.
-        repeat(3) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (!follow || isNearEnd(list, 0)) return@repeat
-            val distance = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset
-                else list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size?.plus(list.layoutInfo.mainAxisItemSpacing)
-                    ?: (list.layoutInfo.viewportSize.height / 4)
-            list.animateScrollBy(-distance.toFloat(), androidx.compose.animation.core.tween(220))
-        }
-        glideTo = null
-    }
+    scroll.onNewestComposed(items.lastOrNull())?.let { apply -> SideEffect(apply) }
     // Opened from a notification: show that result (its end, when it is the last item).
     LaunchedEffect(focus, items.size) {
         val target = focus ?: return@LaunchedEffect
         val index = items.indexOfFirst { it.key == target }
         if (index >= 0) {
-            follow = index == items.lastIndex
-            if (follow) list.requestScrollToItem(0, 0) else list.requestScrollToItem(items.lastIndex - index)
+            scroll.focus(index, items.lastIndex)
             onFocused(target)
         }
     }
@@ -685,10 +621,7 @@ private fun MessageList(
     // after the composer itself changes size; insertion/focus handling above covers new messages.
     // Declared here, not inside BoxWithConstraints: an effect in that subcomposition is created
     // during the measure pass, and bottomInset changes on every IME frame.
-    LaunchedEffect(follow, bottomInset) {
-        if (follow && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0))
-            list.requestScrollToItem(0, 0)
-    }
+    LaunchedEffect(scroll.follow, bottomInset) { scroll.repinIfFollowing() }
     // Reverse layout anchors the growing newest item at index 0. Repeated timed scrolls compete
     // with IME and image-card remeasurement, so only actual insertion/viewport changes repin it.
     // Full-width list (scrollable everywhere) whose content sits in a readable centered column.
