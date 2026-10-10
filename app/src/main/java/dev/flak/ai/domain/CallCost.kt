@@ -42,17 +42,6 @@ class CallCost(val conversationId: String, turnId: String = "", val purpose: Str
         const val SUMMARY = "summary"
         const val VOICE_DECISION = "voice_decision"
         const val WEB_LEARNING = "web_learning"
-
-        /**
-         * OpenRouter's sticky-routing key for one conversation. Without it OpenRouter derives the
-         * conversation from a hash of the first system message, which in a character chat changes
-         * every turn (local time, state, memories), so requests did not stay with a warm prompt
-         * cache (Pixel 10, 2026-10-09: Ember-1 billed every input token at the full price). A hash
-         * of the chat id: stable, and carries no content.
-         */
-        fun sessionKey(conversationId: String): String =
-            "flak-" + java.security.MessageDigest.getInstance("SHA-256").digest(conversationId.toByteArray())
-                .joinToString("") { "%02x".format(it) }.take(32)
     }
 }
 

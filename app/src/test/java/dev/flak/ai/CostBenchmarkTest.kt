@@ -208,8 +208,7 @@ class CostBenchmarkTest {
             for (volatile in listOf("Local time:", "Earlier inferred character state", "Earlier recorded memories")) assertFalse("$volatile stays out of the fixed prefix", fixed.contains(volatile))
             assertTrue("the user's own instructions are whole", fixed.contains(paragraph(1).trim()) && fixed.contains(paragraph(60).trim()))
             assertTrue(state.getString("content").contains("Local time:"))
-            assertTrue("OpenRouter's documented sticky-routing key", body.getString("session_id").startsWith("flak-"))
-            assertFalse("no undocumented routing field", body.has("user"))
+            assertFalse("no routing key of FlaK's own (rc.13)", body.has("session_id") || body.has("user"))
         }
         for (i in 1 until bodies.size) {
             val before = messages(bodies[i - 1]).dropLast(2).map { it.toString() }

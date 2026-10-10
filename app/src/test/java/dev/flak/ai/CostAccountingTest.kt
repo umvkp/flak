@@ -114,16 +114,17 @@ class CostAccountingTest {
     }
 
     @Test
-    fun everyRequestOfAChatCarriesTheSameContentFreeSessionKey() {
+    fun noRoutingKeyIsInventedAndOpenRoutersOwnKeyStaysTheSameInAChat() {
         val a = chat("cost-b1")
-        val b = chat("cost-b2")
-        val sessions = (send(a, texts[0]) + send(a, texts[1]) + send(a, texts[2]) + send(a, texts[3])).map { JSONObject(it).optString("session_id") }
-        assertTrue(sessions.isNotEmpty())
-        assertEquals("one sticky key for the reply and all helper requests of a chat", setOf(CallCost.sessionKey(a.id)), sessions.toSet())
-        assertFalse("the key carries no id or content", sessions.first().contains(a.id))
-        val other = send(b, texts[0]).map { JSONObject(it).optString("session_id") }.toSet()
-        assertEquals(setOf(CallCost.sessionKey(b.id)), other)
-        assertNotEquals("another chat has its own key", sessions.first(), other.first())
+        val bodies = (send(a, texts[0]) + send(a, texts[1]) + send(a, texts[2])).map(::JSONObject)
+        assertTrue(bodies.isNotEmpty())
+        // rc.13: the session_id sent from rc.8 coincided with no cache reads on Ember-1 at all.
+        bodies.forEach { assertFalse("no session_id / user of FlaK's own", it.has("session_id") || it.has("user")) }
+        // OpenRouter's default sticky key: the first system message and the first other message.
+        fun key(o: JSONObject) = o.getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
+            .let { m -> m.firstOrNull { it.optString("role") == "system" }?.toString() + "|" + m.firstOrNull { it.optString("role") != "system" }?.toString() }
+        val replies = bodies.filter { kind(it.toString()) == "main" }
+        assertEquals("one default routing key for every reply of a chat", 1, replies.map(::key).toSet().size)
     }
 
     @Test

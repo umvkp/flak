@@ -601,11 +601,12 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         callbackFlow {
                 val dialect = dialect(config)
                 val body = buildChatBody(dialect, request)
-                // One sticky-routing key per chat (OpenRouter documents `session_id` for prompt-cache
-                // sticky routing), so its requests stay with a warm prompt cache. Content-free hash.
-                if (dialect == Dialect.OPENROUTER) coroutineContext[dev.flak.ai.domain.CallCost]?.let {
-                    body.put("session_id", dev.flak.ai.domain.CallCost.sessionKey(it.conversationId))
-                }
+                // No routing key of FlaK's own (rc.13): OpenRouter's default sticky key is a hash of the
+                // first system message and the first other message, both fixed in a chat since rc.11
+                // (per-turn parts ride at the end). The `session_id` FlaK sent from rc.8 coincided with
+                // zero prompt-cache reads on Ember-1 (0 of ~50 turns on 2026-10-10, ~40% of turns had
+                // them before; docs/COST_OPTIMIZATION.md); without it, OpenRouter makes a chat sticky
+                // after a cache hit.
                 val req = request(config, config.chatPath, body)
                 // Transport stages go to the engine right when OkHttp reports them (connection set
                 // up, request sent, headers, first byte), independently of any model output.

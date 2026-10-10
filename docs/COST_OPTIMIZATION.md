@@ -45,7 +45,7 @@ between compactions (Yulia's chat uses `SUMMARY_PLUS_RECENT`); multi-step tool t
 | # | Change | Where |
 |---|---|---|
 | 1 | Parts that change every turn (`PER_TURN_KINDS`: state + time, positions, memories, open topics, visual state, pending proposal, retrieved knowledge) are one system turn right before the latest message; fixed parts lead. Content identical. Generic OpenAI-compatible servers get it back at the end of the first system message; Anthropic joins it into `system`. | `ContextPart.perTurn`, `Turn.perTurn`, `cacheLayout`, `ContextAssembler` |
-| 2 | (rc.11) `user` beside `session_id`; removed in rc.13 — not documented by OpenRouter. Proactive messages run under the chat's `CallCost`. | `Providers.rawChat`, `ProactiveMessenger` |
+| 2 | (rc.11) `user` beside `session_id`; both removed in rc.13 (see «Cache measurement»). Proactive messages run under the chat's `CallCost`. | `Providers.rawChat`, `ProactiveMessenger` |
 | 3 | Short fragments go to the action decision only while an image is in the recent turns (`RouterContext.imageInRecentTurns`); «побачити / подивитися / глянути / виглядаєш / покажись / see / look» always do. | `CharacterIntentDecisionPolicy`, `VisualEngine.routerContext` |
 | 4 | Extraction: no request without a new line; processed lines only as the last two before the new ones, cut to 400 chars. | `ContinuityEngine.extractOnce` |
 | 5 | Voice decision returns only `{"modality":…}`; the finalized reply is spoken. | `CharacterVoiceTurn` |
@@ -121,12 +121,22 @@ autonomous voice is on; proactive looks that end in [SKIP] are not capped; Retry
 decision; agent tool results stay full-size across steps (cached prefix on caching providers).
 
 ## Cache measurement on Pixel 10 (rc.13)
-Two Yulia turns 4 minutes apart (Ember-1 via OpenRouter, `session_id` sent, per-turn layout): 15,930
-and 15,998 input tokens, `cached_tokens` absent/0, cost $0.05358 and $0.050019 — exactly the full
-price. Kirk's `flak_usage` over 7 days also shows 0 cached tokens for ember-1. Prompt caching on this
-route is **not confirmed**; the prefix work (rc.11) is kept because it costs nothing and helps providers
-that cache, but no saving from it is claimed. Next: compare two consecutive request bodies byte by byte
-(free), then one approved pair of turns.
+Data: the device's own Usage rows (backups of 2026-10-10 00:28 and 10:05, numbers only).
+- 2026-10-08/09 (rc.≤7, no `session_id`): Ember-1 chat requests with cache reads on 79 of 152 and 85 of
+  255 rows; hits were sporadic (consecutive turns 0.4 min apart often 0) but often almost the whole
+  prompt (17,459 of 19,732) — consistent with Fireworks caching per replica.
+- From 2026-10-10 00:00 (rc.8–rc.13, `session_id` sent from `d3fb7b2`; rc.11–12 also `user`): about 50
+  Ember-1 requests, many 6–20 s apart, **0 cached tokens**; the two rc.13 turns 4 min apart were billed
+  exactly at the full price ($0.05358, $0.050019). DeepSeek kept caching (120,960 cached in one 6-step
+  agent turn), and the rc.11 layout change made no difference before/after.
+- OpenRouter documents `session_id` only as its sticky-provider key (a session affinity key is passed
+  to Z.AI only); Ember-1 has one endpoint (Fireworks), so provider choice is not the cause. Fireworks
+  documents per-replica caching steered by `user` / `x-session-affinity` and cache isolation keys; what
+  OpenRouter forwards is not documented.
+- Decision (rc.13): FlaK sends no routing key of its own. OpenRouter's default key (first system
+  message + first other message) is stable since rc.11, and without `session_id` OpenRouter makes a
+  conversation sticky after a cache hit. Whether the hits come back is **not measured yet**: needs two
+  approved Ember-1 turns a few minutes apart.
 
 ## Usage accounting (rc.13)
 `UsageReport` aggregates the `Usage` rows for the Usage screen and for agents (`flak_usage`):

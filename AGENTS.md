@@ -60,14 +60,14 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ### rc.8–rc.9 (2026-10-10, 3.0.0-rc.9/81)
 - Every model request of a chat runs under `CallCost` (coroutine context: chat, reply, purpose). The reply's steps are summed into one Usage row (`UsageMath`); every helper request is recorded by `UsageMeter` with its purpose; a chat picture's usage goes to the chat and reply. A new helper call is wrapped in `metered(purpose)`; never add an unrecorded model call.
-- OpenRouter requests of a chat carry `session_id` = `CallCost.sessionKey(chatId)` (sticky routing, prompt cache). Measured before: Ember-1 billed every input token in full. Cache savings are not measured yet.
+- (rc.8, superseded in rc.13) OpenRouter requests carried `session_id`; removed — see the rc.11 section.
 - A reply of an agent called with «@» (`AS_AGENT_META`) is another participant's: a character reads it as an attributed note cut to 600 chars, extraction never takes it, the summary names the agent. An agent called into a character's chat reads the character's lines whole and each photo's `generationRecord`.
 - Photo attribute lock: an «avoid» item that shares a content word with any locked value is dropped (`SameThing`); never send the generator «show X» and «do not show X».
 - Yulia's real context (Pixel 10): user-written instructions ≈7.9k of ≈12.7k estimated tokens; no summary/history/memory duplication. Never trim user-written role sections to save tokens.
 
 ### rc.11 — API cost (2026-10-10, 3.0.0-rc.11/83)
 - Anything that changes from turn to turn (time, inferred state, positions, memories, open topics, visual state, retrieved knowledge) is a `perTurn` part: it travels as its own system turn right before the latest message, never in the leading system prompt. Fixed text leads, so the instructions and the earlier history are a byte-identical prefix for the provider's cache. New per-turn content goes into `PER_TURN_KINDS` (or `perTurn = true`); never put a timestamp or a retrieved item into the fixed prompt. Serialize turns through `cacheLayout(turns, dialect)`.
-- OpenRouter requests carry `session_id` = `CallCost.sessionKey(chat)` (its documented sticky-routing key); never content, never an undocumented routing field (rc.13 removed `user`).
+- No routing key of FlaK's own in provider requests (no `session_id`, no `user`): OpenRouter's default sticky key (first system message + first other message) is stable because the fixed prefix leads. The rc.8 `session_id` coincided with zero cache reads on Ember-1 (rc.13, `docs/COST_OPTIMIZATION.md`). Re-adding any routing field needs a measured before/after on real `cached_tokens`.
 - A short line goes to the paid action decision only while an image is in the recent turns (`imageInRecentTurns`), never because a photo exists somewhere in the chat.
 - Helper requests (extraction, summary, decisions, checks) use the chat's own model, the one the user picked; there is no separate helper model and no shadow or double paid request (rc.13 removed `HelperModels`). Save cost by not sending a request (local prefilter, no new input, a cached result), never by moving it to another model.
 - Measure cost changes with `CostBenchmarkTest` (mock server, before/after); cache savings are unconfirmed until the provider reports `cached_tokens`. Details: `docs/COST_OPTIMIZATION.md`.
