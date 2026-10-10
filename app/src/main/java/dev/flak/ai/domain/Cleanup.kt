@@ -66,13 +66,7 @@ constructor(
         // Messages, visual state and snapshots cascade with their conversation. CharacterPhoto does
         // not (it has no foreign key), so it is cleared explicitly — otherwise a character's photo
         // metadata survives "delete all chats" even though its owning chat is gone.
-        database.withTransaction {
-            all.forEach {
-                characters.deletePhotosFor(it.id)
-                characters.deleteLoopsFor(it.id)
-                dao.delete(it)
-            }
-        }
+        database.withTransaction { all.forEach { dao.deleteChat(it.id) } }
         preferences.forgetConversations(all.map { it.id })
         session.open(null)
         return all.size

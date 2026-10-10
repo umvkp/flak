@@ -15,6 +15,9 @@ import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -114,6 +117,19 @@ class AgentDelegationTest {
         assertEquals("DONE", runs.steps(leadRun.id).single { it.name == AgentDelegation.TOOL }.status)
         // No notification of its own for the delegated reply.
         assertTrue(dao.history(helperChat.id).any { it.role == "assistant" && it.status == GenerationState.Completed.name })
+    }
+
+    /** Concurrency audit №10: two delegations to the same agent at once each found no chat and made one. */
+    @Test fun twoDelegationsAtOnceShareTheHelpersOneChat(): Unit = runBlocking {
+        val first = agent("leadone", tools = AgentDelegation.TOOL)
+        val second = agent("leadtwo", tools = AgentDelegation.TOOL)
+        agent("shared")
+        firstStep["leadone"] = """{"agent":"Shared","task":"Task one."}"""
+        firstStep["leadtwo"] = """{"agent":"Shared","task":"Task two."}"""
+        listOf(async(Dispatchers.IO) { run(first, "Перше") }, async(Dispatchers.IO) { run(second, "Друге") }).awaitAll()
+        val helperChats = dao.conversations().first().filter { it.agentId == "shared" }
+        assertEquals("one delegation chat for the helper: ${helperChats.map { it.title }}", 1, helperChats.size)
+        assertEquals("both tasks ran in it", 2, dao.history(helperChats.single().id).count { it.role == "user" })
     }
 
     @Test fun anAgentCannotDelegateToItself(): Unit = runBlocking {

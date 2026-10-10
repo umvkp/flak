@@ -263,14 +263,9 @@ constructor(
                 return@launch
             }
             engine.cancelAndJoin(c.id)
-            // CharacterPhoto has no cascading foreign key to Conversation, so deleting just this
-            // chat would otherwise leave its photo metadata behind forever (harmless no-op for a
-            // non-character chat: the query simply matches nothing).
-            characters.deletePhotosFor(c.id)
-            // Open topics of this chat go with it (no foreign key either); the character's own stay.
-            characters.deleteLoopsFor(c.id)
-            // Deleting a conversation never deletes its owner (agent/character/project).
-            dao.delete(c)
+            // Photo metadata and open topics have no foreign key to the chat: they go with it, in one
+            // transaction (three separate writes left them behind when interrupted). The owner stays.
+            dao.deleteChat(c.id)
             prefs.forgetConversations(listOf(c.id))
             if (session.current.value == c.id) session.open(null)
             notices.post(AppLanguageSettings.text(appContext, R.string.shell_chat_deleted))

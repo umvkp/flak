@@ -110,7 +110,10 @@ constructor(
     fun update(transform: (Project) -> Project) = launch { project.value?.let { dao.save(transform(it)) } }
 
     fun addFiles(uris: List<Uri>) = launch {
+        // Each batch counts only its own files down: resetting to 0 at the end of one batch cut another,
+        // overlapping batch short and then drove the counter below zero.
         ingesting.value += uris.size
+        var left = uris.size
         try {
             uris.forEach { uri ->
                 try {
@@ -130,10 +133,11 @@ constructor(
                     )
                 } finally {
                     ingesting.value -= 1
+                    left--
                 }
             }
         } finally {
-            ingesting.value = 0
+            ingesting.value -= left
         }
     }
 

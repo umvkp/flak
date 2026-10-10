@@ -352,6 +352,26 @@ interface LumaDao {
     @Query("UPDATE Conversation SET draftAttachments=:attachments WHERE id=:id")
     suspend fun draftAttachments(id: String, attachments: String)
 
+    @Query("DELETE FROM CharacterPhoto WHERE conversationId=:id")
+    suspend fun deleteChatPhotos(id: String)
+
+    @Query("DELETE FROM OpenLoop WHERE conversationId=:id")
+    suspend fun deleteChatLoops(id: String)
+
+    @Query("DELETE FROM Conversation WHERE id=:id")
+    suspend fun deleteConversationRow(id: String)
+
+    /**
+     * One chat with what has no foreign key to it — photo metadata and its open topics — in one
+     * transaction (messages, visual state and snapshots cascade). Its owner stays.
+     */
+    @Transaction
+    suspend fun deleteChat(id: String) {
+        deleteChatPhotos(id)
+        deleteChatLoops(id)
+        deleteConversationRow(id)
+    }
+
     @Query("SELECT draftAttachments FROM Conversation WHERE id=:id")
     suspend fun draftAttachmentsOf(id: String): String?
 

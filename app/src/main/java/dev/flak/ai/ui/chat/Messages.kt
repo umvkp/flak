@@ -600,10 +600,10 @@ fun AssistantMessage(
                 }
             }
         }
-        if (generatingImage) {
-            val phaseMeta = remember(message.meta) { runCatching { JSONObject(message.meta) }.getOrDefault(JSONObject()) }
-            ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, phaseMeta.optString("imagePhase"), phaseMeta.optLong("imagePhaseStartedAt", message.created))
-        }
+        // Parsed once per meta: the branches below read it on every recomposition while a reply streams.
+        val rawMeta = remember(message.meta) { runCatching { JSONObject(message.meta) }.getOrDefault(JSONObject()) }
+        if (generatingImage)
+            ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, rawMeta.optString("imagePhase"), rawMeta.optLong("imagePhaseStartedAt", message.created))
         if (video.isNotBlank()) GeneratedVideo(video)
         else if (meta.mode == "video" && active) {
             Surface(Modifier.fillMaxWidth().padding(top = 10.dp).aspectRatio(16f / 9f).testTag("video-generation-preview"),
@@ -617,7 +617,7 @@ fun AssistantMessage(
                 Text(stringResource(R.string.video_generating), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // The character's own video runs beside the chat; it has its own Stop.
-                if (runCatching { JSONObject(message.meta).optBoolean("ownVideo") }.getOrDefault(false))
+                if (rawMeta.optBoolean("ownVideo"))
                     LocalPhotoActions.current?.let { a -> TextButton({ a.stopVideo(message) }, Modifier.testTag("stop-own-video")) { Text(stringResource(R.string.video_stop)) } }
             }
         }
@@ -646,16 +646,16 @@ fun AssistantMessage(
                     },
                 onChangeModel = if (meta.imageFailure != null) actions?.let { a -> { a.changeModel(message) } } else actions?.changeTextModel,
                 suggested =
-                    runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull()
+                    rawMeta.optJSONObject("imageFailure")
                         ?.takeIf { !running && it.optString("suggestedModel").isNotBlank() }
                         ?.let { f -> actions?.let { a -> f.optString("suggestedModelName").ifBlank { f.optString("suggestedModel") } to { a.useModel(f.optString("suggestedModel"), message) } } },
-                imageDetails = runCatching { JSONObject(message.meta).optJSONObject("imageFailure") }.getOrNull(),
+                imageDetails = rawMeta.optJSONObject("imageFailure"),
                 // Only the provider's own refusal of an image: FlaK's own checks are not reworded around.
                 onAlternative = if (!running && alternativeOffered(view, meta.imageFailure != null)) actions?.let { a -> { a.alternative(message) } } else null,
             )
         }
         if (meta.mode == "video" && item.last && !running && video.isBlank() &&
-            runCatching { JSONObject(message.meta).optString("videoJobId") }.getOrDefault("").isNotBlank()) {
+            rawMeta.optString("videoJobId").isNotBlank()) {
             TextButton(onRetry) { Text(stringResource(R.string.video_resume)) }
         }
         if (meta.mode != "video" && item.last && !running && failure == null && (status == GenerationState.Cancelled || meta.truncated)) {

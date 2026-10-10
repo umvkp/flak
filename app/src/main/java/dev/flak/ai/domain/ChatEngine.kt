@@ -2202,13 +2202,16 @@ constructor(
     }
 
     /** The target agent's one chat for delegated tasks (created on first use, recreated if deleted). */
-    private suspend fun delegationChat(target: Agent): Conversation {
+    /** Two delegations to the same agent at once each found no chat and made one: lookup and creation are serialized. */
+    private val delegationChats = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun delegationChat(target: Agent): Conversation = delegationChats.withLock {
         val key = dev.flak.ai.domain.agent.AgentDelegation.CHAT_KEY + target.id
-        preferences.values.first()[key]?.let { id -> dao.conversation(id)?.takeIf { it.agentId == target.id }?.let { return it } }
+        preferences.values.first()[key]?.let { id -> dao.conversation(id)?.takeIf { it.agentId == target.id }?.let { return@withLock it } }
         val created = Conversation.agent(target).copy(title = "${target.name} · ${ui(dev.flak.ai.R.string.agent_delegation_chat)}")
         dao.save(created)
         preferences.set(key, created.id)
-        return created
+        created
     }
 
     private suspend fun Turn.finishTextTurn(x: TextTurn) = with(x) {

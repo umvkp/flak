@@ -104,4 +104,24 @@ class DeleteAllChatsTest {
         assertNotNull("the character stays", characters.character("yulia"))
         assertNotNull("the agent stays", dao.agent("helper"))
     }
+
+    /** Concurrency audit №10: deleting one chat was three separate writes; it is one transaction, like «delete all». */
+    @Test
+    fun deletingOneChatTakesItsPhotosAndTopicsAndNothingElse() = runBlocking {
+        val character = Character(id = "one-del", name = "Юлія", instructions = "Ти Юлія.")
+        characters.save(character)
+        val gone = Conversation.character(character).also { dao.save(it) }
+        val kept = Conversation.character(character).also { dao.save(it) }
+        listOf(gone, kept).forEach { c ->
+            characters.save(CharacterPhoto(imageId = "img-${c.id}", characterId = character.id, conversationId = c.id, photoType = "SELFIE"))
+            characters.save(OpenLoop(characterId = character.id, conversationId = c.id, summary = "topic ${c.id}"))
+        }
+        dao.deleteChat(gone.id)
+        assertNull(dao.conversation(gone.id))
+        assertNotNull(dao.conversation(kept.id))
+        val photos = characters.recentPhotos(character.id, 50).map { it.conversationId }
+        assertEquals(listOf(kept.id), photos)
+        assertEquals(listOf(kept.id), characters.openLoops(character.id, 50).map { it.conversationId })
+        assertNotNull("the character stays", characters.character(character.id))
+    }
 }
