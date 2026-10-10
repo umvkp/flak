@@ -144,10 +144,43 @@ provider, model, purpose, chat, character. `reported_cost_usd` is what the provi
 `estimated_cost_usd` is FlaK's catalog-price estimate (uncached input, cached input at
 `input_cache_read`, output) for requests with no reported cost. They are never one number.
 
+## Cost of one message (Character System brief, section 6)
+What a request records (`Usage` row, raw JSON): provider `prompt_tokens`/`completion_tokens`, cached
+and reasoning tokens, provider `cost`, purpose (`kind`), latency/TTFT, `flak_requests` (a reply's
+steps are summed into one row) and `flak_turn` (the reply). The reply's `meta.context.input` holds
+FlaK's estimate of its input per context category (`InputBreakdown`, the budget's own chars/3
+estimator; categories add up to what `TokenBudget` fitted, plus turn notes and tool definitions).
+
+Gaps closed: an image Retry ran without a `CallCost` (picture row filed under the image id, no
+chat, helper requests unrecorded); a proactive message's request was a `chat` row without a reply
+(now `proactive`, stamped with the message it became); an agent run started by `delegate_to_agent`
+was counted only in the agent's own chat (now also `flak_root_turn` = the outermost reply, any
+depth); a turn's knowledge query embedding was not recorded (`embedding`). Shown in «Деталі
+відповіді» («Вартість ходу» incl. «Делеговані агенти», «Куди пішли вхідні токени» with shares) and
+on «Використання» (average per message); `flak_usage` returns `per_message`.
+
+Still unrecorded (no tokens/cost in the response or no chat): speech (TTS) and video jobs, research
+runs (own rows, kind `research`, not tied to a message), file-indexing embeddings.
+
+Typical split, mock Yulia-sized character, first turn (`TurnCostAttributionTest`, estimate):
+
+| Part | ≈ tokens | Share |
+|---|---|---|
+| Instructions (user's custom instructions + language rule) | 3,519 | 53% |
+| Tool definitions (`generate_character_image` + `generate_image`) | 1,165 | 18% |
+| History (earlier turns in the window) | 1,200 | 18% |
+| Profile | 495 | 8% |
+| State and positions | 161 | 2% |
+| Canon | 23 | <1% |
+| This message | 16 | <1% |
+
+Rule: work done for a reply in another chat carries that reply as `CallCost.rootTurnId`
+(`ChatSettings.delegatedFor`); every usage row is stamped through `UsageMath.attribute`.
+
 ## Regression tests
 `CostBenchmarkTest` (≥95% reusable prefix, layout, memories still delivered, `user` = `session_id`,
 no decision on a short goodnight), `ChatProtocolTest.perTurnContextStaysBeforeTheLatestMessageExceptOnGenericServers`,
 `CharacterIntentDecisionPolicyTest.shortConversationWithoutARecentImageBuysNoDecision`,
 `ExtractionCursorTest.onlyTheLastProcessedLinesTravelAndARunWithNothingNewIsNotSent`,
 `CharacterVoiceRequestTest.theAutonomousVoiceDecisionReturnsOnlyTheChoiceAndSpeaksTheReplyAsWritten`,
-updated `ModelSwitchContextTest`, `CharacterWebTest` (both system turns). rc.13: `ApiCostGatesTest`, `AgentUsageToolTest`, `UsageBreakdownUiTest`, `AgentCostLayoutTest`, `ChatProtocolTest.shortStatementsNeverBuyALookupClassification`, `CostBenchmarkTest.aMemoryWhoseSourceTravelsVerbatimIsNotRepeated`, `ReferenceFidelityTest.theSameAttachedPhotoIsDescribedOnce`.
+updated `ModelSwitchContextTest`, `CharacterWebTest` (both system turns). rc.13: `ApiCostGatesTest`, `AgentUsageToolTest`, `UsageBreakdownUiTest`, `AgentCostLayoutTest`, `ChatProtocolTest.shortStatementsNeverBuyALookupClassification`, `CostBenchmarkTest.aMemoryWhoseSourceTravelsVerbatimIsNotRepeated`, `ReferenceFidelityTest.theSameAttachedPhotoIsDescribedOnce`. Section 6: `TurnCostAttributionTest`, `TurnCostSheetUiTest`, `ImageRoutingTest.aRetriedPictureIsCountedForTheReplyItRepairs`, `ProactiveMessagingTest.theRequestBehindAProactiveMessageIsCountedForThatMessage`, `UsageBreakdownUiTest` (per message).
