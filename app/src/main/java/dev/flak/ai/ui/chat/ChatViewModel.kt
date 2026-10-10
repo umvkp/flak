@@ -181,6 +181,7 @@ constructor(
     private val continuity: dev.flak.ai.domain.character.ContinuityEngine,
     @ApplicationContext private val context: Context,
     private val speech: dev.flak.ai.domain.ChatSpeech,
+    private val creator: ConversationCreator,
 ) : ViewModel() {
     private val chatViewports = mutableMapOf<String, ChatViewport>()
 
@@ -539,24 +540,15 @@ constructor(
             }
         }
 
-    /** Only one caller creates the chat: the draft saver and Send each found none and made two. */
-    private val creatingConversation = Mutex()
-
-    /** The open chat, or a new one carrying what was already chosen in it (temporary, settings, model). */
-    internal suspend fun ensureConversation(): Conversation = creatingConversation.withLock {
-        // One consistent read of the selection: the current chat, an owner chat still being made, or none.
-        when (val target = session.target()) {
-            is Session.Target.Current -> dao.conversation(target.id)?.let { return@withLock it }
-            is Session.Target.Pending -> return@withLock target.chat.await() ?: error("The requested owner chat is unavailable")
-            Session.Target.Unavailable -> error("The requested owner chat is unavailable")
-            Session.Target.None -> Unit
-        }
-        val pending = session.pending.value
-        val c = Conversation(incognito = pending.incognito, chatConfig = pending.config.toJson(), modelOverride = pending.model)
-        dao.save(c)
-        loadedDraftFor = c.id
-        session.opened(c)
-        c
+    /**
+     * The open chat, or a new one carrying what was already chosen in it (temporary, settings, model).
+     * Only [ConversationCreator] creates it, for every screen: the draft saver and Send each found none
+     * and once made two.
+     */
+    internal suspend fun ensureConversation(): Conversation {
+        val (c, created) = creator.ensure()
+        if (created) loadedDraftFor = c.id
+        return c
     }
 
     /** Changes this chat's own settings; other chats and the global defaults stay as they are. */
@@ -647,20 +639,24 @@ constructor(
     private suspend fun editAttachments(target: Conversation? = null, change: (List<Attachment>) -> List<Attachment>?): List<Attachment>? =
         attachmentWrites.withLock {
             val c = target ?: ensureConversation()
-            val saved = dao.conversation(c.id)?.draftAttachments?.let(::decodeAttachments) ?: emptyList()
-            val next = change(saved) ?: return@withLock null
-            val encoded = encodeAttachments(next)
-            synchronized(writtenAttachments) {
-                writtenAttachments += encoded
-                if (writtenAttachments.size > 16) writtenAttachments.remove(writtenAttachments.first())
-            }
-            dao.draftAttachments(c.id, encoded)
+            var next: List<Attachment>? = null
+            // One transaction with the read: an addition from the Images studio or the Library made
+            // meanwhile (another screen, another ViewModel) is never written over.
+            dao.editDraftAttachments(c.id) { raw ->
+                change(decodeAttachments(raw))?.also { next = it }?.let(::encodeAttachments)?.also { written ->
+                    synchronized(writtenAttachments) {
+                        writtenAttachments += written
+                        if (writtenAttachments.size > 16) writtenAttachments.remove(writtenAttachments.first())
+                    }
+                }
+            } ?: return@withLock null
+            val result = next ?: return@withLock null
             if (session.current.value == c.id) {
                 attachmentEditRevision++
                 attachmentEditEpoch = session.selectionEpoch()
-                attachments.value = next
+                attachments.value = result
             }
-            next
+            result
         }
 
     fun removeAttachment(item: Attachment) = launch {

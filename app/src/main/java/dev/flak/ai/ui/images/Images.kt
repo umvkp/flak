@@ -79,6 +79,7 @@ constructor(
     private val session: Session,
     private val visual: dev.flak.ai.domain.visual.VisualEngine,
     @ApplicationContext private val context: Context,
+    private val creator: ConversationCreator,
 ) : ViewModel() {
     val images = dao.images().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun conversationImagePaths(conversationId: String): Flow<List<String>> =
@@ -211,11 +212,12 @@ constructor(
     /** Adds an image to the current conversation's draft; the chat picks it up when opened. */
     fun sendToChat(image: GeneratedImage) =
         viewModelScope.launch {
-            val id = session.current.value ?: Conversation().also { dao.save(it); session.open(it.id) }.id
-            val c = dao.conversation(id) ?: return@launch
-            val arr = JSONArray(c.draftAttachments)
-            arr.put(JSONObject().put("name", File(image.path).name).put("value", "${image.mime}|${image.path}"))
-            dao.draftAttachments(id, arr.toString())
+            // The shared chat creation (temporary chat, chosen settings, an owner chat being made) and one
+            // transaction for the draft: an attachment the chat or the Library added meanwhile stays.
+            val id = runCatching { creator.ensure().conversation.id }.getOrElse { notices.post(it.message.orEmpty()); return@launch }
+            dao.editDraftAttachments(id) { raw ->
+                JSONArray(raw).put(JSONObject().put("name", File(image.path).name).put("value", "${image.mime}|${image.path}")).toString()
+            }
         }
 
     /** Saves a copy into Pictures/FlaK via MediaStore (no storage permission needed). */

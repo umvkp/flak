@@ -17,6 +17,7 @@ import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -58,7 +59,7 @@ class LibraryTest {
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
         hilt.inject()
-        vm = LibraryViewModel(ApplicationProvider.getApplicationContext(), dao, visual, Notices(ApplicationProvider.getApplicationContext()), session)
+        vm = LibraryViewModel(ApplicationProvider.getApplicationContext(), dao, visual, Notices(ApplicationProvider.getApplicationContext()), session, ConversationCreator(session, dao))
         dir = File.createTempFile("lib", "").apply {
             delete()
             mkdirs()
@@ -246,5 +247,38 @@ class LibraryTest {
         assertTrue(value.startsWith("text/plain|"))
         assertNotEquals(source.absolutePath, value.substringAfter('|'))
         assertTrue(File(value.substringAfter('|')).readText().contains("Readable document"))
+    }
+
+    /**
+     * Concurrency audit №5: the Library created a chat of its own beside the composer's serialized path,
+     * so a temporary chat the user had chosen became a permanent one and its settings were dropped; and it
+     * wrote back the draft it read before the (slow) copy, losing an attachment added meanwhile.
+     */
+    @Test
+    fun addingToAChatNotCreatedYetKeepsTheTemporaryChoiceAndItsSettings() = runBlocking {
+        session.openIncognito()
+        session.updatePending { it.copy(config = it.config.copy(temperature = 0.3)) }
+        dao.save(LibraryItem(id = "pending-file", path = file("p.png").absolutePath, mime = "image/png", kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED))
+        vm.attachToChat(LibraryEntry.of(dao.libraryItems().first().single())).join()
+        val chat = dao.conversation(session.current.value!!)!!
+        assertTrue("the chosen temporary chat, not a permanent one", chat.incognito)
+        assertEquals(0.3, chat.config.temperature!!, 1e-9)
+        assertEquals(1, org.json.JSONArray(chat.draftAttachments).length())
+        incognito.purge(chat.id)
+    }
+
+    @Test
+    fun attachmentsAddedTogetherAreAllKept() = runBlocking {
+        val c = Conversation(title = "Together")
+        dao.save(c)
+        session.open(c.id)
+        val entries = (1..4).map { i -> LibraryItem(id = "t$i", path = file("t$i.png").absolutePath, mime = "image/png", kind = LibraryKind.PHOTO, source = LibrarySource.IMPORTED).also { dao.save(it) } }
+            .map { LibraryEntry.of(it) }
+        // One added from elsewhere (the chat) while the Library copies its files.
+        val jobs = entries.map { vm.attachToChat(it) } + launch(Dispatchers.IO) {
+            dao.editDraftAttachments(c.id) { org.json.JSONArray(it).put(org.json.JSONObject().put("name", "chat").put("value", "text/plain|/x")).toString() }
+        }
+        jobs.forEach { it.join() }
+        assertEquals("every addition is in the draft", 5, org.json.JSONArray(dao.conversation(c.id)!!.draftAttachments).length())
     }
 }

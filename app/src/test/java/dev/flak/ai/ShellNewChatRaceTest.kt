@@ -116,7 +116,7 @@ class ShellNewChatRaceTest {
     }
 
     private fun chatViewModel() =
-        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
+        ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
 
     @Test fun toolbarNewChatKeepsTheCurrentOwner() {
         val character = Character(id = "yulia", name = "Юлія", textModel = "video-provider|text-model")

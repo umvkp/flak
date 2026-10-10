@@ -81,7 +81,7 @@ class ClearCommandDraftTest {
         dao.save(Message(conversationId = chat.id, role = "user", text = "старе", created = 1_000))
         dao.save(Message(conversationId = chat.id, role = "assistant", text = "стара відповідь", status = "Completed", created = 2_000))
         session.open(chat.id)
-        val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
+        val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
         val draftAtDivider = kotlinx.coroutines.CompletableDeferred<String>()
         val watch = launch(Dispatchers.Unconfined) {
             dao.messages(chat.id).first { list -> list.any { it.role == Message.CONTEXT_RESET } }

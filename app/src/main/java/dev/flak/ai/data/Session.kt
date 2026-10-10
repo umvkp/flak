@@ -1,5 +1,7 @@
 package dev.flak.ai.data
 
+import kotlinx.coroutines.sync.withLock
+
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.R
@@ -246,4 +248,34 @@ private class CompletableDeferredFlag {
     fun complete() = d.complete(Unit)
 
     suspend fun await() = d.await()
+}
+
+/**
+ * The one place a chat is created when a screen needs one and none is open: the composer (draft save,
+ * Send, an attach), the Images studio («Надіслати в чат») and the Library («Додати в чат»). One Mutex,
+ * one consistent read of the selection ([Session.target]): an owner chat still being made is waited
+ * for, an unavailable owner chat is never replaced by a global one, and a new chat keeps what was
+ * already chosen in it (temporary, settings, model). The Images and Library screens used to save a
+ * plain `Conversation()` of their own, beside this path.
+ */
+@Singleton
+class ConversationCreator @Inject constructor(private val session: Session, private val dao: LumaDao) {
+    private val creating = kotlinx.coroutines.sync.Mutex()
+
+    /** The open chat, or a new one; [created] is true when this call made it. */
+    data class Result(val conversation: Conversation, val created: Boolean)
+
+    suspend fun ensure(): Result = creating.withLock {
+        when (val target = session.target()) {
+            is Session.Target.Current -> dao.conversation(target.id)?.let { return@withLock Result(it, false) }
+            is Session.Target.Pending -> return@withLock Result(target.chat.await() ?: error("The requested owner chat is unavailable"), false)
+            Session.Target.Unavailable -> error("The requested owner chat is unavailable")
+            Session.Target.None -> Unit
+        }
+        val pending = session.pending.value
+        val c = Conversation(incognito = pending.incognito, chatConfig = pending.config.toJson(), modelOverride = pending.model)
+        dao.save(c)
+        session.opened(c)
+        Result(c, true)
+    }
 }

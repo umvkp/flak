@@ -123,7 +123,7 @@ class ChatRetryTest {
     }
 
     private fun vm() = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver,
-        modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
+        modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
 
     /** Waits until nothing runs for [c] and background continuity work is done. */
     private suspend fun settle(c: Conversation) = withTimeout(20_000) {

@@ -103,7 +103,7 @@ class AttachmentHandlingTest {
             session.open(chat.id)
         }
         vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver,
-            modelResolver, research, visual, jobDao, deviceActions, continuity, app, speech)
+            modelResolver, research, visual, jobDao, deviceActions, continuity, app, speech, ConversationCreator(session, dao))
     }
 
     @After

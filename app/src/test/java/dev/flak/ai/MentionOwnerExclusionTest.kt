@@ -75,7 +75,7 @@ class MentionOwnerExclusionTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
+    private fun vm() = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
 
     private suspend fun offered(chat: Conversation): Set<String> {
         session.open(chat.id)

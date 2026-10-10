@@ -129,7 +129,7 @@ private fun LibraryEntry.matches(filter: LibraryFilter) =
 @HiltViewModel
 class LibraryViewModel
 @Inject
-constructor(@ApplicationContext private val context: Context, private val dao: LumaDao, private val visual: VisualDao, private val notices: Notices, private val session: Session) : ViewModel() {
+constructor(@ApplicationContext private val context: Context, private val dao: LumaDao, private val visual: VisualDao, private val notices: Notices, private val session: Session, private val creator: ConversationCreator) : ViewModel() {
     private val raw =
         combine(dao.images(), dao.libraryItems(), visual.deliveredSnapshots()) { generated, imported, snapshots ->
             val owners = buildMap {
@@ -183,8 +183,9 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
      * can be reused/attached again without leaving the app's one attachment contract. */
     fun attachToChat(entry: LibraryEntry) =
         viewModelScope.launch {
-            val id = session.current.value ?: Conversation(incognito = session.pending.value.incognito).also { dao.save(it); session.opened(it) }.id
-            val c = dao.conversation(id) ?: return@launch
+            // The chat is fixed before the (slow) copy or parse; the draft is then changed in one transaction,
+            // so an attachment added to it meanwhile, from here or the chat, is kept.
+            val id = runCatching { creator.ensure().conversation.id }.getOrElse { notices.post(it.message.orEmpty()); return@launch }
             val value = try {
                 withContext(Dispatchers.IO) {
                     val source = File(entry.path)
@@ -206,9 +207,9 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
                 notices.post(e.message ?: AppLanguageSettings.text(context, R.string.lib_attach_failed))
                 return@launch
             }
-            val arr = JSONArray(c.draftAttachments)
-            arr.put(JSONObject().put("name", entry.displayName.ifBlank { File(entry.path).name }).put("value", value))
-            dao.draftAttachments(id, arr.toString())
+            dao.editDraftAttachments(id) { raw ->
+                JSONArray(raw).put(JSONObject().put("name", entry.displayName.ifBlank { File(entry.path).name }).put("value", value)).toString()
+            } ?: return@launch
             notices.post(AppLanguageSettings.text(context, R.string.lib_added_to_draft))
         }
 }

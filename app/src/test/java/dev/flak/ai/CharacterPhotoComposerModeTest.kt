@@ -77,7 +77,7 @@ class CharacterPhotoComposerModeTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
+    private fun vm() = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
 
     @After
     fun resetPrefs() = runBlocking { listOf("textModel", "imageModel", dev.flak.ai.data.ImageRoutingMode.KEY, "currentConversation").forEach { prefs.set(it, "") } }

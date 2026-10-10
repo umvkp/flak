@@ -352,6 +352,22 @@ interface LumaDao {
     @Query("UPDATE Conversation SET draftAttachments=:attachments WHERE id=:id")
     suspend fun draftAttachments(id: String, attachments: String)
 
+    @Query("SELECT draftAttachments FROM Conversation WHERE id=:id")
+    suspend fun draftAttachmentsOf(id: String): String?
+
+    /**
+     * Reads, changes and writes one chat's draft attachments in a transaction, so an addition from the
+     * chat, the Images studio or the Library is never lost to another one made meanwhile. [transform]
+     * returns null to leave the draft as it is. Returns what was written, or null.
+     */
+    @Transaction
+    suspend fun editDraftAttachments(id: String, transform: (String) -> String?): String? {
+        val raw = draftAttachmentsOf(id) ?: return null
+        val next = transform(raw) ?: return null
+        draftAttachments(id, next)
+        return next
+    }
+
     // One column at a time: a whole-row update from a copy read earlier (a rename dialog opened
     // seconds before, a settings change) undid what was written meanwhile — the memory-extraction
     // cursor, the draft cleared by Send, the pin.

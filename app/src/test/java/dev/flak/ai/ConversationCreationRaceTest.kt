@@ -82,7 +82,7 @@ class ConversationCreationRaceTest {
         repeat(20) { round ->
             session.openIncognito()
             session.leave.value?.let(session::leaveConfirmed) // leaving the previous round's temporary chat
-            val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech)
+            val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
             val before = dao.conversations().first().map { it.id }.toSet()
             val made = coroutineScope { (1..4).map { async(Dispatchers.Default) { vm.ensureConversation() } }.awaitAll() }
             assertEquals("round $round: every caller got the same chat", 1, made.map { it.id }.distinct().size)
