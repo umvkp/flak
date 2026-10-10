@@ -46,7 +46,12 @@ constructor(
     val diagnostics: dev.flak.ai.domain.Diagnostics,
     val updates: dev.flak.ai.domain.UpdateChecker,
     private val characters: dev.flak.ai.data.CharacterDao,
+    private val helpers: dev.flak.ai.domain.HelperModels,
 ) : ViewModel() {
+    fun setHelperOn(on: Boolean) = launch { helpers.setOn(on) }
+    fun restartHelperCheck() = launch { helpers.resetTrial() }
+    fun clearHelper() = launch { helpers.clear() }
+
     /** «Ініціативні повідомлення» and the characters it may use (deleted ones are not listed). */
     val proactive = combine(dev.flak.ai.domain.proactive.ProactiveSettings.flow(prefs), characters.characters()) { s, list ->
         val ids = list.map { it.id }.toSet()

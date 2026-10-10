@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usage_purpose_helper_trial">Перевірка допоміжної моделі</string>
+    <string name="helper_model_hint_none">Пам\'ять, підсумки й прості рішення використовують модель чату. Оберіть тут дешевшу модель: спершу її перевірять на ваших реальних запитах, а модель чату й далі відповідатиме.</string>
+    <string name="helper_model_trial">Перевірка: відповідає модель чату, а ця модель отримує ті самі запити (платно) для порівняння. Виконано %1$d з %2$d.</string>
+    <string name="helper_model_trial_done">Перевірку завершено (%1$d запитів). Запити для порівняння більше не надсилаються.</string>
+    <string name="helper_model_on">Використовується замість моделі чату для пам\'яті, підсумків і простих рішень. Якщо вона не відповість, відповідає модель чату.</string>
+    <string name="helper_model_agreement">%1$s: збіг у %2$d з %3$d</string>
+    <string name="helper_model_not_judged">%1$s: %2$d без автоматичної оцінки</string>
+    <string name="helper_model_use">Використовувати замість моделі чату</string>
+    <string name="helper_model_use_hint">Вмикайте, коли перевірка покаже високий збіг.</string>
+    <string name="helper_model_restart">Перевірити знову</string>
+    <string name="helper_model_clear">Повернути модель чату</string>
+</resources>

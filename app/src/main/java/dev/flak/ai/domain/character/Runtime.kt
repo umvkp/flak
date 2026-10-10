@@ -315,6 +315,7 @@ constructor(
     private val memory: MemoryDao,
     private val client: ProviderClient,
     private val generation: dev.flak.ai.domain.context.ContextGeneration,
+    private val helpers: dev.flak.ai.domain.HelperModels,
 ) {
     /** Called before memory and context are cleared: work begun earlier writes nothing after it. */
     fun forgetInFlight() = generation.bump()
@@ -547,9 +548,7 @@ constructor(
                 }
             }
         val out = StringBuilder()
-        dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.EXTRACTION) {
-            client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
-        }
+        out.append(helpers.complete(dev.flak.ai.domain.CallCost.EXTRACTION, provider to model, listOf(Turn("user", prompt))))
         val parsed = ExtractionParser.parse(out.toString())
         val outOfRole = ExtractionParser.outOfCharacter(out.toString())
         // Remembered on the message, so no later extraction or summary treats it as the character's words.

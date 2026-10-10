@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usage_purpose_helper_trial">Проверка вспомогательной модели</string>
+    <string name="helper_model_hint_none">Память, сводки и простые решения используют модель чата. Выберите здесь более дешёвую модель: сначала её проверят на ваших реальных запросах, а модель чата продолжит отвечать.</string>
+    <string name="helper_model_trial">Проверка: отвечает модель чата, а эта модель получает те же запросы (платно) для сравнения. Выполнено %1$d из %2$d.</string>
+    <string name="helper_model_trial_done">Проверка завершена (%1$d запросов). Запросы для сравнения больше не отправляются.</string>
+    <string name="helper_model_on">Используется вместо модели чата для памяти, сводок и простых решений. Если она не ответит, отвечает модель чата.</string>
+    <string name="helper_model_agreement">%1$s: совпадение в %2$d из %3$d</string>
+    <string name="helper_model_not_judged">%1$s: %2$d без автоматической оценки</string>
+    <string name="helper_model_use">Использовать вместо модели чата</string>
+    <string name="helper_model_use_hint">Включайте, когда проверка покажет высокое совпадение.</string>
+    <string name="helper_model_restart">Проверить снова</string>
+    <string name="helper_model_clear">Вернуть модель чата</string>
+</resources>

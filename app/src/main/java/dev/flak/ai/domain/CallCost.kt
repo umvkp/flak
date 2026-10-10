@@ -42,6 +42,8 @@ class CallCost(val conversationId: String, turnId: String = "", val purpose: Str
         const val SUMMARY = "summary"
         const val VOICE_DECISION = "voice_decision"
         const val WEB_LEARNING = "web_learning"
+        /** A shadow request to a helper model on trial ([HelperModels]); its result is only compared. */
+        const val HELPER_TRIAL = "helper_trial"
 
         /**
          * OpenRouter's sticky-routing key for one conversation. Without it OpenRouter derives the

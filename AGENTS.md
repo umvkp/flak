@@ -63,6 +63,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Anything that changes from turn to turn (time, inferred state, positions, memories, open topics, visual state, retrieved knowledge) is a `perTurn` part: it travels as its own system turn right before the latest message, never in the leading system prompt. Fixed text leads, so the instructions and the earlier history are a byte-identical prefix for the provider's cache. New per-turn content goes into `PER_TURN_KINDS` (or `perTurn = true`); never put a timestamp or a retrieved item into the fixed prompt. Serialize turns through `cacheLayout(turns, dialect)`.
 - OpenRouter requests carry `session_id` and `user` = `CallCost.sessionKey(chat)`; never content.
 - A short line goes to the paid action decision only while an image is in the recent turns (`imageInRecentTurns`), never because a photo exists somewhere in the chat.
+- Memory extraction, summary and simple classifications go through `HelperModels.complete(purpose, chatTarget, turns)`: the user's helper model may answer them (Settings → Моделі → «Допоміжні завдання»), only after its check and only when the user turned it on. Never move a request with images or a photo brief there; never switch the helper model on for the user.
 - Measure cost changes with `CostBenchmarkTest` (mock server, before/after); cache savings are unconfirmed until the provider reports `cached_tokens`. Details: `docs/COST_OPTIMIZATION.md`.
 
 ### rc.3–rc.4 (2026-10-09, 3.0.0-rc.4/76)

@@ -137,6 +137,7 @@ constructor(
     private val webLearning: dev.flak.ai.domain.character.CharacterWebLearning,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val mentionContext: MentionContext,
+    private val helpers: HelperModels,
 ) {
     /** Assistant-authored fallback lines follow the resolved app language like any other visible text. */
     private fun ui(id: Int, vararg args: Any): String = dev.flak.ai.data.AppLanguageSettings.text(appContext, id, *args)
@@ -2541,9 +2542,7 @@ constructor(
                         if (prior.isNotBlank()) append("\n\nEXISTING SUMMARY:\n").append(prior)
                         append("\n\nNEW TURNS:\n").append(source)
                     }
-                    val out = StringBuilder()
-                    client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", request)), provider.protocol == "ANTHROPIC")))
-                        .collect { if (it is StreamEvent.Text) out.append(it.value) }
+                    val out = StringBuilder(helpers.complete(CallCost.SUMMARY, provider to model, listOf(Turn("user", request)), stream = true))
                     if (out.isBlank()) break
                     // Memory and context were cleared, or the chat deleted, while this ran.
                     if (!continuity.stillCurrent(startedAt, conversation.id)) break

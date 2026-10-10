@@ -22,8 +22,9 @@ savings stay **unconfirmed** until the provider reports `cached_tokens` on two c
    *current state with the local time to the minute, mood, gap, positions* → capabilities → memories
    / open topics → then the history. Every turn changed the prompt right after the profile, so the
    whole history (and everything after the state) was billed at the full price even on a cache hit.
-2. **Replica affinity missing.** `session_id` only pins the provider; Fireworks has one cache per
-   replica and needs `user` to route a chat to the same one.
+2. **No replica affinity key.** `session_id` only pins the provider; Fireworks keeps its cache per
+   replica and documents `user` / `x-session-affinity` as the affinity key. Whether OpenRouter forwards
+   `user` to Fireworks is **not confirmed**, and affinity alone does not guarantee a hit.
 3. **Paid action decision on short chat lines.** `hasActiveImage` is true for the chat's whole life
    once a photo was delivered, so every line of ≤6 words without final punctuation (or ≤3 words)
    bought a `CHARACTER_TURN_DECISION` (~$0.007 on Ember-1): «Добраніч, Юлю», «Сумую», «Цілую».
@@ -44,7 +45,7 @@ between compactions (Yulia's chat uses `SUMMARY_PLUS_RECENT`); multi-step tool t
 | # | Change | Where |
 |---|---|---|
 | 1 | Parts that change every turn (`PER_TURN_KINDS`: state + time, positions, memories, open topics, visual state, pending proposal, retrieved knowledge) are one system turn right before the latest message; fixed parts lead. Content identical. Generic OpenAI-compatible servers get it back at the end of the first system message; Anthropic joins it into `system`. | `ContextPart.perTurn`, `Turn.perTurn`, `cacheLayout`, `ContextAssembler` |
-| 2 | `user` = `CallCost.sessionKey(chat)` beside `session_id` (a raw `user` wins); proactive messages run under the chat's `CallCost`. | `Providers.rawChat`, `ProactiveMessenger` |
+| 2 | `user` = `CallCost.sessionKey(chat)` beside `session_id` (a raw `user` wins) — expected effect only, unconfirmed; proactive messages run under the chat's `CallCost`. | `Providers.rawChat`, `ProactiveMessenger` |
 | 3 | Short fragments go to the action decision only while an image is in the recent turns (`RouterContext.imageInRecentTurns`); «побачити / подивитися / глянути / виглядаєш / покажись / see / look» always do. | `CharacterIntentDecisionPolicy`, `VisualEngine.routerContext` |
 | 4 | Extraction: no request without a new line; processed lines only as the last two before the new ones, cut to 400 chars. | `ContinuityEngine.extractOnce` |
 | 5 | Voice decision returns only `{"modality":…}`; the finalized reply is spoken. | `CharacterVoiceTurn` |
@@ -75,6 +76,28 @@ Scaled to Yulia's real 16,022-token request (Ember-1 prices, ~150 output tokens)
   which also caches automatically).
 - Whether OpenRouter forwards `user` to Fireworks (only visible as a higher hit rate).
 - Helper output/reasoning tokens per purpose on Ember-1 («Використання» → «За призначенням»).
+
+## Main context: duplication analysis (rc.12, nothing changed)
+Yulia's own text: instructions 21,970 chars (≈9,300 tokens; 42 «=====» lines = 2,100 chars), profile
+4,307 (≈1,850), canon 527. Analysis given to the user privately (not in the repository: personal
+character text). Findings: ≈80% of the profile and ≈90% of the canon restate the instructions; inside
+the instructions ≈1,150 tokens repeat the same rule (family/obedience, «no artificial conflict» ×5, the
+photo rules in §13 and §18, anti-AI/style/support overlaps, memory discipline). Self-standing parts
+(causal model, dreams, intimacy nuances, small human traits, dilemmas, calibration examples, banned
+patterns, anti-manipulation rules) stay. Possible saving with the user's consent: 1–2% (headings instead
+of «=====»), 8–10% (merge repeats inside the instructions), 17–19% (plus profile and canon reduced to
+their own details). The profile fields are also read by memory extraction, Web learning and state
+baselines, so the instructions are the safer side to merge.
+
+## Helper model (rc.12)
+Settings → Моделі → «Допоміжні завдання» (`ModelSlot.HELPER`, `HelperModels`): memory extraction,
+summary and simple classifications (action decision, claim check, search decision, voice decision, Web
+learning). Unset = the chat's model (no change). A picked model starts in a check: the chat's model
+answers; the same request goes to the candidate in the background (`helper_trial` in usage) and the
+decision is compared (action / modality / web lookup / empty-or-not lists; summaries are not judged
+automatically). No prompt or reply text is stored. The check stops after 30 comparisons. Only the user
+switches the candidate on; if it fails, the chat's model answers. Requests with images (reference
+analysis, photo scene briefs) never move. `HelperModelsTest`.
 
 ## Regression tests
 `CostBenchmarkTest` (≥95% reusable prefix, layout, memories still delivered, `user` = `session_id`,

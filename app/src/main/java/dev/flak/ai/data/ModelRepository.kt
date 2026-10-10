@@ -16,7 +16,9 @@ enum class ModelSlot(val key: String, val label: String) {
     IMAGE("imageModel", "Зображення"),
     VIDEO("videoModel", "Відео"),
     RESEARCH("researchModel", "Дослідження"),
-    EMBEDDING("embeddingModel", "Embeddings");
+    EMBEDDING("embeddingModel", "Embeddings"),
+    /** Memory, summary and simple classifications; empty = the chat's own model ([dev.flak.ai.domain.HelperModels]). */
+    HELPER("helperModel", "Допоміжні завдання");
 
     fun enabled(values: Map<String, String>): Boolean = when (this) {
         IMAGE -> MediaModule.PHOTO.enabled(values)
@@ -27,7 +29,8 @@ enum class ModelSlot(val key: String, val label: String) {
     fun accepts(info: ModelInfo): Boolean =
         when (this) {
             TEXT,
-            RESEARCH -> info.api == ModelApi.CHAT && info.capabilities.text
+            RESEARCH,
+            HELPER -> info.api == ModelApi.CHAT && info.capabilities.text
             IMAGE -> info.capabilities.images
             VIDEO -> info.executableVideo
             EMBEDDING -> info.api == ModelApi.EMBEDDINGS || info.capabilities.embeddings

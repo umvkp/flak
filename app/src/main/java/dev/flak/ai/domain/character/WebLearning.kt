@@ -148,6 +148,7 @@ constructor(
     private val client: ProviderClient,
     private val prefs: Preferences,
     private val generation: dev.flak.ai.domain.context.ContextGeneration,
+    private val helpers: dev.flak.ai.domain.HelperModels,
 ) {
     /** Returns how many facts were stored or refreshed. */
     suspend fun afterAnswer(character: Character, conversation: Conversation, provider: ProviderEntity, model: ModelEntity, now: Long = System.currentTimeMillis()): Int {
@@ -179,8 +180,7 @@ constructor(
         val cost = kotlinx.coroutines.currentCoroutineContext()[dev.flak.ai.domain.CallCost]?.forPurpose(dev.flak.ai.domain.CallCost.WEB_LEARNING)
             ?: dev.flak.ai.domain.CallCost(conversation.id, purpose = dev.flak.ai.domain.CallCost.WEB_LEARNING)
         kotlinx.coroutines.withContext(cost) {
-            client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false))
-                .collect { if (it is StreamEvent.Text) out.append(it.value) }
+            out.append(helpers.complete(dev.flak.ai.domain.CallCost.WEB_LEARNING, provider to model, listOf(Turn("user", prompt))))
         }
         val json = runCatching { JSONObject(out.toString().substringAfter('{', "").let { "{$it" }.substringBeforeLast('}') + "}") }.getOrNull() ?: return 0
         val facts = WebLearningRules.validate(json.optJSONArray("facts") ?: JSONArray(), evidence, listOf(character.name))

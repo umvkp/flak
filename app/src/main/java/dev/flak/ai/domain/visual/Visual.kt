@@ -182,6 +182,7 @@ constructor(
     private val photos: CharacterPhotos,
     private val referenceHistory: VisualReferenceHistory,
     private val preferences: Preferences,
+    private val helpers: dev.flak.ai.domain.HelperModels,
 ) {
     var networkRetryDelays: List<Long>
         get() = images.networkRetryDelays
@@ -1526,11 +1527,15 @@ constructor(
     private suspend fun complete(target: Pair<ProviderEntity, ModelEntity>, prompt: String, images: List<String> = emptyList(),
         purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER): String? =
         try {
-            dev.flak.ai.domain.metered(purpose) { withTimeoutOrNull(45_000) {
-                val out = StringBuilder()
-                client.chat(target.first, ChatRequest(target.second.id, turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
-                out.toString()
-            } }
+            // Simple classifications may run on the helper model (HelperModels); anything with images never does.
+            withTimeoutOrNull(45_000) {
+                if (images.isEmpty() && purpose in dev.flak.ai.domain.HelperModels.PURPOSES) helpers.complete(purpose, target, listOf(Turn("user", prompt)))
+                else dev.flak.ai.domain.metered(purpose) {
+                    val out = StringBuilder()
+                    client.chat(target.first, ChatRequest(target.second.id, turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+                    out.toString()
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
