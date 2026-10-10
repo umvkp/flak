@@ -760,6 +760,7 @@ class AppUiTest {
         launch()
         openDrawer()
         compose.onNodeWithText("Персонажі").performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Почати чат із Віра").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Почати чат із Віра").performClick()
         waitFor { runBlocking { session.current.value?.let { dao.conversation(it)?.kind } } == ConversationType.CHARACTER }
         talk(4)
@@ -795,6 +796,7 @@ class AppUiTest {
         launch()
         openDrawer()
         compose.onNodeWithText("Персонажі").performClick()
+        seen("Ліна")
         compose.onAllNodesWithText("Ліна").onFirst().performClick()
         seen("Хто це")
         compose.onNodeWithText("Стан").performScrollTo().performClick()
@@ -1869,7 +1871,10 @@ class AppUiTest {
         launch()
         clickDesc("Відкрити меню")
         compose.onNodeWithText("Персонажі").performClick()
+        // The list comes from Room asynchronously: clicking before it arrived failed in full runs.
+        waitFor { compose.onAllNodesWithText("Міра").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Міра").performClick()
+        waitFor { compose.onAllNodesWithText("Зовнішність").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Зовнішність").performScrollTo().performClick()
         seen("biography.md")
         seen("face.png")
@@ -2387,7 +2392,9 @@ class AppUiTest {
         launch()
         openDrawer()
         compose.onNodeWithText("Персонажі").performClick()
+        seen("Міра")
         compose.onNodeWithText("Міра").performClick()
+        waitFor { compose.onAllNodesWithText("Зовнішність").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Зовнішність").performScrollTo().performClick()
         seen("Обличчя · Волосся")
         seen("Одяг")
