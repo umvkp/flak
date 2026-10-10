@@ -382,7 +382,10 @@ constructor(
 
     /** Extraction is due every few user turns, or when the user states something memorable. */
     fun extractionDue(userTurnsSinceLast: Int, lastUserText: String, afterMediaFailure: Boolean = false): Boolean {
-        val cue = Regex("(?iu)(запам.ятай|remember|мій улюблен|моя улюблен|my favou?rite|я люблю|i love|i like|мене звати|my name|я живу|i live|мій день народження|my birthday|я працюю|i work)")
+        // «Я люблю тебе» / "I love you" is affection, not a fact about the user: a cue only when the
+        // liking is not aimed straight at the addressee. Before, a companion chat where the user says
+        // it often made the paid extraction due every turn; the regular cadence still covers it.
+        val cue = Regex("(?iu)(запам.ятай|remember|мій улюблен|моя улюблен|my favou?rite|(?:я люблю|i love|i like)(?![^\\p{L}]*(?:тебе|тебя|вас|you|u|ya)(?![\\p{L}]))|мене звати|my name|я живу|i live|мій день народження|my birthday|я працюю|i work)")
         // The reply right after a failed or refused media action is judged while it is the latest
         // reply and the failure is still in the window. Judged turns later, only the latest reply was
         // checked for being out of role, the failure had left the window, and «I can't, it's against

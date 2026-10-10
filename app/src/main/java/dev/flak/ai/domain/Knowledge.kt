@@ -69,10 +69,12 @@ class Retriever
 @Inject
 constructor(private val dao: LumaDao, private val models: ModelRepository, private val client: ProviderClient) {
     suspend fun retrieve(query: String, projectId: String, limit: Int = 8): List<Document> {
-        val terms = Regex("[\\p{L}\\p{N}]+").findAll(query).take(12).map { "\"${it.value}\"" }.toList()
-        val lexical =
-            if (terms.isEmpty()) emptyList()
-            else dao.retrieve(terms.joinToString(" OR "), projectId).map { Document(it.documentId, it.projectId, it.name, it.text) }
+        // A turn with no topic word («ok, дякую») retrieves nothing: its one- and two-letter words
+        // and common words matched nearly every file, and up to [limit] chunks rode along each turn.
+        val words = KnowledgeTerms.of(query)
+        if (words.isEmpty()) return emptyList()
+        val terms = words.map { "\"$it\"" }
+        val lexical = dao.retrieve(terms.joinToString(" OR "), projectId).map { Document(it.documentId, it.projectId, it.name, it.text) }
         val semantic =
             runCatching {
                     val (provider, model) = models.selected(ModelSlot.EMBEDDING) ?: return@runCatching emptyList()
@@ -138,4 +140,34 @@ constructor(
         }
         return Result(docs.size, embedded, error)
     }
+}
+
+/**
+ * The topic words of a project-file query: at least three letters (two for an acronym or code),
+ * no common word (uk/ru/en), as
+ * typed (the files' FTS index folds case for ASCII only), at most 12.
+ */
+object KnowledgeTerms {
+    private val stop: Set<String> = dev.flak.ai.domain.character.MemoryRanker.stopWords + setOf(
+        // uk
+        "дякую", "спасибі", "будь", "ласка", "привіт", "добре", "гаразд", "окей", "ага", "угу", "або", "які", "яка", "яке", "який",
+        "цей", "цю", "ось", "щоб", "тому", "коли", "теж", "також", "вже", "дуже", "мене", "тебе", "нас", "вас", "них", "нам", "вам",
+        "мій", "моя", "моє", "мої", "твій", "твоя", "воно", "вони", "був", "була", "було", "буде", "бути", "від", "над", "під", "при",
+        "без", "через", "після", "перед", "між", "цього", "цієї", "цим", "цьому", "того", "ото", "саме", "лише", "тільки", "усе", "все",
+        "всі", "можна", "треба", "хочу", "можеш", "чому", "звісно", "зрозуміло", "супер", "клас",
+        // ru
+        "спасибо", "пожалуйста", "привет", "хорошо", "ладно", "этот", "эта", "эти", "где", "когда", "или", "уже", "еще", "ещё", "очень",
+        "меня", "тебя", "мне", "тебе", "его", "она", "они", "был", "была", "было", "будет", "есть", "нет", "без", "через", "после", "перед",
+        "тоже", "также", "только", "все", "всё", "можно", "нужно", "почему", "понятно", "конечно",
+        // en
+        "ok", "ок", "thanks", "thank", "please", "hello", "okay", "yes", "yeah", "sure", "were", "have", "has", "had", "not", "but", "what", "which",
+        "who", "how", "when", "where", "why", "can", "could", "would", "should", "will", "just", "also", "then", "than", "there", "here",
+        "from", "into", "about", "your", "our", "its", "his", "her", "they", "them", "their", "been", "being", "does", "did", "all", "any",
+        "some", "very", "much", "more", "most", "great", "cool", "nice", "got", "get",
+    )
+
+    fun of(query: String): List<String> = Regex("[\\p{L}\\p{N}]{2,}").findAll(query).map { it.value }
+        // Two characters only as an acronym or a code («AI», «UX», «5G»), never «як», «on».
+        .filter { it.length >= 3 || it.all { c -> c.isUpperCase() || c.isDigit() } }
+        .filter { it.lowercase() !in stop }.distinctBy { it.lowercase() }.take(12).toList()
 }

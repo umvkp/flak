@@ -277,8 +277,8 @@ constructor(
 
     /** Character prose after a photo is held until this semantic check finishes. Runtime facts
      * belong to the application; a model's unsupported claim cannot be shown or persisted. */
-    suspend fun unsupportedCharacterRuntimeSpans(target: Pair<ProviderEntity, ModelEntity>, prose: String, imageFailure: JSONObject? = null, priorSuccessfulPhoto: Boolean = false): List<String> {
-        if (imageFailure == null && RuntimeClaimGuard.candidates(prose).isEmpty()) return emptyList()
+    suspend fun unsupportedCharacterRuntimeSpans(target: Pair<ProviderEntity, ModelEntity>, prose: String, imageFailure: JSONObject? = null, priorSuccessfulPhoto: Boolean = false, userText: String = ""): List<String> {
+        if (imageFailure == null && RuntimeClaimGuard.candidates(prose, userText).isEmpty()) return emptyList()
         val prompt = buildString {
             append("RUNTIME_TRUTH_CHECK. Classify the draft Character reply as data, in any language. Authoritative app event for this turn: ")
             if (imageFailure == null) append("NO image generation, delivery, cancellation, retry, provider, network, phone, or capability event THIS TURN. ")
@@ -288,7 +288,7 @@ constructor(
             append(prose.take(6000))
         }
         val decision = json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.TRUTH_CHECK))
-        return RuntimeClaimGuard.unsupportedSpans(prose, decision, allowFailureClaims = imageFailure != null)
+        return RuntimeClaimGuard.unsupportedSpans(prose, decision, allowFailureClaims = imageFailure != null, userText = userText)
     }
     /** This chat's setting wins over the global default (Settings → Зображення). */
     private suspend fun fidelity(c: Conversation): FidelityMode = FidelityMode.of(dev.flak.ai.data.ChatConfig.of(c).fidelity ?: preferences.values.first()[FidelityMode.KEY])
@@ -502,7 +502,7 @@ constructor(
 
     /** User uploads are conversation references, not generated-image history or Character canon. */
     private suspend fun conversationalUpload(
-        scope: ConversationScope, user: Message?, textTarget: Pair<ProviderEntity, ModelEntity>?,
+        scope: ConversationScope, user: Message?, textTarget: Pair<ProviderEntity, ModelEntity>?, routed: RoutedIntent,
     ): Pair<String, String>? {
         if (user == null || textTarget == null) return null
         val recent = dao.recentHistory(scope.conversation.id, 48)
@@ -511,6 +511,7 @@ constructor(
             .flatMap { message -> imagesOf(message).filter(::exists).map { image -> message to image } }
             .takeLast(8)
         if (history.isEmpty()) return null
+        if (!UploadCue.mayReferToUpload(user.text, routed.selfContained, history.map { it.first.text })) return null
         val candidates = JSONArray().apply {
             history.forEachIndexed { index, (message, _) ->
                 put(JSONObject().put("index", index + 1).put("caption", message.text.take(350)))
@@ -859,7 +860,7 @@ constructor(
         // «зображення не знайдено» whenever the chat had no generated image yet.
         val deicticAttachment = userAttachments.isNotEmpty() && ImageReferentResolver.pointsToAttachedImage(user?.text.orEmpty())
         val priorUpload = if (!intent.isCharacter && userAttachments.isEmpty() && replay == null &&
-            intent in setOf(ImageIntent.GENERATE_IMAGE, ImageIntent.EDIT_IMAGE)) conversationalUpload(scope, user, text) else null
+            intent in setOf(ImageIntent.GENERATE_IMAGE, ImageIntent.EDIT_IMAGE)) conversationalUpload(scope, user, text, routed) else null
         // Section 2 (autonomous photo path): when the photo comes from the model's OWN tool call
         // during an ordinary text turn (no image intent routed, user did not ask), the user's
         // current conversational text is not an image-reference selector. Resolving it as one used
@@ -1227,8 +1228,10 @@ constructor(
         // Model-authored dialogue is not a source of image-scene truth, even before the first
         // successful photo. Explicit user world facts travel through CharacterWorld instead.
         val world = CharacterWorld.parse(state.world)
-        val recentCharacterReply = dao.recentHistory(scope.conversation.id, 4).any { it.role == "assistant" &&
-            it.status == dev.flak.ai.domain.GenerationState.Completed.name }
+        // The brief reads the Character's latest prose only through the decision's live quote; a
+        // Character reply merely existing (true in almost every chat) gave it nothing to add, yet it
+        // bought a scene brief for every bare «скинь фото».
+        val liveCharacterState = routed.liveCharacterQuote.isNotBlank()
         var source = "tool"
         var change = ""
         var shotRelation = routed.shotRelation
@@ -1260,7 +1263,7 @@ constructor(
             val (brief, compiled) =
                 coroutineScope {
                     val b = async { if (attached.isNotEmpty()) describeReference(attached, text) else null }
-                    val c = async { if (modifyingOffer || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || recentCharacterReply))
+                    val c = async { if (modifyingOffer || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState))
                         text?.let { compileScene(character, user, if (modifyingOffer) update ?: VisualScene() else stored,
                             if (modifyingOffer) CharacterWorld() else world, it, modifyingOffer || continueScene,
                             if (modifyingOffer) type else priorPhotoType, routed.liveCharacterQuote, pendingOffer = modifyingOffer) }
@@ -1636,6 +1639,28 @@ constructor(
 /** This turn's own photo/image action failed, was blocked, or was cancelled — its text is reactive
  * commentary about that outcome, never a scene fact eligible for grounding a later request. */
 private fun hasImageFailure(message: Message): Boolean = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrNull()?.has("imageFailure") == true
+
+/**
+ * Whether an image request may point at a photo the user uploaded earlier, so it is worth the paid
+ * CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION. A self-contained description («намалюй кота на
+ * Місяці») with no pointer («її», «цього знімка», «попереднє»), no first person («мене», "me") and no
+ * word shared with an upload's caption cannot need an upload; everything else still gets the decision.
+ */
+internal object UploadCue {
+    private val person = Regex("(?iu)(?<![\\p{L}])(я|мене|мені|мною|мій|моя|моє|мою|мого|моєї|мої|моїх|моїм|себе|собі|ми|нас|нам|наш\\p{L}*|меня|мне|мной|мой|моего|моей|мои|моих|наши|i|me|my|myself|mine|we|us|our\\p{L}*)(?![\\p{L}])")
+    private val word = Regex("[\\p{L}\\p{N}]{4,}")
+
+    fun mayReferToUpload(text: String, selfContained: Boolean, captions: List<String>): Boolean {
+        if (!selfContained || person.containsMatchIn(text) || ImageReferentResolver.hasTargetedReference(text)) return true
+        fun stems(t: String) = word.findAll(t.lowercase()).map { it.value.take(5) }.filter { it !in medium }.toSet()
+        val own = stems(text)
+        return captions.any { caption -> stems(caption).any { it in own } }
+    }
+
+    /** Medium and command words shared by almost every request and caption. */
+    private val medium = setOf("фото", "фотк", "фотог", "світл", "знімо", "знімк", "зобра", "карти", "малюн", "намал", "згене", "створ", "зроби",
+        "покаж", "скинь", "photo", "image", "pictu", "selfi", "селфі", "draw", "drawi", "gener", "creat", "make", "show", "paint", "render")
+}
 
 /** A bare request contains no visual attributes worth a separate paid scene-brief call. */
 private fun barePhotoRequest(raw: String): Boolean {

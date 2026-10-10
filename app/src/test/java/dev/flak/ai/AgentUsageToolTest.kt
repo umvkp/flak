@@ -102,6 +102,8 @@ class AgentUsageToolTest {
         }
         val kirkBodies = bodies.filter { it.toString().contains("KIRK_INSTRUCTION") }
         assertTrue("Kirk is offered flak_usage although his own list does not name it", kirkBodies.first().offers("flak_usage"))
+        val leading = kirkBodies.first().getJSONArray("messages").getJSONObject(0).getString("content")
+        assertTrue("the agent knows where it runs and not to present guesses as findings", leading.contains(dev.flak.ai.domain.context.AGENT_RUNTIME_NOTE))
         val result = JSONObject(kirkBodies.last().toolResult()!!)
         val total = result.getJSONObject("total")
         assertEquals("both of Yulia's chats, not the other chat", 4, total.getInt("requests"))

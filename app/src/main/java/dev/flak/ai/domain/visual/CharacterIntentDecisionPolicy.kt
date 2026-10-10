@@ -14,8 +14,16 @@ object CharacterIntentDecisionPolicy {
     private val videoCue = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|clip|відеозапис|відео-файл|зніми відео|зняти відео|запиши відео|відео-повідомлення|відео-запис|video|movie)(?![\\p{L}])")
     // Voice/audio: "скажи", "озвуч", "голосове", "voice message", "audio reply".
     private val voiceCue = Regex("(?iu)(?<![\\p{L}])(голосове|голосом|озвуч|скажи|виголоси|voice|audio message|voice message|аудіо|аудіо-повідомлення|аудиозапис|мовлення|tts)(?![\\p{L}])")
-    private val contextualCue = Regex("(?iu)(?<![\\p{L}])(ще|давай|скинь|скидай|покажи|зроби|спробуй|тепер|інший|інше|такий|таку|намалюй|згенеруй|створи|зроби-бо|роби|same|again|another|show|send|make|try|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look)(?![\\p{L}])")
-    private val worldCue = Regex("(?iu)(?<![\\p{L}])(біля|поряд|вдома|додому|зараз я в|зараз я у|я в|я у|ми в|ми у|ти в|ти у|at home|inside|outside|near|we are in|i am in)(?![\\p{L}])")
+    // A request to see or receive something: it can open a media request with no earlier photo.
+    private val visualRequestCue = Regex("(?iu)(?<![\\p{L}])(скинь|скидай|покажи|намалюй|згенеруй|створи|show|send|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look)(?![\\p{L}])")
+    // A continuation ("ще", "давай", "тепер", "інший", "again", "try"): it can only continue or
+    // correct a photo that is among the recent turns. Without one, «що тепер?» or «давай поговоримо»
+    // is conversation and buys no paid decision.
+    private val continuationCue = Regex("(?iu)(?<![\\p{L}])(ще|давай|зроби|спробуй|тепер|інший|інше|такий|таку|зроби-бо|роби|same|again|another|make|try)(?![\\p{L}])")
+    // A physical place the user establishes. The decision's world_update also feeds the text context
+    // (SHARED_WORLD), so it stays available without an image route. A state idiom («ти в порядку?»,
+    // «я в шоці», "I am in love") is not a place.
+    private val worldCue = Regex("(?iu)(?<![\\p{L}])(біля|поряд|вдома|додому|зараз я в|зараз я у|я в|я у|ми в|ми у|ти в|ти у|at home|inside|outside|near|we are in|i am in)(?![\\p{L}])(?![^\\p{L}]*(порядку|нормі|курсі|шоці|захваті|настрої|гуморі|розпачі|відчаї|депресії|печалі|сумі|любові|порядке|норме|шоке|восторге|настроении|love|trouble|charge|doubt|the mood|a mood|a hurry)(?![\\p{L}]))")
 
     /**
      * The detected media intent: photo / video / voice / text. Used by the character engine to
@@ -63,12 +71,13 @@ object CharacterIntentDecisionPolicy {
         if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason != "no image request") return true
         if (pendingPhotoOffer || pendingClarification || unresolvedFailedModification || context.pendingCharacterPhoto || context.pendingImageCorrection || context.attachedImages > 0) return true
         if (photoCue.containsMatchIn(text)) return true
-        if (contextualCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true
+        if (visualRequestCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true
         val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
         // Right after an image, a short fragment can be a pose/crop/wardrobe correction even without
         // image keywords. Keep the semantic route for these ambiguous follow-ups. Without an image in
         // the recent turns there is nothing such a fragment could correct: it is conversation.
         if (!context.imageInRecentTurns) return false
+        if (continuationCue.containsMatchIn(text)) return true
         if (words <= 6 && text.trim().lastOrNull() !in listOf('.', '?', '!') && !greeting.containsMatchIn(text)) return true
         return words <= 3 && !greeting.containsMatchIn(text)
     }

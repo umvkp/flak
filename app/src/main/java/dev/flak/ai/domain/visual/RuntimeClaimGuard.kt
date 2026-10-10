@@ -9,12 +9,23 @@ internal object RuntimeClaimGuard {
         "(?iu)(?:(?:^|[^\\p{L}])(?:я|ми|i|we)(?![\\p{L}])[^.!?\\n]{0,90}(?:відредагувал[аи]|згенерувал[аи]|створил[аи]|надіслав|надіслала|зберегл[аи]|обробил[аи]|edited|generated|created|sent|saved|uploaded)(?![\\p{L}])|(?:фото|зображення|photo|image)[^.!?\\n]{0,70}(?:не проходить|не вдалось|не вдалося|failed|was blocked|could not be sent))"
     )
 
-    fun candidates(prose: String): List<String> = prose.split(Regex("(?<=[.!?])\\s+|\\n+")).map(String::trim)
-        .filter { it.isNotBlank() && completedAction.containsMatchIn(it) }
+    /**
+     * A photo, picture or video named in the reply or in the user's turn it answers (uk/ru/en, or a
+     * camera emoji). Without one, «я створила плейлист» / "I saved you a seat" is not an image action;
+     * such sentences bought a paid truth check on ordinary replies. The user's turn counts too: after
+     * «скинь фото», «Надіслала, лови 😘» names no photo but still claims one. After a failed image
+     * action the check runs regardless (see VisualEngine.unsupportedCharacterRuntimeSpans).
+     */
+    private val media = Regex(
+        "(?iu)((?<![\\p{L}])(фот\\p{L}*|селфі|селфи|знім\\p{L}*|сн[іи]м\\p{L}*|зображен\\p{L}*|изображен\\p{L}*|картин\\p{L}*|світлин\\p{L}*|кадр\\p{L}*|відео\\p{L}*|видео\\p{L}*|ролик\\p{L}*|кліп\\p{L}*|клип\\p{L}*|photo\\p{L}*|pics?|picture\\p{L}*|selfie\\p{L}*|image\\p{L}*|video\\p{L}*|clip\\p{L}*)(?![\\p{L}])|[\\x{1F4F7}\\x{1F4F8}\\x{1F5BC}\\x{1F3A5}\\x{1F933}\\x{1F4F9}])"
+    )
+
+    fun candidates(prose: String, userText: String = ""): List<String> = if (!media.containsMatchIn(prose) && !media.containsMatchIn(userText)) emptyList()
+        else prose.split(Regex("(?<=[.!?])\\s+|\\n+")).map(String::trim).filter { it.isNotBlank() && completedAction.containsMatchIn(it) }
 
     /** The verifier may nominate exact spans only; never permit a model to erase the entire reply. */
-    fun unsupportedSpans(prose: String, decision: JSONObject?, allowFailureClaims: Boolean = false): List<String> {
-        val candidates = candidates(prose)
+    fun unsupportedSpans(prose: String, decision: JSONObject?, allowFailureClaims: Boolean = false, userText: String = ""): List<String> {
+        val candidates = candidates(prose, userText)
         if (decision == null || candidates.isEmpty() && !allowFailureClaims) return emptyList()
         val spans = decision.optJSONArray("unsupported_spans") ?: JSONArray()
         val nominated = (0 until spans.length()).mapNotNull { i ->

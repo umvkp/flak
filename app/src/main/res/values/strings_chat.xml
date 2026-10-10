@@ -456,7 +456,6 @@
     <string name="voice_picker_languages">Languages</string>
     <string name="voice_picker_all_languages">All languages</string>
     <string name="voice_picker_language_unknown">Language not stated</string>
-    <string name="chat_mode_exit">Leave %1$s mode</string>
     <string name="voice_picker_providers">Providers</string>
     <string name="voice_picker_back">Back to providers</string>
     <plurals name="voice_picker_voices">

@@ -150,12 +150,17 @@ class ProjectContextProvider @Inject constructor() : ContextProvider {
     }
 }
 
+const val AGENT_RUNTIME_NOTE = "You run inside FlaK, an AI chat app on the user's Android phone. Your tools are exactly the ones offered with this request; use them for the task instead of describing what you would do. When a task needs data none of them reaches (a provider account or billing page, other apps, files not shared with you), say which data you cannot access; never present an estimate or assumption as a finding."
+
 class AgentContextProvider @Inject constructor(private val agentReferences: AgentReferenceDao) : ContextProvider {
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         if (scope !is ConversationScope.AgentChat) return emptyList()
         val parts = mutableListOf<ContextPart>()
         val sections = AgentInstructions.compile(scope.agent)
         if (sections.isNotEmpty()) parts += ContextPart(PartKind.AGENT_INSTRUCTIONS, sections.joinToString("\n\n") { (t, v) -> "### $t\n$v" }, 0, required = true, count = sections.size, title = "Agent «${scope.agent.name}»")
+        // Where the agent runs and what it can reach. Asked about Yulia's OpenRouter costs, Kirk answered
+        // with estimates as if they were findings (2026-10-10). Fixed text: part of the cached prefix.
+        parts += ContextPart(PartKind.AGENT_INSTRUCTIONS, AGENT_RUNTIME_NOTE, 0, required = true, title = "FlaK runtime")
         // Attached context files (core instructions / canon-memory / knowledge), same structured
         // roles and priority-aware budget as a Character's document references.
         val docs = agentReferences.references(scope.agent.id).filter { it.enabled }
@@ -996,9 +1001,15 @@ constructor(
         if (scope is ConversationScope.AgentChat && scope.agent.memory == "none") history = history.takeLast(1)
         val lastUser = history.indexOfLast { it.role == "user" }
         require(lastUser >= 0) { "No user message to answer" }
-        // Images are re-sent for the current turn and the few most recent earlier image turns;
-        // older ones stay in the chat but are not re-uploaded on every request.
-        val imageTurns = history.withIndex().filter { (i, m) -> m.role == "user" && i != lastUser && JSONArray(m.images).length() > 0 }.map { it.index }.takeLast(MAX_EARLIER_IMAGE_TURNS).toSet() + lastUser
+        // Images are re-sent for the current turn and the few most recent earlier image turns while
+        // they are among the last few messages, or when this turn refers to an image again
+        // («на тому фото», "the picture", «попереднє»). Re-sent on every later turn, each earlier
+        // photo was paid again on every request of the chat; its text always stays.
+        val refersToImage = history[lastUser].text.let { t ->
+            dev.flak.ai.domain.visual.MultimodalIntentRouter.visualTopic(listOf(t)) || dev.flak.ai.domain.visual.ImageReferentResolver.hasTargetedReference(t)
+        }
+        val imageTurns = history.withIndex().filter { (i, m) -> m.role == "user" && i != lastUser && JSONArray(m.images).length() > 0 &&
+            (refersToImage || lastUser - i <= RECENT_IMAGE_MESSAGES) }.map { it.index }.takeLast(MAX_EARLIER_IMAGE_TURNS).toSet() + lastUser
         var skippedImages = 0
         var referenceMaterializationNs = 0L
         // An agent called with «@» into a character's chat reads the character's lines as the character's.
@@ -1278,6 +1289,8 @@ constructor(
 
     companion object {
         const val MAX_EARLIER_IMAGE_TURNS = 3
+        /** An earlier image turn this many messages back or nearer is re-sent without being named. */
+        const val RECENT_IMAGE_MESSAGES = 6
         /** Unsummarized turns beyond the recent window that trigger one compaction request. */
         const val COMPACTION_BATCH = 20
         const val MAX_DOCUMENT_CHARS = 200_000

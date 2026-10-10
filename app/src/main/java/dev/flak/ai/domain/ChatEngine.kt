@@ -710,13 +710,13 @@ constructor(
         return withTimeout(contextPreparationTimeoutMs) { block() }
     }
 
-    private suspend fun sanitizeCharacterProse(target: Pair<ProviderEntity, ModelEntity>, conversationId: String, prose: String, imageFailure: JSONObject?): Pair<String, Boolean> {
+    private suspend fun sanitizeCharacterProse(target: Pair<ProviderEntity, ModelEntity>, conversationId: String, prose: String, imageFailure: JSONObject?, userText: String = ""): Pair<String, Boolean> {
         val visible = HiddenBlocks.visible(prose)
         val priorPhoto = try {
             dao.hasDeliveredImage(conversationId)
         } catch (cancel: CancellationException) { throw cancel }
           catch (failure: Exception) { android.util.Log.w("FlaK", "Runtime photo evidence unavailable: ${failure.javaClass.simpleName}"); false }
-        val unsupported = try { visual.unsupportedCharacterRuntimeSpans(target, visible, imageFailure, priorPhoto) }
+        val unsupported = try { visual.unsupportedCharacterRuntimeSpans(target, visible, imageFailure, priorPhoto, userText) }
             catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
                 android.util.Log.w("FlaK", "Runtime claim verifier unavailable: ${failure.javaClass.simpleName}")
@@ -2215,7 +2215,7 @@ constructor(
         val scopeNow = route.scopeNow
         if (route.guardCharacterProse && raw.isNotBlank() && JSONArray(answer.images).length() == 0) {
             val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(),
-                meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"))
+                meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"), route.lastUser?.text.orEmpty())
             if (changed) {
                 raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true)
                 if (checked.isBlank()) meta.put(TECHNICAL_EMPTY, "the whole reply claimed a photo that was not sent")
