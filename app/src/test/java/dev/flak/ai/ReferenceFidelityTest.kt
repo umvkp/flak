@@ -368,10 +368,12 @@ class ReferenceFidelityTest {
     @Test
     fun analogousUndefinedFieldsNeverReachTheGenerator() {
         sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "kitchen").put("action", "generic_activity").put("clothing", "unspecified_outfit").put("posture", "unknown_pose").put("change", "")
-        send(chatSaying("Я вдома."), "скинь фото", attach = false)
+        // A described request: a bare «скинь фото» buys no scene brief since rc.13, so nothing undefined could arrive.
+        send(chatSaying("Я вдома."), "скинь фото з кухні", attach = false)
         val prompt = imageBodies().single()
         assertFalse(prompt, Regex("(?i)unknown|unspecified|generic_activity").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("action: making coffee at the counter", ignoreCase = true))
+        // The undefined action became a concrete one for that place.
+        assertTrue(prompt, Regex("(?i)place: [a-z ]*kitchen; action: [a-z]").containsMatchIn(prompt))
     }
 
     // ---- Adult Words: photo prompt normalisation -------------------------------------------

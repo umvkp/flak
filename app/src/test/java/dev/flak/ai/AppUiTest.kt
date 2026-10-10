@@ -953,7 +953,14 @@ class AppUiTest {
         assertTrue(visibleListed >= 5)
         // Availability is asynchronous: wait for the visible rows to settle instead of sampling one frame
         // (the single sample failed in the full suite while a row was still checking).
-        waitFor { compose.onAllNodes(hasContentDescription("Доступна")).fetchSemanticsNodes().size >= visibleListed - 1 }
+        // The check is a real model-list request on Dispatchers.IO with a 12 s timeout: allow it that long.
+        try {
+            waitFor(30_000) { compose.onAllNodes(hasContentDescription("Доступна")).fetchSemanticsNodes().size >= visibleListed - 1 }
+        } catch (e: Throwable) {
+            val statuses = compose.onAllNodes(hasAnyAncestor(hasTestTag("model-list")) and hasContentDescription("", substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().mapNotNull { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.joinToString() }
+            throw AssertionError("visible listed rows: $visibleListed; statuses: $statuses", e)
+        }
         // A model the provider no longer lists is not shown as working.
         compose.onNodeWithTag("model-list").performScrollToNode(hasText("Zeta Model 116"))
         assertTrue(compose.onAllNodes(hasContentDescription("Недоступна: Модель недоступна")).fetchSemanticsNodes().isNotEmpty())

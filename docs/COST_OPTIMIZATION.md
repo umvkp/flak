@@ -1,4 +1,4 @@
-# API cost optimization (FlaK 3.0, rc.11)
+# API cost optimization (FlaK 3.0, rc.11–rc.13)
 
 Continues the rc.8–rc.10 cost audit (accounting fixed there). Rule: the user's instructions, the
 character's personality, memory and capabilities are not shortened or rewritten; models are not
@@ -45,7 +45,7 @@ between compactions (Yulia's chat uses `SUMMARY_PLUS_RECENT`); multi-step tool t
 | # | Change | Where |
 |---|---|---|
 | 1 | Parts that change every turn (`PER_TURN_KINDS`: state + time, positions, memories, open topics, visual state, pending proposal, retrieved knowledge) are one system turn right before the latest message; fixed parts lead. Content identical. Generic OpenAI-compatible servers get it back at the end of the first system message; Anthropic joins it into `system`. | `ContextPart.perTurn`, `Turn.perTurn`, `cacheLayout`, `ContextAssembler` |
-| 2 | `user` = `CallCost.sessionKey(chat)` beside `session_id` (a raw `user` wins) — expected effect only, unconfirmed; proactive messages run under the chat's `CallCost`. | `Providers.rawChat`, `ProactiveMessenger` |
+| 2 | (rc.11) `user` beside `session_id`; removed in rc.13 — not documented by OpenRouter. Proactive messages run under the chat's `CallCost`. | `Providers.rawChat`, `ProactiveMessenger` |
 | 3 | Short fragments go to the action decision only while an image is in the recent turns (`RouterContext.imageInRecentTurns`); «побачити / подивитися / глянути / виглядаєш / покажись / see / look» always do. | `CharacterIntentDecisionPolicy`, `VisualEngine.routerContext` |
 | 4 | Extraction: no request without a new line; processed lines only as the last two before the new ones, cut to 400 chars. | `ContinuityEngine.extractOnce` |
 | 5 | Voice decision returns only `{"modality":…}`; the finalized reply is spoken. | `CharacterVoiceTurn` |
@@ -89,15 +89,42 @@ of «=====»), 8–10% (merge repeats inside the instructions), 17–19% (plus p
 their own details). The profile fields are also read by memory extraction, Web learning and state
 baselines, so the instructions are the safer side to merge.
 
-## Helper model (rc.12)
-Settings → Моделі → «Допоміжні завдання» (`ModelSlot.HELPER`, `HelperModels`): memory extraction,
-summary and simple classifications (action decision, claim check, search decision, voice decision, Web
-learning). Unset = the chat's model (no change). A picked model starts in a check: the chat's model
-answers; the same request goes to the candidate in the background (`helper_trial` in usage) and the
-decision is compared (action / modality / web lookup / empty-or-not lists; summaries are not judged
-automatically). No prompt or reply text is stored. The check stops after 30 comparisons. Only the user
-switches the candidate on; if it fails, the chat's model answers. Requests with images (reference
-analysis, photo scene briefs) never move. `HelperModelsTest`.
+## Helper model (rc.12) — removed in rc.13
+rc.12 added `HelperModels` (Settings → Моделі → «Допоміжні завдання»): a second model for extraction,
+summary and classifications, checked by shadow requests to the candidate (`helper_trial`). Removed in
+rc.13 at the user's request: it paid twice during the check, moved work away from the model the user
+chose, and the saving depended on one provider's prices. Every helper request again runs once on the
+chat's own model; savings come from not sending a request (rule in AGENTS.md).
+
+## Universal request savings (rc.13, every provider)
+Each cause was read in the code, fixed at the source and measured on the mock server
+(`ApiCostGatesTest` prints `COST_GATES …`; Ember-1-sized numbers are estimates).
+
+| Cause | Before | After | Where |
+|---|---|---|---|
+| Continuation words («ще, давай, тепер, інший, try») and place cues («я в…», «ти в…») bought a `CHARACTER_TURN_DECISION` (~2–2.5k input) with no photo anywhere | 6/6 ordinary lines | 0/6; «Я біля дверей», «Покажись», «Хочу тебе побачити» still decided | `CharacterIntentDecisionPolicy` |
+| `WEB_LOOKUP` classification on every turn of a character chat whose model cannot call tools | every turn | only a lookup word, a question, «розкажи / хто такий / tell me», or > 6 words | `WebAccess.mayAskForWeb` |
+| Project knowledge FTS matched one-letter words: up to 8 chunks (≤ 6,000 chars) on «Ок, дякую» | 8 chunks | 0; a real question still gets its file | `KnowledgeTerms` |
+| «я люблю тебе / I love you» made memory extraction due every turn | every such turn | regular cadence (1 of 5 in the test) | `extractionDue` |
+| A memory whose source message is in the same request said it twice | repeated | left out after the budget; pinned / user-defined stay | `withoutEchoedMemories` |
+| The last 3 earlier user photos were re-sent as base64 on every later turn | every turn | within 6 messages or when the turn refers to an image | `ContextAssembler` |
+| The same attached reference photo was described again on a retry / «ще таке» | each request | once per app run per model | `VisualEngine.describeReference` |
+| Bare «скинь фото» paid a scene brief because any character reply existed | 1 | 0 (described scenes keep it) | `VisualEngine` |
+| Truth check on any «я створила / I saved…» sentence | checked | only when the reply or the user's turn names a photo/video | `RuntimeClaimGuard` |
+| Self-contained image request in a chat with uploads paid an upload-reference decision | 1 | 0 (first person, pointer or shared caption word keep it) | `UploadCue` |
+
+Not changed (checked fine): summary cadence, extraction cursor, Web learning (only with web evidence,
+≤10/day), one decision per turn reused for web lookup, image retry replays the frozen prompt,
+«Альтернатива» only on tap, mentions bounded, scheduled tasks idempotent.
+Open (not fixed, would change behaviour): the autonomous voice decision is one call per reply while
+autonomous voice is on; proactive looks that end in [SKIP] are not capped; Retry repeats the routing
+decision; agent tool results stay full-size across steps (cached prefix on caching providers).
+
+## Usage accounting (rc.13)
+`UsageReport` aggregates the `Usage` rows for the Usage screen and for agents (`flak_usage`):
+provider, model, purpose, chat, character. `reported_cost_usd` is what the provider billed;
+`estimated_cost_usd` is FlaK's catalog-price estimate (uncached input, cached input at
+`input_cache_read`, output) for requests with no reported cost. They are never one number.
 
 ## Regression tests
 `CostBenchmarkTest` (≥95% reusable prefix, layout, memories still delivered, `user` = `session_id`,
@@ -105,4 +132,4 @@ no decision on a short goodnight), `ChatProtocolTest.perTurnContextStaysBeforeTh
 `CharacterIntentDecisionPolicyTest.shortConversationWithoutARecentImageBuysNoDecision`,
 `ExtractionCursorTest.onlyTheLastProcessedLinesTravelAndARunWithNothingNewIsNotSent`,
 `CharacterVoiceRequestTest.theAutonomousVoiceDecisionReturnsOnlyTheChoiceAndSpeaksTheReplyAsWritten`,
-updated `ModelSwitchContextTest`, `CharacterWebTest` (both system turns).
+updated `ModelSwitchContextTest`, `CharacterWebTest` (both system turns). rc.13: `ApiCostGatesTest`, `AgentUsageToolTest`, `UsageBreakdownUiTest`, `AgentCostLayoutTest`, `ChatProtocolTest.shortStatementsNeverBuyALookupClassification`, `CostBenchmarkTest.aMemoryWhoseSourceTravelsVerbatimIsNotRepeated`, `ReferenceFidelityTest.theSameAttachedPhotoIsDescribedOnce`.
