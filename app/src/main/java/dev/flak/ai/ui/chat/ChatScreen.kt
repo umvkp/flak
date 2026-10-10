@@ -85,6 +85,8 @@ data class ChatCallbacks(
     val openSettings: () -> Unit = {},
     /** Opens the chat's full context inspector. Defaults to settings when no inspector exists. */
     val openContext: () -> Unit = {},
+    /** An agent chat's workspace actions (copy, export); null in other chats. */
+    val workspace: ((dev.flak.ai.ui.agents.WorkspaceAction) -> Unit)? = null,
 )
 
 @Composable
@@ -420,6 +422,14 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                         dev.flak.ai.ui.components.FlakMenuDivider()
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_share_markdown), { menu = false; callbacks.export(false) }, Icons.Outlined.Share)
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_export_json), { menu = false; callbacks.export(true) }, Icons.Outlined.DataObject)
+                        callbacks.workspace?.takeIf { c.kind == ConversationType.AGENT }?.let { act ->
+                            dev.flak.ai.ui.components.FlakMenuDivider()
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ws_copy_context), { menu = false; act(dev.flak.ai.ui.agents.WorkspaceAction.COPY_CONTEXT) }, Icons.Outlined.ContentCopy)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ws_copy_work), { menu = false; act(dev.flak.ai.ui.agents.WorkspaceAction.COPY_WORK) }, Icons.Outlined.ContentCopy)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ws_copy_result), { menu = false; act(dev.flak.ai.ui.agents.WorkspaceAction.COPY_RESULT) }, Icons.Outlined.ContentCopy)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ws_export_result), { menu = false; act(dev.flak.ai.ui.agents.WorkspaceAction.EXPORT_RESULT) }, Icons.Outlined.Share)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ws_export_all), { menu = false; act(dev.flak.ai.ui.agents.WorkspaceAction.EXPORT_ALL) }, Icons.Outlined.FolderZip)
+                        }
                         dev.flak.ai.ui.components.FlakMenuDivider()
                         if (c.incognito) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_close_temporary_chat), { menu = false; callbacks.delete() }, Icons.Outlined.Close, destructive = true)
                         else dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_delete), { menu = false; callbacks.delete() }, Icons.Outlined.Delete, destructive = true)

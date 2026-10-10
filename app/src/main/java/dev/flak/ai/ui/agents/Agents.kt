@@ -218,14 +218,22 @@ constructor(
 }
 
 @Composable
-fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Unit, vm: AgentsViewModel = hiltViewModel()) {
+fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Unit, openChat: () -> Unit = {}, vm: AgentsViewModel = hiltViewModel(),
+    workspaceVm: AgentWorkspaceViewModel = hiltViewModel()) {
     val agents by vm.agents.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.import(it, edit) } }
+            // One import: an agent file (JSON) or an agent workspace (ZIP, opened as a new chat).
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                uri ?: return@rememberLauncherForActivityResult
+                val zip = runCatching { context.contentResolver.openInputStream(uri)?.use { s -> ByteArray(2).also { s.read(it) } } }.getOrNull()
+                    ?.let { it[0] == 'P'.code.toByte() && it[1] == 'K'.code.toByte() } == true
+                if (zip) workspaceVm.import(uri) { openChat() } else vm.import(uri, edit)
+            }
             ScreenTopBar("Агенти", onBack, actions = {
-                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, "Імпортувати агента") }
+                IconButton({ importer.launch(arrayOf("application/json", "application/zip", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, stringResource(R.string.agent_ws_import)) }
             })
         },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { edit("new") }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.agent_new_agent)) }) },

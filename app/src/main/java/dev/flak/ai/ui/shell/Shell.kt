@@ -501,6 +501,11 @@ private fun Shell(shell: ShellViewModel) {
                         val current by shell.current.collectAsStateWithLifecycle()
                         val chats by shell.conversations.collectAsStateWithLifecycle()
                         val c = chats.find { it.id == current }
+                        val workspaceVm: dev.flak.ai.ui.agents.AgentWorkspaceViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+                        val zipTarget = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri: android.net.Uri? ->
+                            val id = current
+                            if (uri != null && id != null) workspaceVm.exportAll(id, uri)
+                        }
                         CompositionLocalProvider(LocalImageSharedScope provides this@SharedTransitionLayout, LocalImageVisibilityScope provides this) { ChatRoute(
                             chatVm,
                             ChatCallbacks(
@@ -523,6 +528,12 @@ private fun Shell(shell: ShellViewModel) {
                                 duplicate = { c?.let(shell::duplicate) },
                                 delete = { deleting = c },
                                 export = { json -> c?.let { shell.export(it, json) { text -> shareText(context, text) } } },
+                                workspace = c?.takeIf { it.kind == ConversationType.AGENT }?.let { chat ->
+                                    { action: dev.flak.ai.ui.agents.WorkspaceAction ->
+                                        if (action == dev.flak.ai.ui.agents.WorkspaceAction.EXPORT_ALL) zipTarget.launch(dev.flak.ai.ui.agents.AgentWorkspaceViewModel.zipName(chat.title))
+                                        else workspaceVm.run(chat.id, action)
+                                    }
+                                },
                                 newIncognito = {
                                     shell.newIncognito(
                                         when (c?.kind) {
@@ -565,6 +576,7 @@ private fun Shell(shell: ShellViewModel) {
                         AgentsRoute(
                             onBack = { nav.popBackStack() },
                             edit = { nav.navigate("agent/$it") },
+                            openChat = { go(Routes.CHAT) },
                             start = { agent ->
                                 shell.newChat(ShellViewModel.Target.Agent(agent.id))
                                 go(Routes.CHAT)

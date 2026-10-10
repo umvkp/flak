@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_ws_copy_context">Copy context</string>
+    <string name="agent_ws_copy_work">Copy work</string>
+    <string name="agent_ws_copy_result">Copy result</string>
+    <string name="agent_ws_export_result">Export result</string>
+    <string name="agent_ws_export_all">Export all (ZIP)</string>
+    <string name="agent_ws_import">Import agent or workspace</string>
+    <string name="agent_ws_copied">%1$s copied</string>
+    <string name="agent_ws_exported">Workspace exported</string>
+    <string name="agent_ws_imported">Workspace «%1$s» imported</string>
+    <string name="agent_ws_failed">Workspace: %1$s</string>
+    <string name="agent_ws_no_file">The file could not be opened</string>
+</resources>
