@@ -112,7 +112,7 @@ constructor(
     fun addFiles(uris: List<Uri>) = launch {
         // Each batch counts only its own files down: resetting to 0 at the end of one batch cut another,
         // overlapping batch short and then drove the counter below zero.
-        ingesting.value += uris.size
+        ingesting.update { it + uris.size }
         var left = uris.size
         try {
             uris.forEach { uri ->
@@ -132,12 +132,12 @@ constructor(
                             (result.embeddingError?.let { " · embeddings недоступні: $it" } ?: "")
                     )
                 } finally {
-                    ingesting.value -= 1
+                    ingesting.update { it - 1 }
                     left--
                 }
             }
         } finally {
-            ingesting.value -= left
+            ingesting.update { it - left }
         }
     }
 

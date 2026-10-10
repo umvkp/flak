@@ -695,7 +695,7 @@ constructor(
             append("Latest user turn: ").append(user.text)
         }
         val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION)) } ?: run {
-            android.util.Log.w("FlaK", "Character image-intent decision unavailable; using bounded local route: ${base.reason}")
+            dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_UNAVAILABLE", "local route: ${base.reason}")
             // A delayed/failed optional classifier must never turn ordinary Character prose into
             // a failed turn. Strong local image actions also remain executable. An ambiguous
             // image hint receives a clarification instead of a speculative paid generation.
@@ -983,7 +983,7 @@ constructor(
         } catch (e: Throwable) {
             withContext(NonCancellable) {
                 try { discardFailedAttempt(scope, answerId, trace, before) }
-                catch (cleanup: Exception) { android.util.Log.e("FlaK", "Failed image attempt cleanup", cleanup) }
+                catch (cleanup: Exception) { dev.flak.ai.domain.background.JobLog.error("FAILED_IMAGE_ATTEMPT_CLEANUP", error = cleanup) }
             }
             if (!scope.conversation.incognito) trace.log()
             // The failure keeps what THIS request was (diagnostics + replay snapshot for Retry).

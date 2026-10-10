@@ -172,7 +172,7 @@ constructor(
 
     // A failure in background work must never take the whole app down; it is logged instead
     // (the message itself records the error for the user).
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Chat engine background failure", e) })
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> dev.flak.ai.domain.background.JobLog.error("CHAT_ENGINE_BACKGROUND_FAILURE", error = e) })
     private val jobs = mutableMapOf<String, Job>()
     private val cancellingJobs = mutableSetOf<Job>()
     private val jobStateMutex = Mutex()
@@ -715,11 +715,11 @@ constructor(
         val priorPhoto = try {
             dao.hasDeliveredImage(conversationId)
         } catch (cancel: CancellationException) { throw cancel }
-          catch (failure: Exception) { android.util.Log.w("FlaK", "Runtime photo evidence unavailable: ${failure.javaClass.simpleName}"); false }
+          catch (failure: Exception) { dev.flak.ai.domain.background.JobLog.warn("RUNTIME_PHOTO_EVIDENCE_UNAVAILABLE", error = failure); false }
         val unsupported = try { visual.unsupportedCharacterRuntimeSpans(target, visible, imageFailure, priorPhoto, userText) }
             catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
-                android.util.Log.w("FlaK", "Runtime claim verifier unavailable: ${failure.javaClass.simpleName}")
+                dev.flak.ai.domain.background.JobLog.warn("RUNTIME_CLAIM_VERIFIER_UNAVAILABLE", error = failure)
                 emptyList()
             }
         // The character's words never reach logcat in a release build; only the size of what was cut.
@@ -1211,7 +1211,7 @@ constructor(
             withContext(NonCancellable) {
                 if (cancelled) {
                     try { visual.discardCancelledTurn(scope, messageId, visualBefore) }
-                    catch (failure: Exception) { android.util.Log.e("FlaK", "Cancelled retry cleanup failed", failure) }
+                    catch (failure: Exception) { dev.flak.ai.domain.background.JobLog.error("CANCELLED_RETRY_CLEANUP_FAILED", error = failure) }
                     // An ambiguous (post-submit) Stop keeps its Failed verdict; only a safe stop is Cancelled.
                     dao.message(messageId)?.let { dao.save(it.copy(status = if (it.status == GenerationState.Failed.name) it.status else GenerationState.Cancelled.name, images = "[]", diagnostics = "")) }
                 }
@@ -2176,6 +2176,11 @@ constructor(
         val owner = resolver.resolve(conversation)
         val modelTarget = models.text(owner) ?: return "Tool failed: «${target.name}» has no usable text model."
         // A busy delegation chat (an earlier task still running) finishes first; never two runs in one chat.
+        // Two delegations to the same agent at once both saw the chat free, and the second one's run was
+        // refused as busy and its task deleted: each delegation chat runs one delegated task at a time.
+        val runLock = delegationRuns.getOrPut(conversation.id) { kotlinx.coroutines.sync.Mutex() }
+        withTimeoutOrNull(5 * 60_000L) { runLock.lock() } ?: return "Tool failed: «${target.name}» is still busy with another task."
+        try {
         withTimeoutOrNull(5 * 60_000L) { active.first { conversation.id !in it } }
             ?: return "Tool failed: «${target.name}» is still busy with another task."
         val task = Message(conversationId = conversation.id, role = "user", text = request.task,
@@ -2199,7 +2204,10 @@ constructor(
         meta.put("delegations", (meta.optJSONArray("delegations") ?: JSONArray()).put(JSONObject().put("agentId", target.id)
             .put("conversationId", conversation.id).put("runId", run?.id.orEmpty()).put("status", run?.status.orEmpty())))
         return dev.flak.ai.domain.agent.AgentDelegation.result(target.name, conversation.title, run?.status, answer)
+        } finally { runLock.unlock() }
     }
+
+    private val delegationRuns = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     /** The target agent's one chat for delegated tasks (created on first use, recreated if deleted). */
     /** Two delegations to the same agent at once each found no chat and made one: lookup and creation are serialized. */
@@ -2316,7 +2324,7 @@ constructor(
                 catch (failure: Exception) {
                     dev.flak.ai.domain.background.JobLog.event("RESOURCE_CLEANUP_FAILED", jobId,
                         "reason=${failure.javaClass.simpleName}")
-                    android.util.Log.e("FlaK", "Cancelled image cleanup failed", failure)
+                    dev.flak.ai.domain.background.JobLog.error("CANCELLED_IMAGE_CLEANUP_FAILED", error = failure)
                 }
             } }
             voiceMedia.discard(answer.audio)
@@ -2571,7 +2579,7 @@ constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                android.util.Log.w("FlaK", "Background summary failed: ${e.javaClass.simpleName}")
+                dev.flak.ai.domain.background.JobLog.warn("BACKGROUND_SUMMARY_FAILED", error = e)
             } finally {
                 summarizing.remove(conversation.id)
                 background.update { it - 1 }

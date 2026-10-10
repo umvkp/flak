@@ -84,6 +84,27 @@ object JobLog {
         if (events.size > 500) events.removeAt(0)
         runCatching { android.util.Log.d(TAG, line) }
     }
+
+    /**
+     * A failure FlaK handled (background summary, a cleanup, an unavailable verifier). Always in logcat,
+     * as before; also in the exported job log, so «Експорт журналу» shows it beside the job it belongs to.
+     * [detail] and the exception class only — never prompts, replies or the exception message, which
+     * can carry provider text.
+     */
+    fun warn(name: String, detail: String = "", error: Throwable? = null) = problem(android.util.Log.WARN, name, detail, error)
+
+    fun error(name: String, detail: String = "", error: Throwable? = null) = problem(android.util.Log.ERROR, name, detail, error)
+
+    private fun problem(priority: Int, name: String, detail: String, error: Throwable?) {
+        val text = listOfNotNull(name, detail.takeIf { it.isNotBlank() }, error?.javaClass?.simpleName).joinToString(" ")
+        runCatching {
+            if (priority == android.util.Log.ERROR) android.util.Log.e("FlaK", text, error) else android.util.Log.w("FlaK", text, error)
+        }
+        if (diagnosticsAllowed && enabled) {
+            events += (if (priority == android.util.Log.ERROR) "ERROR " else "WARN ") + text
+            if (events.size > 500) events.removeAt(0)
+        }
+    }
 }
 
 /**

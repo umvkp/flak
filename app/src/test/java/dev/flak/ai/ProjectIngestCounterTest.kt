@@ -13,7 +13,9 @@ import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.ui.projects.ProjectDetailViewModel
 import java.io.File
 import javax.inject.Inject
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -45,12 +47,16 @@ class ProjectIngestCounterTest {
     @Inject lateinit var session: Session
 
     @Before fun setUp() { Dispatchers.setMain(UnconfinedTestDispatcher()); hilt.inject() }
-    @After fun tearDown() = Dispatchers.resetMain()
+    private var vm: ProjectDetailViewModel? = null
+
+    // viewModelScope outlives the test method unless cancelled (see LibraryTest.tearDown); a coroutine
+    // still on it raced a later class's Dispatchers.setMain.
+    @After fun tearDown() { vm?.viewModelScope?.cancel(); Dispatchers.resetMain() }
 
     @Test fun overlappingBatchesEachCountOnlyTheirOwnFiles() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val project = Project(id = "ingest", name = "Файли").also { dao.save(it) }
-        val vm = ProjectDetailViewModel(SavedStateHandle(mapOf("id" to project.id)), dao, repository, ingestor, Notices(context), engine, session, context)
+        val vm = ProjectDetailViewModel(SavedStateHandle(mapOf("id" to project.id)), dao, repository, ingestor, Notices(context), engine, session, context).also { this@ProjectIngestCounterTest.vm = it }
         val dir = File(context.cacheDir, "ingest-${System.nanoTime()}").apply { mkdirs() }
         fun uris(prefix: String, n: Int) = (1..n).map { Uri.fromFile(File(dir, "$prefix$it.txt").apply { writeText("Файл $prefix$it. " + "Текст. ".repeat(200)) }) }
         val seen = java.util.Collections.synchronizedList(mutableListOf<Int>())

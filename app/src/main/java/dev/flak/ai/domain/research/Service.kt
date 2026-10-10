@@ -107,7 +107,7 @@ constructor(
     private val agentReferences: AgentReferenceDao,
 ) {
     // A failure here must never take app startup down; it is logged instead.
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> android.util.Log.e("FlaK", "Research reconcile failure", e) })
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> dev.flak.ai.domain.background.JobLog.error("RESEARCH_RECONCILE_FAILURE", error = e) })
 
     init {
         scope.launch { reconcileInterrupted() }
