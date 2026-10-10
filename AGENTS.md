@@ -35,6 +35,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Relationship `tension` eases with time when read (`Relationship.decay`). Stored relationship values are the user's and are not rewritten.
 - A memory needs a quote from a user message for every owner (CHARACTER, AGENT, ORDINARY). An assistant's or agent's own conclusion, estimate or refusal is never a fact.
 - `OutOfRoleText` also matches the model talking about the role or about writing the scene. A character's in-story refusal or disagreement must never match; add a negative case for every new pattern.
+- A reply that opens by declining the user (`DeclineCue`) is judged on its own turn (`extractionDue(afterDecline)`). The next request waits for a judgement still running (`ContinuityEngine.awaitJudgement`, at most `JUDGEMENT_WAIT_MS`). `DeclineCue` only schedules the judgement and never judges itself.
+- Trust lost while tension is raised is the conflict's (`Relationship.strain`) and comes back as the tension eases. Never restore trust lost in calm times.
+- Never edit a user's character instructions to fix behavior. Report contradictions with line numbers and proposed edits (`docs/CHARACTER_BEHAVIOR_AUDIT.md`).
+- Work done for a reply in another chat (delegation) carries `CallCost.rootTurnId`. Usage rows are stamped through `UsageMath.attribute`. Every background call of a turn runs under that turn's `CallCost` (`docs/COST_OPTIMIZATION.md` → «Cost of one message»).
 
 ### rc.13 rules (2026-10-10)
 - Every move of the chat list goes through `ChatScrollController` (`ui/chat/ChatScroll.kt`); never call `scrollToItem`/`animateScrollBy`/`requestScrollToItem` on the chat `LazyListState` from elsewhere, and never pass the follow flag around as a MutableState.
