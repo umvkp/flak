@@ -4,7 +4,7 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 
 ## Current state — 2026-10-09
 
-`3.0.0-rc.7`/79 on `claude/laughing-mendel-j7bwnn`: APK from `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), installed on Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. See `HANDOFF.md` and `docs/FLAK3_PLAN.md`.
+`3.0.0-rc.18`/90 on `claude/laughing-mendel-j7bwnn`: APK from `1ccd6b3` (SHA-256 `536aae3704342af49291a301300ed55b0b7bd26279e461ac51f03148f0ad0b9e`, GriM v2), installed on Pixel 10. The last published GitHub Release is `v3.0.0-rc.7` (pre-release). Local suite 1490/1490, lint 0; CI red on 1–3 UI tests (see `HANDOFF.md`). See `HANDOFF.md` and `docs/FLAK3_PLAN.md`.
 
 ## (History) Candidate and handoff — 2026-10-08
 

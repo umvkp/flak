@@ -2,7 +2,13 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Current state (2026-10-10): `3.0.0-rc.13`/85, APK from `f64283b` (GriM v2), installed on Pixel 10; cost, agent usage tool, composer mode card and chat scroll owner — `HANDOFF.md`, `docs/FLAK3_PLAN.md` → «rc.13». Prompt caching on Ember-1 not confirmed (0 cached tokens on two turns 4 min apart).
+Current state (2026-10-10, late): `3.0.0-rc.18`/90, APK from `1ccd6b3` (GriM v2), installed on Pixel 10 over rc.17.
+- Character System (stances per chat, refusals, trust, memory grounding, style next to the reply): `docs/CHARACTER_BEHAVIOR_AUDIT.md`.
+- Per-character reasoning: `docs/CHARACTER_BEHAVIOR_AUDIT.md` → «Четверта хвиля».
+- Photo viewer zoom: `docs/PHOTO_QUALITY_AUDIT.md`.
+- None of these is device-verified with a live model, and CI is red on 1–3 UI tests (`HANDOFF.md`). No block below changes status.
+
+Earlier state (2026-10-10): `3.0.0-rc.13`/85, APK from `f64283b` (GriM v2), installed on Pixel 10; cost, agent usage tool, composer mode card and chat scroll owner — `HANDOFF.md`, `docs/FLAK3_PLAN.md` → «rc.13». Prompt caching on Ember-1 not confirmed (0 cached tokens on two turns 4 min apart).
 
 Earlier state (2026-10-09): `3.0.0-rc.7`/79 on `claude/laughing-mendel-j7bwnn`: APK from `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), installed on Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. FlaK 3.0 stages: `docs/FLAK3_PLAN.md`.
 

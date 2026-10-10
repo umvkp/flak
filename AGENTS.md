@@ -26,7 +26,8 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 ## Changelog
 
 ### Current state (2026-10-10)
-- `3.0.0-rc.13`/85 on `claude/laughing-mendel-j7bwnn`: APK from `f64283b` (SHA-256 `7c92f9576d64b986e0dbd051e4948f5b2085b442694161403cec0311a87ed7fb`, GriM v2), installed on Pixel 10; device results and open items: `HANDOFF.md` (first section), `docs/FLAK3_PLAN.md` → «rc.13». Every GitHub Release only with the user's approval.
+- `3.0.0-rc.18`/90 on `claude/laughing-mendel-j7bwnn`: APK from `1ccd6b3` (SHA-256 `536aae3704342af49291a301300ed55b0b7bd26279e461ac51f03148f0ad0b9e`, GriM v2), installed on Pixel 10 over rc.17, data kept. Builds rc.14–rc.18, open items and what is not yet verified (live reasoning-off, rc.18 on the device): `HANDOFF.md` (first section). Every GitHub Release only with the user's approval.
+- Local full suite 1490/1490, lint 0. GitHub Actions has been red since `e9a7be8`: each run fails 1–3 UI tests that pass on the Mac (`SendScrollUiTest`, `AppUiTest.imagePresetConfiguration…`, `AgentFallbackTest`). Do not report CI green until that is resolved.
 
 ### Character behavior rules (2026-10-10, `docs/CHARACTER_BEHAVIOR_AUDIT.md`)
 - The model's own output never returns to a request as authoritative state without its provenance. That covers history, stances, relationship, memory and summary, in every mode.
