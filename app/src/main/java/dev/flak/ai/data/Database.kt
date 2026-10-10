@@ -81,7 +81,10 @@ data class Conversation(
 }
 
 @Entity(
-    indices = [Index("conversationId")],
+    // (conversationId, created): the chat's newest messages come from the index in order. With the
+    // conversationId index alone SQLite read and sorted the whole chat for recentMessages, and that query
+    // re-runs on every streamed save (v26).
+    indices = [Index(value = ["conversationId", "created"])],
     foreignKeys =
         [
             ForeignKey(
@@ -275,7 +278,7 @@ data class GeneratedImage(
  * documents: [ChatViewModel.attach] only keeps their extracted text on disk, not the original file,
  * so there is nothing real yet to list under the "Файли" filter — see [LibraryKind.FILE].
  */
-@Entity(indices = [Index("created")])
+@Entity(indices = [Index("created"), Index("conversationId")])
 data class LibraryItem(
     @PrimaryKey val id: String = uid(),
     val path: String,
@@ -325,6 +328,10 @@ interface LumaDao {
 
     @Query("SELECT * FROM Conversation WHERE incognito = 1") suspend fun incognitoConversations(): List<Conversation>
 
+    /** One chat's row: the open chat watched all chats and re-queried them on every write of any of them. */
+    @Query("SELECT * FROM Conversation WHERE id=:id")
+    fun conversationFlow(id: String): Flow<Conversation?>
+
     @Query("SELECT * FROM Conversation WHERE id=:id")
     suspend fun conversation(id: String): Conversation?
 
@@ -365,10 +372,29 @@ interface LumaDao {
      * One chat with what has no foreign key to it — photo metadata and its open topics — in one
      * transaction (messages, visual state and snapshots cascade). Its owner stays.
      */
+    /**
+     * A new chat with its copied messages in one transaction (duplicate, branch): one write per message
+     * left a half-copied chat when interrupted and woke every message observer once per row.
+     */
+    @Transaction
+    suspend fun copyChat(chat: Conversation, messages: List<Message>) {
+        save(chat)
+        messages.forEach { save(it) }
+    }
+
+    /** Agent runs of a chat (their steps cascade); AgentRun has no foreign key to the chat. */
+    @Query("DELETE FROM AgentRun WHERE conversationId=:id")
+    suspend fun deleteChatRuns(id: String)
+
+    /** Runs of chats deleted before runs went with them. */
+    @Query("DELETE FROM AgentRun WHERE conversationId NOT IN (SELECT id FROM Conversation)")
+    suspend fun deleteOrphanRuns(): Int
+
     @Transaction
     suspend fun deleteChat(id: String) {
         deleteChatPhotos(id)
         deleteChatLoops(id)
+        deleteChatRuns(id)
         deleteConversationRow(id)
     }
 
@@ -684,7 +710,7 @@ interface LumaDao {
     @Query("DELETE FROM LibraryItem WHERE id IN (:ids)") suspend fun deleteLibraryItems(ids: List<String>)
 }
 
-const val LATEST_VERSION = 25
+const val LATEST_VERSION = 26
 
 @Database(
     entities =
@@ -1126,4 +1152,16 @@ val MIGRATION_24_25 = object : androidx.room.migration.Migration(24, 25) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
+/**
+ * v26: indexes for hot paths (data-layer audit). Message (conversationId, created) replaces the single
+ * conversationId index; LibraryItem.conversationId (chat delete and temporary-chat purge scanned it all).
+ */
+val MIGRATION_25_26 = object : androidx.room.migration.Migration(25, 26) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS `index_Message_conversationId`")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_Message_conversationId_created` ON `Message` (`conversationId`, `created`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_LibraryItem_conversationId` ON `LibraryItem` (`conversationId`)")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26)

@@ -51,6 +51,8 @@ class DeleteAllChatsTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var cleanup: CleanupRepository
+    @Inject lateinit var runs: RunDao
+    @Inject lateinit var jobs: GenerationJobDao
 
     private val extractionStarted = CountDownLatch(1)
     private val deleted = CountDownLatch(1)
@@ -115,6 +117,8 @@ class DeleteAllChatsTest {
         listOf(gone, kept).forEach { c ->
             characters.save(CharacterPhoto(imageId = "img-${c.id}", characterId = character.id, conversationId = c.id, photoType = "SELFIE"))
             characters.save(OpenLoop(characterId = character.id, conversationId = c.id, summary = "topic ${c.id}"))
+            runs.save(AgentRun(id = "run-${c.id}", agentId = null, conversationId = c.id, messageId = "m"))
+            runs.save(AgentRunStep(runId = "run-${c.id}", type = "MODEL", name = "x", input = ""))
         }
         dao.deleteChat(gone.id)
         assertNull(dao.conversation(gone.id))
@@ -123,5 +127,26 @@ class DeleteAllChatsTest {
         assertEquals(listOf(kept.id), photos)
         assertEquals(listOf(kept.id), characters.openLoops(character.id, 50).map { it.conversationId })
         assertNotNull("the character stays", characters.character(character.id))
+        assertNull("its agent runs go with it (no foreign key)", runs.run("run-${gone.id}"))
+        assertNotNull(runs.run("run-${kept.id}"))
+    }
+
+    /** Data-layer audit: settled jobs and runs of deleted chats were kept forever. */
+    @Test
+    fun housekeepingDropsOldSettledJobsAndOrphanRunsOnly() = runBlocking {
+        val chat = Conversation(title = "Jobs").also { dao.save(it) }
+        val old = System.currentTimeMillis() - 40L * 24 * 3_600_000
+        jobs.save(GenerationJob(id = "done-old", conversationId = chat.id, state = "COMPLETED", updated = old))
+        jobs.save(GenerationJob(id = "failed-old", conversationId = chat.id, state = "FAILED", updated = old))
+        jobs.save(GenerationJob(id = "done-new", conversationId = chat.id, state = "COMPLETED"))
+        assertEquals(1, jobs.pruneSettled(System.currentTimeMillis() - 30L * 24 * 3_600_000))
+        assertNull(jobs.job("done-old"))
+        assertNotNull("a failure stays for its notice", jobs.job("failed-old"))
+        assertNotNull(jobs.job("done-new"))
+        runs.save(AgentRun(id = "orphan", agentId = null, conversationId = "deleted-long-ago", messageId = "m"))
+        runs.save(AgentRun(id = "live", agentId = null, conversationId = chat.id, messageId = "m"))
+        assertEquals(1, dao.deleteOrphanRuns())
+        assertNull(runs.run("orphan"))
+        assertNotNull(runs.run("live"))
     }
 }

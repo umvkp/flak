@@ -246,8 +246,7 @@ constructor(
         viewModelScope.launch {
             if (c.incognito) return@launch
             val copy = c.copy(id = uid(), title = c.title + AppLanguageSettings.text(appContext, R.string.shell_copy_suffix), pinned = false, pinnedAt = 0, updated = System.currentTimeMillis())
-            dao.save(copy)
-            dao.history(c.id).forEach { dao.save(it.copy(id = uid(), conversationId = copy.id)) }
+            dao.copyChat(copy, dao.history(c.id).map { it.copy(id = uid(), conversationId = copy.id) })
             session.open(copy.id)
             notices.post(AppLanguageSettings.text(appContext, R.string.shell_chat_duplicated))
         }

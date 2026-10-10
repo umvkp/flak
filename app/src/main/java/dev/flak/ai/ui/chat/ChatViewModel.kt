@@ -238,7 +238,7 @@ constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val conversation =
-        session.current.flatMapLatest { id -> if (id == null) flowOf(null) else dao.conversations().map { list -> list.find { it.id == id } } }
+        session.current.flatMapLatest { id -> if (id == null) flowOf(null) else dao.conversationFlow(id) }
             .distinctUntilChanged()
 
     /** Catalog display names for the model labels on messages (exact ids when a model has none). */
@@ -1437,11 +1437,11 @@ constructor(
             return@launch
         }
         val fresh = old.copy(id = uid(), title = str(R.string.chat_vm_branch_title, old.title), draft = "", draftAttachments = "[]", pinned = false, updated = System.currentTimeMillis())
-        dao.save(fresh)
-        for (m in dao.history(old.id)) {
-            dao.save(m.copy(id = uid(), conversationId = fresh.id, status = if (m.status in activeStates) GenerationState.Cancelled.name else m.status))
-            if (m.id == message.id) break
-        }
+        val history = dao.history(old.id)
+        val upTo = history.indexOfFirst { it.id == message.id }.let { if (it < 0) history.lastIndex else it }
+        dao.copyChat(fresh, history.take(upTo + 1).map { m ->
+            m.copy(id = uid(), conversationId = fresh.id, status = if (m.status in activeStates) GenerationState.Cancelled.name else m.status)
+        })
         visual.copyStateForBranch(old.id, fresh.id)
         session.open(fresh.id)
         notices.post(str(R.string.chat_vm_branch_created))

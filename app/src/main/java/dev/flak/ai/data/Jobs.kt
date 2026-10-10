@@ -134,6 +134,14 @@ interface GenerationJobDao {
     @Query("DELETE FROM GenerationJob WHERE state IN ('COMPLETED','FAILED','RECOVERY_REQUIRED','CANCELLED','INTERRUPTED') AND updated < :before")
     suspend fun prune(before: Long)
 
+    /**
+     * Jobs that ended normally, older than [before]: one row per turn (prompt, attachments, arguments)
+     * was kept for the chat's whole life. Failed and interrupted ones stay: a reply's «не вдалося» notice
+     * and the diagnostics read them.
+     */
+    @Query("DELETE FROM GenerationJob WHERE state IN ('COMPLETED','CANCELLED') AND updated < :before")
+    suspend fun pruneSettled(before: Long): Int
+
     /** Deleting the message this job belongs to leaves no dangling record for it. */
     @Query("DELETE FROM GenerationJob WHERE messageId=:messageId") suspend fun deleteForMessage(messageId: String)
 }

@@ -431,10 +431,10 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // never reached a request (LongDialogBacktest).
         val sources = active.mapNotNull { it.sourceMessageId?.takeIf { id -> !id.startsWith("consolidated:") } }.distinct()
             .chunked(500).flatMap { dao.messagesById(it) }.associate { it.id to it.text }
-        fun relevant(record: dev.flak.ai.data.MemoryRecord): Boolean = terms.any { term ->
-            (MemoryRanker.tokens(record.content) + MemoryRanker.tokens(sources[record.sourceMessageId].orEmpty())).any { word ->
-                word.startsWith(term.take(5)) || term.startsWith(word.take(5))
-            }
+        // A record's words once, not once per query term.
+        fun relevant(record: dev.flak.ai.data.MemoryRecord): Boolean {
+            val words = MemoryRanker.tokens(record.content) + MemoryRanker.tokens(sources[record.sourceMessageId].orEmpty())
+            return terms.any { term -> words.any { word -> word.startsWith(term.take(5)) || term.startsWith(word.take(5)) } }
         }
         // Room's FTS can miss a newly inserted record before its index catches up. Match the
         // already-loaded active set as a fallback so a relevant durable fact survives restart.
@@ -1015,6 +1015,17 @@ constructor(
         // An agent called with «@» into a character's chat reads the character's lines as the character's.
         val characterName = if (scope is ConversationScope.AgentChat && c.kind == ConversationType.CHARACTER)
             c.ownerId?.let { characters.character(it)?.name } else null
+        // How many earlier turns the strategy keeps (null: all). Files attached to turns outside that
+        // window were read from disk on every request (up to 800 fetched rows) and then dropped.
+        val keepOlder: Int? = when {
+            o.strategy == ContextStrategy.LAST_N_MESSAGES -> (o.limit - 1).coerceAtLeast(0)
+            // A legacy summary has no cursor: it covers everything before the recent window.
+            o.strategy == ContextStrategy.SUMMARY_PLUS_RECENT && o.summary.isNotBlank() && !summarized -> (o.limit - 1).coerceAtLeast(0)
+            // Everything after the summary cursor, bounded while a compaction is catching up.
+            o.strategy == ContextStrategy.SUMMARY_PLUS_RECENT -> (o.limit - 1).coerceAtLeast(0) + 2 * COMPACTION_BATCH
+            else -> null
+        }
+        val firstKept = keepOlder?.let { (lastUser - it).coerceAtLeast(0) } ?: 0
         val turns =
             history.mapIndexed { i, m ->
                 val imgs = JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it) } }
@@ -1071,7 +1082,7 @@ constructor(
                         else if (dev.flak.ai.domain.outOfRole(m)) HiddenBlocks.runtime(OUT_OF_ROLE_NOTE)
                         else if (imgs.isNotEmpty() || turnMeta.has("imageFailure")) HiddenBlocks.runtime(note) else note
                     } else m.text
-                Turn(m.role, text, images, documents(m))
+                Turn(m.role, text, images, if (i >= firstKept) documents(m) else emptyList())
             }
         val selectionMs = (System.nanoTime() - stageStarted) / 1_000_000
         val materializationMs = referenceMaterializationNs / 1_000_000
@@ -1082,17 +1093,7 @@ constructor(
         var current = turns[currentIndex]
         // Chronological order ends on the request being answered. A reply that landed after it
         // (a concurrent media message) used to be moved in front of the question it follows.
-        var older = turns.take(currentIndex)
-        older =
-            when {
-                o.strategy == ContextStrategy.LAST_N_MESSAGES -> older.takeLast((o.limit - 1).coerceAtLeast(0))
-                // A legacy summary has no cursor: it covers everything before the recent window.
-                o.strategy == ContextStrategy.SUMMARY_PLUS_RECENT && o.summary.isNotBlank() && !summarized ->
-                    older.takeLast((o.limit - 1).coerceAtLeast(0))
-                // Everything after the summary cursor, bounded while a compaction is catching up.
-                o.strategy == ContextStrategy.SUMMARY_PLUS_RECENT -> older.takeLast((o.limit - 1).coerceAtLeast(0) + 2 * COMPACTION_BATCH)
-                else -> older
-            }
+        val older = turns.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
         val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)))
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val parts = providers.flatMap { provider ->
@@ -1283,7 +1284,13 @@ constructor(
             val f = files.optJSONObject(i) ?: return@mapNotNull null
             val file = java.io.File(f.optString("path"))
             if (!file.isFile) return@mapNotNull null
-            f.optString("name") to file.readText().take(MAX_DOCUMENT_CHARS)
+            // Bounded read: a large extracted file was read whole and only then cut.
+            f.optString("name") to file.bufferedReader().use { r ->
+                val buf = CharArray(MAX_DOCUMENT_CHARS)
+                var n = 0
+                while (n < buf.size) { val k = r.read(buf, n, buf.size - n); if (k < 0) break; n += k }
+                String(buf, 0, n)
+            }
         }
     }
 

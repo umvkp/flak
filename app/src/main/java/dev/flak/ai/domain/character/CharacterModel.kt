@@ -553,7 +553,10 @@ object MemoryRanker {
     }
 
     fun tokens(text: String): List<String> =
-        Regex("[\\p{L}\\p{N}]{3,}").findAll(text.lowercase()).map { it.value }.filter { it !in stop }.distinct().toList()
+        word.findAll(text.lowercase()).map { it.value }.filter { it !in stop }.distinct().toList()
+
+    /** Compiled once: tokens() runs for every memory, loop and section on every turn. */
+    private val word = Regex("[\\p{L}\\p{N}]{3,}")
 
     val stopWords get() = stop
 

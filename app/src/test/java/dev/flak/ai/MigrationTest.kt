@@ -88,6 +88,23 @@ class MigrationTest {
         }
     }
 
+    /** v26 (data-layer audit): the chat's newest messages come from an index, not a sort of the whole chat. */
+    @Test fun migrateFrom25IndexesMessagesByChatAndTime() {
+        helper.createDatabase("m25index", 25).apply {
+            execSQL("INSERT INTO Conversation(id,title,type,ownerId,projectId,pinned,draft,draftAttachments,updated) VALUES('c','Chat','MAIN',NULL,NULL,0,'','[]',1)")
+            execSQL("INSERT INTO Message(id,conversationId,role,text,images,status,diagnostics,created,model,provider,meta,feedback) VALUES('m','c','user','Привіт','[]','Completed','',2,'','','{}','')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m25index", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT text FROM Message WHERE id='m'").use { assertTrue(it.moveToFirst()); assertEquals("Привіт", it.getString(0)) }
+        val plan = db.query("EXPLAIN QUERY PLAN SELECT *, rowid AS seq FROM Message WHERE conversationId='c' ORDER BY created DESC, rowid DESC LIMIT 50").use { c ->
+            buildString { while (c.moveToNext()) append(c.getString(c.columnCount - 1)).append('\n') }
+        }
+        assertTrue("uses the chat+time index: $plan", plan.contains("index_Message_conversationId_created"))
+        assertFalse("no sort of the whole chat: $plan", plan.contains("TEMP B-TREE"))
+        db.query("SELECT name FROM sqlite_master WHERE type='index' AND name='index_LibraryItem_conversationId'").use { assertTrue(it.moveToFirst()) }
+    }
+
     @Test
     fun migrateFrom18PreservesMessagesAndDefaultsVoiceOff() {
         helper.createDatabase("m18voice", 18).apply {

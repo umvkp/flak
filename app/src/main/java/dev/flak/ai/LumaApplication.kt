@@ -25,6 +25,7 @@ class LumaApplication : Application(), Configuration.Provider {
     @Inject lateinit var preferences: Preferences
     @Inject lateinit var dao: dev.flak.ai.data.LumaDao
     @Inject lateinit var characters: dev.flak.ai.data.CharacterDao
+    @Inject lateinit var jobs: dev.flak.ai.data.GenerationJobDao
     override val workManagerConfiguration: Configuration = Configuration.Builder().build()
 
     override fun onCreate() {
@@ -48,6 +49,13 @@ class LumaApplication : Application(), Configuration.Provider {
             runCatching {
                 val agents = dao.agents().first().map { it.id }.toSet()
                 dev.flak.ai.domain.agent.AgentTaskScheduler.sync(this@LumaApplication, dev.flak.ai.domain.agent.AgentSchedules.prune(preferences, agents))
+            }
+        }
+        // Housekeeping: settled generation jobs older than 30 days, agent runs of deleted chats.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                jobs.pruneSettled(System.currentTimeMillis() - 30L * 24 * 3_600_000)
+                dao.deleteOrphanRuns()
             }
         }
         // Summaries of chats deleted with their character, agent or project (and by older
