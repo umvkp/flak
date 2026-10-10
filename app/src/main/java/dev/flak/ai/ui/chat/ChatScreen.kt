@@ -702,7 +702,11 @@ private fun MessageList(
         // contentPadding's top/bottom stay tied to the screen's visual top/bottom regardless of
         // reverseLayout, so "bottom" here is still the gap just above the composer.
         contentPadding = PaddingValues(start = side, end = side, top = ChatSurfaceTokens.topScrollClearance, bottom = bottomInset + ChatSurfaceTokens.listEndGap),
-        verticalArrangement = Arrangement.spacedBy(ChatSurfaceTokens.messageGap),
+        // Bottom-aligned: a short conversation sits on the composer like the end of a long one.
+        // spacedBy without an alignment packs at the top, so after the first message of a new chat
+        // the message went up under the top bar with the screen empty down to the composer
+        // (Pixel 10, rc.10 recording).
+        verticalArrangement = Arrangement.spacedBy(ChatSurfaceTokens.messageGap, Alignment.Bottom),
     ) {
         items(reversedItems, key = { it.key }, contentType = { it::class }) { item ->
             // No placement animation: items change height while rendering/streaming, and animating
