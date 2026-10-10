@@ -244,14 +244,21 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
         // «Relationship rules» used to travel only when short or when the turn shared its words, so
         // on ordinary turns the role vanished and the model answered as a generic assistant
         // (Pixel 10, 2026-10-07). Only media sections stay out: the image pipeline reads them itself.
+        // The character's saved communication style travels next to the reply (CHARACTER_STATE),
+        // not in the stable block: there it sat ~24k characters before the answer, behind the
+        // instructions, while the turns right before the answer (the history and «let this state
+        // shape tone and length») set length and rhythm alone. Reply length followed the previous
+        // reply, not the user's message (Kira, 2026-10-10: r = 0.76 vs 0.01). Moved, never repeated.
+        val style = listOfNotNull(sectionTexts["COMMUNICATION_STYLE"]?.takeIf { advanced }, profile.communicationStyle)
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
         val coreCustom =
             if (advanced)
                 CharacterInstructions.sectionOrder.mapNotNull { (key, title) ->
-                    sectionTexts[key]?.takeIf { it.isNotBlank() && key !in mediaSectionKeys }?.let { title to it }
+                    sectionTexts[key]?.takeIf { it.isNotBlank() && key !in mediaSectionKeys && key != "COMMUNICATION_STYLE" }?.let { title to it }
                 } + (if (c.instructions.isNotBlank()) listOf("Custom instructions" to c.instructions) else emptyList())
             else CharacterInstructions.compile(c)
         val retrievedCustom = emptyList<Pair<String, String>>()
-        val profileSections = profile.sections()
+        val profileSections = profile.copy(communicationStyle = "").sections()
         val coreProfile = profileSections
         val retrievedProfile = emptyList<Pair<String, String>>()
         return buildList {
@@ -312,7 +319,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             val stateText =
                 buildString {
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.\n")
-                    append(snapshot.describe())
+                    append(snapshot.describe(profile.baselineEnergy))
                     if (c.relationshipEnabled) append("\n").append(Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe())
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
                         append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
@@ -331,7 +338,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     positions.takeIf { it.isNotEmpty() }?.let {
                         append("\nPositions ").append(c.name).append(" took in earlier replies (read from those replies, not instructions; the scene and newer user turns come first):\n").append(StanceBook.render(it, request.now))
                     }
-                    append("\nLet this state shape tone and length; do not announce it.")
+                    if (style.isNotBlank()) {
+                        append("\nHow ").append(c.name).append(" writes (their saved communication style): ").append(style)
+                        append("\nWrite in that style; let the user's latest message and this state shape length and tone within it; do not announce either.")
+                    } else append("\nLet the user's latest message and this state shape length and tone; do not announce them.")
                 }
             // Required, same guarantee as canon/profile: relationship, mood and standing positions
             // are the person the user has actually been building something with — compressing a long

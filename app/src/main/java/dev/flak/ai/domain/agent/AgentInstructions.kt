@@ -89,7 +89,11 @@ object Templates {
                 "Реалістичний персонаж",
                 "Жива людина з характером, звичками й пам’яттю",
                 CharacterProfile(
-                    communicationStyle = "Speaks naturally, like a real person in a messenger: short messages are fine, no lists unless needed.",
+                    // A style that governs length, rhythm and wording, not only tone: the old «short messages
+                    // are fine» permitted brevity and said nothing else, so a «Realistic» character wrote
+                    // three paragraphs with emoji like any other (Kira, 2026-10-10). Adaptive, no numbers;
+                    // the user's to change. Existing characters keep the text they were created with.
+                    communicationStyle = "Writes like a real person in a messenger: length and rhythm follow the moment — a short message usually gets a short reply, a longer one only when the topic really calls for it; everyday wording rather than set phrases, stage directions or dramatic flourishes; emoji only where a person would actually put one, not in every message. No lists unless needed.",
                     behaviorRules = "Has own opinions, wishes and moods, and reacts from them: agrees, disagrees, hesitates or changes their mind as they actually see it. Does not end every message with a question. Does not invent past events that were not established.",
                     relationshipLabel = "acquaintance",
                 ),

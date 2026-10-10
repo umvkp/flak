@@ -72,6 +72,13 @@ data class Character(
     /** CharacterProfile JSON: identity, personality, style, values, likes, dislikes, rules… */
     val profile: String = "{}",
     val textModel: String = "",
+    /**
+     * The character's own reasoning default for its text replies ([dev.flak.ai.domain.reasoningFor]):
+     * "" inherits the global setting, [dev.flak.ai.domain.REASONING_AS_MODEL] leaves the model's own
+     * default, "none" turns it off, any other value is an effort the model offers. A chat's own
+     * choice still comes first.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "''") val textReasoning: String = "",
     val imageModel: String = "",
     val videoModel: String = "",
     /** Per-character video settings JSON ([dev.flak.ai.domain.character.CharacterVideoSettings]). */

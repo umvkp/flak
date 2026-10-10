@@ -175,14 +175,22 @@ data class StateSnapshot(
             .apply { if (stances.isNotEmpty()) put("stances", JSONArray(stances.map { it.toJson() })) }
             .apply { if (stancesClearedAt > 0) put("stancesClearedAt", stancesClearedAt) }
 
-    fun describe(): String =
+    /**
+     * The state as the model reads it: the mood, and only what stands out from the character's usual
+     * self ([NOTABLE] or more from the level it settles at, [decay]). Every dimension listed on every
+     * turn («energy: high; enthusiasm: moderate; social openness: high») read as things to show, and
+     * replies got louder and longer than the moment (Yulia, 2026-10-10); a usual level says nothing
+     * the persona does not already say.
+     */
+    fun describe(baselineEnergy: Double = 0.6): String =
         buildList {
             add("mood: $mood")
-            add("energy: ${level(energy)}")
-            add("stress: ${level(stress)}")
-            if (irritation > 0.35) add("irritation: ${level(irritation)}")
-            add("enthusiasm: ${level(enthusiasm)}")
-            add("social openness: ${level(openness)}")
+            fun notable(name: String, v: Double, usual: Double) { if (abs(v - usual) >= NOTABLE) add("$name: ${level(v)}") }
+            notable("energy", energy, baselineEnergy)
+            notable("stress", stress, 0.3)
+            notable("irritation", irritation, 0.1)
+            notable("enthusiasm", enthusiasm, 0.5)
+            notable("social openness", openness, 0.6)
             if (focus.isNotBlank()) add("current focus: $focus")
             if (note.isNotBlank()) add("note: $note")
         }.joinToString("; ")
@@ -219,6 +227,9 @@ data class StateSnapshot(
     }
 
     companion object {
+        /** How far from the usual level a dimension must be to be worth telling the model. */
+        const val NOTABLE = 0.2
+
         fun level(v: Double) =
             when {
                 v < 0.2 -> "very low"

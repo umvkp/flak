@@ -88,6 +88,21 @@ class MigrationTest {
         }
     }
 
+    /** v27: a character's own reasoning default starts empty (inherit), so nothing changes until the user sets one. */
+    @Test fun migrateFrom26KeepsCharactersAndInheritsReasoning() {
+        helper.createDatabase("m26reasoning", 26).apply {
+            execSQL("INSERT INTO `Character`(id,name,avatar,description,projectId,instructions,instructionSections,instructionMode,instructionVersion,instructionsUpdated,canon,profile,textModel,imageModel,videoModel,videoConfig,webSearch,assistantMode,webLearning,adultWords,memoryMode,relationshipEnabled,autonomy,autonomyConfig,photoAutonomy,photoConfig,voiceConfig,voiceEnabled,autonomousVoice,photoQuality,naturalPhoto,visualIdentity,quality,fictionMode,created,updated) VALUES('old','Юлія','','',NULL,'Ти — Юля','{}','simple',1,0,'','{}','or|fireworks/ember-1','','','{}',1,0,0,0,'',1,'','{}','','{}','{}',0,0,'',1,'{}','{}','realistic',0,0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m26reasoning", LATEST_VERSION, true, *ALL_MIGRATIONS)
+        db.query("SELECT instructions, textModel, textReasoning FROM `Character` WHERE id='old'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Ти — Юля", it.getString(0))
+            assertEquals("or|fireworks/ember-1", it.getString(1))
+            assertEquals("", it.getString(2))
+        }
+    }
+
     /** v26 (data-layer audit): the chat's newest messages come from an index, not a sort of the whole chat. */
     @Test fun migrateFrom25IndexesMessagesByChatAndTime() {
         helper.createDatabase("m25index", 25).apply {

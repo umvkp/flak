@@ -470,4 +470,10 @@
         <item quantity="many">%d моделей</item>
         <item quantity="other">%d моделі</item>
     </plurals>
+    <string name="chat_settings_effort_max">максимальні</string>
+    <string name="chat_settings_effort_xhigh">дуже високі</string>
+    <string name="chat_settings_character_value">Персонаж (%1$s)</string>
+    <string name="char_reasoning">Міркування</string>
+    <string name="char_reasoning_inherit">Як у налаштуваннях</string>
+    <string name="char_reasoning_hint">Приховані міркування оплачуються як вихідні токени: у чатах персонажів це більша частина вихідних токенів. Кожен чат може обрати своє.</string>
 </resources>

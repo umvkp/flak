@@ -78,7 +78,9 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             if (info?.reasoning?.supported == true)
                 Choice(
                     stringResource(R.string.chat_settings_reasoning),
-                    stringResource(R.string.chat_settings_global_value, chatEffortLabel(global.reasoning)),
+                    // A character's own default is what the chat falls back to before the global one.
+                    state.ownerReasoning?.let { stringResource(R.string.chat_settings_character_value, chatEffortLabel(it.takeUnless { v -> v == dev.flak.ai.domain.REASONING_AS_MODEL })) }
+                        ?: stringResource(R.string.chat_settings_global_value, chatEffortLabel(global.reasoning)),
                     listOf("" to stringResource(R.string.chat_settings_as_model), "none" to disabled) + info.reasoning.efforts.map { it to chatEffortLabel(it) },
                     config.reasoning,
                 ) { v -> update { it.copy(reasoning = v) } }
@@ -115,7 +117,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
 }
 
 @Composable
-private fun chatEffortLabel(v: String?): String =
+internal fun chatEffortLabel(v: String?): String =
     when (v) {
         null, "" -> stringResource(R.string.chat_settings_effort_model_default)
         "none" -> stringResource(R.string.chat_settings_off)
@@ -123,6 +125,8 @@ private fun chatEffortLabel(v: String?): String =
         "medium" -> stringResource(R.string.chat_settings_effort_medium)
         "high" -> stringResource(R.string.chat_settings_effort_high)
         "minimal" -> stringResource(R.string.chat_settings_effort_minimal)
+        "max" -> stringResource(R.string.chat_settings_effort_max)
+        "xhigh" -> stringResource(R.string.chat_settings_effort_xhigh)
         else -> v
     }
 

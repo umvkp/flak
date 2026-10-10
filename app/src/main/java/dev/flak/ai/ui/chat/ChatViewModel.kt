@@ -74,6 +74,8 @@ data class ChatUiState(
     val attachments: List<Attachment> = emptyList(),
     val mode: ComposerMode = ComposerMode.CHAT,
     val reasoning: String? = null,
+    /** The open character's reasoning default (shown as the chat's fallback), or null. */
+    val ownerReasoning: String? = null,
     val web: Boolean = false,
     val canWeb: Boolean = false,
     /** Wire dialect of the text model's provider (null without a model): what temperature it takes. */
@@ -117,6 +119,8 @@ data class OwnerInfo(
      * search on a per-owner flag (the model and the chat config do).
      */
     val webSearchAllowed: Boolean? = null,
+    /** The character's own reasoning default ([Character.textReasoning]), or null to inherit the global one. */
+    val reasoning: String? = null,
 ) {
     companion object {
         fun of(c: Conversation, projects: List<Project>, agents: List<Agent>, characters: List<Character>): OwnerInfo {
@@ -136,7 +140,7 @@ data class OwnerInfo(
                     ConversationType.CHARACTER ->
                         characters.find { it.id == c.ownerId }?.let { ch ->
                             val p = project(ch.projectId)
-                            OwnerInfo(ConversationType.CHARACTER, ch.id, ch.name, ch.avatar, p?.name, mapOf(ModelSlot.TEXT to ch.textModel.ifBlank { p?.textModel.orEmpty() }, ModelSlot.IMAGE to ch.imageModel.ifBlank { p?.imageModel.orEmpty() }, ModelSlot.VIDEO to ch.videoModel), webSearchAllowed = ch.webSearch)
+                            OwnerInfo(ConversationType.CHARACTER, ch.id, ch.name, ch.avatar, p?.name, mapOf(ModelSlot.TEXT to ch.textModel.ifBlank { p?.textModel.orEmpty() }, ModelSlot.IMAGE to ch.imageModel.ifBlank { p?.imageModel.orEmpty() }, ModelSlot.VIDEO to ch.videoModel), webSearchAllowed = ch.webSearch, reasoning = ch.textReasoning.ifBlank { null })
                         } ?: OwnerInfo()
                 }
             val withOverride = if (c.modelOverride.isNotBlank()) base.overrides + (ModelSlot.TEXT to c.modelOverride) else base.overrides
@@ -410,7 +414,10 @@ constructor(
                     researchModel = research,
                     attachments = extras.attachments,
                     mode = extras.mode,
-                    reasoning = (config.reasoning ?: settings["reasoning"])?.takeIf { it.isNotBlank() && info?.reasoning?.supported == true },
+                    // The chat's own choice, else the character's default, else the global one (ChatSettings.reasoningFor).
+                    reasoning = (config.reasoning ?: owner.reasoning?.let { if (it == dev.flak.ai.domain.REASONING_AS_MODEL) "" else it } ?: settings["reasoning"])
+                        ?.takeIf { it.isNotBlank() && info?.reasoning?.supported == true },
+                    ownerReasoning = owner.reasoning,
                     web = web && canWeb,
                     canWeb = canWeb,
                     textDialect = text?.let { dialect(providerOf(it, extras.providers)) },

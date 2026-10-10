@@ -872,6 +872,23 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         item { PickRow(stringResource(R.string.e9_character_text_model), dev.flak.ai.ui.models.modelRefLabel(c.textModel, stringResource(R.string.e9_character_model_inherit))) { picking = ModelSlot.TEXT } }
         item { PickRow(stringResource(R.string.chat_image_model), dev.flak.ai.ui.models.modelRefLabel(c.imageModel, stringResource(R.string.e9_character_model_inherit))) { picking = ModelSlot.IMAGE } }
         if (c.textModel.isNotBlank() || c.imageModel.isNotBlank()) item { TextButton({ update(c.copy(textModel = "", imageModel = "")) }) { Text(stringResource(R.string.e9_character_reset_models)) } }
+        // The character's own reasoning default (ChatSettings.reasoningFor): a chat's own choice still comes first.
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.char_reasoning), Modifier.listTextInset(), style = MaterialTheme.typography.titleSmall)
+                Chips(
+                    listOf(
+                        "" to stringResource(R.string.char_reasoning_inherit),
+                        dev.flak.ai.domain.REASONING_AS_MODEL to stringResource(R.string.chat_settings_as_model),
+                        "none" to stringResource(R.string.chat_disabled),
+                        "low" to dev.flak.ai.ui.chat.chatEffortLabel("low"),
+                        "high" to dev.flak.ai.ui.chat.chatEffortLabel("high"),
+                    ),
+                    c.textReasoning,
+                ) { update(c.copy(textReasoning = it)) }
+                Text(stringResource(R.string.char_reasoning_hint), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         item { SectionLabel(stringResource(R.string.e9_character_internet_access)) }
         item {
             FlakSwitchRow(stringResource(R.string.char_web_search_label), stringResource(R.string.char_web_search_hint), c.webSearch) { update(c.copy(webSearch = it)) }

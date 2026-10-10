@@ -64,6 +64,8 @@ data class ChatSettings(
      * raw JSON, which are otherwise merged after the typed value.
      */
     val ownTemperature: Boolean = false,
+    /** The chat chose its own reasoning (or «as model»); a character's default does not replace it. */
+    val ownReasoning: Boolean = false,
     /**
      * Nobody is at the screen (a scheduled agent task): an action that needs the user's
      * confirmation is deferred with a note, never confirmed on the user's behalf.
@@ -98,6 +100,7 @@ data class ChatSettings(
                     ),
                 stream = global["streaming"] != "false",
                 ownTemperature = chat.temperature != null,
+                ownReasoning = chat.reasoning != null,
             )
         }
     }
@@ -1742,7 +1745,8 @@ constructor(
                 // character out of its role. Plain chats keep the plugin.
                 webAsTool = web == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat && info.capabilities.tools && toolsAllowed,
                 webPrompt = CHARACTER_WEB_PROMPT.takeIf { web == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat },
-                reasoningEffort = agentConfig.optString("reasoning").ifBlank { null } ?: settings.options.reasoningEffort,
+                reasoningEffort = agentConfig.optString("reasoning").ifBlank { null }
+                    ?: if (scopeNow is ConversationScope.CharacterChat) settings.reasoningFor(scopeNow.character) else settings.options.reasoningEffort,
                 structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
             )
         // Device actions: only groups allowed for this owner and supported by this device.
@@ -2704,4 +2708,20 @@ class MediaStore @Inject constructor(@ApplicationContext private val context: Co
         }
         return mime to file
     }
+}
+
+/** A character's reasoning default that leaves the model's own default ("as the model decides"). */
+const val REASONING_AS_MODEL = "model"
+
+/**
+ * The reasoning effort of a character's text turn: the chat's own choice, else the character's
+ * default ([dev.flak.ai.data.Character.textReasoning]), else the global one. Ember-1 and DeepSeek
+ * reason by default (Ember-1 at «max»): 76–78% of a character reply's output tokens were hidden
+ * reasoning (backup, 2026-10-10). The character can carry its own choice instead of every new chat
+ * starting from the model's default; nothing changes until the user sets one.
+ */
+fun ChatSettings.reasoningFor(character: dev.flak.ai.data.Character): String? = when {
+    ownReasoning || character.textReasoning.isBlank() -> options.reasoningEffort
+    character.textReasoning == REASONING_AS_MODEL -> null
+    else -> character.textReasoning
 }

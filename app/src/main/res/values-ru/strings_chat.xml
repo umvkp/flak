@@ -470,4 +470,10 @@
         <item quantity="many">%d моделей</item>
         <item quantity="other">%d модели</item>
     </plurals>
+    <string name="chat_settings_effort_max">максимальные</string>
+    <string name="chat_settings_effort_xhigh">очень высокие</string>
+    <string name="chat_settings_character_value">Персонаж (%1$s)</string>
+    <string name="char_reasoning">Рассуждения</string>
+    <string name="char_reasoning_inherit">Как в настройках</string>
+    <string name="char_reasoning_hint">Скрытые рассуждения оплачиваются как выходные токены: в чатах персонажей это большая часть выходных токенов. Каждый чат может выбрать своё.</string>
 </resources>

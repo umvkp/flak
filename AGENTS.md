@@ -38,6 +38,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A reply that opens by declining the user (`DeclineCue`) is judged on its own turn (`extractionDue(afterDecline)`). The next request waits for a judgement still running (`ContinuityEngine.awaitJudgement`, at most `JUDGEMENT_WAIT_MS`). `DeclineCue` only schedules the judgement and never judges itself.
 - Trust lost while tension is raised is the conflict's (`Relationship.strain`) and comes back as the tension eases. Never restore trust lost in calm times.
 - A memory records what was said or done, never a reading of motives. Use `MemoryGrounding.isReading` for both cases: a CONFIRMED reading is stored as INFERENCE, and an old one reaches the request labelled, with the user's words. Never rewrite or delete stored memories for this.
+- The state shows the mood and only the dimensions that stand out (`StateSnapshot.describe(baselineEnergy)`, `NOTABLE`). Length and tone follow the user's latest message and the state, never the previous reply.
+- Reasoning for a character turn resolves chat → character (`Character.textReasoning`) → global (`ChatSettings.reasoningFor`). Never switch reasoning off automatically. Never send `effort: "none"` to a model whose reasoning is mandatory.
+- A character's saved communication style (the profile field or the advanced `COMMUNICATION_STYLE` section) travels once, in the per-turn block next to the reply, and the state shapes tone and length within it. Never repeat the style in the stable block, and never add a FlaK length rule or token limit.
 - Never edit a user's character instructions to fix behavior. Report contradictions with line numbers and proposed edits (`docs/CHARACTER_BEHAVIOR_AUDIT.md`).
 - Work done for a reply in another chat (delegation) carries `CallCost.rootTurnId`. Usage rows are stamped through `UsageMath.attribute`. Every background call of a turn runs under that turn's `CallCost` (`docs/COST_OPTIMIZATION.md` → «Cost of one message»).
 

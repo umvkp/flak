@@ -466,4 +466,10 @@
         <item quantity="one">%d model</item>
         <item quantity="other">%d models</item>
     </plurals>
+    <string name="chat_settings_effort_max">maximum</string>
+    <string name="chat_settings_effort_xhigh">very high</string>
+    <string name="chat_settings_character_value">Character (%1$s)</string>
+    <string name="char_reasoning">Reasoning</string>
+    <string name="char_reasoning_inherit">As in settings</string>
+    <string name="char_reasoning_hint">Hidden reasoning is billed as output: in character chats it is most of the output tokens. Each chat can still choose its own.</string>
 </resources>
