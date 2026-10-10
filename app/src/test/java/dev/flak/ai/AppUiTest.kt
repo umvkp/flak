@@ -951,8 +951,9 @@ class AppUiTest {
         // listed model — 120..130 — must carry the status, whatever their number.)
         val visibleListed = (120..130).count { compose.onAllNodesWithText("Zeta Model %03d".format(it)).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(visibleListed >= 5)
-        // Availability is asynchronous; one visible row may still be checking in this frame.
-        assertTrue(compose.onAllNodes(hasContentDescription("Доступна")).fetchSemanticsNodes().size >= visibleListed - 1)
+        // Availability is asynchronous: wait for the visible rows to settle instead of sampling one frame
+        // (the single sample failed in the full suite while a row was still checking).
+        waitFor { compose.onAllNodes(hasContentDescription("Доступна")).fetchSemanticsNodes().size >= visibleListed - 1 }
         // A model the provider no longer lists is not shown as working.
         compose.onNodeWithTag("model-list").performScrollToNode(hasText("Zeta Model 116"))
         assertTrue(compose.onAllNodes(hasContentDescription("Недоступна: Модель недоступна")).fetchSemanticsNodes().isNotEmpty())

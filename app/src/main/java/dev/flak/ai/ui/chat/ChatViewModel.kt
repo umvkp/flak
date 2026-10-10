@@ -755,7 +755,7 @@ constructor(
                 ModelSlot.IMAGE -> modelResolver.image(scope)
                 ModelSlot.VIDEO -> modelResolver.video(scope)
                 ModelSlot.RESEARCH -> modelResolver.research(scope)
-                ModelSlot.EMBEDDING, ModelSlot.HELPER -> null
+                ModelSlot.EMBEDDING -> null
             }
         // A scoped choice that is missing or unsupported must fail at the call site. Falling
         // through here sent a different global model while the UI still showed the scoped one.

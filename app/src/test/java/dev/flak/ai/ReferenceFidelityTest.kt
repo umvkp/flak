@@ -126,8 +126,8 @@ class ReferenceFidelityTest {
             c
         }
 
-    private fun send(c: Conversation, text: String, attach: Boolean): Message = runBlocking {
-        val images = if (attach) JSONArray().put("image/png|" + File(media, "kitchen-${System.nanoTime()}.png").apply { writeBytes(png()) }.absolutePath).toString() else "[]"
+    private fun send(c: Conversation, text: String, attach: Boolean, file: File? = null): Message = runBlocking {
+        val images = if (attach) JSONArray().put("image/png|" + (file ?: File(media, "kitchen-${System.nanoTime()}.png").apply { writeBytes(png()) }).absolutePath).toString() else "[]"
         dao.save(Message(conversationId = c.id, role = "user", text = text, images = images))
         withTimeout(20_000) {
             engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join()
@@ -193,6 +193,17 @@ class ReferenceFidelityTest {
         assertEquals("one more provider request", before + 1, imageBodies().size)
         assertNotEquals("Failed", answer.status)
         assertFalse(answer.meta, answer.meta.contains("AmbiguousReferent"))
+    }
+
+    /** Cost: the same stored photo read by the same model is described once; the look still reaches the prompt. */
+    @Test
+    fun theSameAttachedPhotoIsDescribedOnce() {
+        val photo = File(media, "kitchen-once.png").apply { writeBytes(png()) }
+        send(chat(), "ось, покажи своє фото", attach = true, file = photo)
+        send(chat(), "ось, покажи своє фото", attach = true, file = photo)
+        assertEquals("one reference description for the same photo", 1, bodies.count { it.second.contains("REFERENCE_BRIEF") })
+        assertEquals(2, imageBodies().size)
+        imageBodies().forEach { assertTrue("the reference look reaches every prompt", promptOf(it).contains("place: bright home kitchen")) }
     }
 
     @Test

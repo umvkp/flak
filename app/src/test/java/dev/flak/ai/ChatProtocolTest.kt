@@ -316,4 +316,10 @@ class ChatProtocolTest {
         assertEquals("FIXED\n\nSTATE", anthropic.getString("system"))
         assertEquals(3, anthropic.getJSONArray("messages").length())
     }
+
+    /** A model that cannot call tools: the paid lookup classification only for a turn that could be a lookup. */
+    @Test fun shortStatementsNeverBuyALookupClassification() {
+        for (t in listOf("Сумую", "Я вдома", "Добраніч, коханий", "Обіймаю тебе міцно")) assertFalse(t, WebAccess.mayAskForWeb(t))
+        for (t in listOf("Яка зараз погода?", "знайди рецепт борщу", "а що там у них з новим альбомом, вийшов уже чи ні", "Котра година в Токіо?", "Розкажи про новий фільм Нолана", "tell me about Lviv", "Хто такий Сковорода")) assertTrue(t, WebAccess.mayAskForWeb(t))
+    }
 }

@@ -27,8 +27,10 @@ import org.robolectric.annotation.Config
 
 /**
  * Pixel 10, 2026-10-09: «Створити зображення» and «Deep Research» on the start screen seemed to do
- * nothing: the mode changed only the grey hint. Each now shows its mode with the model and a way
- * out, puts the cursor in the field, and the request goes the mode's own way.
+ * nothing: the mode changed only the grey hint. Each now shows its mode on the highlighted Tools
+ * button (state description) and in the hint, puts the cursor in the field, and the request goes the
+ * mode's own way. No card appears inside the composer (the in-input mode card was removed in the 1.0
+ * chat/image pass and again in rc.13): its height stays the same in every mode.
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -69,15 +71,27 @@ class LandingModesTest {
         }
     }
 
-    private fun chip(text: String) = assertTrue(text, compose.onAllNodes(hasText(text, substring = true) and hasAnyAncestor(hasTestTag("composer-mode-chip")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    private fun toolsMode(): String? = compose.onNodeWithTag("composer-tools", useUnmergedTree = true).fetchSemanticsNode().config
+        .let { c -> if (c.contains(androidx.compose.ui.semantics.SemanticsProperties.StateDescription)) c[androidx.compose.ui.semantics.SemanticsProperties.StateDescription] else null }
+
+    private fun composerHeight() = compose.onNodeWithTag("composer").fetchSemanticsNode().size.height
+
+    /** The 1.0 rule: no mode card inside the composer, whatever its tag or wording. */
+    private fun noInInputCard() {
+        assertTrue(compose.onAllNodesWithTag("composer-mode-chip").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText(" · ", substring = true) and hasAnyAncestor(hasTestTag("composer")), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
 
     private fun field() = compose.onNodeWithContentDescription("Повідомлення")
 
     @Test fun deepResearchTurnsTheModeOnVisiblyAndSendsAResearchRequest() {
         start()
+        val chatHeight = composerHeight()
         compose.onNodeWithTag("landing-research").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer-mode-chip").fetchSemanticsNodes().isNotEmpty() }
-        chip("Deep Research")
+        compose.waitUntil(5_000) { toolsMode() == "Deep Research" }
+        compose.onNodeWithText("Що дослідити?").assertExists()
+        noInInputCard()
+        assertEquals("no extra row inside the composer", chatHeight, composerHeight())
         field().assertIsFocused()
         field().performTextInput("Порівняй ціни на електрокари в Україні")
         compose.onNodeWithContentDescription("Створити план дослідження").performClick()
@@ -86,18 +100,23 @@ class LandingModesTest {
             runBlocking { dao.conversations().first().firstOrNull()?.let { c -> dao.history(c.id).any { JSONObject(it.meta.ifBlank { "{}" }).optString("researchId").isNotBlank() } } == true }
         }
         // After sending, the composer is back to an ordinary chat.
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer-mode-chip").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { toolsMode() == null }
     }
 
-    @Test fun createImageTurnsImageModeOnAndTheChipLeavesIt() {
+    @Test fun createImageTurnsImageModeOnAndTheToolsRadioLeavesIt() {
         start()
+        val chatHeight = composerHeight()
         compose.onNodeWithTag("landing-image").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer-mode-chip").fetchSemanticsNodes().isNotEmpty() }
-        chip("Зображення")
+        compose.waitUntil(5_000) { toolsMode() == "Зображення" }
+        compose.onNodeWithText("Опишіть зображення").assertExists()
+        noInInputCard()
+        assertEquals("no extra row inside the composer", chatHeight, composerHeight())
         field().assertIsFocused()
         compose.onNodeWithContentDescription("Створити зображення").assertExists()
-        compose.onNodeWithTag("composer-mode-close").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer-mode-chip").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("composer-tools").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("tool-radio-image").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("tool-radio-image").performClick()
+        compose.waitUntil(5_000) { idle(); toolsMode() == null }
         compose.onNodeWithContentDescription("Надіслати").assertExists()
     }
 
@@ -105,6 +124,6 @@ class LandingModesTest {
         start(imageModel = false)
         compose.onNodeWithTag("landing-image").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Модель").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Генератор зображень", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(compose.onAllNodesWithTag("composer-mode-chip").fetchSemanticsNodes().isEmpty())
+        noInInputCard()
     }
 }

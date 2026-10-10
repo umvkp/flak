@@ -23,7 +23,6 @@ class CharacterVoiceTurn @Inject constructor(
     private val models: ModelRepository,
     private val client: ProviderClient,
     private val media: CharacterVoiceMedia,
-    private val helpers: dev.flak.ai.domain.HelperModels,
 ) {
     /**
      * True when the user's latest turn asks for a voice message and this character can deliver it
@@ -107,9 +106,14 @@ class CharacterVoiceTurn @Inject constructor(
         // model changed lost the voice message.
         val instruction = "Decide whether this finalized reply by ${character.name} should be a voice message in this conversation. " +
             "Return only JSON: {\"modality\":\"TEXT\"} or {\"modality\":\"VOICE\"}.\nFinalized reply:\n$transcript"
+        val turns = JSONArray().put(JSONObject().put("role", "user").put("content", instruction))
         val raw = StringBuilder()
         try {
-            raw.append(helpers.complete(dev.flak.ai.domain.CallCost.VOICE_DECISION, provider to model, listOf(dev.flak.ai.domain.Turn("user", instruction)), stream = true))
+            dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.VOICE_DECISION) {
+                client.chat(provider, ChatRequest(model.id, turns)).collect { event ->
+                    if (event is StreamEvent.Text) raw.append(event.value)
+                }
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Throwable) { return null }
         val json = raw.toString().substringAfter('{', "").substringBeforeLast('}', "")

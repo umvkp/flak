@@ -182,7 +182,6 @@ constructor(
     private val photos: CharacterPhotos,
     private val referenceHistory: VisualReferenceHistory,
     private val preferences: Preferences,
-    private val helpers: dev.flak.ai.domain.HelperModels,
 ) {
     var networkRetryDelays: List<Long>
         get() = images.networkRetryDelays
@@ -319,6 +318,18 @@ constructor(
     private suspend fun describeReference(attached: List<String>, target: Pair<ProviderEntity, ModelEntity>?): ReferenceBrief? {
         target ?: return null
         if (!repository.info(target.second).capabilities.vision) return null
+        // The same stored photos read by the same model give the same description: another photo
+        // request with the same attachment (a retry, «ще одне таке») does not pay for it again.
+        val key = "${target.first.id}|${target.second.id}|" + attached.take(3).joinToString("|")
+        referenceBriefs[key]?.let { return it }
+        return describeReferenceNow(attached, target)?.also { brief ->
+            synchronized(referenceBriefs) { if (referenceBriefs.size >= MAX_REFERENCE_BRIEFS) referenceBriefs.remove(referenceBriefs.keys.first()); referenceBriefs[key] = brief }
+        }
+    }
+
+    private val referenceBriefs = java.util.Collections.synchronizedMap(LinkedHashMap<String, ReferenceBrief>())
+
+    private suspend fun describeReferenceNow(attached: List<String>, target: Pair<ProviderEntity, ModelEntity>): ReferenceBrief? {
         val encoded = attached.take(3).mapNotNull { runCatching { dev.flak.ai.network.encodeAttachment(it) }.getOrNull() }
         if (encoded.isEmpty()) return null
         val prompt =
@@ -1527,15 +1538,11 @@ constructor(
     private suspend fun complete(target: Pair<ProviderEntity, ModelEntity>, prompt: String, images: List<String> = emptyList(),
         purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER): String? =
         try {
-            // Simple classifications may run on the helper model (HelperModels); anything with images never does.
-            withTimeoutOrNull(45_000) {
-                if (images.isEmpty() && purpose in dev.flak.ai.domain.HelperModels.PURPOSES) helpers.complete(purpose, target, listOf(Turn("user", prompt)))
-                else dev.flak.ai.domain.metered(purpose) {
-                    val out = StringBuilder()
-                    client.chat(target.first, ChatRequest(target.second.id, turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
-                    out.toString()
-                }
-            }
+            dev.flak.ai.domain.metered(purpose) { withTimeoutOrNull(45_000) {
+                val out = StringBuilder()
+                client.chat(target.first, ChatRequest(target.second.id, turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+                out.toString()
+            } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1638,3 +1645,6 @@ private fun barePhotoRequest(raw: String): Boolean {
     return "скинь" in words && words.all { it in allowed } &&
         words.any { it in setOf("фото", "фотку", "світлину", "знімок", "photo", "picture") }
 }
+
+/** Reference photo descriptions kept per app run (VisualEngine.describeReference). */
+private const val MAX_REFERENCE_BRIEFS = 32

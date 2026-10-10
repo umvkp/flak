@@ -137,7 +137,6 @@ constructor(
     private val webLearning: dev.flak.ai.domain.character.CharacterWebLearning,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val mentionContext: MentionContext,
-    private val helpers: HelperModels,
 ) {
     /** Assistant-authored fallback lines follow the resolved app language like any other visible text. */
     private fun ui(id: Int, vararg args: Any): String = dev.flak.ai.data.AppLanguageSettings.text(appContext, id, *args)
@@ -1642,7 +1641,7 @@ constructor(
         val searchOnlyWhenAsked = resolvedWeb == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat &&
             dialect(activeProvider) == Dialect.OPENROUTER && !(info.capabilities.tools && toolsAllowed)
         val asksForWeb = searchOnlyWhenAsked && r.lastUser != null && (r.routed?.webLookup
-            ?: visual.asksForWebLookup(activeProvider to model, scopeNow, r.lastUser)
+            ?: (if (WebAccess.mayAskForWeb(r.lastUser.text)) visual.asksForWebLookup(activeProvider to model, scopeNow, r.lastUser) else false)
             ?: WebAccess.asksForWeb(r.lastUser.text))
         val web = if (searchOnlyWhenAsked && !asksForWeb) WebAccess.OFF else resolvedWeb
         meta.put("web", web.name)
@@ -2542,7 +2541,9 @@ constructor(
                         if (prior.isNotBlank()) append("\n\nEXISTING SUMMARY:\n").append(prior)
                         append("\n\nNEW TURNS:\n").append(source)
                     }
-                    val out = StringBuilder(helpers.complete(CallCost.SUMMARY, provider to model, listOf(Turn("user", request)), stream = true))
+                    val out = StringBuilder()
+                    client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", request)), provider.protocol == "ANTHROPIC")))
+                        .collect { if (it is StreamEvent.Text) out.append(it.value) }
                     if (out.isBlank()) break
                     // Memory and context were cleared, or the chat deleted, while this ran.
                     if (!continuity.stillCurrent(startedAt, conversation.id)) break

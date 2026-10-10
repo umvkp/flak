@@ -601,16 +601,10 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         callbackFlow {
                 val dialect = dialect(config)
                 val body = buildChatBody(dialect, request)
-                // One sticky-routing key per chat, so its requests stay with a warm prompt cache.
-                // `session_id` keeps OpenRouter on one provider. The provider's cache lives on a replica;
-                // Fireworks (Ember-1) documents `user` as its session-affinity key. Whether OpenRouter
-                // forwards it is not confirmed, and affinity never guarantees a cache hit: an expected
-                // effect only, to be measured by `cached_tokens`. Same content-free hash; a `user` the
-                // user set in raw parameters wins.
+                // One sticky-routing key per chat (OpenRouter documents `session_id` for prompt-cache
+                // sticky routing), so its requests stay with a warm prompt cache. Content-free hash.
                 if (dialect == Dialect.OPENROUTER) coroutineContext[dev.flak.ai.domain.CallCost]?.let {
-                    val key = dev.flak.ai.domain.CallCost.sessionKey(it.conversationId)
-                    body.put("session_id", key)
-                    if (!body.has("user")) body.put("user", key)
+                    body.put("session_id", dev.flak.ai.domain.CallCost.sessionKey(it.conversationId))
                 }
                 val req = request(config, config.chatPath, body)
                 // Transport stages go to the engine right when OkHttp reports them (connection set

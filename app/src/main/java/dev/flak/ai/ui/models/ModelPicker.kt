@@ -232,8 +232,7 @@ fun ModelPickerSheet(
         LaunchedEffect(initial) { dismiss() }
         return
     }
-    // The helper model is picked only from its own row: it is not one of the picker's tabs.
-    val slots = if (onPicked == null && initial != ModelSlot.HELPER) enabledSlots.filter { it != ModelSlot.HELPER } else listOf(initial)
+    val slots = if (onPicked == null) enabledSlots else listOf(initial)
     var slot by remember { mutableStateOf(initial) }
     val pager = rememberPagerState(initialPage = slots.indexOf(initial), pageCount = { slots.size })
     val reducedMotion = LocalMotion.current.reduced

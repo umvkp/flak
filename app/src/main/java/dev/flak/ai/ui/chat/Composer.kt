@@ -162,11 +162,9 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                         }
                     }
                 }
-            // The active mode is visible and can be left: a tap on «Створити зображення» or
-            // «Deep Research» on the start screen changed only the grey hint before (Pixel 10).
-            AnimatedVisibility(state.mode != ComposerMode.CHAT, enter = expandVertically(motion.spring()) + fadeIn(motion.quick()), exit = shrinkVertically(motion.spring()) + fadeOut(motion.quick())) {
-                ModeChip(state, onClose = { actions.onMode(ComposerMode.CHAT) })
-            }
+            // No in-input mode card (removed in the 1.0 chat/image pass, reintroduced by rc.4 and
+            // removed again in rc.13): the active mode shows in the hint, the Send glyph, the
+            // highlighted Tools button and its sheet, whose radio of the active mode leaves it.
             // Entering a mode puts the cursor in the field, so the keyboard opens for the request.
             val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(state.mode) { if (state.mode != ComposerMode.CHAT) runCatching { fieldFocus.requestFocus() } }
@@ -214,7 +212,15 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 }) {
                     Icon(themedIcon("attach", dev.flak.ai.ui.components.FlakIcons.attach), stringResource(R.string.chat_attach_description))
                 }
-                IconButton({ toolsRequested = true }) { Icon(dev.flak.ai.ui.components.FlakIcons.tools, stringResource(R.string.chat_tools_and_modes)) }
+                // A mode is on: the Tools button is highlighted and says which one, so a mode entered
+                // from the start screen is visible without a card inside the field.
+                val modeOn = state.mode != ComposerMode.CHAT
+                val modeState = if (modeOn) stringResource(state.mode.labelRes) else ""
+                IconButton(
+                    { toolsRequested = true },
+                    Modifier.testTag("composer-tools").semantics { if (modeOn) stateDescription = modeState },
+                    colors = if (modeOn) IconButtonDefaults.filledTonalIconButtonColors() else IconButtonDefaults.iconButtonColors(),
+                ) { Icon(dev.flak.ai.ui.components.FlakIcons.tools, stringResource(R.string.chat_tools_and_modes)) }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // In-input Image/Deep Research/Web chips removed: the Tools sheet (Tune) selects
                     // those modes, and web search is switched in the chat settings sheet.
@@ -264,29 +270,6 @@ private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
 }
 
 /** Send ↔ stop morph: the container keeps its place, the glyph cross-fades with a spring. */
-/** «Зображення · Seedream 4.5 ✕»: which mode the composer is in, with its model, and the way out. */
-@Composable
-private fun ModeChip(state: ChatUiState, onClose: () -> Unit) {
-    val model = when (state.mode) {
-        ComposerMode.IMAGE -> state.imageModel?.displayName
-        ComposerMode.VIDEO -> state.videoModel?.displayName
-        ComposerMode.RESEARCH -> state.researchModel?.displayName
-        ComposerMode.AUDIO -> state.speechLabel
-        ComposerMode.CHAT -> null
-    }
-    Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 2.dp).testTag("composer-mode-chip"), verticalAlignment = Alignment.CenterVertically) {
-        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-            Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(listOfNotNull(stringResource(state.mode.labelRes), model).joinToString(" · "), style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
-                IconButton(onClose, Modifier.size(32.dp).testTag("composer-mode-close")) {
-                    Icon(Icons.Outlined.Close, stringResource(R.string.chat_mode_exit, stringResource(state.mode.labelRes)), Modifier.size(16.dp))
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, onClick: () -> Unit) {
     val motion = LocalMotion.current

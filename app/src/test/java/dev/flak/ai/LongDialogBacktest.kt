@@ -132,7 +132,12 @@ class LongDialogBacktest {
         // Memory: no duplicates, and a fact of the last turns still reaches the request when it matters.
         val facts = memory.active("CHARACTER", "yu").map { it.content }
         assertEquals("no duplicate memories", facts.size, facts.toSet().size)
-        assertTrue("a matching fact reaches the request:\n" + systems.last(), systems.last().contains("hobby number"))
+        // As a memory line, or (rc.13) as its own source turn sent verbatim — then the memory is not repeated.
+        val hobby = memory.active("CHARACTER", "yu").filter { it.content.contains("hobby number") }
+        val sources = hobby.mapNotNull { m -> m.sourceMessageId?.let { dao.message(it)?.text } }
+        val lastMessages = requests.last().getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("content") } }
+        assertTrue("a matching fact reaches the request:\n" + systems.last(),
+            systems.last().contains("hobby number") || sources.any { src -> lastMessages.any { it == src } })
         // Open topics: two wordings of one plan are one topic.
         assertEquals(1, characters.openLoops("yu", 100).count { it.summary.contains("mountains") })
         // The refused photo is not a delivered one, and the follow-ups never replayed it automatically.

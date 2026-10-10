@@ -593,44 +593,12 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
     )
 }
 
-/** «Допоміжні завдання»: what the helper model does now and how its check went (docs/COST_OPTIMIZATION.md). */
-@Composable
-private fun HelperModelState(vm: SettingsViewModel, settings: Map<String, String>) {
-    val ref = settings[ModelSlot.HELPER.key].orEmpty()
-    if (!ref.contains('|')) {
-        Hint(stringResource(R.string.helper_model_hint_none))
-        return
-    }
-    val on = settings[dev.flak.ai.domain.HelperModels.MODE_ON] == ref
-    val results = dev.flak.ai.domain.HelperModels.results(settings[dev.flak.ai.domain.HelperModels.TRIAL].orEmpty(), ref)
-    val size = dev.flak.ai.domain.HelperModels.TRIAL_SIZE
-    Column {
-        Hint(when {
-            on -> stringResource(R.string.helper_model_on)
-            results.size >= size -> stringResource(R.string.helper_model_trial_done, results.size)
-            else -> stringResource(R.string.helper_model_trial, results.size, size)
-        })
-        results.groupBy { it.purpose }.forEach { (purpose, rows) ->
-            val judged = rows.filter { it.agree != null }
-            val label = usagePurposeLabel(purpose)
-            if (judged.isNotEmpty()) Hint(stringResource(R.string.helper_model_agreement, label, judged.count { it.agree == true }, judged.size))
-            if (rows.size > judged.size) Hint(stringResource(R.string.helper_model_not_judged, label, rows.size - judged.size))
-        }
-        SwitchRow(stringResource(R.string.helper_model_use), stringResource(R.string.helper_model_use_hint), on) { vm.setHelperOn(it) }
-        Row(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(vm::restartHelperCheck) { Text(stringResource(R.string.helper_model_restart)) }
-            OutlinedButton(vm::clearHelper) { Text(stringResource(R.string.helper_model_clear)) }
-        }
-    }
-}
-
 private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit, onManual: () -> Unit) {
     // Order: Текст → Зображення → Відео → Дослідження → Embeddings. IMAGE is the global default
     // image generator: it is saved as a global preference and applied to new chats and characters
     // unless they set their own image model. A per-chat pick (chatVm.chooseImageModel) updates
     // only that chat's config and never overwrites the global value.
     ModelSlot.entries.filter { it != ModelSlot.EMBEDDING && it.enabled(settings) }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
-    item(key = "helper-model") { HelperModelState(vm, settings) }
     item { Hint(stringResource(R.string.e9_settings_embeddings_hint)) }
     item { SwitchRow(stringResource(R.string.e9_settings_catalog_auto_refresh), stringResource(R.string.e9_settings_catalog_auto_refresh_hint), settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
     item { OutlinedButton(onManual, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_add_model_manually)) } }

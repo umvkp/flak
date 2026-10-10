@@ -26,6 +26,24 @@ enum class WebAccess {
         fun asksForWeb(text: String) = webCue.containsMatchIn(text)
 
         /**
+         * Whether the turn could be a lookup at all, so the paid WEB_LOOKUP classification is worth
+         * asking: a lookup word, a question, or a longer message. A short statement with none of these
+         * («Сумую», «Я вдома», «Добраніч») is conversation in every language; it was classified by a
+         * separate request on every turn of a chat whose model cannot call tools.
+         */
+        fun mayAskForWeb(text: String) = asksForWeb(text) || text.contains('?') || learnCue.containsMatchIn(text) ||
+            text.trim().split(Regex("\\s+")).count { it.isNotBlank() } > SHORT_STATEMENT_WORDS
+
+        private const val SHORT_STATEMENT_WORDS = 6
+
+        /** «Розкажи про…», «хто такий…»: a short request to learn about something still goes to the classifier. */
+        private val learnCue = Regex(
+            "(?iu)(?<![\\p{L}])(розкаж\\p{L}*|розпові\\p{L}*|хто так\\p{L}*|що так\\p{L}*|що відомо|що нового|" +
+                "расскаж\\p{L}*|кто так\\p{L}*|что так\\p{L}*|что известно|что нового|" +
+                "tell me|who is|who was|what is|what's new)(?![\\p{L}])"
+        )
+
+        /**
          * [requested]: the chat/global Web switch (already limited to models that can search).
          * [ownerAllows]: the owner's own switch (a Character's "web search"); permissions come
          * only from settings, never from a character's mood or relationship state.

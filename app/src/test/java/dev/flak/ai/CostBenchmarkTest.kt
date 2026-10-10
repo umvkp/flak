@@ -208,7 +208,8 @@ class CostBenchmarkTest {
             for (volatile in listOf("Local time:", "Earlier inferred character state", "Earlier recorded memories")) assertFalse("$volatile stays out of the fixed prefix", fixed.contains(volatile))
             assertTrue("the user's own instructions are whole", fixed.contains(paragraph(1).trim()) && fixed.contains(paragraph(60).trim()))
             assertTrue(state.getString("content").contains("Local time:"))
-            assertEquals("one routing key for OpenRouter and the provider's replica", body.getString("session_id"), body.getString("user"))
+            assertTrue("OpenRouter's documented sticky-routing key", body.getString("session_id").startsWith("flak-"))
+            assertFalse("no undocumented routing field", body.has("user"))
         }
         for (i in 1 until bodies.size) {
             val before = messages(bodies[i - 1]).dropLast(2).map { it.toString() }
@@ -216,6 +217,26 @@ class CostBenchmarkTest {
         }
         val memories = messages(bodies[1]).let { it[it.size - 2].getString("content") }
         assertTrue("a relevant memory still reaches the reply", memories.contains("Користувач любить каву з молоком"))
+    }
+
+    /**
+     * A memory drawn from a message that the request sends verbatim said the same thing twice. It is
+     * left out while its source travels; a pinned memory and one without a sent source stay.
+     */
+    @Test
+    fun aMemoryWhoseSourceTravelsVerbatimIsNotRepeated() = runBlocking {
+        val c = yulia()
+        val source = dao.history(c.id).first { it.role == "user" }
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = "bench-yulia", content = "ECHO кава вранці з кардамоном", importance = 4, sourceMessageId = source.id))
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = "bench-yulia", content = "PINNED кава тільки без цукру", importance = 4, sourceMessageId = source.id, pinned = true))
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = "bench-yulia", content = "OLD кава вранці колись у Львові", importance = 4, sourceMessageId = "gone-message"))
+        val body = JSONObject(send(c, "Розкажи про каву вранці").first { it.kind == "main" }.body)
+        val m = body.getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        val perTurn = m[m.size - 2].getString("content")
+        assertTrue("the source message itself is in the request", m.any { it.optString("content") == source.text })
+        assertFalse("its memory is not sent a second time", perTurn.contains("ECHO"))
+        assertTrue("a pinned memory always stays", perTurn.contains("PINNED"))
+        assertTrue("a memory whose source is not sent stays", perTurn.contains("OLD кава"))
     }
 
     /** A cue phrase every turn makes the memory extraction due every turn: its input is measured. */
