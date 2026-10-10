@@ -4,6 +4,7 @@ package dev.flak.ai.ui.chat
 
 import dev.flak.ai.ui.models.displayName
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -72,12 +73,7 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
     var closing by remember { mutableStateOf(false) }
     // Screen configuration stays fixed while the IME animates; containerSize does not.
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val sheetHeight = remember(configuration.orientation, configuration.screenWidthDp) { configuration.screenHeightDp.dp * 0.65f }
-    // The sheet takes the height of its collapsed content (at most 65% of the screen), fixed at the
-    // first layout: no blank space under a short list, and the presets open under the image row
-    // inside the same height (the rest scrolls) instead of moving the sheet.
-    var contentHeight by remember(configuration.orientation, configuration.screenWidthDp) { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val sheetHeight = remember(configuration.orientation, configuration.screenWidthDp) { configuration.screenHeightDp.dp * 0.85f }
     fun pick(slot: String) {
         if (closing) return
         closing = true
@@ -89,10 +85,14 @@ internal fun ToolsSheet(state: ChatUiState, actions: ComposerActions, dismiss: (
     }
     dev.flak.ai.ui.components.FlakBottomSheet(onDismissRequest = dismiss, sheetState = sheetState) {
         // Preset expansion changes the scroll document, not the sheet animation anchors.
+        // The sheet takes the height of its content and grows with it, up to 85% of the screen; only
+        // past that does the content scroll. Its height used to be frozen at the first (collapsed)
+        // layout, so the opened presets got a sliver of the sheet: «Автоматично» and nothing else
+        // in view, the rest of the list and «Deep Research» under the screen edge (Pixel 10, rc.9).
         Column(
             Modifier.fillMaxWidth()
-                .then(contentHeight?.let { Modifier.height(it) } ?: Modifier.heightIn(max = sheetHeight))
-                .onSizeChanged { if (contentHeight == null && !imageConfigurationOpen) contentHeight = with(density) { it.height.toDp() } }
+                .animateContentSize(motion.quick(220))
+                .heightIn(max = sheetHeight)
                 .verticalScroll(scroll).padding(bottom = 16.dp).testTag("tools-scroll"),
         ) {
             dev.flak.ai.ui.components.FlakSheetTitle(stringResource(R.string.tools_title))

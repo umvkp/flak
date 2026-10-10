@@ -300,13 +300,9 @@ fun ChatScreen(
                     .fillMaxWidth(),
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                // «До останнього» lives on the composer's opaque backdrop (below), never over the list:
-                // while it is shown the backdrop grows by the button's strip and the list scrolls
-                // under it as it does under the composer, so no message text, action row or error card
-                // is ever covered by the button. The list's own end clearance stays the composer's
-                // (the button leaves at the end), so showing it never moves the thread.
-                // Only once the user has left the end (follow off): while following, the list is pinned
-                // to the end and a button there would only flicker in and out with a streaming reply.
+                // «До останнього» (floating, below) shows only once the user has left the end (follow off):
+                // while following, the list is pinned to the end and a button there would only flicker
+                // in and out with a streaming reply.
                 // Keyed on the list: a new chat (or the first load) gets a new LazyListState.
                 val atBottom by remember(list) { derivedStateOf { !list.canScrollBackward } }
                 val showJump = items.isNotEmpty() && !atBottom && !follow.value
@@ -341,38 +337,15 @@ fun ChatScreen(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .testTag("composer-backdrop")
-                    // The whole backdrop (with the button's strip): notices stay above both.
+                    // The whole backdrop: notices stay above it.
                     .onSizeChanged { onComposerHeight(with(density) { it.height.toDp() }) }
                     // Soft fade above an opaque base: text scrolling under it never shows through the
-                    // input or the jump button. A fixed fade height, so the button's strip is opaque.
+                    // input.
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to surface.copy(alpha = 0f), 1f to surface, startY = 0f, endY = with(density) { ChatSurfaceTokens.composerFade.toPx() }))
                     .padding(top = ChatSurfaceTokens.composerFade)
             ) {
               Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
-                // Off the centered readable column (End), on the backdrop's opaque strip: content under
-                // it is hidden like content under the composer, never covered by a floating button;
-                // with the keyboard open too (the backdrop sits on the IME inset like the composer).
-                androidx.compose.animation.AnimatedVisibility(
-                    showJump,
-                    enter = expandVertically(LocalMotion.current.spring()) + scaleIn(LocalMotion.current.spring()) + fadeIn(LocalMotion.current.quick()),
-                    exit = shrinkVertically(LocalMotion.current.quick()) + scaleOut(LocalMotion.current.quick()) + fadeOut(LocalMotion.current.quick()),
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    SmallFloatingActionButton(
-                        {
-                            follow.value = true
-                            scope.launch { list.scrollToItem(0, 0) }
-                        },
-                        modifier = Modifier.padding(end = 16.dp, bottom = ChatSurfaceTokens.jumpButtonGap).testTag("chat-jump-to-latest")
-                            .shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false),
-                        shape = CircleShape,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
-                    ) {
-                        Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
-                    }
-                }
-                // The list's end clearance: the composer and the fade above it, not the button's strip.
+                // The list's end clearance: the composer and the fade above it.
                 val fadePx = with(density) { ChatSurfaceTokens.composerFade.roundToPx() }
                 Box(Modifier.fillMaxWidth().onSizeChanged { if (composerHeight != it.height + fadePx) composerHeight = it.height + fadePx }) {
                     // Composer aligns with the readable chat column on wide windows.
@@ -380,6 +353,32 @@ fun ChatScreen(
                 }
               }
             }
+            // «До останнього» floats just above the composer, off the readable column (End). It is
+            // shown only after the user left the end (follow off and not at the bottom), so it never
+            // sits over the newest reply, its actions or an error card. It used to sit on an opaque
+            // strip added to the composer backdrop: the strip hid the end of the reply above it —
+            // with Gboard open it read as a dark block over the answer (Pixel 10, rc.9, MiniMax-M3).
+            androidx.compose.animation.AnimatedVisibility(
+                showJump,
+                enter = scaleIn(LocalMotion.current.spring()) + fadeIn(LocalMotion.current.quick()),
+                exit = scaleOut(LocalMotion.current.quick()) + fadeOut(LocalMotion.current.quick()),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = composerDp + ChatSurfaceTokens.jumpButtonGap),
+            ) {
+                SmallFloatingActionButton(
+                    {
+                        follow.value = true
+                        scope.launch { list.scrollToItem(0, 0) }
+                    },
+                    modifier = Modifier.testTag("chat-jump-to-latest")
+                        .shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false),
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
+                ) {
+                    Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
+                }
+            }
+
             }
         }
     }

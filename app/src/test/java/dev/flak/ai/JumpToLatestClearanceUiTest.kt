@@ -31,10 +31,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * «До останнього повідомлення» floated over the list (BottomEnd, 12dp above the composer) and covered
- * the newest message's text, its action row and error cards. It now sits on the composer's opaque
- * backdrop: while it is shown the backdrop grows by its height and the list's bottom clearance follows,
- * so the list ends above it, with the keyboard open too.
+ * «До останнього повідомлення» shows only after the user left the end, so at the end it never covers
+ * the newest message, its action row or an error card. It floats above the composer; an opaque strip
+ * added to the composer backdrop for it (rc.8) hid the end of the reply above it — with Gboard open a
+ * dark block over the answer (Pixel 10, rc.9). The backdrop never grows, with or without the button.
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -95,11 +95,9 @@ class JumpToLatestClearanceUiTest {
     private fun newestActionBottom() = compose.onAllNodesWithContentDescription("Копіювати відповідь", useUnmergedTree = true)
         .fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom }
 
-    private fun assertJumpButtonClearsTheList() {
+    private fun assertJumpButtonAboveTheComposer() {
         val jump = bounds("chat-jump-to-latest")
-        val backdrop = bounds("composer-backdrop")
-        val fade = with(compose.onRoot().fetchSemanticsNode().layoutInfo.density) { 12 * density }
-        assertTrue("the button sits on the backdrop's opaque strip (button $jump, backdrop $backdrop)", jump.top >= backdrop.top + fade - 1f && jump.bottom <= bounds("composer").top + 1f)
+        assertTrue("the button floats above the composer (button $jump, composer ${bounds("composer")})", jump.bottom <= bounds("composer").top + 1f)
     }
 
     /** Without the button the backdrop is only the fade above the composer: the end geometry is unchanged. */
@@ -126,9 +124,10 @@ class JumpToLatestClearanceUiTest {
             compose.onNodeWithTag("chat-list").performTouchInput { down(center); repeat(30) { moveBy(androidx.compose.ui.geometry.Offset(0f, 20f)) }; up() }
             settle()
             assertTrue("the button appears once the end is left (ime=$ime)", jumpShown())
-            assertJumpButtonClearsTheList()
+            assertJumpButtonAboveTheComposer()
             compose.onRoot().captureRoboImage("build/outputs/jump-to-latest-ime$ime.png")
-            assertTrue("the backdrop grew by the button's strip", bounds("composer-backdrop").top < bounds("composer").top - (bounds("chat-jump-to-latest").height))
+            // Negative: no opaque strip hides the reply above the composer while the button shows.
+            assertNoStrip()
             compose.onNodeWithContentDescription("До останнього повідомлення").performClick()
             settle()
             assertFalse("the button leaves at the end (ime=$ime)", jumpShown())

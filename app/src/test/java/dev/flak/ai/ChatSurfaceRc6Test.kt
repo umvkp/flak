@@ -175,17 +175,31 @@ class ChatSurfaceRc6Test {
         compose.onNodeWithTag("assistant-model").performClick()
         compose.onNodeWithText("OpenRouter", substring = true).assertExists()
     }
-    @Test fun expandingPresetsKeepsToolsSheetHeightStable() {
+    /**
+     * Pixel 10 rc.9: the sheet's height was frozen at the collapsed layout, so the opened presets
+     * got a sliver — «Автоматично» in view, the other presets and «Deep Research» under the edge.
+     * Opened, the sheet grows to show every preset (it is far below 85% of the screen), and it
+     * settles: two later measurements agree.
+     */
+    @Test fun openedPresetsAreAllInViewAndTheSheetSettles() {
         compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) {
-            ToolsSheet(ChatUiState(), ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}), {})
+            ToolsSheet(ChatUiState(imageRoutingMode = dev.flak.ai.data.ImageRoutingMode.SEPARATE_GENERATOR),
+                ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}), {})
         } } }
+        compose.waitForIdle()
         val before = compose.onNodeWithTag("tools-scroll").fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag("image-tool-config").performClick()
         compose.waitForIdle()
-        val after = compose.onNodeWithTag("tools-scroll").fetchSemanticsNode().boundsInRoot
-        assertEquals(before.top, after.top, 1f); assertEquals(before.height, after.height, 1f)
-        compose.onNodeWithTag("image-tool-config-content").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/rc7-tools-expanded.png")
+        val sheet = compose.onNodeWithTag("tools-scroll").fetchSemanticsNode().boundsInRoot
+        assertTrue("the sheet grew for the presets (${before.height} → ${sheet.height})", sheet.height > before.height + 100f)
+        val content = compose.onNodeWithTag("image-tool-config-content").fetchSemanticsNode().boundsInRoot
+        assertTrue("every preset is inside the sheet: content ${content.bottom} ≤ sheet ${sheet.bottom}", content.bottom <= sheet.bottom + 1f)
+        assertTrue("and inside the window", sheet.bottom <= 923f * compose.density.density + 1f)
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        val settled = compose.onNodeWithTag("tools-scroll").fetchSemanticsNode().boundsInRoot
+        assertEquals(sheet.height, settled.height, 1f)
+        compose.onRoot().captureRoboImage("build/outputs/rc10-tools-presets-open.png")
     }
     @Test fun textHasOneShortModelLabelAboveAnswer() {
         val message = dev.flak.ai.data.Message(conversationId = "c", role = "assistant", created = 1,
