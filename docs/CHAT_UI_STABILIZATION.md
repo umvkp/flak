@@ -43,3 +43,8 @@ Result of step 2: seven scroll owners (restore, pin in composition on Send, glid
 
 ## 6. Mode card regression (rc.13)
 - The in-input «Зображення · Seedream 4.5 ✕» card was removed in the 1.0 chat/image pass (`docs/CHAT_IMAGE_DEFECTS_HANDOFF.md` block 2) and came back in 3.0 rc.4 (`b56b1f9`, start-screen modes looked dead). Its guard only checked one content description («Вимкнути Зображення»), so the new card's different description passed. Removed again; the mode shows on the highlighted Tools button (state description), the hint and the Send glyph; the Tools radio leaves it. `LandingModesTest` now checks the composer height and any « · » text inside it.
+
+## 7. Pixel 10 (rc.13, 2026-10-10)
+- [x] Send with Gboard open (screen recording, frame sheet): the message appears above the composer, the thread glides up, «Пише…» row under it; keyboard stays.
+- [x] Drag up → «До останнього»; tap → end, button gone. App reinstall + relaunch → chat at its end.
+- [x] Seedream 4.5 picked by hand: no card in the field; Tools button highlighted, hint «Опишіть зображення»; the Tools radio leaves the mode.

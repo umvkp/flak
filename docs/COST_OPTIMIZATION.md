@@ -120,6 +120,14 @@ Open (not fixed, would change behaviour): the autonomous voice decision is one c
 autonomous voice is on; proactive looks that end in [SKIP] are not capped; Retry repeats the routing
 decision; agent tool results stay full-size across steps (cached prefix on caching providers).
 
+## Cache measurement on Pixel 10 (rc.13)
+Two Yulia turns 4 minutes apart (Ember-1 via OpenRouter, `session_id` sent, per-turn layout): 15,930
+and 15,998 input tokens, `cached_tokens` absent/0, cost $0.05358 and $0.050019 — exactly the full
+price. Kirk's `flak_usage` over 7 days also shows 0 cached tokens for ember-1. Prompt caching on this
+route is **not confirmed**; the prefix work (rc.11) is kept because it costs nothing and helps providers
+that cache, but no saving from it is claimed. Next: compare two consecutive request bodies byte by byte
+(free), then one approved pair of turns.
+
 ## Usage accounting (rc.13)
 `UsageReport` aggregates the `Usage` rows for the Usage screen and for agents (`flak_usage`):
 provider, model, purpose, chat, character. `reported_cost_usd` is what the provider billed;

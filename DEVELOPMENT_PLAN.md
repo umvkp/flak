@@ -2,7 +2,9 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Current state (2026-10-09): `3.0.0-rc.7`/79 on `claude/laughing-mendel-j7bwnn`: APK from `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), installed on Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. FlaK 3.0 stages: `docs/FLAK3_PLAN.md`.
+Current state (2026-10-10): `3.0.0-rc.13`/85, APK from `f64283b` (GriM v2), installed on Pixel 10; cost, agent usage tool, composer mode card and chat scroll owner — `HANDOFF.md`, `docs/FLAK3_PLAN.md` → «rc.13». Prompt caching on Ember-1 not confirmed (0 cached tokens on two turns 4 min apart).
+
+Earlier state (2026-10-09): `3.0.0-rc.7`/79 on `claude/laughing-mendel-j7bwnn`: APK from `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), installed on Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. FlaK 3.0 stages: `docs/FLAK3_PLAN.md`.
 
 Technical audit (2026-10-08, source after `b34b53d`, second wave after `36a1727`): 19 confirmed defects fixed with regression tests, 1131/1131, lint without errors; findings, open risks and debt in `docs/AUDIT_2_0.md`. Blocks 1, 2, 10 and 12 below gained evidence; none is marked DONE (no device pass).
 

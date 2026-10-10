@@ -25,8 +25,14 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### Current state (2026-10-09)
-- `3.0.0-rc.7`/79 on `claude/laughing-mendel-j7bwnn`: APK from `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), installed on Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. State and next step: `HANDOFF.md`; stages: `docs/FLAK3_PLAN.md`; device results: `docs/FLAK3_DEVICE_AUDIT.md`. Every later GitHub Release only with the user's approval.
+### Current state (2026-10-10)
+- `3.0.0-rc.13`/85 on `claude/laughing-mendel-j7bwnn`: APK from `f64283b` (SHA-256 `7c92f9576d64b986e0dbd051e4948f5b2085b442694161403cec0311a87ed7fb`, GriM v2), installed on Pixel 10; device results and open items: `HANDOFF.md` (first section), `docs/FLAK3_PLAN.md` → «rc.13». Every GitHub Release only with the user's approval.
+
+### rc.13 rules (2026-10-10)
+- Every move of the chat list goes through `ChatScrollController` (`ui/chat/ChatScroll.kt`); never call `scrollToItem`/`animateScrollBy`/`requestScrollToItem` on the chat `LazyListState` from elsewhere, and never pass the follow flag around as a MutableState.
+- No card or chip inside the composer for the active mode (removed in 1.0, came back in rc.4): the mode shows on the Tools button, the hint and the Send glyph; the Tools radio leaves it. Guard UI removals by geometry (`LandingModesTest` composer height), not by one content description.
+- Agents get the read-only `flak_usage` tool (FlaK's own Usage rows, numbers only) and the fixed «FlaK runtime» note. Cost is reported vs estimated, never one number (`UsageReport`).
+- A cost fix must not drop a guard: a prefilter in front of a paid check keeps every case the check exists for (e.g. the truth check also looks at the user's turn).
 
 ### FlaK 3.0 working rules (from the 2026-10-08 handoff; history kept)
 - Work happens only on `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1)); never `main`, no new branches or PRs without the user. (Then: `3.0.0-rc.1`/73 source without an APK; now see «Current state».)

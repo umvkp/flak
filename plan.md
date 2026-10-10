@@ -1,8 +1,10 @@
+> 2026-10-10: `3.0.0-rc.13`/85 підписано (з `f64283b`) і встановлено на Pixel 10: прибрано `HelperModels`, універсальна економія запитів, `flak_usage` для агентів, картка режиму прибрана, один власник прокручування. Кеш Ember-1 не підтверджено (0 кешованих на двох репліках за 4 хв). Деталі — `HANDOFF.md`, `docs/FLAK3_PLAN.md` → «rc.13».
+
 > 2026-10-09 (вечір): `3.0.0-rc.7`/79 підписано й встановлено на Pixel 10 (ривок після Send, відступи відповіді — PASS на пристрої). Character Pipeline (відмови не переносяться), стартові режими, аудіо (два рівні, «Створити аудіо», PCM/WAV), Е4 агенти, тести напрямів. Стан і залишок — `HANDOFF.md`, `docs/FLAK3_PLAN.md`. Деталі: `docs/FLAK3_PLAN.md`, `HANDOFF.md`.
 
 # FlaK — поточна черга та перевірений стан (2026-10-08)
 
-Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), поточна версія — `3.0.0-rc.7`/79 на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
+Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), поточна версія — `3.0.0-rc.13`/85 (див. `HANDOFF.md`; нижче — історія rc.7) на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
 
 ## Робочий план (2026-10-05) — усі поточні вимоги користувача
 
