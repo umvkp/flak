@@ -417,6 +417,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
     }
 
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
+        val ownerName = when (scope) { is ConversationScope.CharacterChat -> scope.character.name; is ConversationScope.AgentChat -> scope.agent.name; else -> null }
         val (type, owner, mode) =
             when (scope) {
                 is ConversationScope.CharacterChat -> Triple("CHARACTER", scope.character.id, MemoryMode.of(scope.character.memoryMode))
@@ -456,7 +457,15 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // active facts can contradict each other ("lives in Kyiv", later "moved to Lviv"),
         // and without an order the model could not tell which one is current.
         val lines = ranked.sortedBy { it.updated }.map { m ->
-            val tag = when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" }
+            val source = sources[m.sourceMessageId]
+            // A note whose wording mostly goes beyond the user's words it came from is the extractor's
+            // reading of them (MemoryGrounding): shown with what was actually said, never as a fact.
+            // Older records stored as CONFIRMED are read the same way; nothing stored is rewritten.
+            val reading = m.certainty != "USER_DEFINED" && m.type != "USER_DEFINED" && dev.flak.ai.domain.character.MemoryGrounding.isReading(m.content, source, listOfNotNull(ownerName))
+            val tag = when {
+                reading -> " (FlaK's reading of the user's words «" + source.orEmpty().trim().replace('\n', ' ').let { if (it.length > dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS) it.take(dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS).trimEnd() + "…" else it } + "»; not established)"
+                else -> when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" }
+            }
             MemoryLine(m.id, m.sourceMessageId, "- [${memoryDate.format(java.time.Instant.ofEpochMilli(m.updated))}] ${m.content}$tag",
                 keep = m.pinned || m.type == "USER_DEFINED" || m.certainty == "USER_DEFINED")
         }

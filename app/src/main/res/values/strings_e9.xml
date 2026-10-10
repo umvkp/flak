@@ -296,6 +296,7 @@
     <string name="e9_character_cert_inference">Assumption</string>
     <string name="e9_character_cert_fictional">Scene fiction</string>
     <string name="e9_character_cert_temporary">Temporary</string>
+    <string name="e9_character_cert_reading">FlaK\'s reading</string>
     <string name="e9_character_memory_manual_only">Manual only</string>
     <string name="e9_character_memory_auto_hint">After conversations the character saves important facts — shared across ALL chats with this particular character, and only with it. Every record is visible and editable.</string>
     <string name="e9_character_memory_manual_hint">Only what you add or mark “Remember” is saved — shared across all chats with this particular character, and only with it.</string>

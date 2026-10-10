@@ -296,6 +296,7 @@
     <string name="e9_character_cert_inference">Предположение</string>
     <string name="e9_character_cert_fictional">Вымысел сцены</string>
     <string name="e9_character_cert_temporary">Временно</string>
+    <string name="e9_character_cert_reading">Толкование FlaK</string>
     <string name="e9_character_memory_manual_only">Только вручную</string>
     <string name="e9_character_memory_auto_hint">После разговоров персонаж сохраняет важные факты — общие для ВСЕХ чатов именно с этим персонажем, и только с ним. Каждую запись видно и можно изменить.</string>
     <string name="e9_character_memory_manual_hint">Сохраняется только то, что вы добавляете или отмечаете «Запомнить», — общее для всех чатов именно с этим персонажем, и только с ним.</string>

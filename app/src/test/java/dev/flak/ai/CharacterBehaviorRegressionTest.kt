@@ -355,6 +355,54 @@ class CharacterBehaviorRegressionTest {
         assertEquals(0.25 + 0.15 / 3, legacy.nudge(d(tension = -0.22 / 3)).trust, 0.01)
     }
 
+    // ---- Memory: what was said, not a reading of it -----------------------------------------------
+
+    private val taunt = "Ну як тобі, коли тебе твоєю ж зброєю?"
+    private val reading = "Макс глузливо запитав Ліру «як тобі, коли тебе твоєю ж зброєю» — фактично зізнавшись, що свідомо вжив її слова проти неї, щоб ранити, і тішиться з цього"
+
+    @Test fun aReadingOfTheUsersWordsIsToldApartFromWhatWasSaid() {
+        val g = dev.flak.ai.domain.character.MemoryGrounding
+        assertTrue(g.isReading(reading, taunt, listOf("Ліра")))
+        // Paraphrases of what was said, in the conversation's language: facts.
+        assertFalse(g.isReading("Користувач живе у Львові й шукає гарну кав'ярню поблизу центру", "Я живу у Львові, підкажи гарну кав'ярню поблизу центру", listOf("Ліра")))
+        assertFalse(g.isReading("Макс сказав Лірі, що любить її: «люблю тебе дурну таку і вперту»", "Та бо люблю тебе дурну таку і вперту", listOf("Ліра")))
+        // A short note is never judged; nothing without its source is judged.
+        assertFalse(g.isReading("Любить міцну каву", "я люблю міцну каву", emptyList()))
+        assertFalse(g.isReading(reading, null))
+    }
+
+    /** New: a reading proposed as CONFIRMED is stored as an assumption; a plain fact stays confirmed. */
+    @Test fun anExtractedReadingIsStoredAsAnAssumption() = runBlocking {
+        val ch = character("reading-new")
+        val c = chat(ch)
+        dao.save(Message(conversationId = c.id, role = "user", text = taunt, created = 1_000))
+        dao.save(Message(conversationId = c.id, role = "assistant", text = "Не перекручуй.", status = "Completed", created = 2_000))
+        dao.save(Message(conversationId = c.id, role = "user", text = "Запам'ятай: я працюю нічним черговим у лікарні", created = 3_000))
+        extraction = JSONObject().put("memories", JSONArray()
+            .put(JSONObject().put("content", reading).put("type", "EVENT").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "як тобі, коли тебе твоєю ж зброєю"))
+            .put(JSONObject().put("content", "Макс працює нічним черговим у лікарні").put("type", "LONG_TERM").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "я працюю нічним черговим у лікарні")))
+        continuity.extract("CHARACTER", ch.id, ch.name, dao.conversation(c.id)!!, provider, model, withState = true)
+        val stored = memory.active("CHARACTER", ch.id).associate { it.content to it.certainty }
+        assertEquals("INFERENCE", stored[reading])
+        assertEquals("CONFIRMED", stored["Макс працює нічним черговим у лікарні"])
+        assertTrue(extractions.last().contains("A memory records what was said or done, not why"))
+    }
+
+    /** Old: a reading stored as CONFIRMED before this reaches the character as a reading, with the words said. */
+    @Test fun anOldReadingStoredAsFactReachesTheCharacterAsAReading() {
+        val ch = character("reading-old")
+        val c = chat(ch)
+        val record = runBlocking {
+            val said = Message(conversationId = c.id, role = "user", text = taunt, created = 1_000).also { dao.save(it) }
+            MemoryRecord(ownerType = "CHARACTER", ownerId = ch.id, type = "OTHER", certainty = "CONFIRMED", content = reading, importance = 4,
+                sourceConversationId = c.id, sourceMessageId = said.id).also { memory.save(it) }
+        }
+        send(chat(ch), "Твоєю ж зброєю, кажеш?")
+        val sys = system(requests.last())
+        assertTrue(sys, sys.contains("$reading (FlaK's reading of the user's words «$taunt»; not established)"))
+        assertEquals("the record itself is not rewritten", "CONFIRMED", runBlocking { memory.active("CHARACTER", ch.id) }.single { it.id == record.id }.certainty)
+    }
+
     // ---- Shared with agents: memory comes only from the user's words ------------------------------
 
     @Test fun anAgentsOwnConclusionNeverBecomesItsMemory() = runBlocking {

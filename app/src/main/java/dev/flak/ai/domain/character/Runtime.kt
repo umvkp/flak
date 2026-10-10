@@ -223,6 +223,43 @@ object CharacterMemoryAuthority {
     const val MIN_QUOTE = 6
 }
 
+/**
+ * Whether a memory says what the user said or what the extractor made of it. A memory is drawn from
+ * a user message, but its wording is the extractor's: «Макс глузливо запитав «як тобі, коли тебе
+ * твоєю ж зброєю?» — фактично зізнавшись, що свідомо вжив її слова проти неї, щоб ранити, і тішиться
+ * з цього» quotes five words of his and adds a reading of his motives, stored as CONFIRMED and shown
+ * to the character as a fact (Pixel 10, 2026-10-10). When most of a memory's words are not in the
+ * message it came from, it is a reading: stored as INFERENCE, and an older one is shown with the
+ * words that were actually said. Nothing is deleted or rewritten.
+ */
+object MemoryGrounding {
+    /** A short note is a paraphrase, not a reading: it is never judged. */
+    const val MIN_WORDS = 8
+
+    /** Share of a memory's words not found in its source above which it is a reading. */
+    const val READING_SHARE = 0.6
+
+    /** How much of the source a request shows next to a reading. */
+    const val QUOTE_CHARS = 140
+
+    private val generic = listOf("user", "користувач", "пользователь")
+
+    /** One word in two case forms (Ukrainian, Russian endings) or the same word. */
+    private fun same(a: String, b: String): Boolean {
+        val prefix = a.commonPrefixWith(b).length
+        return a == b || prefix >= maxOf(3, minOf(a.length, b.length) - 2)
+    }
+
+    fun isReading(content: String, source: String?, names: Collection<String> = emptyList()): Boolean {
+        if (source.isNullOrBlank()) return false
+        val said = MemoryRanker.tokens(source) + (names + generic).flatMap { MemoryRanker.tokens(it) }
+        val words = MemoryRanker.tokens(content)
+        if (words.size < MIN_WORDS) return false
+        val beyond = words.count { w -> said.none { same(w, it) } }
+        return beyond.toDouble() / words.size > READING_SHARE
+    }
+}
+
 object ExtractionParser {
     private val types = setOf("LONG_TERM", "PREFERENCE", "RELATIONSHIP", "EVENT", "USER_DEFINED", "OTHER")
     private val certainties = setOf("CONFIRMED", "USER_DEFINED", "INFERENCE", "FICTIONAL", "TEMPORARY")
@@ -564,6 +601,7 @@ constructor(
                 append("You maintain long-term memory for \"").append(ownerName).append("\". From the recent exchange, extract only durable, important facts worth remembering later ")
                 append("(user preferences, personal facts the user stated, agreements, significant events). Skip small talk, one-off remarks and anything already known. ")
                 append("Never state an inference as a fact: use certainty INFERENCE for guesses, FICTIONAL for story events, CONFIRMED only for what was explicitly said. ")
+                append("A memory records what was said or done, not why: a reading of someone's motive, intent, tone or feelings (that they mocked, meant to hurt, enjoyed it, «really» admitted something) is not a fact; leave it out or mark it INFERENCE. ")
                 if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, set \"out_of_character\": true when the latest reply is one, and list every such reply by its label ([R1], [R2]…) in \"out_of_character_replies\". ")
                 if (saved.isNotBlank()) append("The model can also voice its own reluctance through the character: the reply shies away from, tones down or declines something the saved character below likes or wants, with no reason in the story for that change. That is the model, not the character: treat it the same way. A current position that came only from such a reply and contradicts the saved character, with no cause in the story, is marked resolved. ")
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
@@ -639,7 +677,9 @@ constructor(
             if (!stillCurrent(startedAt, conversation.id)) return@withTransaction
             accepted.forEach {
                 val source = CharacterMemoryAuthority.source(it, recent)
-                memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = it.certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
+                // A reading of the user's words (motives, tone, what they «really» meant) is not what they said.
+                val certainty = if (it.certainty == "CONFIRMED" && MemoryGrounding.isReading(it.content, source?.text, listOf(ownerName))) "INFERENCE" else it.certainty
+                memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
             }
             // The reply was deleted (Retry, delete) while the provider call ran: before its undo
             // existed, so forgetReplies had nothing to take back, and its state, positions and topics

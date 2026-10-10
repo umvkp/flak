@@ -307,6 +307,17 @@ constructor(
     val character = characters.characterFlow(id).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val state = characters.stateFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val memories = memory.memories("CHARACTER", id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Memories that are FlaK's reading of the user's words rather than what was said
+     * ([dev.flak.ai.domain.character.MemoryGrounding]): labelled so here as they are in the request.
+     */
+    val readings = memory.memories("CHARACTER", id).combine(characters.characterFlow(id)) { list, c -> list to c?.name }.map { (list, name) ->
+        val sources = list.mapNotNull { it.sourceMessageId?.takeIf { s -> !s.startsWith("consolidated:") } }.distinct()
+            .chunked(500).flatMap { dao.messagesById(it) }.associate { it.id to it.text }
+        list.filter { it.certainty != "USER_DEFINED" && it.type != "USER_DEFINED" && dev.flak.ai.domain.character.MemoryGrounding.isReading(it.content, sources[it.sourceMessageId], listOfNotNull(name)) }
+            .map { it.id }.toSet()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
     val loops = characters.loopsFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val references = characters.referencesFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val chats = dao.ownerChats(ConversationType.CHARACTER.name, id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -993,6 +1004,7 @@ private val certainties = listOf("CONFIRMED" to R.string.e9_character_cert_confi
 @Composable
 private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Character) -> Unit) {
     val memories by vm.memories.collectAsStateWithLifecycle()
+    val readings by vm.readings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<MemoryRecord?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -1035,7 +1047,8 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Badge(memoryTypes.toMap()[m.type]?.let { stringResource(it) } ?: m.type)
-                            Badge(certainties.toMap()[m.certainty]?.let { stringResource(it) } ?: m.certainty, if (m.certainty == "INFERENCE" || m.certainty == "FICTIONAL") MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
+                            if (m.id in readings) Badge(stringResource(R.string.e9_character_cert_reading), MaterialTheme.colorScheme.tertiaryContainer)
+                            else Badge(certainties.toMap()[m.certainty]?.let { stringResource(it) } ?: m.certainty, if (m.certainty == "INFERENCE" || m.certainty == "FICTIONAL") MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
                             Badge("★".repeat(m.importance.coerceIn(1, 5)))
                             if (m.sourceConversationId != null) Badge(stringResource(R.string.e9_character_from_chat))
                             if (m.status == "CONSOLIDATED") Badge(stringResource(R.string.e9_character_merged)) else if (disabled) Badge(stringResource(R.string.e9_character_disabled_lower))
