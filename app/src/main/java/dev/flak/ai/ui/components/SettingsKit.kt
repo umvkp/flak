@@ -113,13 +113,14 @@ private fun Modifier.rowFrame(shape: Shape, interaction: Modifier): Modifier =
         .heightIn(min = SettingsKit.RowMinHeight).padding(horizontal = SettingsKit.RowInnerH, vertical = SettingsKit.RowInnerV)
 
 @Composable
-private fun RowScope.RowText(title: String, subtitle: String?, enabled: Boolean, titleColor: Color = MaterialTheme.colorScheme.onSurface) {
+private fun RowScope.RowText(title: String, subtitle: String?, enabled: Boolean, titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Column(Modifier.weight(1f)) {
         Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
             color = if (enabled) titleColor else titleColor.copy(alpha = 0.38f))
         if (!subtitle.isNullOrBlank())
             Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
+                color = subtitleColor.copy(alpha = if (enabled) 1f else 0.38f))
     }
 }
 
@@ -190,10 +191,12 @@ fun SettingsRadio(title: String, subtitle: String? = null, selected: Boolean, en
 
 /** One option of a multiple choice. */
 @Composable
-fun SettingsCheck(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+fun SettingsCheck(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier,
+    /** The subtitle says why the option will not work as set (error colour). */
+    warning: Boolean = false, onChange: (Boolean) -> Unit) {
     Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)),
         verticalAlignment = Alignment.CenterVertically) {
-        RowText(title, subtitle, enabled)
+        RowText(title, subtitle, enabled, subtitleColor = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Checkbox(checked, null, enabled = enabled)
     }

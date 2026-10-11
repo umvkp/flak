@@ -19,6 +19,7 @@ import dev.flak.ai.domain.agent.Templates
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.ui.characters.DeleteOwnerDialog
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -340,10 +341,10 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
     Scaffold(
         topBar = {
-            ScreenTopBar(if (vm.isNew) "Новий агент" else "Агент", onBack, actions = {
+            ScreenTopBar(stringResource(if (vm.isNew) R.string.agent_ed_new_title else R.string.agent_ed_title), onBack, actions = {
                 if (!vm.isNew) IconButton(openRuns, Modifier.testTag("agent-open-runs")) { Icon(Icons.Outlined.Insights, stringResource(R.string.agent_runs_title)) }
-                if (!vm.isNew) IconButton({ vm.export { shareText(context, it, "${a.name}.flak-agent.json") } }) { Icon(Icons.Outlined.IosShare, "Експортувати агента") }
-                if (!vm.isNew) IconButton({ deleting = true }) { Icon(Icons.Outlined.Delete, "Видалити агента") }
+                if (!vm.isNew) IconButton({ vm.export { shareText(context, it, "${a.name}.flak-agent.json") } }) { Icon(Icons.Outlined.IosShare, stringResource(R.string.agent_ed_export)) }
+                if (!vm.isNew) IconButton({ deleting = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.agent_ed_delete)) }
                 TextButton({
                     dismissKeyboard()
                     vm.save(build(), headers, onBack)
@@ -351,179 +352,179 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
             })
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).imePadding(), contentPadding = adaptivePadding(ContentWidth.Editor), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // One settings design system (SettingsKit): every part of the agent is a labelled group of rows, with
+        // explanations as footers. Before: chips, list items, a segmented button and loose hints at three edges.
+        LazyColumn(Modifier.padding(padding).imePadding().testTag("agent-editor"), contentPadding = adaptivePadding(ContentWidth.Editor), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (vm.isNew)
                 item {
-                    SectionLabel(stringResource(R.string.agent_start_template), Modifier.padding(0.dp))
-                    // DEVICE FAIL: no horizontal padding at all on this scrollable Row meant the very
-                    // first chip started flush against the screen's own edge (only `contentPadding` on
-                    // the outer LazyColumn applied, and this Row's horizontalScroll measures/starts
-                    // independently of that) — it read as partially off-screen/cut off at rest. Same
-                    // padding-before-horizontalScroll idiom already used for the Tools sheet's
-                    // reasoning-effort chips (Composer.kt), so the leading chip always has a real gutter.
-                    Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Templates.agents.forEach { t -> AssistChip({ vm.applyTemplate(t) }, { Text("${t.avatar} ${t.name}") }) }
+                    SettingsGroup(stringResource(R.string.agent_start_template)) {
+                        Templates.agents.forEach { t -> SettingsRow("${t.avatar}  ${t.name}", t.description, chevron = false) { vm.applyTemplate(t) } }
                     }
                 }
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(avatar, { avatar = it.take(2) }, Modifier.width(96.dp), label = { Text(stringResource(R.string.agent_emoji), maxLines = 1) }, singleLine = true)
-                    Spacer(Modifier.width(12.dp))
-                    OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.agent_name)) }, singleLine = true)
+                SettingsGroup(stringResource(R.string.agent_ed_group_agent)) {
+                    SettingsField {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(avatar, { avatar = it.take(2) }, Modifier.width(88.dp), label = { Text(stringResource(R.string.agent_emoji), maxLines = 1) }, singleLine = true)
+                            Spacer(Modifier.width(12.dp))
+                            OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.agent_name)) }, singleLine = true)
+                        }
+                    }
+                    SettingsField { OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_description)) }) }
                 }
             }
-            item { OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_description)) }) }
             item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(!advanced, { advanced = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.agent_single_instruction)) }
-                    SegmentedButton(advanced, { advanced = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Секції") }
+                SettingsGroup(stringResource(R.string.agent_ed_group_instructions), footer = stringResource(R.string.agent_ed_instructions_footer)) {
+                    Column(Modifier.selectableGroup()) {
+                        SettingsRadio(stringResource(R.string.agent_single_instruction), stringResource(R.string.agent_ed_single_hint), selected = !advanced) { advanced = false }
+                        SettingsRadio(stringResource(R.string.agent_ed_sections), stringResource(R.string.agent_ed_sections_hint), selected = advanced) { advanced = true }
+                    }
+                    if (advanced) AgentInstructions.order.filter { it.first != "INSTRUCTIONS" }.forEach { (key, title) ->
+                        SettingsField { OutlinedTextField(sections[key].orEmpty(), { v -> sections = sections + (key to v) }, Modifier.fillMaxWidth(), label = { Text(sectionTitle(key, title)) }, minLines = 2) }
+                    }
+                    SettingsField {
+                        OutlinedTextField(instruction, { instruction = it }, Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(if (advanced) R.string.agent_ed_instructions_label else R.string.agent_ed_instructions_single)) }, minLines = 5)
+                    }
+                    val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instruction = it }
+                    SettingsAction(stringResource(R.string.agent_ed_import), FlakIcons.upload, onClick = importFile)
                 }
-            }
-            if (advanced)
-                items(AgentInstructions.order.filter { it.first != "INSTRUCTIONS" }, key = { "s:" + it.first }) { (key, title) ->
-                    OutlinedTextField(sections[key].orEmpty(), { v -> sections = sections + (key to v) }, Modifier.fillMaxWidth(), label = { Text(title) }, minLines = 2)
-                }
-            item { OutlinedTextField(instruction, { instruction = it }, Modifier.fillMaxWidth(), label = { Text(if (advanced) "Інструкції" else "Системна інструкція") }, minLines = 5, supportingText = { Text("Надсилається як є, секції — у фіксованому порядку. Застосунок не додає прихованих інструкцій.") }) }
-            item {
-                val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instruction = it }
-                TextButton(importFile, Modifier.fillMaxWidth().wrapContentWidth(Alignment.End)) { Text("Імпортувати з файлу (TXT, MD, PDF…)") }
             }
             if (!vm.isNew) {
-                item { SectionLabel("Прикріплені файли контексту") }
-                item {
-                    Text(
-                        "Кілька окремих джерел контексту (базові інструкції, біографія/канон, пам'ять, довідкові знання) — на додачу до інструкції вище, не замість неї. Роль файлу задає його пріоритет, коли розмова не вміщується в бюджет; вимкнений файл не надсилається.",
-                        Modifier.listTextInset(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                items(references, key = { it.id }) { r -> AgentReferenceRow(r, references, vm) }
                 item {
                     var replacing by remember { mutableStateOf<AgentReference?>(null) }
                     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.addReference(it, replacing) }; replacing = null }
-                    OutlinedButton({ replacing = null; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, Modifier.listTextInset()) {
-                        Icon(Icons.Outlined.NoteAdd, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Додати файл")
-                    }
-                }
-            }
-            item { SectionLabel("Модель") }
-            item { PickRow("Основна модель", dev.flak.ai.ui.models.modelRefLabel(model, "Поточна глобальна")) { picking = "model" } }
-            item { PickRow("Резервна модель", dev.flak.ai.ui.models.modelRefLabel(fallback, "Немає"), "Використовується при мережевій, серверній помилці або rate limit на першому кроці") { picking = "fallback" } }
-            item {
-                Row(Modifier.listTextInset(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Температура", Modifier.weight(1f))
-                    Text(temperature?.let { "%.2f".format(it) } ?: "типово провайдера", color = MaterialTheme.colorScheme.primary)
-                    Switch(temperature != null, { temperature = if (it) 0.7f else null }, Modifier.padding(start = 8.dp))
-                }
-                temperature?.let { t -> Slider(t, { temperature = it }, Modifier.listTextInset(), valueRange = 0f..2f) }
-            }
-            item {
-                SectionLabel("Міркування", Modifier.padding(0.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("" to "Глобально", "none" to "Вимк.", "low" to "Низьке", "medium" to "Середнє", "high" to "Високе").forEach { (v, l) ->
-                        FilterChip(reasoning == v, { reasoning = v }, { Text(l) })
+                    SettingsGroup(stringResource(R.string.agent_ed_group_files), footer = stringResource(R.string.agent_ed_files_footer)) {
+                        references.forEach { r -> key(r.id) { AgentReferenceRow(r, references, vm) } }
+                        SettingsAction(stringResource(R.string.agent_ed_add_file), FlakIcons.add) {
+                            replacing = null
+                            runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) }
+                        }
                     }
                 }
             }
             item {
-                OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Максимум кроків (tool loop)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), supportingText = { Text("Захист від нескінченних циклів; змінюйте вільно") })
-            }
-            item { SectionLabel("Інструменти") }
-            item {
-                Text("Надсилаються лише моделям із підтримкою tool calling. Кожен виклик показується в чаті.", Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(ToolCatalog.all, key = { it.name }) { t ->
-                val warning =
-                    when {
-                        t.name == "web_search" && !search -> dev.flak.ai.domain.research.keylessBackendMessage(backendName)
-                        t.name in setOf("project_search", "file_reader") && project == null -> "Працює лише в агенті, прив’язаному до проєкту"
-                        t.name == "http_request" && baseUrl.isBlank() -> "Задайте base URL конектора нижче"
-                        else -> null
+                SettingsGroup(stringResource(R.string.agent_ed_group_model)) {
+                    SettingsRow(stringResource(R.string.agent_ed_main_model), dev.flak.ai.ui.models.modelRefLabel(model, stringResource(R.string.agent_ed_global_model))) { picking = "model" }
+                    SettingsRow(stringResource(R.string.agent_ed_fallback_model),
+                        dev.flak.ai.ui.models.modelRefLabel(fallback, stringResource(R.string.agent_ed_none)) + "\n" + stringResource(R.string.agent_ed_fallback_hint)) { picking = "fallback" }
+                    SettingsSwitch(stringResource(R.string.agent_ed_temperature), temperature?.let { "%.2f".format(it) } ?: stringResource(R.string.agent_ed_temperature_default), temperature != null) {
+                        temperature = if (it) 0.7f else null
                     }
-                ListItem(
-                    headlineContent = { Text(t.label) },
-                    supportingContent = { Text(warning ?: t.description, color = if (warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
-                    trailingContent = { Checkbox(t.name in tools, { on -> tools = if (on) tools + t.name else tools - t.name }) },
-                    modifier = Modifier.clickable { tools = if (t.name in tools) tools - t.name else tools + t.name },
-                )
-            }
-            item { SectionLabel("Дії на пристрої") }
-            item {
-                Text("Кожен агент має власний список; типово — жодних дій. Дії виконуються лише після підтвердження згідно з налаштуваннями.", Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                dev.flak.ai.ui.settings.ActionGroupsEditor(deviceGroups, vm.deviceTools) { deviceGroups = it }
-            }
-            item { SectionLabel("Проєкт і пам’ять") }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(project == null, { project = null }, { Text("Без проєкту") })
-                    projects.forEach { p -> FilterChip(project == p.id, { project = p.id }, { Text(p.name) }) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("conversation" to "Історія чату", "project" to "+ пам’ять проєкту", "none" to "Без пам’яті").forEach { (v, l) -> FilterChip(memory == v, { memory = v }, { Text(l) }) }
+                    temperature?.let { t -> SettingsField { Slider(t, { temperature = it }, valueRange = 0f..2f) } }
                 }
             }
-            item { SectionLabel("Довготривала пам’ять агента") }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("MANUAL" to "Лише вручну", "AUTOMATIC" to "Автоматично", "OFF" to "Вимкнено").forEach { (v, l) -> FilterChip(memoryMode == v, { memoryMode = v }, { Text(l) }) }
+                SettingsGroup(stringResource(R.string.agent_ed_group_reasoning)) {
+                    Column(Modifier.selectableGroup()) {
+                        listOf("" to R.string.agent_ed_reasoning_global, "none" to R.string.agent_ed_reasoning_off, "low" to R.string.agent_ed_reasoning_low,
+                            "medium" to R.string.agent_ed_reasoning_medium, "high" to R.string.agent_ed_reasoning_high).forEach { (v, l) ->
+                            SettingsRadio(stringResource(l), selected = reasoning == v) { reasoning = v }
+                        }
+                    }
                 }
-                Text(
-                    if (memoryMode == "OFF") "Пам’ять між чатами вимкнена — кожен чат з цим агентом лишається незалежним. Налаштування й інструкції агента при цьому нікуди не зникають."
-                    else "Спільна для УСІХ чатів саме з цим агентом, і лише з ним — не видна іншим агентам, персонажам чи звичайним чатам.",
-                    Modifier.listTextInset(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-            if (!vm.isNew) {
-                items(memories, key = { "m:" + it.id }) { m ->
-                    ListItem(
-                        headlineContent = { Text(m.content, color = if (m.status == "ACTIVE") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) },
-                        supportingContent = { Text("${m.type} · ${m.certainty}" + if (m.status != "ACTIVE") " · вимкнено" else "") },
-                        trailingContent = {
-                            Row {
-                                IconButton({ vm.toggleMemory(m) }) { Icon(if (m.status == "ACTIVE") Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (m.status == "ACTIVE") "Вимкнути" else "Увімкнути") }
-                                IconButton({ vm.deleteMemory(m) }) { Icon(Icons.Outlined.Delete, "Видалити запис") }
+            item {
+                SettingsGroup(stringResource(R.string.agent_ed_group_run), footer = stringResource(R.string.agent_ed_steps_footer)) {
+                    SettingsField {
+                        OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_ed_steps)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    }
+                }
+            }
+            item {
+                SettingsGroup(stringResource(R.string.agent_ed_group_tools), footer = stringResource(R.string.agent_ed_tools_footer)) {
+                    ToolCatalog.all.forEach { t ->
+                        val warning =
+                            when {
+                                t.name == "web_search" && !search -> dev.flak.ai.domain.research.keylessBackendMessage(backendName)
+                                t.name in setOf("project_search", "file_reader") && project == null -> stringResource(R.string.agent_ed_tool_needs_project)
+                                t.name == "http_request" && baseUrl.isBlank() -> stringResource(R.string.agent_ed_tool_needs_base_url)
+                                else -> null
                             }
-                        },
-                    )
+                        SettingsCheck(toolLabel(t.name, t.label), warning ?: toolHint(t.name, t.description), t.name in tools, warning = warning != null) { on ->
+                            tools = if (on) tools + t.name else tools - t.name
+                        }
+                    }
                 }
-                item { TextButton({ addingMemory = true }) { Text("Додати запис пам’яті") } }
             }
-            item { SectionLabel("Structured output") }
             item {
-                OutlinedTextField(
-                    schema,
-                    { schema = it },
-                    Modifier.fillMaxWidth(),
-                    label = { Text("JSON Schema відповіді (необов’язково)") },
-                    isError = !schemaValid,
-                    minLines = 3,
-                    supportingText = { Text(if (schemaValid) "Надсилається як response_format лише моделям із structured outputs" else "Невалідний JSON") },
-                )
-            }
-            item { SectionLabel("HTTP/API конектор") }
-            item {
-                OutlinedTextField(baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), label = { Text("Base URL (https://…)") }, singleLine = true, isError = baseUrl.isNotBlank() && !baseUrl.startsWith("https://"))
-                Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("GET", "POST", "PUT", "PATCH", "DELETE").forEach { m -> FilterChip(m in methods, { methods = if (m in methods) methods - m else methods + m }, { Text(m) }) }
+                SettingsGroup(stringResource(R.string.agent_ed_group_device), footer = stringResource(R.string.agent_ed_device_footer)) {
+                    dev.flak.ai.ui.settings.ActionGroupsEditor(deviceGroups, vm.deviceTools) { deviceGroups = it }
                 }
-                OutlinedTextField(
-                    headers ?: "",
-                    { headers = it },
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
-                    label = { Text("Секретні заголовки JSON · шифруються") },
-                    placeholder = { Text("{\"Authorization\":\"Bearer …\"} — порожньо = без змін") },
-                    visualTransformation = PasswordVisualTransformation(),
-                )
             }
-            item { SectionLabel("Raw parameters") }
             item {
-                OutlinedTextField(raw, { raw = it }, Modifier.fillMaxWidth(), label = { Text("JSON, що мерджиться в запит") }, isError = !rawValid, minLines = 2)
+                SettingsGroup(stringResource(R.string.agent_ed_group_project)) {
+                    Column(Modifier.selectableGroup()) {
+                        SettingsRadio(stringResource(R.string.agent_ed_no_project), selected = project == null) { project = null }
+                        projects.forEach { p -> SettingsRadio(p.name, selected = project == p.id) { project = p.id } }
+                    }
+                }
+            }
+            item {
+                SettingsGroup(stringResource(R.string.agent_ed_group_chat_context)) {
+                    Column(Modifier.selectableGroup()) {
+                        listOf("conversation" to R.string.agent_ed_ctx_conversation, "project" to R.string.agent_ed_ctx_project, "none" to R.string.agent_ed_ctx_none).forEach { (v, l) ->
+                            SettingsRadio(stringResource(l), selected = memory == v) { memory = v }
+                        }
+                    }
+                }
+            }
+            item {
+                SettingsGroup(stringResource(R.string.agent_ed_group_memory),
+                    footer = stringResource(if (memoryMode == "OFF") R.string.agent_ed_memory_off_footer else R.string.agent_ed_memory_on_footer)) {
+                    Column(Modifier.selectableGroup()) {
+                        listOf("MANUAL" to R.string.agent_ed_memory_manual, "AUTOMATIC" to R.string.agent_ed_memory_auto, "OFF" to R.string.agent_ed_memory_off).forEach { (v, l) ->
+                            SettingsRadio(stringResource(l), selected = memoryMode == v) { memoryMode = v }
+                        }
+                    }
+                    if (!vm.isNew) {
+                        memories.forEach { m ->
+                            key("m:" + m.id) {
+                                SettingsRow(m.content, "${m.type} · ${m.certainty}" + if (m.status != "ACTIVE") " · " + stringResource(R.string.agent_ed_memory_disabled) else "",
+                                    enabled = m.status == "ACTIVE", trailing = {
+                                        Row {
+                                            IconButton({ vm.toggleMemory(m) }) {
+                                                Icon(if (m.status == "ACTIVE") Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                                    stringResource(if (m.status == "ACTIVE") R.string.agent_ed_memory_disable else R.string.agent_ed_memory_enable))
+                                            }
+                                            IconButton({ vm.deleteMemory(m) }) { Icon(FlakIcons.trash, stringResource(R.string.agent_ed_memory_delete)) }
+                                        }
+                                    })
+                            }
+                        }
+                        SettingsAction(stringResource(R.string.agent_ed_memory_add), FlakIcons.add) { addingMemory = true }
+                    }
+                }
+            }
+            item {
+                SettingsGroup(stringResource(R.string.agent_ed_group_structured), footer = stringResource(if (schemaValid) R.string.agent_ed_schema_hint else R.string.agent_ed_invalid_json)) {
+                    SettingsField {
+                        OutlinedTextField(schema, { schema = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_ed_schema)) }, isError = !schemaValid, minLines = 3)
+                    }
+                }
+            }
+            item {
+                SettingsGroup(stringResource(R.string.agent_ed_group_http)) {
+                    SettingsField {
+                        OutlinedTextField(baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_ed_base_url)) }, singleLine = true,
+                            isError = baseUrl.isNotBlank() && !baseUrl.startsWith("https://"))
+                    }
+                    SettingsField {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("GET", "POST", "PUT", "PATCH", "DELETE").forEach { m -> FilterChip(m in methods, { methods = if (m in methods) methods - m else methods + m }, { Text(m) }) }
+                        }
+                    }
+                    SettingsField {
+                        OutlinedTextField(headers ?: "", { headers = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_ed_secret_headers)) },
+                            placeholder = { Text(stringResource(R.string.agent_ed_secret_headers_hint)) }, visualTransformation = PasswordVisualTransformation())
+                    }
+                }
+            }
+            item {
+                SettingsGroup(stringResource(R.string.agent_ed_group_raw)) {
+                    SettingsField { OutlinedTextField(raw, { raw = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_ed_raw)) }, isError = !rawValid, minLines = 2) }
+                }
             }
         }
     }
@@ -531,10 +532,55 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
         val models: ModelsViewModel = hiltViewModel()
         ModelPickerSheet(models, ModelSlot.TEXT, onPicked = { e -> if (which == "model") model = e.ref else fallback = e.ref }, onManageProviders = {}) { picking = null }
     }
-    if (deleting) DeleteOwnerDialog("Видалити агента «${a.name}»?", "Пам’ять агента буде видалено.", dismiss = { deleting = false }) { chats -> vm.delete(a, chats, onBack) }
-    if (addingMemory) EditTextDialog("Запис пам’яті", "", singleLine = false, dismiss = { addingMemory = false }) { if (it.isNotBlank()) vm.addMemory(it); addingMemory = false }
+    if (deleting) DeleteOwnerDialog(stringResource(R.string.agent_ed_delete_title, a.name), stringResource(R.string.agent_ed_delete_body), dismiss = { deleting = false }) { chats -> vm.delete(a, chats, onBack) }
+    if (addingMemory) EditTextDialog(stringResource(R.string.agent_ed_memory_record), "", singleLine = false, dismiss = { addingMemory = false }) { if (it.isNotBlank()) vm.addMemory(it); addingMemory = false }
 }
 
+/** A section's field label in the app's language; the request keeps the section's English title. */
+@Composable
+private fun sectionTitle(key: String, fallback: String): String = when (key) {
+    "IDENTITY" -> stringResource(R.string.agent_sec_identity)
+    "ROLE" -> stringResource(R.string.agent_sec_role)
+    "GOAL" -> stringResource(R.string.agent_sec_goal)
+    "INSTRUCTIONS" -> stringResource(R.string.agent_sec_instructions)
+    "CONSTRAINTS" -> stringResource(R.string.agent_sec_constraints)
+    "WORKFLOW" -> stringResource(R.string.agent_sec_workflow)
+    "OUTPUT_STYLE" -> stringResource(R.string.agent_sec_output_style)
+    "TOOLS" -> stringResource(R.string.agent_sec_tools)
+    "KNOWLEDGE" -> stringResource(R.string.agent_sec_knowledge)
+    "MEMORY_BEHAVIOR" -> stringResource(R.string.agent_sec_memory_behavior)
+    else -> fallback
+}
+
+/** A tool's name and description in the app's language (the catalog's own text when a tool has none yet). */
+@Composable
+private fun toolLabel(name: String, fallback: String): String = toolText(name, false)?.let { stringResource(it) } ?: fallback
+
+@Composable
+private fun toolHint(name: String, fallback: String): String = toolText(name, true)?.let { stringResource(it) } ?: fallback
+
+private fun toolText(name: String, hint: Boolean): Int? = when (name) {
+    "web_search" -> if (hint) R.string.agent_tool_web_search_hint else R.string.agent_tool_web_search
+    "url_reader" -> if (hint) R.string.agent_tool_url_reader_hint else R.string.agent_tool_url_reader
+    "calculator" -> if (hint) R.string.agent_tool_calculator_hint else R.string.agent_tool_calculator
+    "project_search" -> if (hint) R.string.agent_tool_project_search_hint else R.string.agent_tool_project_search
+    "file_reader" -> if (hint) R.string.agent_tool_file_reader_hint else R.string.agent_tool_file_reader
+    "generate_image" -> if (hint) R.string.agent_tool_generate_image_hint else R.string.agent_tool_generate_image
+    "http_request" -> if (hint) R.string.agent_tool_http_request_hint else R.string.agent_tool_http_request
+    "current_datetime" -> if (hint) R.string.agent_tool_current_datetime_hint else R.string.agent_tool_current_datetime
+    "google_drive_search" -> if (hint) R.string.agent_tool_google_drive_search_hint else R.string.agent_tool_google_drive_search
+    "google_docs_read" -> if (hint) R.string.agent_tool_google_docs_read_hint else R.string.agent_tool_google_docs_read
+    "google_sheets_read" -> if (hint) R.string.agent_tool_google_sheets_read_hint else R.string.agent_tool_google_sheets_read
+    "google_sheets_create" -> if (hint) R.string.agent_tool_google_sheets_create_hint else R.string.agent_tool_google_sheets_create
+    "google_sheets_write" -> if (hint) R.string.agent_tool_google_sheets_write_hint else R.string.agent_tool_google_sheets_write
+    "start_research" -> if (hint) R.string.agent_tool_start_research_hint else R.string.agent_tool_start_research
+    "check_research_status" -> if (hint) R.string.agent_tool_check_research_status_hint else R.string.agent_tool_check_research_status
+    "read_research_report" -> if (hint) R.string.agent_tool_read_research_report_hint else R.string.agent_tool_read_research_report
+    "delegate_to_agent" -> if (hint) R.string.agent_tool_delegate_to_agent_hint else R.string.agent_tool_delegate_to_agent
+    else -> null
+}
+
+/** A context file as a settings row: icon, name, type and role, a preview line, the on/off switch and its menu. */
 @Composable
 private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: AgentEditorViewModel) {
     var menu by remember { mutableStateOf(false) }
@@ -542,48 +588,36 @@ private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: 
     LaunchedEffect(r.path) { preview = vm.previewReference(r) }
     val index = all.indexOfFirst { it.id == r.id }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.addReference(it, r) } }
-    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(10.dp).alpha(if (r.enabled) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(r.name.ifBlank { "файл" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(dev.flak.ai.domain.agent.AgentReferenceStore.typeLabel(r), ContextFileRole.of(r.docRole).label, if (!r.enabled) "вимкнено" else null).joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = "Використовувати ${r.name}" })
-            Box {
-                IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з файлом ${r.name}") }
-                dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                    if (index > 0) DropdownMenuItem({ Text("Вище") }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
-                    if (index in 0 until all.lastIndex) DropdownMenuItem({ Text("Нижче") }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
-                    HorizontalDivider()
-                    Text("Роль файлу", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                    ContextFileRole.entries.forEach { role ->
-                        DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+    val fileName = r.name.ifBlank { stringResource(R.string.agent_ed_file) }
+    SettingsRow(
+        fileName,
+        listOfNotNull(dev.flak.ai.domain.agent.AgentReferenceStore.typeLabel(r), ContextFileRole.of(r.docRole).label,
+            if (!r.enabled) stringResource(R.string.agent_ed_file_disabled) else null).joinToString(" · "),
+        icon = if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else FlakIcons.document,
+        enabled = r.enabled,
+        extra = if (preview.isNotBlank()) ({ Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }) else null,
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val use = stringResource(R.string.agent_ed_file_use, fileName)
+                Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = use }.testTag("agent-file-switch"))
+                Box {
+                    val actions = stringResource(R.string.agent_ed_file_actions, fileName)
+                    IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, actions) }
+                    dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
+                        if (index > 0) DropdownMenuItem({ Text(stringResource(R.string.agent_ed_up)) }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
+                        if (index in 0 until all.lastIndex) DropdownMenuItem({ Text(stringResource(R.string.agent_ed_down)) }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
+                        HorizontalDivider()
+                        Text(stringResource(R.string.agent_ed_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        ContextFileRole.entries.forEach { role ->
+                            DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem({ Text(stringResource(R.string.agent_ed_replace)) }, { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                        dev.flak.ai.ui.components.FlakMenuDivider()
+                        DropdownMenuItem({ Text(stringResource(R.string.agent_ed_delete_file), color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(FlakIcons.trash, null, tint = MaterialTheme.colorScheme.error) })
                     }
-                    HorizontalDivider()
-                    DropdownMenuItem({ Text("Замінити") }, { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
-                    dev.flak.ai.ui.components.FlakMenuDivider()
-                    DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PickRow(label: String, value: String, hint: String? = null, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(label) },
-        supportingContent = { Text(if (hint != null) "$value\n$hint" else value) },
-        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
-        modifier = Modifier.clickable(onClick = onClick),
+        },
     )
 }

@@ -1477,6 +1477,7 @@ constructor(
         var activeInfo: ModelInfo,
     ) {
         val actionFailures = mutableSetOf<String>()
+        val readCache = ReadCache()
         var fallbackUsed = false
         var done = false
         // Cumulative across steps: a tool call in an earlier step already left something visible
@@ -1755,7 +1756,10 @@ constructor(
                 // A Character searches only when the model decides to: the `web` plugin searched on
                 // every message, small talk included, and its "cite these results" note pulled the
                 // character out of its role. Plain chats keep the plugin.
-                webAsTool = web == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat && info.capabilities.tools && toolsAllowed,
+                // An agent too: it searches when and for what its task needs, several times in one run. With the
+                // plugin every step of a run searched again for the user's message (up to 50 paid searches of one
+                // query) and the agent could not choose a query of its own.
+                webAsTool = web == WebAccess.PROVIDER && (scopeNow is ConversationScope.CharacterChat || agent != null) && info.capabilities.tools && toolsAllowed,
                 webPrompt = CHARACTER_WEB_PROMPT.takeIf { web == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat },
                 reasoningEffort = agentConfig.optString("reasoning").ifBlank { null }
                     ?: if (scopeNow is ConversationScope.CharacterChat) settings.reasoningFor(scopeNow.character) else settings.options.reasoningEffort,
@@ -2084,7 +2088,8 @@ constructor(
                     outcome.forModel()
                 } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
                 else if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) dev.flak.ai.domain.agent.AgentProgress.planResult(call.arguments)
-                else readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) }
+                else readCache.answer(call) ?: readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) }
+                    .also { readCache.keep(call, it) }
             } catch (e: CancellationException) {
                 imageChild?.let { cancelImageChild(it) }
                 throw e
@@ -2708,6 +2713,29 @@ constructor(
 @OptIn(FlowPreview::class)
 internal fun <T> Flow<T>.idleTimeout(timeout: kotlin.time.Duration): Flow<T> =
     map { Result.success(it) }.catch { emit(Result.failure(it)) }.timeout(timeout).map { it.getOrThrow() }
+
+/**
+ * One answer's reads (a search, a page part, a project file, a calculation): the same call again in that answer
+ * gets the result it already had, without another request. A long agent run repeated its searches and page reads
+ * across steps. Live data (date and time, usage) and failures are never kept.
+ */
+internal class ReadCache {
+    private val results = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun key(call: ToolCall): String? =
+        if (call.name !in CACHED) null
+        else call.name + "\u0000" + runCatching { JSONObject(call.arguments.ifBlank { "{}" }).let { o -> o.keys().asSequence().sorted().joinToString("\u0001") { "$it=${o.opt(it)}" } } }.getOrDefault(call.arguments.trim())
+
+    fun answer(call: ToolCall): String? = key(call)?.let { results[it] }
+
+    fun keep(call: ToolCall, result: String) {
+        if (!result.startsWith("Tool failed")) key(call)?.let { results[it] = result }
+    }
+
+    companion object {
+        val CACHED = setOf("web_search", "url_reader", "calculator", "project_search", "file_reader")
+    }
+}
 
 /** Tool activity is stored as JSON so the UI can render operational cards, not reasoning. */
 /** The model called a tool this scope/config does not offer — a FlaK-side config rejection, distinct

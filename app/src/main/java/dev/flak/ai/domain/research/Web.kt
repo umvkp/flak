@@ -197,7 +197,7 @@ class HttpDocumentFetcher(private val context: Context, private val maxBytes: In
                 val retrieved = System.currentTimeMillis()
                 return when {
                     type.contains("pdf") || current.encodedPath.lowercase().endsWith(".pdf") -> pdf(url, current.toString(), res.code, redirects, retrieved, bytes)
-                    type.contains("html") || type.isBlank() -> ArticleExtractor.html(url, current.toString(), res.code, type, redirects, retrieved, String(bytes, body.contentType()?.charset() ?: Charsets.UTF_8))
+                    type.contains("html") || type.isBlank() -> ArticleExtractor.html(url, current.toString(), res.code, type, redirects, retrieved, dev.flak.ai.network.HtmlCharset.decode(bytes, body.contentType()?.charset()))
                     type.startsWith("text/") || type.contains("json") || type.contains("xml") ->
                         FetchedDocument(url, current.toString(), res.code, type, redirects, retrieved, current.pathSegments.lastOrNull().orEmpty(), listOf(Page(null, String(bytes, Charsets.UTF_8).take(400_000))), null)
                     else -> throw FetchException("Unsupported content type $type", permanent = true)

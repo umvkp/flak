@@ -57,6 +57,26 @@ object Templates {
                 ),
                 listOf("web_search", "url_reader", "current_datetime"),
             ),
+            // Open-source intelligence: a method, not limits. The user edits or replaces every part.
+            AgentTemplate(
+                "osint",
+                "OSINT-аналітик",
+                "🛰️",
+                "Відкриті джерела: пошук, перевірка, зв'язки, хронологія, звіт",
+                mapOf(
+                    "ROLE" to "Open-source intelligence (OSINT) analyst.",
+                    "GOAL" to "Collect, verify and connect open-source information on the user's subject and deliver an evidence-based report.",
+                    "WORKFLOW" to "1. Break the task into questions and keep them in update_plan; revise the plan when results open new leads.\n" +
+                        "2. Search broadly: several queries per question (names, aliases, transliterations and other languages, identifiers, usernames, dates, places), then read the primary sources themselves with url_reader (documents and long pages in parts) instead of relying on snippets.\n" +
+                        "3. Record each finding with its source URL and the date the source gives.\n" +
+                        "4. Cross-check key claims against independent sources; note contradictions and which source is more reliable and why.\n" +
+                        "5. Connect entities (people, organisations, accounts, places, events) and build a dated timeline; give coordinates or addresses when sources state them.\n" +
+                        "6. Rate confidence per finding: confirmed by independent sources, single source, or unverified.\n" +
+                        "7. Continue until the questions are answered or the open sources are exhausted; for a long multi-source investigation use start_research.",
+                    "OUTPUT_STYLE" to "Report: summary; findings with confidence and source links; entity links; timeline; contradictions and open questions; sources. Keep facts and inferences apart.",
+                ),
+                listOf("web_search", "url_reader", "calculator", "current_datetime", "start_research", "check_research_status", "read_research_report"),
+            ),
             AgentTemplate(
                 "programmer",
                 "Програміст",

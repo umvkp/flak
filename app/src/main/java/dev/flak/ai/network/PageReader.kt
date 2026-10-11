@@ -64,7 +64,13 @@ class PageReader {
             error("Too many image redirects")
         }
 
-    suspend fun read(url: String): JSONObject =
+    /**
+     * A public page or document as text, [PAGE_CHARS] at a time from [offset]: `total_chars` and `next_offset` say
+     * how much is left. A page is decoded in the charset it declares ([HtmlCharset]); a PDF, DOCX, XLSX or PPTX
+     * goes through [documents]. Before, every page was decoded as UTF-8 (windows-1251 sites came out unreadable),
+     * only its first 16 000 characters could be read, and a linked PDF was parsed as HTML.
+     */
+    suspend fun read(url: String, offset: Int = 0, documents: DocumentParser? = null): JSONObject =
         withContext(Dispatchers.IO) {
             var current = url.toHttpUrl()
             repeat(5) {
@@ -82,28 +88,67 @@ class PageReader {
                                 ) ?: error("Invalid redirect")
                         } else {
                             require(response.isSuccessful) { "Page returned HTTP ${response.code}" }
-                            val raw =
-                                response.body
-                                    ?.byteStream()
-                                    ?.readBounded(2 * 1024 * 1024)
-                                    ?.toString(Charsets.UTF_8)
-                                    .orEmpty()
-                            val doc = Jsoup.parse(raw, current.toString())
-                            doc.select("script,style,nav,footer").remove()
-                            return@withContext JSONObject()
-                                .put("url", current.toString())
-                                .put("title", doc.title())
-                                .put("text", doc.body().text().take(16000))
-                                .put(
-                                    "date",
-                                    doc.selectFirst("meta[property=article:published_time]")
-                                        ?.attr("content")
-                                        .orEmpty(),
-                                )
-                                .put("retrieved", System.currentTimeMillis())
+                            val body = response.body ?: error("Empty response")
+                            val bytes = body.byteStream().readBounded(MAX_BYTES)
+                            val page = extract(bytes, body.contentType(), current.pathSegments.lastOrNull().orEmpty(), current.toString(), documents)
+                            return@withContext page.slice(offset).put("url", current.toString()).put("retrieved", System.currentTimeMillis())
                         }
                     }
             }
             error("Too many redirects")
         }
+
+    /** What a fetched body says: its title, publication date and whole text. */
+    data class Page(val title: String, val date: String, val text: String) {
+        /** [PAGE_CHARS] of the text from [offset], with how much there is and where the next part starts. */
+        fun slice(offset: Int): JSONObject {
+            val from = offset.coerceIn(0, text.length)
+            val to = minOf(text.length, from + PAGE_CHARS)
+            return JSONObject().put("title", title).put("text", text.substring(from, to)).put("offset", from)
+                .put("total_chars", text.length).apply { if (to < text.length) put("next_offset", to) }.put("date", date)
+        }
+    }
+
+    companion object {
+        fun extract(bytes: ByteArray, type: MediaType?, path: String, url: String, documents: DocumentParser?): Page {
+            val mime = type?.let { "${it.type}/${it.subtype}" }.orEmpty().lowercase()
+            val name = path.ifBlank { "document" }
+            val document = documents != null && (mime in DOCUMENT_MIMES ||
+                (mime.isBlank() || mime == "application/octet-stream") && kindOf(name, bytes) in DOCUMENT_KINDS)
+            return when {
+                document -> Page(name, "", documents!!.parse(name.takeIf { '.' in it } ?: "$name.${kindOf(name, bytes)}", bytes))
+                mime.startsWith("text/plain") || mime.endsWith("json") || mime.endsWith("csv") || (mime.endsWith("/xml") && !mime.contains("html")) ->
+                    Page(name, "", String(bytes, type?.charset() ?: Charsets.UTF_8))
+                else -> {
+                    val doc = Jsoup.parse(HtmlCharset.decode(bytes, type?.charset()), url)
+                    doc.select("script,style,nav,footer").remove()
+                    Page(doc.title(), doc.selectFirst("meta[property=article:published_time]")?.attr("content").orEmpty(), doc.body()?.text().orEmpty())
+                }
+            }
+        }
+
+        const val PAGE_CHARS = 16_000
+        const val MAX_BYTES = 25 * 1024 * 1024
+        val DOCUMENT_MIMES = setOf(
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        )
+        val DOCUMENT_KINDS = setOf("pdf", "docx", "xlsx", "pptx")
+    }
+}
+
+/**
+ * HTML in the charset the page declares: the response header, else its own `<meta charset>` or `http-equiv`
+ * content type, else UTF-8. windows-1251 pages without a header charset were read as UTF-8.
+ */
+object HtmlCharset {
+    private val meta = Regex("(?i)<meta[^>]+charset\\s*=\\s*[\"']?\\s*([A-Za-z0-9._:-]+)")
+
+    fun decode(bytes: ByteArray, header: java.nio.charset.Charset?): String {
+        val charset = header ?: meta.find(String(bytes, 0, minOf(bytes.size, 4096), Charsets.ISO_8859_1))?.groupValues?.get(1)
+            ?.let { runCatching { java.nio.charset.Charset.forName(it) }.getOrNull() } ?: Charsets.UTF_8
+        return String(bytes, charset)
+    }
 }
