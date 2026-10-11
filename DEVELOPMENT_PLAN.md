@@ -2,7 +2,7 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Current state (2026-10-11): **4.0.0**/91 STABLE, APK from `ffe823a` (GriM v2, SHA-256 `82c0c25e85f0ff4aa08db65202546d5bc7ce86cac5bc0a8347cd9fa357d7c427`), GitHub Release `v4.0.0`, clean install on Pixel 10.
+Current state (2026-10-11): **4.0.2**/93 STABLE on Pixel 10 (GriM v2, SHA-256 `ffd06e8faa077584afb9dad4d8cde8ba40d9a2becd06f39e65c90e9fc2680412`, installed over 4.0.1 with data kept; Character System checks in `docs/CHARACTER_SYSTEM_4_0.md`). Last GitHub Release: `v4.0.0` (`ffe823a`).
 - Character integrity P1–P3 and the GLM/DeepSeek fixes: `docs/CHARACTER_INTEGRITY_AUDIT.md`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`. New character chats open without a model. The realistic template adds liveliness only.
 - Product principle (user, 2026-10-11): user and character freedom, no FlaK-imposed bans or moral guidance, provider limits never shown as the character's convictions; priority profile > instructions > memory/stances > history.
 - Device behaviour with live models is the user's own test; the Global Menu refactor is the next block. CI is still red on 1–3 UI tests. No block below changes status.

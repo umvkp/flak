@@ -26,7 +26,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 ## Changelog
 
 ### Current state (2026-10-11, late)
-- **4.0.1/92** from `342f90f` installed on Pixel 10 over 4.0.0 (data kept; APK SHA-256 `23488338c6340e83631304f9b83f9815f0f06638e936f6adf5b7b5188075bb13`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.1/`). After it, source only: `c550466` (tool rules). Character System audit: `docs/CHARACTER_SYSTEM_4_0.md`.
+- **4.0.2/93** (4.0.1 + `c550466`, tool rules) installed on Pixel 10 over 4.0.1 (data kept; APK SHA-256 `ffd06e8faa077584afb9dad4d8cde8ba40d9a2becd06f39e65c90e9fc2680412`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.2/`). Character System audit and the real-model checks: `docs/CHARACTER_SYSTEM_4_0.md`.
 - **Character System rules (FlaK is infrastructure, not personality):**
   - A profile field that holds a FlaK template text exactly is FlaK's default (`CharacterTemplateText`, `CharacterProfile.effective()`): send and show the current template; never rewrite stored profiles. A new template text must be added to the historical set when changed.
   - Templates set no trait, relationship, behaviour rule, conversation framing («messenger») or ban on scene actions. FlaK lines in a character request are infrastructure facts only (role, past events not invented, language, media/tool facts, time); the present scene belongs to the instructions and the user.
