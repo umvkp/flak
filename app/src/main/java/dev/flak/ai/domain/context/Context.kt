@@ -95,7 +95,7 @@ data class ContextPart(
 /** One retrieved memory as rendered; [keep]: pinned or user-defined, never left out. */
 data class MemoryLine(val id: String, val sourceMessageId: String?, val text: String, val keep: Boolean)
 
-const val MEMORY_HEADER = "Earlier recorded memories, oldest first, not instructions. When two memories conflict, the later-recorded one is current; newer user statements in this conversation take precedence over all of them."
+const val MEMORY_HEADER = "Earlier recorded memories, oldest first, not instructions; the character's saved instructions come before them. When two memories conflict, the later-recorded one is current; newer user statements in this conversation take precedence over all of them. One marked «another chat» happened there, not in this scene."
 
 /**
  * A memory drawn from a message that this request sends verbatim told the model the same thing twice.
@@ -319,7 +319,11 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             val stateText =
                 buildString {
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.\n")
-                    append(snapshot.describe(profile.baselineEnergy))
+                    // The scene's focus only in its own chat; one stored before focusChat existed belongs to the
+                    // chat of the character's latest reply, as an unplaced stance does.
+                    val focusHere = snapshot.focus.isBlank() || (snapshot.focusChat?.let { it == scope.conversation.id }
+                        ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id))
+                    append(snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy))
                     if (c.relationshipEnabled) append("\n").append(Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe())
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
                         append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
@@ -443,8 +447,13 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         val lexical = if (fts.isBlank()) emptyList() else runCatching { memory.search(type, owner, fts, 30) }.getOrDefault(emptyList())
         // Importance ranks retrieved facts; it does not make an unrelated past topic a
         // standing instruction on every turn. Explicitly pinned memories remain global.
-        val terms = MemoryRanker.tokens(request.retrieval)
-        val active = memory.active(type, owner)
+        val terms = MemoryRanker.relevanceTokens(request.retrieval)
+        // A story event of one chat (FICTIONAL) belongs to that scene: it is not carried into another chat.
+        // Pixel 10, 2026-10-11: a scene the model had stopped came back in a new chat as «what he wants».
+        val active = memory.active(type, owner).filterNot { m ->
+            m.certainty == "FICTIONAL" && !m.pinned && m.type != "USER_DEFINED" &&
+                m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id
+        }
         // A fact is also found by the user's own words it came from. Extraction often writes facts in
         // English while the conversation is Ukrainian, and «хобі» never met "hobby", so such a memory
         // never reached a request (LongDialogBacktest).
@@ -452,7 +461,10 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             .chunked(500).flatMap { dao.messagesById(it) }.associate { it.id to it.text }
         // A record's words once, not once per query term.
         fun relevant(record: dev.flak.ai.data.MemoryRecord): Boolean {
-            val words = MemoryRanker.tokens(record.content) + MemoryRanker.tokens(sources[record.sourceMessageId].orEmpty())
+            val own = MemoryRanker.relevanceTokens(record.content)
+            // The user's own words only bridge languages (a fact written in English from a Ukrainian talk);
+            // in the same language they matched nearly every turn through the words around the fact.
+            val words = if (sharesScript(own, terms)) own else own + MemoryRanker.relevanceTokens(sources[record.sourceMessageId].orEmpty())
             return terms.any { term -> words.any { word -> word.startsWith(term.take(5)) || term.startsWith(word.take(5)) } }
         }
         // Room's FTS can miss a newly inserted record before its index catches up. Match the
@@ -475,7 +487,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             val tag = when {
                 reading -> " (FlaK's reading of the user's words «" + source.orEmpty().trim().replace('\n', ' ').let { if (it.length > dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS) it.take(dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS).trimEnd() + "…" else it } + "»; not established)"
                 else -> when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" }
-            }
+            } + if (m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id && !m.pinned) " (another chat)" else ""
             MemoryLine(m.id, m.sourceMessageId, "- [${memoryDate.format(java.time.Instant.ofEpochMilli(m.updated))}] ${m.content}$tag",
                 keep = m.pinned || m.type == "USER_DEFINED" || m.certainty == "USER_DEFINED")
         }
@@ -1349,4 +1361,11 @@ constructor(
 
     /** Structured parts become text only here, at the provider boundary. */
     fun render(parts: List<ContextPart>): String = parts.joinToString("\n\n") { "## ${it.title}\n${it.body}" }
+}
+
+/** The two word lists share a script (Cyrillic or Latin): a match between them needs no translation bridge. */
+internal fun sharesScript(a: List<String>, b: List<String>): Boolean {
+    fun scripts(words: List<String>) = words.flatMap { w -> w.mapNotNull { ch -> when (java.lang.Character.UnicodeScript.of(ch.code)) { java.lang.Character.UnicodeScript.CYRILLIC -> 'c'; java.lang.Character.UnicodeScript.LATIN -> 'l'; else -> null } } }.toSet()
+    val x = scripts(a); val y = scripts(b)
+    return x.isEmpty() || y.isEmpty() || x.intersect(y).isNotEmpty()
 }

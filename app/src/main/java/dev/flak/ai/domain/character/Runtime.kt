@@ -652,6 +652,9 @@ constructor(
                 append("(user preferences, personal facts the user stated, agreements, significant events). Skip small talk, one-off remarks and anything already known. ")
                 append("Never state an inference as a fact: use certainty INFERENCE for guesses, FICTIONAL for story events, CONFIRMED only for what was explicitly said. ")
                 append("A memory records what was said or done, not why: a reading of someone's motive, intent, tone or feelings (that they mocked, meant to hurt, enjoyed it, «really» admitted something) is not a fact; leave it out or mark it INFERENCE. ")
+                // Pixel 10, 2026-10-11: 27 records in two hours, almost all one scene's requests stored as
+                // PREFERENCE («Макс хоче…»), shown in every chat as what the user lastingly wants.
+                append("A user's line inside a role-play or intimate scene (what they ask the character to do there, what they do or say in that scene) is a story event: type EVENT, certainty FICTIONAL, and only when it will matter later; never a PREFERENCE or LONG_TERM fact about the user. A PREFERENCE is what the user states as a lasting liking or a fact about themselves beyond the moment («я люблю…», «мені завжди подобається…»). ")
                 if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, set \"out_of_character\": true when the latest reply is one, and list every such reply by its label ([R1], [R2]…) in \"out_of_character_replies\". ")
                 if (saved.isNotBlank()) append("The model can also voice its own reluctance through the character: the reply shies away from, tones down or declines something the saved character below likes or wants, with no reason in the story for that change. That is the model, not the character: treat it the same way. A current position that came only from such a reply and contradicts the saved character, with no cause in the story, is marked resolved. ")
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
@@ -663,6 +666,7 @@ constructor(
                     // chat as where the character «stands now», defended by each later reply and
                     // confirmed again by the next extraction (Pixel 10, 2026-10-10).
                     append("A reaction to what the user just said or did (hurt, annoyance, wanting an apology, wanting to slow down or to be asked differently) is a DISCOMFORT or DESIRE of this moment, never a BOUNDARY, OPINION or preference. ")
+                    append("A condition the character puts on agreeing in the moment («можна, але не боляче») is a DESIRE or PREFERENCE of that moment, not a BOUNDARY. ")
                     append("A short or blunt request is an ordinary request between them; a reply that resists it or reads it as an order or disrespect with no reason in the story or the saved character is not a position of the character: take no stance from it. ")
                     append("When the exchange shows a reaction settled (they made up, apologised, moved on), mark the positions it caused resolved, with that as the cause, and let the relationship show it: tension down, the trust the conflict cost back. ")
                     append("When a position changed, give the cause the exchange shows (new information, an event, a clarification, their own second thoughts); mark one that no longer applies as resolved. ")
@@ -778,7 +782,10 @@ constructor(
                 if (state != null) {
                     // No reply of the character after the clear: nothing in this window can establish a position.
                     val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList() else parsed.stances
-                    val snap = state.snapshot().nudge(StateDelta.parse(parsed.state)).let { it.copy(stances = StanceBook.merge(it.stances, incoming, now, conversation.id, origin)) }
+                    val delta = StateDelta.parse(parsed.state)
+                    // A new focus is this chat's scene, kept with it (StateSnapshot.focusChat).
+                    val snap = state.snapshot().nudge(delta).let { if (delta.focus != null) it.copy(focusChat = conversation.id) else it }
+                        .let { it.copy(stances = StanceBook.merge(it.stances, incoming, now, conversation.id, origin)) }
                     val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
                     characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))
                 }

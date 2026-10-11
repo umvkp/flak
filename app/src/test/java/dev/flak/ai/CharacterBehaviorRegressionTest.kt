@@ -329,6 +329,70 @@ class CharacterBehaviorRegressionTest {
         assertNotEquals("furious", snap.mood)
     }
 
+    // ---- Memory architecture (Pixel 10, 2026-10-11) ----------------------------------------------
+
+    private fun memoryBlock(o: JSONObject): String = system(o).substringAfter("## Relevant long-term memories", "")
+
+    private fun remember(owner: Character, content: String, chat: String?, certainty: String = "CONFIRMED", type: String = "EVENT", importance: Int = 5) = runBlocking {
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = owner.id, type = type, certainty = certainty, content = content, importance = importance, sourceConversationId = chat))
+    }
+
+    /** The words of everyday talk («тебе», «зараз») no longer pull a settled quarrel into a scene. */
+    @Test fun aShortTurnDoesNotPullAnUnrelatedQuarrel() {
+        val ch = character("short-turn")
+        val other = chat(ch)
+        remember(ch, "QUARREL-MEM Макс сказав Юлії, що не любить тебе більше, і пішов", other.id, type = "RELATIONSHIP")
+        remember(ch, "COFFEE-MEM Макс п'є каву без цукру щоранку", other.id, type = "PREFERENCE", importance = 2)
+        val c = chat(ch)
+        send(c, "Я тебе так хочу зараз")
+        assertFalse(memoryBlock(requests.last()).contains("QUARREL-MEM"))
+        send(c, "Зробиш мені каву?")
+        assertTrue("a turn about the subject still finds it", memoryBlock(requests.last()).contains("COFFEE-MEM"))
+    }
+
+    /** A story event of one chat stays in that scene; any other memory from elsewhere says so. */
+    @Test fun aSceneEventStaysInItsChatAndOtherMemoriesSayWhereTheyCameFrom() {
+        val ch = character("scene-scope")
+        val scene = chat(ch)
+        remember(ch, "SCENE-MEM у грі «силою» Макс притискує Юлію до ліжка", scene.id, certainty = "FICTIONAL")
+        remember(ch, "PLAN-MEM Макс хоче після повернення поїхати з Юлією на море, у грі", scene.id, type = "LONG_TERM")
+        val fresh = chat(ch)
+        send(fresh, "Давай пограємо у гру силою, а потім на море")
+        val block = memoryBlock(requests.last())
+        assertFalse("not carried into another chat", block.contains("SCENE-MEM"))
+        assertTrue(block.lines().first { it.contains("PLAN-MEM") }.contains("(another chat)"))
+        send(scene, "Давай пограємо у гру силою знову")
+        assertTrue("kept in its own scene", memoryBlock(requests.last()).contains("SCENE-MEM"))
+        assertTrue(system(requests.last()).contains("the character's saved instructions come before them"))
+    }
+
+    /** A scene's focus is told only in its chat (also an old state without the chat: the latest reply's chat). */
+    @Test fun aScenesFocusIsToldOnlyInItsChat() {
+        val ch = character("focus-scope", state = StateSnapshot(focus = "FOCUS-OF-SCENE"))
+        val scene = chat(ch)
+        send(scene, "Привіт")
+        send(scene, "Ти тут?")
+        assertTrue("an old focus belongs to the chat of the latest finished reply", system(requests.last()).contains("FOCUS-OF-SCENE"))
+        val fresh = chat(ch)
+        send(fresh, "Привіт")
+        assertFalse(system(requests.last()).contains("FOCUS-OF-SCENE"))
+        runBlocking { characters.state(ch.id)!!.let { st -> characters.save(st.copy(state = st.snapshot().copy(focus = "FOCUS-KEPT", focusChat = scene.id).toJson().toString())) } }
+        send(fresh, "Як ти?")
+        assertFalse(system(requests.last()).contains("FOCUS-KEPT"))
+        send(scene, "Як ти?")
+        assertTrue(system(requests.last()).contains("FOCUS-KEPT"))
+    }
+
+    /** One scene's requests are story events, not lasting preferences; a moment's condition is no boundary. */
+    @Test fun sceneLinesAndMomentConditionsReachTheExtractorAsRules() {
+        reply = { "Ні, не зараз." }
+        val c = chat(character("scene-rules"))
+        send(c, "Стань на коліна")
+        val prompt = extractions.last()
+        assertTrue(prompt.contains("is a story event: type EVENT, certainty FICTIONAL"))
+        assertTrue(prompt.contains("is a DESIRE or PREFERENCE of that moment, not a BOUNDARY"))
+    }
+
     // ---- Situational reactions vs the character -------------------------------------------------
 
     @Test fun aBoundaryNoLongerTellsTheModelToDefendIt() {

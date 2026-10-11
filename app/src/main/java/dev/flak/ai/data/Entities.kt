@@ -418,6 +418,10 @@ interface CharacterDao {
     @Query("SELECT m.conversationId FROM Message m JOIN Conversation c ON c.id = m.conversationId WHERE c.type = 'CHARACTER' AND c.ownerId = :characterId AND m.role = 'assistant' AND m.created <= :before ORDER BY m.created DESC LIMIT 1")
     suspend fun latestReplyChat(characterId: String, before: Long): String?
 
+    /** The chat of the character's latest finished reply (a reply being written, in any chat, does not count). */
+    @Query("SELECT m.conversationId FROM Message m JOIN Conversation c ON c.id = m.conversationId WHERE c.type = 'CHARACTER' AND c.ownerId = :characterId AND m.role = 'assistant' AND m.status = 'Completed' ORDER BY m.created DESC LIMIT 1")
+    suspend fun latestFinishedReplyChat(characterId: String): String?
+
     @Query("SELECT * FROM CharacterState WHERE characterId=:id") fun stateFlow(id: String): Flow<CharacterState?>
 
     @Upsert suspend fun save(value: CharacterState)

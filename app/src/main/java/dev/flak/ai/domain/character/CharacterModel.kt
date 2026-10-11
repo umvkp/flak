@@ -161,6 +161,11 @@ data class StateSnapshot(
     val stances: List<Stance> = emptyList(),
     /** When the user last cleared the positions: replies written before it never give a position again. */
     val stancesClearedAt: Long = 0,
+    /**
+     * The chat whose scene gave [focus]; null in a state written before it was kept. A scene's focus
+     * («пестити його язиком») started a new chat too, even with memory off (Pixel 10, 2026-10-11).
+     */
+    val focusChat: String? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -174,6 +179,7 @@ data class StateSnapshot(
             .put("note", note)
             .apply { if (stances.isNotEmpty()) put("stances", JSONArray(stances.map { it.toJson() })) }
             .apply { if (stancesClearedAt > 0) put("stancesClearedAt", stancesClearedAt) }
+            .apply { focusChat?.let { put("focusChat", it) } }
 
     /**
      * The state as the model reads it: the mood, and only what stands out from the character's usual
@@ -252,6 +258,7 @@ data class StateSnapshot(
                 o.optString("note"),
                 StanceBook.parse(o.optJSONArray("stances")),
                 o.optLong("stancesClearedAt", 0),
+                o.optString("focusChat").takeIf { o.has("focusChat") },
             )
         }
     }
@@ -651,11 +658,11 @@ fun CharacterState?.snapshot(): StateSnapshot = StateSnapshot.parse(this?.state 
  */
 object MemoryRanker {
     fun rank(candidates: List<MemoryRecord>, query: String, now: Long = System.currentTimeMillis(), limit: Int = 8): List<MemoryRecord> {
-        val terms = tokens(query)
+        val terms = relevanceTokens(query)
         return candidates
             .filter { it.status == "ACTIVE" }
             .map { m ->
-                val words = tokens(m.content)
+                val words = relevanceTokens(m.content)
                 val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> w.startsWith(t.take(5)) } }.toDouble() / terms.size
                 // Recency of the fact itself. lastUsed is set whenever a memory is injected, so ranking by
                 // it kept last turn's memories in and the rest never surfaced.
@@ -672,6 +679,24 @@ object MemoryRanker {
 
     fun tokens(text: String): List<String> =
         word.findAll(text.lowercase()).map { it.value }.filter { it !in stop }.distinct().toList()
+
+    /**
+     * [tokens] without the words of everyday talk («тебе», «зараз», «все», «сказав»): they say nothing about
+     * what a memory is about. Matched on them, a short turn found 30–34 of 58 memories and importance chose
+     * the rest: a settled quarrel came into an unrelated scene of another chat (Pixel 10, 2026-10-11).
+     */
+    fun relevanceTokens(text: String): List<String> = tokens(text).filter { it !in conversational }
+
+    private val conversational = setOf(
+        "тебе", "тебя", "тобою", "тобой", "мене", "меня", "мною", "мой", "мій", "моя", "моє", "мої", "мою", "твій", "твой", "твоя", "твоє", "твої", "твою",
+        "свій", "свой", "своя", "свою", "все", "всі", "всё", "вся", "весь", "вже", "уже", "зараз", "сейчас", "тепер", "теперь", "коли", "когда",
+        "тоді", "тогда", "тільки", "только", "лише", "дуже", "очень", "теж", "тоже", "також", "який", "яка", "яке", "які", "какой", "какая",
+        "цей", "ця", "ці", "этот", "эта", "той", "тот", "бути", "буде", "була", "був", "було", "быть", "будет", "можна", "можно", "треба", "надо",
+        "нас", "нам", "вас", "вам", "вони", "они", "нього", "неї", "него", "нее", "ней", "хто", "кто", "щось", "знаю", "знаєш", "знаешь",
+        "давай", "сказав", "сказала", "сказал", "каже", "говорит", "раз", "ось", "вот", "просто", "навіть", "даже", "щоб", "чтобы", "якщо",
+        "если", "тому", "мабуть", "наверное", "ніж", "чем", "нічого", "ничего", "ото", "оце", "this", "your", "just", "now", "what", "when",
+        "have", "will", "not", "but", "all", "can", "get", "got", "from", "they", "she", "her", "him", "his",
+    )
 
     /** Compiled once: tokens() runs for every memory, loop and section on every turn. */
     private val word = Regex("[\\p{L}\\p{N}]{3,}")
