@@ -143,7 +143,7 @@ class RefusalContinuityTest {
         val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
         assertEquals(listOf("user", "assistant", "user"), dialogue.map { it.getString("role") })
         assertFalse("the refusal is not replayed as the character's words", dialogue[1].getString("content").contains(reply))
-        assertTrue(dialogue[1].getString("content").contains("answered outside the role"))
+        assertTrue(dialogue[1].getString("content").contains("outside the role"))
         assertEquals(reply, runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }.text.let { if (it.contains(reply)) reply else it })
         // FlaK adds no content policy of its own to the character's request (docs/CONTENT_POLICY.md).
         assertNoLocalContentPolicy(next)

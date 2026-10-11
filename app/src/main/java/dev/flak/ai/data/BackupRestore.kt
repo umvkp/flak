@@ -107,6 +107,24 @@ constructor(@ApplicationContext private val context: Context, private val databa
                         }
                     }
                 }
+                // Stances and the scene's focus name the chat they belong to (Stance.conversationId,
+                // StateSnapshot.focusChat). Not remapped before, every chat's position vanished after a
+                // restore. A chat missing from the archive keeps its old id: the position stays scoped (not
+                // shown) instead of becoming the character's own ("").
+                fun remapCharacterState(row: JSONObject) {
+                    val raw = row.optString("state")
+                    if (raw.isBlank()) return
+                    val o = runCatching { JSONObject(raw) }.getOrNull() ?: return
+                    o.optJSONArray("stances")?.let { arr ->
+                        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { st ->
+                            val id = if (st.has("conversationId") && !st.isNull("conversationId")) st.optString("conversationId") else ""
+                            if (id.isNotEmpty()) st.put("conversationId", ref("Conversation", id) ?: id)
+                        }
+                    }
+                    val focus = o.optString("focusChat")
+                    if (focus.isNotEmpty()) o.put("focusChat", ref("Conversation", focus) ?: focus)
+                    row.put("state", o.toString())
+                }
                 fun remapNestedText(row: JSONObject, field: String) {
                     if (!row.has(field) || row.isNull(field)) return
                     val raw = row.getString(field)
@@ -272,7 +290,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                     true
                                 } else false
                             }
-                            "CharacterState" -> required(row, "characterId", "Character")
+                            "CharacterState" -> required(row, "characterId", "Character").also { if (it) remapCharacterState(row) }
                             "MemoryRecord" -> {
                                 optional(row, "sourceConversationId", "Conversation")
                                 val source = row.optString("sourceMessageId")

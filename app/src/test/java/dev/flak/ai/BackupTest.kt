@@ -23,6 +23,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
+import dev.flak.ai.domain.character.StateSnapshot
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -235,6 +236,32 @@ class BackupTest {
         val config = JSONObject(dao.research().first().single { it.id != "r" }.config)
         assertEquals("$provider|anthropic/claude-opus-5.5", config.getString("plannerModel"))
         assertEquals("a role model naming a provider that is not in the archive falls back to the research's own", "", config.getString("fallbackModel"))
+    }
+
+    /** A position and the scene's focus name their chat: restored, they name the restored chat (before, every position vanished). */
+    @Test
+    fun restoreRemapsTheChatOfEachPositionAndOfTheFocus() = runBlocking {
+        val ch = Character(id = "state-owner", name = "Ліра", instructions = "")
+        characters.save(ch)
+        val chat = Conversation.character(ch).copy(id = "scene-chat")
+        dao.save(chat)
+        dao.save(Message(id = "s1", conversationId = chat.id, role = "user", text = "привіт", created = 1))
+        val state = JSONObject().put("mood", "calm").put("focusChat", chat.id)
+            .put("stances", JSONArray()
+                .put(JSONObject().put("kind", "DESIRE").put("topic", "в цьому чаті").put("position", "x").put("conversationId", chat.id))
+                .put(JSONObject().put("kind", "OPINION").put("topic", "своя").put("position", "y").put("conversationId", ""))
+                .put(JSONObject().put("kind", "DESIRE").put("topic", "з видаленого чату").put("position", "z").put("conversationId", "deleted-chat")))
+        characters.save(CharacterState(ch.id, state = state.toString()))
+        val file = File(context.cacheDir, "backup-state.zip")
+        backup.export(Uri.fromFile(file))
+        restore.restore(Uri.fromFile(file))
+        val restoredCharacter = characters.characters().first().single { it.name == "Ліра" && it.id != ch.id }
+        val restoredChat = dao.conversations().first().single { it.ownerId == restoredCharacter.id }
+        val snap = StateSnapshot.parse(characters.state(restoredCharacter.id)!!.state)
+        assertEquals(restoredChat.id, snap.focusChat)
+        assertEquals(restoredChat.id, snap.stances.single { it.topic == "в цьому чаті" }.conversationId)
+        assertEquals("the character's own stays its own", "", snap.stances.single { it.topic == "своя" }.conversationId)
+        assertEquals("a chat not in the archive is not made the character's own", "deleted-chat", snap.stances.single { it.topic == "з видаленого чату" }.conversationId)
     }
 
     @Test

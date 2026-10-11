@@ -985,6 +985,20 @@ constructor(
         dao.setFeedback(message.id, if (message.feedback == value) "" else value)
     }
 
+    /**
+     * The user's call on a reply in a character chat: [model] — the model stepped out of the role, so the
+     * reply reads as a FlaK note from now on and what it changed in the character is taken back (as a Retry
+     * does); otherwise — the character's own words. Either way a summary that read it is rebuilt.
+     */
+    fun markRole(message: Message, model: Boolean) = launch {
+        val fresh = dao.message(message.id) ?: return@launch
+        val meta = runCatching { JSONObject(fresh.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            .put(dev.flak.ai.domain.ROLE_MARK, if (model) dev.flak.ai.domain.ROLE_MARK_MODEL else dev.flak.ai.domain.ROLE_MARK_CHARACTER)
+            .put(dev.flak.ai.domain.OUT_OF_ROLE_AT, System.currentTimeMillis())
+        dao.messageMeta(fresh.id, meta.toString())
+        if (model) dao.conversation(fresh.conversationId)?.characterId?.let { continuity.forgetReplies(it, listOf(fresh)) }
+    }
+
     private var tts: android.speech.tts.TextToSpeech? = null
     private val _readingMessageId = MutableStateFlow<String?>(null)
 

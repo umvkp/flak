@@ -472,4 +472,7 @@
     <string name="char_reasoning">Reasoning</string>
     <string name="char_reasoning_inherit">As in settings</string>
     <string name="char_reasoning_hint">Hidden reasoning is billed as output: in character chats it is most of the output tokens. Each chat can still choose its own.</string>
+    <string name="chat_mark_model">Model out of role</string>
+    <string name="chat_mark_character">Character\'s words</string>
+    <string name="chat_out_of_role_caption">The model replied outside the role: not counted as the character\'s words</string>
 </resources>

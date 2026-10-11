@@ -775,9 +775,25 @@ object OutOfRoleText {
  * written before the marking existed (older history is read the same way, never rewritten).
  */
 fun outOfRole(message: dev.flak.ai.data.Message): Boolean =
-    outOfRole(message.meta) || message.role == "assistant" && OutOfRoleText.matches(message.text)
+    roleMark(message.meta)?.let { it == ROLE_MARK_MODEL } ?: (outOfRole(message.meta) || message.role == "assistant" && OutOfRoleText.matches(message.text))
 
-fun outOfRole(meta: String): Boolean = runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)
+fun outOfRole(meta: String): Boolean = roleMark(meta)?.let { it == ROLE_MARK_MODEL } ?: runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)
+
+/**
+ * The user's own call on a reply (Message.meta): [ROLE_MARK_CHARACTER] or [ROLE_MARK_MODEL]. It wins over
+ * FlaK's judgement both ways: an extraction marking an in-role line (Kira, 2026-10-10) was silent and
+ * permanent, and a refusal FlaK missed could not be marked at all.
+ */
+const val ROLE_MARK = "roleMark"
+const val ROLE_MARK_CHARACTER = "character"
+const val ROLE_MARK_MODEL = "model"
+
+fun roleMark(meta: String): String? =
+    runCatching { org.json.JSONObject(meta.ifBlank { "{}" }).optString(ROLE_MARK) }.getOrNull()?.takeIf { it == ROLE_MARK_CHARACTER || it == ROLE_MARK_MODEL }
+
+/** Marked out of role only by the extraction's judgement (not by the provider, the text or the user). */
+fun judgedOutOfRoleOnly(meta: String): Boolean =
+    roleMark(meta) == null && runCatching { org.json.JSONObject(meta).optString(OUT_OF_ROLE_META) == "extraction" }.getOrDefault(false)
 
 /** The agent called with «@» that wrote this reply in someone else's chat ([AS_AGENT_META]): its id and name, or null. */
 fun replyingAgent(message: dev.flak.ai.data.Message): Pair<String, String>? =

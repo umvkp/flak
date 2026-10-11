@@ -312,10 +312,11 @@ constructor(
      * Memories that are FlaK's reading of the user's words rather than what was said
      * ([dev.flak.ai.domain.character.MemoryGrounding]): labelled so here as they are in the request.
      */
-    val readings = memory.memories("CHARACTER", id).combine(characters.characterFlow(id)) { list, c -> list to c?.name }.map { (list, name) ->
+    val readings = memory.memories("CHARACTER", id).combine(characters.characterFlow(id)) { list, c -> list to c }.map { (list, c) ->
+        val names = listOfNotNull(c?.name) + c?.let { dev.flak.ai.domain.character.MemoryGrounding.knownNames(it.instructions + "\n" + it.canon) }.orEmpty()
         val sources = list.mapNotNull { it.sourceMessageId?.takeIf { s -> !s.startsWith("consolidated:") } }.distinct()
             .chunked(500).flatMap { dao.messagesById(it) }.associate { it.id to it.text }
-        list.filter { it.certainty != "USER_DEFINED" && it.type != "USER_DEFINED" && dev.flak.ai.domain.character.MemoryGrounding.isReading(it.content, sources[it.sourceMessageId], listOfNotNull(name)) }
+        list.filter { it.certainty != "USER_DEFINED" && it.type != "USER_DEFINED" && dev.flak.ai.domain.character.MemoryGrounding.isReading(it.content, sources[it.sourceMessageId], names) }
             .map { it.id }.toSet()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
     val loops = characters.loopsFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -424,7 +425,11 @@ constructor(
     fun addMemory(content: String, type: String, certainty: String) =
         viewModelScope.launch { memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = type, certainty = certainty, content = content.trim(), importance = 4)) }
 
-    fun updateMemory(m: MemoryRecord) = viewModelScope.launch { memory.save(m.copy(updated = System.currentTimeMillis())) }
+    /**
+     * Pinning or turning a memory off keeps its date: the request orders memories by it and reads the later
+     * one as current, so a pinned old fact became «the newest». Only a change of what it says is a new date.
+     */
+    fun updateMemory(m: MemoryRecord, rewritten: Boolean = false) = viewModelScope.launch { memory.save(if (rewritten) m.copy(updated = System.currentTimeMillis()) else m) }
 
     fun deleteMemory(m: MemoryRecord) = viewModelScope.launch { memory.delete(m) }
 
@@ -1065,7 +1070,8 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
                         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Badge(memoryTypes.toMap()[m.type]?.let { stringResource(it) } ?: m.type)
                             if (m.id in readings) Badge(stringResource(R.string.e9_character_cert_reading), MaterialTheme.colorScheme.tertiaryContainer)
-                            else Badge(certainties.toMap()[m.certainty]?.let { stringResource(it) } ?: m.certainty, if (m.certainty == "INFERENCE" || m.certainty == "FICTIONAL") MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
+                            // A story event stays marked as one next to the reading.
+                            if (m.id !in readings || m.certainty == "FICTIONAL") Badge(certainties.toMap()[m.certainty]?.let { stringResource(it) } ?: m.certainty, if (m.certainty == "INFERENCE" || m.certainty == "FICTIONAL") MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
                             Badge("★".repeat(m.importance.coerceIn(1, 5)))
                             if (m.sourceConversationId != null) Badge(stringResource(R.string.e9_character_from_chat))
                             if (m.status == "CONSOLIDATED") Badge(stringResource(R.string.e9_character_merged)) else if (disabled) Badge(stringResource(R.string.e9_character_disabled_lower))
@@ -1081,7 +1087,7 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
     }
     if (adding || editing != null) MemoryEditor(editing, dismiss = { adding = false; editing = null }) { content, type, certainty, importance ->
         val e = editing
-        if (e == null) vm.addMemory(content, type, certainty) else vm.updateMemory(e.copy(content = content, type = type, certainty = certainty, importance = importance))
+        if (e == null) vm.addMemory(content, type, certainty) else vm.updateMemory(e.copy(content = content, type = type, certainty = certainty, importance = importance), rewritten = e.content != content)
         adding = false
         editing = null
     }

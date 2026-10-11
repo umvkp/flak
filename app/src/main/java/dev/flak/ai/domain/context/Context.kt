@@ -432,6 +432,9 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
 
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         val ownerName = when (scope) { is ConversationScope.CharacterChat -> scope.character.name; is ConversationScope.AgentChat -> scope.agent.name; else -> null }
+        // The owner and the names of the character's world are not words «beyond» the user's message.
+        val names = listOfNotNull(ownerName) + ((scope as? ConversationScope.CharacterChat)?.character?.let {
+            dev.flak.ai.domain.character.MemoryGrounding.knownNames(it.instructions + "\n" + it.canon) }.orEmpty())
         val (type, owner, mode) =
             when (scope) {
                 is ConversationScope.CharacterChat -> Triple("CHARACTER", scope.character.id, MemoryMode.of(scope.character.memoryMode))
@@ -483,9 +486,15 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             // A note whose wording mostly goes beyond the user's words it came from is the extractor's
             // reading of them (MemoryGrounding): shown with what was actually said, never as a fact.
             // Older records stored as CONFIRMED are read the same way; nothing stored is rewritten.
-            val reading = m.certainty != "USER_DEFINED" && m.type != "USER_DEFINED" && dev.flak.ai.domain.character.MemoryGrounding.isReading(m.content, source, listOfNotNull(ownerName))
+            val userDefined = m.certainty == "USER_DEFINED" || m.type == "USER_DEFINED"
+            val reading = !userDefined && dev.flak.ai.domain.character.MemoryGrounding.isReading(m.content, source, names)
+            // Its message was deleted: what a CONFIRMED note rests on can no longer be checked.
+            val sourceGone = !userDefined && m.certainty == "CONFIRMED" && m.sourceMessageId?.let { id -> !id.startsWith("consolidated:") && sources[id] == null } == true
             val tag = when {
-                reading -> " (FlaK's reading of the user's words «" + source.orEmpty().trim().replace('\n', ' ').let { if (it.length > dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS) it.take(dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS).trimEnd() + "…" else it } + "»; not established)"
+                reading -> " (FlaK's reading of the user's words «" + source.orEmpty().trim().replace('\n', ' ').let { if (it.length > dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS) it.take(dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS).trimEnd() + "…" else it } + "»; not established)" +
+                    // The reading label kept a story event from saying so.
+                    if (m.certainty == "FICTIONAL") " (fictional/story event)" else ""
+                sourceGone -> " (its source message was deleted; not verified)"
                 else -> when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" }
             } + if (m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id && !m.pinned) " (another chat)" else ""
             MemoryLine(m.id, m.sourceMessageId, "- [${memoryDate.format(java.time.Instant.ofEpochMilli(m.updated))}] ${m.content}$tag",
@@ -638,6 +647,13 @@ fun generationRecord(meta: JSONObject, delivered: Int): String? {
 /** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
 const val OUT_OF_ROLE_NOTE =
     "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
+
+/**
+ * In place of a reply only the extraction judged to be the model: FlaK's reading, said as one. The provider
+ * wording told the next model a refusal had happened, and an in-role line judged wrongly read as one.
+ */
+const val OUT_OF_ROLE_JUDGED_NOTE =
+    "[FlaK judged the reply on this turn to be the underlying model speaking outside the role (a refusal or a notice), not the character. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
 
 /**
  * The same fact in an agent's chat. The character wording («not the character's words … part of the
@@ -1134,7 +1150,11 @@ constructor(
                         // is not replayed as the character's previous line: replayed, the model read its
                         // own assistant-voice refusal as the character's words and kept the role broken.
                         // Nothing here asks for what was refused; the provider's policy is untouched.
-                        else if (dev.flak.ai.domain.outOfRole(m)) HiddenBlocks.runtime(if (scope is ConversationScope.AgentChat) AGENT_OUT_OF_ROLE_NOTE else OUT_OF_ROLE_NOTE)
+                        else if (dev.flak.ai.domain.outOfRole(m)) HiddenBlocks.runtime(when {
+                            scope is ConversationScope.AgentChat -> AGENT_OUT_OF_ROLE_NOTE
+                            dev.flak.ai.domain.judgedOutOfRoleOnly(m.meta) -> OUT_OF_ROLE_JUDGED_NOTE
+                            else -> OUT_OF_ROLE_NOTE
+                        })
                         else if (imgs.isNotEmpty() || turnMeta.has("imageFailure")) HiddenBlocks.runtime(note) else note
                     } else m.text
                 Turn(m.role, text, images, if (i >= firstKept) documents(m) else emptyList())

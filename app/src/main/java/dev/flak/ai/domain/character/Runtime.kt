@@ -259,6 +259,30 @@ object MemoryGrounding {
 
     private val generic = listOf("user", "користувач", "пользователь")
 
+    /** Below this many words outside quotes a note is judged as a whole. */
+    const val MIN_OUTSIDE_WORDS = 5
+
+    /**
+     * A reading whose quote has fewer words than this is the model's prose: not stored. «Згоден)» carried
+     * 18 words of a plan the assistant had proposed (Kira, 2026-10-10); a reading on a real sentence of the
+     * user's is kept as INFERENCE with that sentence shown.
+     */
+    const val MIN_QUOTE_WORDS = 3
+
+    private val quoted = Regex("«[^»]{0,400}»|\"[^\"]{0,400}\"|“[^”]{0,400}”")
+
+    /**
+     * Names of the character's world: capitalised words its saved text uses at least twice inside a
+     * sentence («Макс»). A faithful «Макс просить Юлію…» counted the user's name as words beyond his
+     * message, so 11 of Yulia's paraphrases read as interpretations (2026-10-11).
+     */
+    fun knownNames(text: String): List<String> =
+        Regex("(?<=[\\p{Ll}\\p{N},;:—–»)]\\s{1,3})\\p{Lu}\\p{Ll}{2,}").findAll(text).map { it.value }
+            .groupingBy { it }.eachCount().filterValues { it >= 2 }.keys.toList()
+
+    /** A quote too short to carry a note on its own (an «ок», a «Згоден)»). */
+    fun thinQuote(quote: String): Boolean = MemoryRanker.tokens(quote).size < MIN_QUOTE_WORDS
+
     /** One word in two case forms (Ukrainian, Russian endings) or the same word. */
     private fun same(a: String, b: String): Boolean {
         val prefix = a.commonPrefixWith(b).length
@@ -268,8 +292,12 @@ object MemoryGrounding {
     fun isReading(content: String, source: String?, names: Collection<String> = emptyList()): Boolean {
         if (source.isNullOrBlank()) return false
         val said = MemoryRanker.tokens(source) + (names + generic).flatMap { MemoryRanker.tokens(it) }
-        val words = MemoryRanker.tokens(content)
-        if (words.size < MIN_WORDS) return false
+        val all = MemoryRanker.tokens(content)
+        if (all.size < MIN_WORDS) return false
+        // What the note adds around a quote is judged on its own: a long quote hid a reading of motives
+        // («love as leverage» next to the user's own sentence stood at exactly 0.60).
+        val outside = MemoryRanker.tokens(quoted.replace(content, " "))
+        val words = if (outside.size in MIN_OUTSIDE_WORDS until all.size) outside else all
         val beyond = words.count { w -> said.none { same(w, it) } }
         return beyond.toDouble() / words.size > READING_SHARE
     }
@@ -748,7 +776,13 @@ constructor(
         // Every owner: a memory is a fact the user stated, quoted from a user message. An agent's or an
         // assistant's own conclusion (an estimate, a refusal, «no access» to what its tools reach) was
         // stored as a fact for agents and ordinary chats and came back in every later run as known.
-        val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate -> CharacterMemoryAuthority.source(candidate, recent) != null }
+        val savedCharacter = if (ownerType == "CHARACTER") characters.character(ownerId) else null
+        val names = listOf(ownerName) + savedCharacter?.let { MemoryGrounding.knownNames(it.instructions + "\n" + it.canon) }.orEmpty()
+        val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate ->
+            val source = CharacterMemoryAuthority.source(candidate, recent) ?: return@filter false
+            // A long note authorised by a few quoted words (18 words on «Згоден)») is the model's prose, not a fact the user gave.
+            !(MemoryGrounding.thinQuote(candidate.sourceQuote) && MemoryGrounding.isReading(candidate.content, source.text, names))
+        }
         // The provider request and parsing above are outside Room. Apply the accepted facts,
         // resolved/open loops and state delta as one durable transition.
         database.withTransaction {
@@ -757,7 +791,7 @@ constructor(
             accepted.forEach {
                 val source = CharacterMemoryAuthority.source(it, recent)
                 // A reading of the user's words (motives, tone, what they «really» meant) is not what they said.
-                val certainty = if (it.certainty == "CONFIRMED" && MemoryGrounding.isReading(it.content, source?.text, listOf(ownerName))) "INFERENCE" else it.certainty
+                val certainty = if (it.certainty == "CONFIRMED" && MemoryGrounding.isReading(it.content, source?.text, names)) "INFERENCE" else it.certainty
                 memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
             }
             // The reply was deleted (Retry, delete) while the provider call ran: before its undo

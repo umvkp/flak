@@ -178,6 +178,9 @@ val LocalImageVisibilityScope = staticCompositionLocalOf<AnimatedVisibilityScope
 /** 👍/👎 feedback: (message, "up"|"down") — tapping the value already set clears it. */
 val LocalMessageFeedback = staticCompositionLocalOf<((Message, String) -> Unit)?> { null }
 
+/** Character chats only: mark a reply as the model outside the role (true) or as the character's words (false). */
+val LocalRoleMark = staticCompositionLocalOf<((Message, Boolean) -> Unit)?> { null }
+
 /** Read Aloud (section 47): toggles reading (message, its visible text); only one message reads at a time. */
 val LocalReadAloud = staticCompositionLocalOf<((Message, String) -> Unit)?> { null }
 
@@ -680,6 +683,11 @@ fun AssistantMessage(
         // reserved while the answer is being generated so nothing below shifts when the icons appear.
         // Model name is one line + ellipsis; actions follow the supplied reference: Copy, Share, More, Sources.
         val imageResult = meta.mode == "image" && images.isNotEmpty()
+        // In a character chat a reply FlaK (or the user) holds to be the model is said so, where it can be undone.
+        val markedModel = remember(message.meta, message.text) { dev.flak.ai.domain.outOfRole(message) }
+        if (LocalRoleMark.current != null && !active && markedModel)
+            Text(stringResource(R.string.chat_out_of_role_caption), Modifier.padding(top = 4.dp).testTag("out-of-role-caption"),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (shown.isNotBlank() || images.isNotEmpty() || video.isNotBlank() || active)
             Row(
                 Modifier
@@ -737,6 +745,11 @@ fun AssistantMessage(
                          if (!imageResult) dev.flak.ai.ui.components.FlakMenuItem(branchFromAnswerLabel, { menu = false; onBranch(message) }, Icons.AutoMirrored.Filled.CallSplit)
                          LocalRememberMessage.current?.let { remember ->
                              dev.flak.ai.ui.components.FlakMenuItem(rememberLabel, { menu = false; remember(message) }, Icons.Outlined.BookmarkAdd)
+                         }
+                         if (!imageResult) LocalRoleMark.current?.let { mark ->
+                             val byModel = dev.flak.ai.domain.outOfRole(message)
+                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(if (byModel) R.string.chat_mark_character else R.string.chat_mark_model),
+                                 { menu = false; mark(message, !byModel) }, if (byModel) Icons.Outlined.Face else Icons.Outlined.TheaterComedy)
                          }
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_answer_details), { menu = false; info = true }, Icons.Outlined.Info)
                         dev.flak.ai.ui.components.FlakMenuDivider()

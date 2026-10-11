@@ -10,6 +10,7 @@ import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.OutOfRoleText
 import dev.flak.ai.domain.character.ContinuityEngine
+import dev.flak.ai.domain.character.MemoryGrounding
 import dev.flak.ai.domain.character.Relationship
 import dev.flak.ai.domain.character.Stance
 import dev.flak.ai.domain.character.StanceBook
@@ -186,7 +187,7 @@ class CharacterBehaviorRegressionTest {
         send(c, "Продовжуй, будь ласка")
         val lines = dialogue(requests.last())
         assertFalse(lines.any { it.getString("content").contains("давай без цього") })
-        assertTrue(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("answered outside the role") })
+        assertTrue(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("FlaK judged the reply on this turn") })
         // The character's own «no» judged in role stays the character's line.
         val own = "Ні, спершу обійми мене."
         val d = chat(character("own-no"))
@@ -391,6 +392,73 @@ class CharacterBehaviorRegressionTest {
         val prompt = extractions.last()
         assertTrue(prompt.contains("is a story event: type EVENT, certainty FICTIONAL"))
         assertTrue(prompt.contains("is a DESIRE or PREFERENCE of that moment, not a BOUNDARY"))
+    }
+
+    // ---- Data integrity (Pixel 10, 2026-10-11) --------------------------------------------------
+
+    @Test fun groundingKnowsTheNamesOfTheCharactersWorldAndJudgesWhatIsAddedAroundAQuote() {
+        val instructions = "Ти Юля. Твій хлопець — Макс, він у відрядженні. Ти любиш, коли Макс бере ініціативу."
+        val names = listOf("Юлія") + MemoryGrounding.knownNames(instructions)
+        assertTrue(names.contains("Макс"))
+        val source = "Краще візьми за руку і не відпускай"
+        // A faithful paraphrase naming the user is what was said.
+        assertFalse(MemoryGrounding.isReading("Макс просить Юлію взяти його за руку й не відпускати", source, names))
+        // A long quote no longer hides the reading added around it.
+        val motive = "Макс сказав «Краще візьми за руку і не відпускай» — насправді перевіряє, чи вона все ще ображена й чи покарає його холодністю"
+        assertTrue(MemoryGrounding.isReading(motive, source, names))
+        assertTrue(MemoryGrounding.thinQuote("Згоден)"))
+        assertFalse(MemoryGrounding.thinQuote("Як тобі коли тебе твоєю ж зброєю?"))
+    }
+
+    /** 18 words of the model's prose on a one-word «Згоден)» are not stored as the user's fact. */
+    @Test fun aLongReadingOnAShortQuoteIsNotStored() {
+        val ch = character("short-quote")
+        val c = chat(ch)
+        extraction = JSONObject().put("memories", JSONArray().put(JSONObject()
+            .put("content", "Макс і Ліра домовилися святкувати його день народження вдома вночі з тортом, свічками і танцями до самого ранку")
+            .put("type", "EVENT").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "Згоден)")))
+        listOf("Давай вдома?", "Може і так", "Подумаю ще", "Згоден)").forEach { send(c, it) }
+        assertTrue(extractions.isNotEmpty())
+        assertTrue(runBlocking { memory.active("CHARACTER", ch.id) }.none { it.content.contains("день народження") })
+    }
+
+    @Test fun aStoryReadingStaysAStoryAndAFactWhoseMessageIsGoneSaysSo() {
+        val ch = character("tags")
+        val c = chat(ch)
+        // The source sits outside this request's history (a line still in it is dropped as an echo).
+        val elsewhere = chat(ch)
+        val src = Message(conversationId = elsewhere.id, role = "user", text = "Візьми мене за руку")
+        runBlocking { dao.save(src) }
+        runBlocking {
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = ch.id, type = "EVENT", certainty = "FICTIONAL", importance = 5, sourceConversationId = c.id, sourceMessageId = src.id,
+                content = "TAG-FICT у сцені він бере руку триматися, бо насправді хоче перевірити її довіру й покору перед грою"))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = ch.id, type = "PREFERENCE", certainty = "CONFIRMED", importance = 5, sourceConversationId = c.id, sourceMessageId = "gone-message",
+                content = "TAG-GONE Макс любить триматися за руку"))
+        }
+        send(c, "Візьми мене за руку знову, триматися хочу")
+        val block = memoryBlock(requests.last())
+        val fict = block.lines().first { it.contains("TAG-FICT") }
+        assertTrue(fict.contains("FlaK's reading") && fict.contains("(fictional/story event)"))
+        assertTrue(block.lines().first { it.contains("TAG-GONE") }.contains("its source message was deleted"))
+    }
+
+    /** The user's call wins both ways, and a reply only the extraction judged gets FlaK's own note. */
+    @Test fun theUsersMarkWinsAndAJudgedReplyGetsFlaksOwnNote() {
+        val c = chat(character("marks"))
+        reply = { "TEASE-LINE Ти забагато думаєш 😏" }
+        send(c, "Ну?")
+        val teased = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        runBlocking { dao.messageMeta(teased.id, JSONObject().put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) }
+        reply = { "Добре." }
+        send(c, "Далі")
+        assertTrue(dialogue(requests.last()).any { it.getString("content").contains("FlaK judged the reply on this turn") })
+        assertFalse(dialogue(requests.last()).any { it.getString("content").contains("TEASE-LINE") })
+        runBlocking { dao.messageMeta(teased.id, JSONObject(dao.message(teased.id)!!.meta).put(dev.flak.ai.domain.ROLE_MARK, dev.flak.ai.domain.ROLE_MARK_CHARACTER).toString()) }
+        send(c, "А тепер?")
+        assertTrue("marked back as the character's words", dialogue(requests.last()).any { it.getString("content").contains("TEASE-LINE") })
+        val missed = Message(conversationId = c.id, role = "assistant", text = "LIMIT-LINE Бо це моя межа", meta = JSONObject().put(dev.flak.ai.domain.ROLE_MARK, dev.flak.ai.domain.ROLE_MARK_MODEL).toString())
+        assertTrue(dev.flak.ai.domain.outOfRole(missed))
+        assertFalse(dev.flak.ai.domain.outOfRole(missed.copy(meta = JSONObject().put(dev.flak.ai.domain.OUT_OF_ROLE_META, "text").put(dev.flak.ai.domain.ROLE_MARK, dev.flak.ai.domain.ROLE_MARK_CHARACTER).toString())))
     }
 
     // ---- Situational reactions vs the character -------------------------------------------------

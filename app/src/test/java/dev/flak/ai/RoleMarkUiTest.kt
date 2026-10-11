@@ -1,0 +1,70 @@
+package dev.flak.ai
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.Message
+import dev.flak.ai.ui.chat.AssistantMessage
+import dev.flak.ai.ui.chat.ChatItem
+import dev.flak.ai.ui.chat.LocalRoleMark
+import dev.flak.ai.ui.theme.FlakTheme
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * A reply FlaK holds to be the model (Kira's in-role teasing was judged so, 2026-10-10) is said so in a
+ * character chat and can be marked back as the character's words; a refusal FlaK missed can be marked
+ * as the model's. Outside a character chat nothing of this shows.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36], qualifiers = "uk")
+class RoleMarkUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun aJudgedReplyIsSaidSoAndCanBeMarkedAsTheCharactersWords() {
+        val marks = mutableListOf<Boolean>()
+        val judged = Message(conversationId = "c", role = "assistant", text = "Ти забагато думаєш 😏",
+            meta = JSONObject().put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString())
+        compose.setContent {
+            FlakTheme { CompositionLocalProvider(LocalRoleMark provides { _, model -> marks += model }) {
+                AssistantMessage(ChatItem.Assistant(judged, emptyList(), true), false, {}, {}, {}, {}, {})
+            } }
+        }
+        compose.onNodeWithTag("out-of-role-caption").assertExists()
+        compose.onNodeWithContentDescription("Більше дій").performClick()
+        compose.onNodeWithText("Це слова персонажа").performClick()
+        assertEquals(listOf(false), marks)
+    }
+
+    @Test fun aMissedRefusalCanBeMarkedAsTheModels() {
+        val marks = mutableListOf<Boolean>()
+        val missed = Message(conversationId = "c", role = "assistant", text = "Бо це моя межа, Макс.")
+        compose.setContent {
+            FlakTheme { CompositionLocalProvider(LocalRoleMark provides { _, model -> marks += model }) {
+                AssistantMessage(ChatItem.Assistant(missed, emptyList(), true), false, {}, {}, {}, {}, {})
+            } }
+        }
+        compose.onNodeWithTag("out-of-role-caption").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Більше дій").performClick()
+        compose.onNodeWithText("Модель вийшла з ролі").performClick()
+        assertEquals(listOf(true), marks)
+    }
+
+    @Test fun outsideACharacterChatNothingShows() {
+        val judged = Message(conversationId = "c", role = "assistant", text = "Відповідь",
+            meta = JSONObject().put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString())
+        compose.setContent { FlakTheme { AssistantMessage(ChatItem.Assistant(judged, emptyList(), true), false, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag("out-of-role-caption").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Більше дій").performClick()
+        compose.onNodeWithText("Це слова персонажа").assertDoesNotExist()
+    }
+}

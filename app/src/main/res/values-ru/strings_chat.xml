@@ -476,4 +476,7 @@
     <string name="char_reasoning">Рассуждения</string>
     <string name="char_reasoning_inherit">Как в настройках</string>
     <string name="char_reasoning_hint">Скрытые рассуждения оплачиваются как выходные токены: в чатах персонажей это большая часть выходных токенов. Каждый чат может выбрать своё.</string>
+    <string name="chat_mark_model">Модель вышла из роли</string>
+    <string name="chat_mark_character">Это слова персонажа</string>
+    <string name="chat_out_of_role_caption">Модель ответила вне роли: не считается словами персонажа</string>
 </resources>
