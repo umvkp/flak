@@ -25,7 +25,17 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### Current state (2026-10-11)
+### Current state (2026-10-11, late)
+- **4.0.1/92** from `342f90f` installed on Pixel 10 over 4.0.0 (data kept; APK SHA-256 `23488338c6340e83631304f9b83f9815f0f06638e936f6adf5b7b5188075bb13`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.1/`). After it, source only: `c550466` (tool rules). Character System audit: `docs/CHARACTER_SYSTEM_4_0.md`.
+- **Character System rules (FlaK is infrastructure, not personality):**
+  - A profile field that holds a FlaK template text exactly is FlaK's default (`CharacterTemplateText`, `CharacterProfile.effective()`): send and show the current template; never rewrite stored profiles. A new template text must be added to the historical set when changed.
+  - Templates set no trait, relationship, behaviour rule, conversation framing («messenger») or ban on scene actions. FlaK lines in a character request are infrastructure facts only (role, past events not invented, language, media/tool facts, time); the present scene belongs to the instructions and the user.
+  - The state tells only what the conversation moved (no baseline mood). Positions: lasting kinds only, and never one taken within the history the request sends (`StanceBook.carried`, `ContextRequest.historySince`). Stored stances stay as they are.
+  - In a character chat the character's web access is the web switch unless the chat sets one (`ChatSettings.resolve(characterWeb)`).
+  - Tool rules travel only with their tools (`CHARACTER_PHOTO_TOOL_RULES`, `CHARACTER_TOOL_NARRATION_RULE`).
+- **Send:** the message shows and the composer empties at the tap (`Echo`, same id as the saved row); a send that does not go gives the text back. Never couple what the user sees to the send preparation or Room's invalidation.
+
+### Earlier (2026-10-11)
 - **4.0.0/91** STABLE from `ffe823a`, signed GriM v2 (`ca144524…f8a4`), APK SHA-256 `82c0c25e85f0ff4aa08db65202546d5bc7ce86cac5bc0a8347cd9fa357d7c427`, in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.0/` (+ `mapping.txt`). GitHub Release `v4.0.0` (not a pre-release), published with the user's approval. Clean install on Pixel 10: the user uninstalled rc.18 himself, so the phone has no data (backups in `release/yulia/backup/` and `Download/`). Launch checked; the GLM/DeepSeek scenarios are the user's own device test. The Global Menu refactor from the 4.0 request is not in this build. Queue: `HANDOFF.md` (first section).
 - 4.0.0 contains P1–P3, new character chats without a model (`a5863a0`, `ChatConfig.chooseModel`; chats made before keep resolving through the owner and global defaults), the GLM/DeepSeek fixes (`14ec3a5`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`) and the realistic template (`ffe823a`). Local 1518/1519 (`SendScrollUiTest` flaky under load, passes alone), lint 0.
 - FlaK principle (user, 2026-10-11): user freedom, character freedom, no FlaK-imposed bans or moral guidance, provider limits never shown as the character's convictions, the user's design realised as exactly as providers allow. Priority: profile > custom instructions > memory/stances > history. Find the concrete regression; never add an instruction layer.
