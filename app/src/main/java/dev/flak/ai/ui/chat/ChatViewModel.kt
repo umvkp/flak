@@ -335,8 +335,10 @@ constructor(
 
     private val selections =
         combine(models.catalog, prefs.values, overrides, chatChoices) { catalog, settings, override, (config, pendingModel) ->
-            fun pick(slot: ModelSlot) =
-                (if (slot == ModelSlot.TEXT) pendingModel.takeIf { it.isNotBlank() }?.let { ref -> catalog.find { it.ref == ref } } else null)
+            fun pick(slot: ModelSlot): CatalogEntry? =
+                // A chat whose model the user picks shows only that choice (ModelResolver.text does the same).
+                if (slot == ModelSlot.TEXT && config.chooseModel == true) pendingModel.takeIf { it.isNotBlank() }?.let { ref -> catalog.find { it.ref == ref } }
+                else (if (slot == ModelSlot.TEXT) pendingModel.takeIf { it.isNotBlank() }?.let { ref -> catalog.find { it.ref == ref } } else null)
                     ?: (if (slot == ModelSlot.IMAGE) config.imageModel?.let { ref -> catalog.find { it.ref == ref } } else null)
                     ?: (if (slot == ModelSlot.VIDEO) config.videoModel?.let { ref -> catalog.find { it.ref == ref } } else null)
                     ?: (if (slot == ModelSlot.RESEARCH) config.researchModel?.let { ref -> catalog.find { it.ref == ref } } else null)
@@ -570,7 +572,7 @@ constructor(
         if (c == null) session.updatePending { it.copy(config = ChatConfig(), model = "") }
         else {
             // A character chat keeps its reference selection separate from "global" settings.
-            dao.chatConfigAndModel(c.id, ChatConfig(references = c.config.references).toJson(), "")
+            dao.chatConfigAndModel(c.id, ChatConfig(references = c.config.references, chooseModel = c.config.chooseModel).toJson(), "")
         }
         notices.post(str(R.string.chat_vm_uses_global))
     }
@@ -1128,6 +1130,19 @@ constructor(
         val text = draft.value
         val files = attachments.value
         if (text.isBlank() && files.isEmpty()) return@withLock
+        // No model chosen in a chat that needs one: nothing is sent and nothing is saved; the draft stays.
+        // The chat a message goes to, as ensureConversation finds it (a character's chat still opening
+        // included): read before that, the global model stood in for the one the user had not chosen.
+        val target = when (val t = session.target()) {
+            is Session.Target.Current -> dao.conversation(t.id)
+            is Session.Target.Pending -> t.chat.await()
+            else -> null
+        }
+        if (target?.config?.chooseModel == true && target.modelOverride.isBlank()) {
+            notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            _effects.tryEmit(ChatEffect.PickModel)
+            return@withLock
+        }
         val activeConversation = session.current.value?.takeIf { it in engine.active.value }
         if (activeConversation != null && files.isEmpty() && MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true)) {
             engine.cancelAndJoin(activeConversation)

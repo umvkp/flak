@@ -43,8 +43,15 @@ data class ChatConfig(
     val speechModel: String? = null,
     /** Voice of [speechModel]. */
     val speechVoice: String? = null,
+    /**
+     * The user picks this chat's text model ([Conversation.modelOverride]); none is inherited from the
+     * character, its project or the global default. Set on a character chat when it is created: a new
+     * chat with Yulia opened on Ember-1 (her profile model) without the user choosing it.
+     */
+    val chooseModel: Boolean? = null,
 ) {
-    val inheritsEverything get() = this == ChatConfig()
+    /** «As in the global settings»: the chat's own choices; [chooseModel] is how the chat was made, not a setting. */
+    val inheritsEverything get() = copy(chooseModel = null) == ChatConfig()
 
     fun toJson(): String =
         JSONObject()
@@ -66,6 +73,7 @@ data class ChatConfig(
                 references?.let { put("references", JSONArray(it)) }
                 speechModel?.let { put("speechModel", it) }
                 speechVoice?.let { put("speechVoice", it) }
+                chooseModel?.let { put("chooseModel", it) }
             }
             .toString()
 
@@ -92,6 +100,7 @@ data class ChatConfig(
                 references = o.optJSONArray("references")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },
                 speechModel = str("speechModel")?.takeIf { it.isNotBlank() },
                 speechVoice = str("speechVoice")?.takeIf { it.isNotBlank() },
+                chooseModel = bool("chooseModel"),
             )
         }
 

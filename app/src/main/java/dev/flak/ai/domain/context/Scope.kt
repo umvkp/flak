@@ -101,6 +101,10 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
 
     suspend fun text(scope: ConversationScope): Resolved? {
         if (scope is ConversationScope.Orphaned) return null
+        // A chat whose model the user picks has only that one: nothing from the owner or the app is put in its place.
+        if (scope.conversation.config.chooseModel == true)
+            return scope.conversation.modelOverride.takeIf { it.isNotBlank() }?.let { ref ->
+                models.resolve(ref)?.takeIf { ModelSlot.TEXT.accepts(models.info(it.second)) }?.let { Resolved(it.first, it.second, "conversation") } }
         val chain =
             listOfNotNull(
                 scope.conversation.modelOverride.takeIf { it.isNotBlank() }?.let { it to "conversation" },

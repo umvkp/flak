@@ -475,4 +475,5 @@
     <string name="chat_mark_model">Model out of role</string>
     <string name="chat_mark_character">Character\'s words</string>
     <string name="chat_out_of_role_caption">The model replied outside the role: not counted as the character\'s words</string>
+    <string name="chat_vm_choose_model_first">Choose a model for this chat first</string>
 </resources>

@@ -210,7 +210,9 @@ constructor(
                         Target.Main, Target.Unavailable -> return@launch
                         is Target.Project -> Conversation.project(target.id)
                         is Target.Agent -> dao.agent(target.id)?.let { Conversation.agent(it) }
+                        // Opens with no model: the user picks one (ChatConfig.chooseModel); chats made before keep theirs.
                         is Target.Character -> characters.character(target.id)?.let { Conversation.character(it) }
+                            ?.let { it.copy(chatConfig = it.config.copy(chooseModel = true).toJson()) }
                     }
                     ?.let { if (incognito) it.copy(incognito = true, title = AppLanguageSettings.text(appContext, R.string.shell_temporary_chat_title)) else it }
                 if (c != null) dao.save(c)

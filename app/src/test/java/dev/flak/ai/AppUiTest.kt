@@ -563,6 +563,8 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Ще").performClick()
         compose.onAllNodesWithText("Новий чат").onLast().performClick()
         waitFor { runBlocking { dao.conversations().first().any { it.kind == ConversationType.CHARACTER } } }
+        // A new character chat has no model until the user picks one (what the model picker writes).
+        runBlocking { dao.modelOverride(dao.conversations().first().first { it.kind == ConversationType.CHARACTER }.id, "or|anthropic/claude-opus-5.5") }
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Привіт")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { TestServer.requests.any { it.path!!.endsWith("/chat/completions") } }
@@ -763,6 +765,8 @@ class AppUiTest {
         waitFor { compose.onAllNodesWithContentDescription("Почати чат із Віра").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Почати чат із Віра").performClick()
         waitFor { runBlocking { session.current.value?.let { dao.conversation(it)?.kind } } == ConversationType.CHARACTER }
+        // A new character chat has no model until the user picks one (what the model picker writes).
+        runBlocking { dao.modelOverride(session.current.value!!, "or|anthropic/claude-opus-5.5") }
         talk(4)
         backLeavesTheChat("character chat")
 

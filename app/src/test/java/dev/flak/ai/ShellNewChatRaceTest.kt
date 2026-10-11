@@ -131,6 +131,12 @@ class ShellNewChatRaceTest {
         }
     }
 
+    /** A new character chat has no model until the user picks one (ChatConfig.chooseModel). */
+    private suspend fun pickModel(vm: ChatViewModel) {
+        val entry = models.catalog.first { list -> list.any { it.entity.id == "anthropic/claude-opus-5.5" } }.first { it.entity.id == "anthropic/claude-opus-5.5" }
+        vm.chooseModel(entry).join()
+    }
+
     private fun chatViewModel() = track(
         ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao)))
 
@@ -171,12 +177,17 @@ class ShellNewChatRaceTest {
         withTimeout(5_000) { chatVm.send().join() }
         val targetAfterSend = session.target()
         assertTrue("A's history must be unchanged while B is still loading", dao.history(convA.id).none { it.text == "hello during the race" })
+        // B opens with no model: that send stopped before saving anything, and the text stayed in the composer.
+        assertTrue("nothing is saved before a model is chosen", dao.conversations().first().none { c -> dao.history(c.id).any { it.text == "hello during the race" } })
+        assertEquals("hello during the race", chatVm.draft.value)
 
         // Once B's lookup actually completes, session.current must settle on B's own, fresh conversation.
         withTimeout(5_000) { while (session.current.value == null || dao.conversation(session.current.value!!)?.ownerId != "B") delay(20) }
         val convB = dao.conversation(session.current.value!!)!!
         assertEquals("B", convB.ownerId)
         assertNotEquals("B must be a genuinely different conversation than A, never A reused", convA.id, convB.id)
+        pickModel(chatVm)
+        withTimeout(5_000) { chatVm.send().join() }
 
         chatVm.updateDraft("hello to B")
         withTimeout(5_000) { chatVm.send().join() }
@@ -209,6 +220,7 @@ class ShellNewChatRaceTest {
         val convB = session.current.value!!
         delay(300) // the loader's Room read of B's (empty) draft
         assertEquals("text typed after «Новий чат» belongs to the chat that opens", "typed while B opens", chatVm.draft.value)
+        pickModel(chatVm)
         withTimeout(5_000) { chatVm.send().join() }
         assertTrue(dao.history(convB).any { it.text == "typed while B opens" })
     }
@@ -225,6 +237,12 @@ class ShellNewChatRaceTest {
         val chatVm = chatViewModel()
         shell.newIncognito(ShellViewModel.Target.Character("B"))
         chatVm.updateDraft("for B's temporary chat")
+        withTimeout(5_000) { chatVm.send().join() }
+        assertTrue("the chat left behind gets nothing", dao.history(old.id).isEmpty())
+        // The temporary chat opens with no model: the text waits in the composer until one is chosen.
+        withTimeout(5_000) { while (session.current.value?.let { dao.conversation(it)?.ownerId } != "B") delay(20) }
+        assertEquals("for B's temporary chat", chatVm.draft.value)
+        pickModel(chatVm)
         withTimeout(5_000) { chatVm.send().join() }
         assertTrue("the chat left behind gets nothing", dao.history(old.id).isEmpty())
         val temp = dao.conversation(session.current.value!!)!!
