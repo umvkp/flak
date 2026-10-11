@@ -546,7 +546,8 @@ class NotificationReplies @Inject constructor(
         val message = Message(conversationId = conversationId, role = "user", text = body,
             meta = JSONObject().put("notificationReplyJobId", sourceJobId).toString())
         dao.save(message)
-        val settings = ChatSettings.resolve(prefs.values.first(), ChatConfig.of(conversation), canWeb = true)
+        val settings = ChatSettings.resolve(prefs.values.first(), ChatConfig.of(conversation), canWeb = true,
+            characterWeb = (scope as? dev.flak.ai.domain.context.ConversationScope.CharacterChat)?.character?.webSearch)
         if (engine.generate(conversation, target.provider, target.model, settings) == null) {
             dao.delete(message)
             return@withLock false

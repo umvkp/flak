@@ -818,7 +818,8 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         },
         confirmButton = { TextButton({ choosingReference = false }) { Text(stringResource(R.string.char_close)) } },
     )
-    val p = CharacterProfile.parse(c.profile)
+    // As it is sent: FlaK's template defaults follow the current template (CharacterTemplateText).
+    val p = CharacterProfile.parse(c.profile).effective()
     fun profile(next: CharacterProfile) = update(c.copy(profile = next.toJson().toString()))
     var picking by remember { mutableStateOf<ModelSlot?>(null) }
     val list = rememberLazyListState()

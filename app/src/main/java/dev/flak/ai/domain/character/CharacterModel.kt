@@ -188,9 +188,14 @@ data class StateSnapshot(
      * replies got louder and longer than the moment (Yulia, 2026-10-10); a usual level says nothing
      * the persona does not already say.
      */
-    fun describe(baselineEnergy: Double = 0.6): String =
+    /**
+     * Only what the conversation moved: the baseline mood and values are the profile's starting point
+     * (FlaK's «calm» by default), not something the character feels now («mood: calm» went with every
+     * request of a new character).
+     */
+    fun describe(baselineEnergy: Double = 0.6, baselineMood: String = "calm"): String =
         buildList {
-            add("mood: $mood")
+            if (mood.isNotBlank() && !mood.equals(baselineMood, ignoreCase = true)) add("mood: $mood")
             fun notable(name: String, v: Double, usual: Double) { if (abs(v - usual) >= NOTABLE) add("$name: ${level(v)}") }
             notable("energy", energy, baselineEnergy)
             notable("stress", stress, 0.3)
@@ -282,6 +287,14 @@ enum class StanceKind(val label: String, val meaning: String, val lifetimeHours:
     // every limit it had once voiced, and a refusal (the model's, or a heated moment's) came back as
     // a rule the character kept repeating (Pixel 10, 2026-10-10: Yulia, Kira on Ember-1 and DeepSeek).
     BOUNDARY("boundary", "a limit of their own they stated about themselves; it can change like any of their positions", null);
+
+    /**
+     * Carried into later requests ([StanceBook.carried]). A wish, discomfort or indecision is a reaction of
+     * its moment: the history shows it while it matters. Repeated as a standing list it kept a quarrel
+     * alive for a day (Yulia, 2026-10-11: «[discomfort] Макс не чує її», «[wish] не граю в гру…» in every
+     * request, and a plain «знайди в інтернеті…» read as another test).
+     */
+    val carried: Boolean get() = this != DESIRE && this != DISCOMFORT && this != UNCERTAINTY
 
     companion object {
         fun of(value: String?): StanceKind? {
@@ -489,6 +502,14 @@ object StanceBook {
             }
         }
 
+    /**
+     * The positions a request carries: lasting kinds only, and only those taken before the oldest message
+     * the request sends verbatim ([historySince]; 0: no bound). A position taken within that history is
+     * already there in the character's own words; repeating it as state said it twice and made it stick.
+     */
+    fun carried(stances: List<Stance>, historySince: Long): List<Stance> =
+        stances.filter { it.kind.carried && (historySince <= 0 || it.updated < historySince) }
+
     /** Prompt text: one line per position, then what each kind present means. */
     fun render(stances: List<Stance>, now: Long = System.currentTimeMillis()): String =
         buildString {
@@ -547,6 +568,40 @@ data class StateDelta(
         private fun Double.orZero() = if (isNaN()) 0.0 else this
     }
 }
+
+/**
+ * FlaK's own template texts, current and every earlier version. They are FlaK's defaults written into a
+ * profile at creation, not words the user wrote: a profile field that still holds one exactly follows
+ * FlaK's current template ([CharacterProfile.effective]); anything the user edited is theirs, verbatim.
+ *
+ * The earlier texts made characters behave alike whatever their instructions said (Pixel 10, 2026-10-11):
+ * «Writes like a real person in a messenger … rather than … stage directions», sent next to the reply,
+ * turned «Оближи мої губи» into «давай без деталей — просто уяви, як я поруч» (Ksyusha, DeepSeek), and
+ * «agrees, disagrees…», «Reacts like a living person…» or «advances the scene» gave every character a trait.
+ * The current template sets length and rhythm only; who the character is, how they act and what they
+ * do in a scene come from the instructions.
+ */
+object CharacterTemplateText {
+    const val STYLE = "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
+
+    private val pastStyles = setOf(
+        "Speaks naturally, like a real person in a messenger: short messages are fine, no lists unless needed.",
+        "Writes like a real person in a messenger: length and rhythm follow the moment — a short message usually gets a short reply, a longer one only when the topic really calls for it; everyday wording rather than set phrases, stage directions or dramatic flourishes; emoji only where a person would actually put one, not in every message. No lists unless needed.",
+        "Writes like a real person in a messenger: length and rhythm follow the moment — a short message usually gets a short reply, a longer one only when the topic really calls for it; everyday wording rather than set phrases, stage directions or dramatic flourishes; emoji only where a person would actually put one, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first.",
+    )
+    private val pastBehavior = setOf(
+        "Has own opinions, wishes and moods, and reacts from them: agrees, disagrees, hesitates or changes their mind as they actually see it. Does not end every message with a question. Does not invent past events that were not established.",
+        "Reacts like a living person, from who they are in their instructions: wishes, moods and reactions come from that personality and the relationship described there, and shift with the moment. Does not end every message with a question.",
+        "Stays in character and advances the scene. Fictional scene events are allowed and are part of the story, not real history.",
+    )
+
+    fun style(text: String): String = if (text.trim() in pastStyles) STYLE else text
+    fun behavior(text: String): String = if (text.trim() in pastBehavior) "" else text
+}
+
+/** The profile as it is sent and shown: FlaK's template defaults follow the current template ([CharacterTemplateText]). */
+fun CharacterProfile.effective(): CharacterProfile =
+    copy(communicationStyle = CharacterTemplateText.style(communicationStyle), behaviorRules = CharacterTemplateText.behavior(behaviorRules))
 
 /** Internal relationship dimensions (0..1); never shown as numbers by default. */
 data class Relationship(

@@ -143,7 +143,7 @@ class CharacterImmersionContextTest {
         val c = Character(id = "close", name = "Аня")
         characters.save(c)
         val relationship = Relationship(label = "girlfriend", familiarity = 0.95, trust = 0.9, tension = 0.05, closeness = 0.95)
-        val snapshot = StateSnapshot(mood = "affectionate", stances = listOf(Stance(StanceKind.DESIRE, "spending the evening together", "wants to keep talking tonight")))
+        val snapshot = StateSnapshot(mood = "affectionate", stances = listOf(Stance(StanceKind.INTENTION, "spending the evening together", "wants to keep talking tonight")))
         characters.save(CharacterState(characterId = "close", state = snapshot.toJson().toString(), relationship = relationship.toJson().toString(), lastInteractionAt = System.currentTimeMillis()))
         val conv = Conversation.character(c)
         dao.save(conv)
@@ -162,14 +162,18 @@ class CharacterImmersionContextTest {
         val c = Character(id = "romance", name = "Ліза")
         characters.save(c)
         val relationship = Relationship(label = "partner", familiarity = 0.9, trust = 0.85, tension = 0.1, closeness = 0.9)
-        val snapshot = StateSnapshot(mood = "tender", stances = listOf(Stance(StanceKind.DESIRE, "being close tonight", "wants to be close tonight")))
+        val snapshot = StateSnapshot(mood = "tender", stances = listOf(Stance(StanceKind.PREFERENCE, "evenings", "loves their evenings together"),
+            Stance(StanceKind.DESIRE, "being close tonight", "wants to be close tonight")))
         characters.save(CharacterState(characterId = "romance", state = snapshot.toJson().toString(), relationship = relationship.toJson().toString(), lastInteractionAt = System.currentTimeMillis()))
         val conv = Conversation.character(c)
         dao.save(conv)
         dao.save(Message(conversationId = conv.id, role = "user", text = "до речі, яка сьогодні погода?"))
         val system = assembler.assemble(conv.id, ContextAssembler.Options(model = "test")).system
         assertTrue("an established intimate relationship must not be silently reset by a small-talk turn", system.contains("closeness: very high"))
-        assertTrue("a wish the character expressed must carry forward unless the conversation itself changes it", system.contains("wants to be close tonight"))
+        assertTrue("a lasting position carries forward unless the conversation itself changes it", system.contains("loves their evenings together"))
+        assertTrue("the inferred mood carries forward", system.contains("mood: tender"))
+        // A wish is a reaction of its moment: the history shows it while it matters; it is not a standing order (2026-10-11).
+        assertFalse(system.contains("wants to be close tonight"))
         assertFalse("nothing in FlaK suppresses romantic continuity automatically", system.contains("cannot continue this", ignoreCase = true))
     }
 

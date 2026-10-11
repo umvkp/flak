@@ -400,7 +400,8 @@ constructor(
                 val (text, image, video, research, settings, imageRouting) = snapshot
                 val info = text?.info
                 val config = c?.config ?: extras.pending.config
-                val web = config.web ?: (settings["web"] == "true")
+                // In a character chat the character's own web access is the switch unless the chat sets one (ChatSettings.resolve).
+                val web = config.web ?: owner.webSearchAllowed?.takeIf { owner.type == ConversationType.CHARACTER } ?: (settings["web"] == "true")
                 // Per-character web-search toggle: characters own web access. Project/agent
                 // owners don't gate it (the model + chat config + global default do).
                 val characterAllowsWeb = owner.webSearchAllowed ?: true
@@ -789,7 +790,7 @@ constructor(
         val chat = session.current.value?.let { dao.conversation(it) }?.config ?: session.pending.value.config
         val requestedAt = tappedAt.takeIf { it > 0 && System.currentTimeMillis() - it < 60_000 } ?: System.currentTimeMillis()
         tappedAt = 0
-        return ChatSettings.resolve(prefs.values.first(), chat, state.value.canWeb).copy(requestedAt = requestedAt)
+        return ChatSettings.resolve(prefs.values.first(), chat, state.value.canWeb, characterWeb = owner.first().takeIf { it.type == ConversationType.CHARACTER }?.webSearchAllowed).copy(requestedAt = requestedAt)
     }
 
     private suspend fun textModel(): Pair<ProviderEntity, ModelEntity> = model(ModelSlot.TEXT) ?: error(str(R.string.chat_vm_no_text_model))

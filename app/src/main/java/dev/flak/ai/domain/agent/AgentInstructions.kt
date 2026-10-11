@@ -88,25 +88,18 @@ object Templates {
                 "realistic",
                 "Реалістичний персонаж",
                 "Жива людина з характером, звичками й пам’яттю",
-                CharacterProfile(
-                    // A style that governs length, rhythm and wording, not only tone: the old «short messages
-                    // are fine» permitted brevity and said nothing else, so a «Realistic» character wrote
-                    // three paragraphs with emoji like any other (Kira, 2026-10-10). Adaptive, no numbers;
-                    // the user's to change. Existing characters keep the text they were created with.
-                    communicationStyle = "Writes like a real person in a messenger: length and rhythm follow the moment — a short message usually gets a short reply, a longer one only when the topic really calls for it; everyday wording rather than set phrases, stage directions or dramatic flourishes; emoji only where a person would actually put one, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first.",
-                    // Liveliness, not a character: the profile outranks the instructions, so a trait written here
-                    // («agrees, disagrees…»), a relationship («acquaintance») or a rule about the past contradicted
-                    // a devoted or obedient character the user described (Pixel 10, 2026-10-11). Who they are and
-                    // what the two of them are comes from the user's instructions only.
-                    behaviorRules = "Reacts like a living person, from who they are in their instructions: wishes, moods and reactions come from that personality and the relationship described there, and shift with the moment. Does not end every message with a question.",
-                ),
+                // Length and rhythm only (CharacterTemplateText.STYLE): no trait, relationship, rule about the
+                // past, messenger framing or «no stage directions» — those came from FlaK, not the user, and made
+                // characters alike (2026-10-11). Who they are and how they act is the instructions'.
+                CharacterProfile(communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE),
                 "realistic",
             ),
             CharacterTemplate(
                 "story",
                 "Сюжетний персонаж",
                 "Персонаж історії; дозволені вигадані події сцени",
-                CharacterProfile(behaviorRules = "Stays in character and advances the scene. Fictional scene events are allowed and are part of the story, not real history."),
+                // The story mode itself allows fictional scene events (the FlaK line in every request); no behaviour rule.
+                CharacterProfile(),
                 "story",
             ),
         )

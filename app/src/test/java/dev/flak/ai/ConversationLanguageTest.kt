@@ -243,8 +243,10 @@ class ConversationLanguageTest {
         assertTrue(memories.any { it.content == "Користувач хоче поїхати до Львова в листопаді" })
 
         val next = system(send(c, "А що ти зараз робиш?"))
-        assertTrue("the new Ukrainian position reaches the next request", next.contains("coffee: тепер п'є каву без цукру"))
+        // Taken within the history this request sends: the reply itself carries it, not repeated as state (StanceBook.carried).
         assertFalse(next.contains("likes strong coffee in the morning\n"))
+        val later = StanceBook.render(StanceBook.carried(state.stances, historySince = Long.MAX_VALUE), System.currentTimeMillis())
+        assertTrue("the new Ukrainian position travels in its language once older than the history", later.contains("coffee: тепер п'є каву без цукру"))
     }
 
     @Test

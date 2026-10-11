@@ -116,6 +116,8 @@ data class ContextRequest(
     val now: Long = System.currentTimeMillis(),
     /** What memories and project files are retrieved for; see [retrievalQuery]. */
     val retrieval: String = query,
+    /** Time of the oldest message this request sends verbatim (0: unknown): what the history already says. */
+    val historySince: Long = 0,
 )
 
 private val followUpCue = Regex("(?iu)(?<![\\p{L}])(так само|те саме|ще раз|ще одн\\p{L}*|про це|про нього|про неї|про них|а потім|а чому|чому так|а далі|і що|як і раніше|the same|same way|again|one more|about (it|that|this)|and then|why so)(?![\\p{L}])")
@@ -233,7 +235,8 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         if (scope !is ConversationScope.CharacterChat) return emptyList()
         val c = scope.character
-        val profile = CharacterProfile.parse(c.profile)
+        // FlaK's template defaults follow the current template; the user's own text travels verbatim.
+        val profile = CharacterProfile.parse(c.profile).effective()
         // Section 5: split the character's own text into an always-present core and long
         // situational sections retrieved by relevance to this turn. Simple mode has one freeform
         // block — it IS the character's definition and always travels.
@@ -276,7 +279,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // The saved instructions come first: a backstory written there («ви знайомі 5 років») is established.
                         // Listed without them, a new or cleared chat had no history, and Tanya told Max «ми ще майже одне
                         // одного не знаємо» (Pixel 10, 2026-10-11, GLM 5.3 Flash).
-                        else append("\nDo not invent past events, real-life history, or a real-world meeting or contact that was not established in your saved instructions, canon, memories or this conversation.")
+                        // Past events only. «…or a real-world meeting or contact» made the present scene
+                        // impossible: «Оближи мої губи» → «просто уяви, як я поруч» (Ksyusha, 2026-10-11).
+                        // Who is where, and what happens in a scene, is the instructions' and the user's.
+                        else append("\nDo not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish.")
                         append("\nA photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.")
                         // Root cause of a device-observed false claim: text and a tool call can stream
                         // in the same reply, and by the time the tool's real result comes back the
@@ -317,16 +323,16 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             val sinceLast = request.now - (state?.lastInteractionAt ?: request.now)
             val snapshot = state.snapshot().decay(sinceLast, profile.baselineEnergy, profile.baselineMood)
             val positions = snapshot.stances.takeIf { it.isNotEmpty() }?.let { all ->
-                StanceBook.visible(all, scope.conversation.id, request.now, characters.stanceOrigins(c.id, all))
+                StanceBook.carried(StanceBook.visible(all, scope.conversation.id, request.now, characters.stanceOrigins(c.id, all)), request.historySince)
             }.orEmpty()
             val stateText =
                 buildString {
-                    append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.\n")
+                    append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.")
                     // The scene's focus only in its own chat; one stored before focusChat existed belongs to the
                     // chat of the character's latest reply, as an unplaced stance does.
                     val focusHere = snapshot.focus.isBlank() || (snapshot.focusChat?.let { it == scope.conversation.id }
                         ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id))
-                    append(snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy))
+                    snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy, profile.baselineMood).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
                         append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
@@ -1172,7 +1178,9 @@ constructor(
         // Chronological order ends on the request being answered. A reply that landed after it
         // (a concurrent media message) used to be moved in front of the question it follows.
         val older = turns.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
-        val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)))
+        val olderMessages = history.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
+        val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)),
+            historySince = olderMessages.firstOrNull()?.created ?: history[currentIndex].created)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val parts = providers.flatMap { provider ->
             val started = System.nanoTime()

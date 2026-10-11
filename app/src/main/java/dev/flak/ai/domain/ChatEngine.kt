@@ -85,7 +85,12 @@ data class ChatSettings(
          * The settings of one request: the global defaults (Settings → Чат) with the chat's own
          * choices on top. A chat setting always wins; an unset one follows the global value.
          */
-        fun resolve(global: Map<String, String>, chat: ChatConfig, canWeb: Boolean): ChatSettings {
+        /**
+         * [characterWeb]: the character's own «Доступ до інтернету» in its chat. It is the web switch there unless
+         * the chat sets its own: Yulia's search was allowed in her profile, the chat followed the unset global
+         * value, and «Знайди в інтернеті…» went out with no search tool (2026-10-11).
+         */
+        fun resolve(global: Map<String, String>, chat: ChatConfig, canWeb: Boolean, characterWeb: Boolean? = null): ChatSettings {
             val options = GenerationOptions.fromJson(global["generation"])
             return ChatSettings(
                 strategy = runCatching { ContextStrategy.valueOf(global["context"] ?: DEFAULT_CONTEXT_STRATEGY.name) }.getOrDefault(DEFAULT_CONTEXT_STRATEGY),
@@ -95,7 +100,7 @@ data class ChatSettings(
                     options.copy(
                         temperature = chat.temperature ?: options.temperature,
                         reasoningEffort = (chat.reasoning ?: global["reasoning"])?.takeIf { it.isNotBlank() },
-                        webSearch = (chat.web ?: (global["web"] == "true")) && canWeb,
+                        webSearch = (chat.web ?: characterWeb ?: (global["web"] == "true")) && canWeb,
                         webMaxResults = global["webResults"]?.toIntOrNull() ?: 5,
                     ),
                 stream = global["streaming"] != "false",

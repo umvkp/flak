@@ -282,7 +282,8 @@ class RefusalContinuityTest {
     @Test fun controlAnInRoleReplyStillShapesTheCharacter() {
         // Same extractor output, but the reply is the character speaking: it is applied as before.
         val (c, sent) = refusalThenOrdinary("in-role")
-        assertTrue("the extraction path itself works", system(sent.last()).contains("STANCE_MARKER"))
+        // Applied (stored). The request does not repeat it while the reply that took it is in the history (StanceBook.carried).
+        assertTrue("the extraction path itself works", runBlocking { characters.state(c.ownerId!!)!!.state }.contains("STANCE_MARKER"))
         assertFalse(JSONObject(runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }.meta).has("outOfCharacter"))
     }
 

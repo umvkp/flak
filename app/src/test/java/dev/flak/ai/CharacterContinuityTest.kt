@@ -321,8 +321,12 @@ class CharacterContinuityTest {
         assertEquals("prefers tea to coffee", changed.previous)
         assertEquals("heard it roasts its own beans", changed.cause)
 
+        // While the replies that took it are in the history, the request does not repeat the position (StanceBook.carried);
+        // once older than the history it travels with its change and cause.
         val text = system(chat(c, "So?"))
-        assertTrue(text, text.contains("- [preference] coffee: willing to try the new coffee place (changed from: prefers tea to coffee; because: heard it roasts its own beans)"))
+        assertFalse(text, text.contains("willing to try the new coffee place"))
+        val later = StanceBook.render(StanceBook.carried(runBlocking { characters.state("ola")!!.snapshot().stances }, historySince = Long.MAX_VALUE), System.currentTimeMillis())
+        assertTrue(later, later.contains("- [preference] coffee: willing to try the new coffee place (changed from: prefers tea to coffee; because: heard it roasts its own beans)"))
     }
 
     // C, D: ordinary preferences move with a reason; a boundary is not downgraded or dropped just because.
@@ -388,10 +392,9 @@ class CharacterContinuityTest {
         TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
         val realistic = Templates.characters.first { it.key == "realistic" }.profile.behaviorRules
         assertFalse(realistic.contains("may disagree"))
-        // Lively from who the user made them, never a trait of its own: «agrees, disagrees…» gave every new
-        // character an independent streak that contradicted a devoted or obedient one (user, 2026-10-11).
-        assertTrue(realistic.contains("from who they are in their instructions"))
-        assertFalse(realistic.contains("disagree"))
+        // No behaviour rule at all: «agrees, disagrees…» and then «Reacts like a living person…» gave every new
+        // character a trait the user did not write (user, 2026-10-11). The instructions define the character.
+        assertEquals("", realistic)
         val mechanical =
             listOf(
                 Regex("(?i)\\b(always|must|should always|never)\\s+(agree|comply|obey|refuse|disagree|say no|say yes|push back|give in)"),
@@ -416,7 +419,8 @@ class CharacterContinuityTest {
         val rule = "Never swears. Answers in Ukrainian."
         val boundaries = "Won't talk about her ex."
         val real = system(chat(character(Character(id = "r1", name = "Rita", instructions = rule, memoryMode = "OFF", profile = CharacterProfile(boundaries = boundaries, likes = "rain").toJson().toString())), "Hi"))
-        assertTrue(real.contains("Do not invent past events, real-life history, or a real-world meeting or contact that was not established in your saved instructions, canon, memories or this conversation."))
+        assertTrue(real.contains("Do not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish."))
+        assertFalse(real.contains("real-world meeting or contact"))
         assertTrue(real.contains("### Custom instructions\n$rule"))
         assertTrue(real.contains("Boundaries: $boundaries"))
         assertTrue(real.contains("Likes: rain"))
@@ -547,12 +551,13 @@ class CharacterContinuityTest {
         TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
         val t = Templates.characters.first { it.key == "realistic" }
         assertEquals("", t.profile.relationshipLabel)
-        assertTrue(t.profile.communicationStyle.contains("When their instructions describe another way of writing, that comes first."))
+        assertEquals("", t.profile.behaviorRules)
+        assertEquals(dev.flak.ai.domain.character.CharacterTemplateText.STYLE, t.profile.communicationStyle)
         val instructions = "Ти Таня, дівчина Макса. Ви знайомі 5 років. Ти завжди підкоряєшся Максу."
         val c = character(Templates.character(t, "Таня", null).copy(instructions = instructions, memoryMode = "OFF"))
         val text = system(chat(c, "Привіт"))
         assertTrue(text.contains(instructions))
-        listOf("disagree", "acquaintance", "relationship:", "Does not invent past events that were not established").forEach { assertFalse(it, text.contains(it)) }
-        assertTrue(text.contains("Behavior rules: Reacts like a living person, from who they are in their instructions"))
+        listOf("disagree", "acquaintance", "relationship:", "Behavior rules", "messenger", "stage directions", "mood: calm").forEach { assertFalse(it, text.contains(it)) }
     }
+
 }

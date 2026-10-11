@@ -141,6 +141,9 @@ class NewChatModelChoiceTest {
         val listening = launch(Dispatchers.Unconfined) { vm.effects.collect { effects += it } }
         vm.updateDraft("привіт")
         withTimeout(5_000) { vm.send().join() }
+        // The effect is emitted on a Room thread and reaches this Unconfined collector through its event loop:
+        // delivered, but not necessarily before join() returns (under load it was not).
+        withTimeout(5_000) { while (effects.none { it == ChatEffect.PickModel }) delay(10) }
         listening.cancel()
         assertTrue("no request reached a provider", chatRequests().isEmpty())
         assertTrue("no message is saved", dao.history(id).isEmpty())

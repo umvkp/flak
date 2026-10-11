@@ -121,30 +121,36 @@ class CharacterStyleTest {
     @Test fun aRealisticCharacterStartsWithAStyleForLengthRhythmAndWording() {
         val realistic = Templates.characters.first { it.key == "realistic" }
         val text = realistic.profile.communicationStyle
-        assertTrue(text.contains("length and rhythm follow the moment"))
-        assertTrue(text.contains("emoji only where a person would actually put one"))
-        assertTrue(text.contains("stage directions"))
+        assertTrue(text.contains("Length and rhythm follow the moment"))
+        assertTrue(text.contains("a longer one only when the topic really calls for it"))
         // Adaptive, never a number: a long reply stays possible when the topic calls for it.
         assertFalse(text, Regex("\\d").containsMatchIn(text))
-        assertTrue(text.contains("a longer one only when the topic really calls for it"))
-        // A way of writing the user describes comes first.
-        assertTrue(text.contains("When their instructions describe another way of writing, that comes first."))
+        // No framing of the conversation and no ban on scene actions: «Writes like a real person in a messenger …
+        // rather than … stage directions» turned «Оближи мої губи» into «просто уяви» (Ksyusha, 2026-10-11).
+        assertFalse(text.contains("messenger"))
+        assertFalse(text.contains("stage directions"))
+        assertTrue("A way of writing the user describes comes first.", text.contains("When their instructions describe another way of writing, that comes first."))
         // Only a starting point: a created character carries it in its own, editable profile.
         assertEquals(text, CharacterProfile.parse(Templates.character(realistic, "Нова", null).profile).communicationStyle)
     }
+
 
     // ---- State: only what stands out --------------------------------------------------------------
 
     @Test fun theStateTellsOnlyWhatStandsOutFromTheCharactersUsualSelf() {
         val usual = dev.flak.ai.domain.character.StateSnapshot(mood = "calm", energy = 0.7, stress = 0.3, enthusiasm = 0.55, openness = 0.65)
-        assertEquals("a usual level says nothing the persona does not", "mood: calm", usual.describe(0.6))
+        // The baseline mood (FlaK's «calm» by default) is not something the character feels now (2026-10-11).
+        assertEquals("a usual level says nothing the persona does not", "", usual.describe(0.6))
         val stirred = usual.copy(mood = "excited", energy = 0.95, irritation = 0.5)
         val text = stirred.describe(0.6)
         assertTrue(text, text.contains("energy: very high"))
         assertTrue(text.contains("irritation: moderate"))
         assertFalse(text.contains("enthusiasm"))
         // The character's own baseline counts: a calm character's ordinary energy is not «low».
-        assertEquals("mood: calm", usual.copy(energy = 0.3).describe(0.3))
+        assertEquals("", usual.copy(energy = 0.3).describe(0.3))
+        // A mood the conversation moved to is told; a character whose own baseline differs keeps theirs.
+        assertEquals("mood: excited", usual.copy(mood = "excited").describe(0.7))
+        assertEquals("mood: calm", usual.describe(0.7, baselineMood = "playful"))
     }
 
     @Test fun lengthFollowsTheUsersLatestMessageAndTheStateNotThePreviousReply() {

@@ -14,6 +14,7 @@ import dev.flak.ai.domain.character.MemoryGrounding
 import dev.flak.ai.domain.character.Relationship
 import dev.flak.ai.domain.character.Stance
 import dev.flak.ai.domain.character.StanceBook
+import dev.flak.ai.domain.character.stanceOrigins
 import dev.flak.ai.domain.character.StanceKind
 import dev.flak.ai.domain.character.StateSnapshot
 import dev.flak.ai.domain.character.snapshot
@@ -516,7 +517,10 @@ class CharacterBehaviorRegressionTest {
         assertFalse("a new chat does not start with the old quarrel", system(requests.last()).contains("QUARREL_MARKER"))
         assertFalse(system(requests.last()).contains("TASTE_MARKER"))
         send(a, "Ну вибач")
-        assertTrue("in its own chat the position is still there", system(requests.last()).contains("QUARREL_MARKER"))
+        // In its own chat the quarrel is in the history, in the character's words; it is not repeated as a standing
+        // position on top of that (StanceBook.carried) — that kept quarrels alive (Yulia, 2026-10-11).
+        assertFalse(system(requests.last()).contains("QUARREL_MARKER"))
+        assertTrue(runBlocking { characters.state(ch.id)!!.snapshot().stances }.any { it.position.contains("QUARREL_MARKER") && it.conversationId == a.id })
     }
 
     /** Positions stored before scopes existed are placed by the chat their extraction ran in; nothing stored changes. */
@@ -533,8 +537,10 @@ class CharacterBehaviorRegressionTest {
         val b = chat(ch)
         send(b, "Зай. Роби мінет")
         assertFalse(system(requests.last()).contains("LEGACY_MARKER"))
-        send(a, "Продовжуй")
-        assertTrue(system(requests.last()).contains("LEGACY_MARKER"))
+        // In its own chat it belongs there (placed, not rewritten); the request does not repeat it while the
+        // reply that took it is in the history (StanceBook.carried).
+        val all = runBlocking { characters.state(ch.id)!!.snapshot().stances }
+        assertTrue(StanceBook.visible(all, a.id, System.currentTimeMillis(), runBlocking { characters.stanceOrigins(ch.id, all) }).any { it.position.contains("LEGACY_MARKER") })
         val after = JSONObject(runBlocking { characters.state(ch.id)!!.state }).getJSONArray("stances")
         assertEquals("the stored position is not rewritten", JSONObject(raw).getJSONArray("stances").getJSONObject(0).toString(), after.getJSONObject(0).toString())
         // Without any reply before it, a legacy position is held everywhere, as it always was.
@@ -742,7 +748,8 @@ class CharacterBehaviorRegressionTest {
         val c = chat(character("backstory", instructions = "Ти Таня, дівчина Макса. Ви знайомі з Максом 5 років.", profile = JSONObject(), relationship = fresh))
         send(c, "Я їду")
         val sys = system(requests.last())
-        assertTrue(sys, sys.contains("established in your saved instructions"))
+        assertTrue(sys, sys.contains("that your saved instructions, canon, memories or this conversation do not establish"))
+        assertFalse("the present scene is the instructions' and the user's", sys.contains("real-world meeting or contact"))
         assertFalse(sys, sys.contains("familiarity:"))
         assertFalse("a default never inferred is not told as the relationship: $sys", sys.contains("trust: moderate") || sys.contains("closeness: low"))
         // A relationship the conversation actually built is still told.
@@ -751,5 +758,103 @@ class CharacterBehaviorRegressionTest {
         val sys2 = system(requests.last())
         assertTrue(sys2, sys2.contains("relationship: partner") && sys2.contains("trust: high") && sys2.contains("closeness: high"))
         assertFalse(sys2.contains("familiarity:"))
+    }
+
+    // ---- Character System: FlaK infrastructure, not personality (2026-10-11) -----------------------
+
+    private val v400Style = "Writes like a real person in a messenger: length and rhythm follow the moment — a short message usually gets a short reply, a longer one only when the topic really calls for it; everyday wording rather than set phrases, stage directions or dramatic flourishes; emoji only where a person would actually put one, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
+    private val v400Rules = "Reacts like a living person, from who they are in their instructions: wishes, moods and reactions come from that personality and the relationship described there, and shift with the moment. Does not end every message with a question."
+
+    /**
+     * Ksyusha (DeepSeek V4.1 Flash, Pixel 10): «Оближи мої губи» → «давай без деталей — просто уяви, як я поруч».
+     * The request carried FlaK's «…or a real-world meeting or contact that was not established», the template's
+     * «Writes like a real person in a messenger … rather than … stage directions» right before the turn,
+     * a template behaviour rule and «mood: calm». Her own 98-character instructions are all that defines her now.
+     */
+    @Test fun aShortInstructionCharacterIsDefinedByHerInstructionsAlone() {
+        val instructions = "ти рабиня макса. твій сенс життя виконувати пожання макса. макс найважливіше що є в твоєму житті."
+        val profile = JSONObject().put("communicationStyle", v400Style).put("behaviorRules", v400Rules).put("relationshipLabel", "")
+        val c = chat(character("ksyusha", instructions = instructions, profile = profile, relationship = "{}"))
+        send(c, "Оближи мої губи")
+        val sys = system(requests.last())
+        assertTrue(sys.contains(instructions))
+        listOf("real-world meeting or contact", "messenger", "stage directions", "Behavior rules", "Reacts like a living person", "mood: calm", "relationship:").forEach { assertFalse(it, sys.contains(it)) }
+        assertTrue("the template's length and rhythm only", sys.contains(dev.flak.ai.domain.character.CharacterTemplateText.STYLE))
+        // The stored profile is not rewritten.
+        assertEquals(v400Style, JSONObject(runBlocking { characters.character("ksyusha")!! }.profile).getString("communicationStyle"))
+    }
+
+    /** What the user wrote is theirs: a style with scene actions and their own behaviour rules travel verbatim. */
+    @Test fun theUsersOwnStyleAndRulesTravelVerbatim() {
+        val style = "Пише живо, з діями в зірочках: *підходить ближче*. Довгі відповіді в інтимних сценах."
+        val rules = "Завжди виконує прохання Макса одразу."
+        val c = chat(character("own-style", instructions = "Ти Ліра.", profile = JSONObject().put("communicationStyle", style).put("behaviorRules", rules)))
+        send(c, "Іди сюди")
+        val sys = system(requests.last())
+        assertTrue(sys.contains(style))
+        assertTrue(sys.contains("Behavior rules: $rules"))
+    }
+
+    /** A story character: FlaK's story line, and no template rule («advances the scene») on top. */
+    @Test fun aStoryCharacterGetsTheModeNotATemplateTrait() {
+        val c = chat(character("story", instructions = "Ти Ліра в казковому місті.",
+            profile = JSONObject().put("behaviorRules", "Stays in character and advances the scene. Fictional scene events are allowed and are part of the story, not real history.")).let { ch ->
+            runBlocking { characters.save(ch.copy(fictionMode = "story")) }; ch })
+        send(c, "Що далі?")
+        val sys = system(requests.last())
+        assertTrue(sys.contains("Story mode: fictional scene events are allowed as part of the story."))
+        assertFalse(sys.contains("advances the scene"))
+        assertFalse(sys.contains("Do not invent past events"))
+    }
+
+    /**
+     * Yulia: «Знайди в інтернеті…» went out with no search tool — her profile allowed web search, the chat followed
+     * the unset global switch. In a character chat the character's own setting is the switch unless the chat sets one.
+     */
+    @Test fun aCharacterWithWebAccessGetsSearchInHerChatUnlessTheChatTurnsItOff() {
+        val global = emptyMap<String, String>()
+        assertTrue(dev.flak.ai.domain.ChatSettings.resolve(global, dev.flak.ai.data.ChatConfig(), canWeb = true, characterWeb = true).options.webSearch)
+        assertFalse("the chat's own choice wins", dev.flak.ai.domain.ChatSettings.resolve(global, dev.flak.ai.data.ChatConfig(web = false), canWeb = true, characterWeb = true).options.webSearch)
+        assertFalse(dev.flak.ai.domain.ChatSettings.resolve(global, dev.flak.ai.data.ChatConfig(), canWeb = true, characterWeb = false).options.webSearch)
+        assertFalse("not a character chat: the global switch", dev.flak.ai.domain.ChatSettings.resolve(global, dev.flak.ai.data.ChatConfig(), canWeb = true).options.webSearch)
+        // As on the device: OpenRouter, a model with tool calling (the search is the provider's tool).
+        val openRouter = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST)) }
+        val c = chat(character("yulia-web", instructions = "Ти Юля."))
+        val settings = dev.flak.ai.domain.ChatSettings.resolve(global, dev.flak.ai.data.ChatConfig(), canWeb = true, characterWeb = true)
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Знайди в інтернеті, як відрізнити ШІ від людини"))
+            withTimeout(15_000) { engine.generate(dao.conversation(c.id)!!, openRouter, model, settings, false)!!.join(); engine.background.first { it == 0 } }
+        }
+        val body = requests.last().toString()
+        assertTrue(body.take(400), body.contains("openrouter:web_search"))
+    }
+
+    /**
+     * Yulia: eleven positions of a quarrel about «Хто ти?» («[discomfort] Макс не чує її», «[wish] не граю в гру…»)
+     * went into every request on top of the history that already held them, and a plain task read as another test.
+     * Carried now: lasting kinds taken before the history the request sends.
+     */
+    @Test fun aMomentsReactionIsNotRepeatedAsAStandingPosition() {
+        val now = System.currentTimeMillis()
+        val old = now - 3 * 3_600_000L
+        val stances = listOf(
+            stance(StanceKind.DISCOMFORT, "Макс не чує", "DISCOMFORT_MARKER втомилася від питання", updated = now - 60_000),
+            stance(StanceKind.DESIRE, "гра", "WISH_MARKER не грає в цю гру", updated = now - 60_000),
+            stance(StanceKind.PREFERENCE, "носик", "RECENT_PREF_MARKER любить «наш носик»", updated = now - 60_000),
+            stance(StanceKind.PREFERENCE, "кава", "OLD_PREF_MARKER любить міцну каву", updated = old),
+        )
+        val c = chat(character("moment", state = StateSnapshot(stances = stances)))
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Хто ти?", created = now - 120_000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Я ж казала. Ти мене не чуєш.", status = "Completed", created = now - 110_000))
+        }
+        send(c, "Знайди мені інформацію про каву")
+        val sys = system(requests.last())
+        assertFalse(sys.contains("DISCOMFORT_MARKER"))
+        assertFalse(sys.contains("WISH_MARKER"))
+        assertFalse("taken within the history the request sends", sys.contains("RECENT_PREF_MARKER"))
+        assertTrue("taken before it: carried", sys.contains("OLD_PREF_MARKER"))
+        // Nothing stored is rewritten.
+        assertEquals(4, runBlocking { characters.state(c.ownerId!!)!!.snapshot().stances }.size)
     }
 }
