@@ -677,11 +677,10 @@ constructor(
     private suspend fun assembleTextContext(scopeNow: ConversationScope, provider: ProviderEntity,
         model: ModelEntity, settings: ChatSettings, regenerate: Boolean, answerId: String,
         info: ModelInfo, web: WebAccess, extraReserve: Int = 0): Pair<Boolean, dev.flak.ai.domain.context.AssembledContext> {
-        // The previous reply declined the user and its judgement (out of role or the character's own
-        // «no») is still running: this request is built after it, so an unrecognised refusal is not
-        // replayed as the character's line (bounded; nothing waits otherwise).
-        if (scopeNow is ConversationScope.CharacterChat)
-            continuity.awaitJudgement(scopeNow.character.id, dao.recentHistory(scopeNow.conversation.id, 6).filterNot { it.id == answerId })
+        // Nothing here waits for background work. The next reply used to wait (up to 30 s) for the
+        // judgement of a previous reply that opened with «Ні…»/«не можу…» — a separate paid extraction
+        // call that took ~28 s on Ember-1 — and the chat sat on Stop with no answer (FlaK 4.0, Pixel 10,
+        // 2026-10-11, several models). A judgement that finishes later marks the reply for later turns.
         val summaryStarted = System.nanoTime()
         val (summary, summaryThrough) = summarize(scopeNow, provider, model, settings)
         val summaryMs = (System.nanoTime() - summaryStarted) / 1_000_000
@@ -2472,8 +2471,7 @@ constructor(
     /** Continuity work is off the critical path: the answer is already visible. */
     private fun afterAnswer(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, turnId: String, rootTurnId: String = "", reply: Message? = null) {
         background.update { it + 1 }
-        // Before anything runs in the background: the user may answer at once, and that request must
-        // wait for this reply's judgement (ContinuityEngine.awaitJudgement).
+        // A declining reply is judged on this turn (no request waits for it).
         val judging = scope is ConversationScope.CharacterChat && reply != null && continuity.expectJudgement(reply)
         this.scope.launch(CallCost(scope.conversation.id, turnId, CallCost.EXTRACTION, rootTurnId)) {
             try {
@@ -2537,8 +2535,7 @@ constructor(
             } finally {
                 background.update { it - 1 }
             }
-        // Also when the work is cancelled before it starts: a pending judgement never outlives it.
-        }.invokeOnCompletion { if (judging) continuity.judgementDone(turnId) }
+        }
     }
 
     /**

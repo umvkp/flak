@@ -184,12 +184,6 @@ const val EXTRACTION_FAILURES = "extractionFailures"
 /** After this many failures of one window it is closed unread, so a model that never answers in JSON is not paid for on every turn. */
 const val MAX_EXTRACTION_FAILURES = 2
 
-/**
- * How long the next turn waits at most for the judgement of a declining reply ([ContinuityEngine.awaitJudgement]).
- * Sized from the device: an Ember-1 extraction of a long chat took about 28 s (Pixel 10, 2026-10-11), so the
- * earlier 6 s let the next request go out with the unjudged refusal as the character's line.
- */
-const val JUDGEMENT_WAIT_MS = 30_000L
 
 /**
  * A reply that opens by declining the user: «Ні.», «не буду», «не можу», «тут я зупинюсь», "I won't".
@@ -531,36 +525,11 @@ constructor(
     }
 
     /**
-     * A judgement of the latest reply still running when the next turn starts: the next request waits
-     * for it, bounded, so a refusal the extractor marks is never replayed as the character's words.
-     * Nothing waits unless that reply declined and an extraction of this character is running.
+     * A declining reply has just finished: it is judged on its own turn ([extractionDue] with afterDecline),
+     * not four turns later. Nothing waits for that judgement; it marks the reply for later turns.
      */
-    suspend fun awaitJudgement(characterId: String, history: List<Message>, timeoutMs: Long = JUDGEMENT_WAIT_MS) {
-        val reply = history.lastOrNull { it.role == "assistant" } ?: return
-        if (dev.flak.ai.domain.outOfRole(reply) || !DeclineCue.matches(reply.text)) return
-        // Registered when the reply finished (expectJudgement), so a message sent before the background
-        // extraction took its lock waits too. Before, only a lock already held was waited for.
-        pendingJudgements[reply.id]?.let { pending -> kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { pending.await() }; return }
-        val lock = extractionLocks["CHARACTER/$characterId"] ?: return
-        if (!lock.isLocked) return
-        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { lock.lock(); lock.unlock() }
-    }
-
-    private val pendingJudgements = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
-
-    /**
-     * A declining reply has just finished: its judgement is pending from now until the work after the
-     * answer ends ([judgementDone]), whether the extraction ran, was not due or failed. True when registered.
-     */
-    fun expectJudgement(reply: Message): Boolean {
-        if (reply.role != "assistant" || dev.flak.ai.domain.outOfRole(reply) || !DeclineCue.matches(reply.text)) return false
-        pendingJudgements.getOrPut(reply.id) { kotlinx.coroutines.CompletableDeferred() }
-        return true
-    }
-
-    fun judgementDone(replyId: String) {
-        pendingJudgements.remove(replyId)?.complete(Unit)
-    }
+    fun expectJudgement(reply: Message): Boolean =
+        reply.role == "assistant" && !dev.flak.ai.domain.outOfRole(reply) && DeclineCue.matches(reply.text)
 
     /** The turn before [lastUser] ended in a failed or refused photo, or this reply's own photo failed. */
     fun followsMediaFailure(history: List<Message>, lastUser: Message?): Boolean {

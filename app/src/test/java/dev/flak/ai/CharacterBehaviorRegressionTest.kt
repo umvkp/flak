@@ -74,6 +74,8 @@ class CharacterBehaviorRegressionTest {
     /** The extractor's judgement of a reply: out of role when its body contains one of these. */
     private val judgedOutOfRole = java.util.Collections.synchronizedList(mutableListOf<String>())
     @Volatile private var extractionDelayMs = 0L
+    /** Delay of the reply's body (a slow stream), for Stop during streaming. */
+    @Volatile private var replyDelayMs = 0L
     /** When set, the extractor answers this instead of JSON (a refusal, prose), once per entry. */
     private val extractionRaw = java.util.concurrent.ConcurrentLinkedQueue<String>()
     /** False: the extractor lists the judged reply by label only, not as the latest one. */
@@ -103,7 +105,7 @@ class CharacterBehaviorRegressionTest {
                 }
                 body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("Update the earlier-conversation summary") ->
                     TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
-                else -> { requests += JSONObject(body); TestServer.sse(Fixtures.chunk(reply()), Fixtures.finish(), "[DONE]") }
+                else -> { requests += JSONObject(body); TestServer.sse(Fixtures.chunk(reply()), Fixtures.finish(), "[DONE]").apply { if (replyDelayMs > 0) setBodyDelay(replyDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS) } }
             }
         }
         runBlocking { provider = Fixtures.seedProvider(dao, prefs); model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
@@ -212,22 +214,74 @@ class CharacterBehaviorRegressionTest {
     }
 
     /** The user answers before the judgement is back: the next request waits for it (bounded). */
-    @Test fun theNextTurnWaitsForAJudgementStillRunning() {
-        val decline = "Ні. Я цього не робитиму, вибач."
+    /**
+     * FlaK 4.0 on Pixel 10 (several models): after Send the message appeared, the field cleared, the
+     * button turned to Stop, and no answer came. The previous reply opened with «Ні…», and the next
+     * request waited (up to 30 s) for that reply's judgement, a separate paid extraction call (~28 s on
+     * Ember-1). Nothing on the reply path waits for background work now; on the old code this turn took
+     * as long as the extraction.
+     */
+    @Test fun aSlowJudgementNeverHoldsTheNextReply() {
+        val decline = "Ні, Макс. Не зараз, я цього не робитиму."
         judgedOutOfRole += decline
-        extractionDelayMs = 1_500
-        val c = chat(character("slow-judge"))
-        reply = { decline }
-        runBlocking {
-            dao.save(Message(conversationId = c.id, role = "user", text = "Продовжуй"))
-            withTimeout(15_000) {
-                engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!.join()
-                while (extractionStarted.get() == 0) kotlinx.coroutines.delay(20)
+        extractionDelayMs = 12_000
+        val other = runBlocking { dao.catalog(provider.id).first { !it.image && it.id != model.id } }
+        listOf(model, other).forEachIndexed { i, m ->
+            val c = chat(character("slow-judge-$i"))
+            reply = { decline }
+            runBlocking {
+                dao.save(Message(conversationId = c.id, role = "user", text = "Продовжуй"))
+                withTimeout(15_000) { engine.generate(dao.conversation(c.id)!!, provider, m, ChatSettings(), false)!!.join() }
             }
+            reply = { "Добре." }
+            val before = requests.size
+            val started = System.currentTimeMillis()
+            runBlocking {
+                dao.save(Message(conversationId = c.id, role = "user", text = "Ну будь ласка"))
+                withTimeout(5_000) { engine.generate(dao.conversation(c.id)!!, provider, m, ChatSettings(), false)!!.join() }
+            }
+            val took = System.currentTimeMillis() - started
+            assertTrue("${m.id}: the answer did not wait for the judgement ($took ms)", took < 5_000)
+            assertEquals("${m.id}: one paid request for this turn", 1, requests.size - before)
+            val history = runBlocking { dao.history(c.id) }
+            assertEquals("Добре.", history.last().text)
+            assertEquals("Completed", history.last().status)
+            assertFalse("Stop is gone", c.id in engine.active.value)
+            assertEquals("no duplicated messages", listOf(2, 2), listOf(history.count { it.role == "user" }, history.count { it.role == "assistant" }))
         }
-        reply = { "Добре." }
-        send(c, "Ну будь ласка")
-        assertFalse(dialogue(requests.last()).any { it.getString("content").contains("не робитиму") })
+    }
+
+    /** Stop while the answer streams: the turn ends Cancelled, the chat leaves Stop and nothing is sent again. */
+    @Test fun stopWhileStreamingEndsTheTurnOnce() {
+        val c = chat(character("stop"))
+        replyDelayMs = 10_000
+        reply = { "Довга відповідь" }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Розкажи"))
+            val job = engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!
+            withTimeout(5_000) { while (requests.isEmpty()) kotlinx.coroutines.delay(20) }
+            assertTrue(c.id in engine.active.value)
+            withTimeout(5_000) { engine.cancelAndJoin(c.id); job.join() }
+        }
+        replyDelayMs = 0
+        val last = runBlocking { dao.history(c.id) }.last()
+        assertEquals("Cancelled", last.status)
+        assertFalse(c.id in engine.active.value)
+        Thread.sleep(500)
+        assertEquals("no repeated paid request", 1, requests.size)
+    }
+
+    /** A provider that finishes with no text: a technical failure, never a line FlaK writes, and Stop is gone. */
+    @Test fun anEmptyAnswerEndsTheTurnWithoutAReplyOrARetry() {
+        val c = chat(character("empty"))
+        reply = { "" }
+        send(c, "Привіт")
+        val last = runBlocking { dao.history(c.id) }.last()
+        assertEquals("assistant", last.role)
+        assertEquals("Failed", last.status)
+        assertEquals("", last.text)
+        assertFalse(c.id in engine.active.value)
+        assertEquals("no automatic second paid request", 1, requests.size)
     }
 
     // ---- Character integrity (Pixel 10, 2026-10-11, Ember-1, Yulia) ----------------------------
@@ -272,28 +326,6 @@ class CharacterBehaviorRegressionTest {
     }
 
     /** The user answers before the background judgement even started: the request still waits for it. */
-    @Test fun aMessageSentBeforeTheJudgementStartsWaitsForIt() {
-        // Recognised by the judgement only, not by OutOfRoleText.
-        val decline = "Ні, Макс. Не зараз, я цього не робитиму."
-        judgedOutOfRole += decline
-        // Longer than the earlier 6 s wait: an Ember-1 extraction took about 28 s on the device.
-        extractionDelayMs = 8_000
-        val c = chat(character("race-judge"))
-        reply = { decline }
-        runBlocking {
-            dao.save(Message(conversationId = c.id, role = "user", text = "Продовжуй"))
-            withTimeout(15_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!.join() }
-        }
-        // No wait for the extraction to start or finish.
-        reply = { "Добре." }
-        runBlocking {
-            dao.save(Message(conversationId = c.id, role = "user", text = "Ну будь ласка"))
-            withTimeout(60_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!.join(); engine.background.first { it == 0 } }
-        }
-        assertFalse(dev.flak.ai.domain.OutOfRoleText.matches(decline))
-        assertFalse(dialogue(requests.last()).any { it.getString("content").contains("не робитиму") })
-    }
-
     /** The extractor answered with prose: nothing is applied, the cursor stays, and the reply is judged on the next turn. */
     @Test fun anUnusableExtractionLeavesTheReplyToBeJudgedOnTheNextTurn() {
         val decline = "Ні, Макс. Тут я зупинюсь, далі не буду."
