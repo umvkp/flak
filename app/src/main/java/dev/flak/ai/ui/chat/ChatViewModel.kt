@@ -1511,20 +1511,26 @@ constructor(
         mode.value = ComposerMode.CHAT
     }
 
-    fun retry() = launch {
+    /**
+     * Under [sendMutex] like Send: two quick taps both passed the «already running» check before the first had
+     * registered its turn, and the second deleted the reply the first had just started.
+     */
+    fun retry() = launch { sendMutex.withLock { retryNow() } }
+
+    private suspend fun retryNow() {
         val current = session.current.value?.let { dao.history(it).lastOrNull() }
         if (current != null && runCatching { JSONObject(current.meta).optString("mode") }.getOrNull() == "video") {
             val job = jobDao.forMessage(current.id)
             if (job != null && job.remoteJobId.isNotBlank()) {
-                val provider = dao.provider(job.providerId) ?: return@launch
-                val model = models.resolve("${job.providerId}|${job.model}")?.second ?: return@launch
-                engine.generateVideo(dao.conversation(current.conversationId) ?: return@launch, provider, model, null, job)
+                val provider = dao.provider(job.providerId) ?: return
+                val model = models.resolve("${job.providerId}|${job.model}")?.second ?: return
+                engine.generateVideo(dao.conversation(current.conversationId) ?: return, provider, model, null, job)
             } else notices.post(str(R.string.video_acceptance_unknown))
-            return@launch
+            return
         }
         val c = ensureConversation()
         // A second tap while the previous attempt runs is ignored (no race, no duplicate answer).
-        if (c.id in engine.active.value) return@launch
+        if (c.id in engine.active.value) return
         // The failed/previous answer is replaced by the new attempt; the user turn is reused as is.
         val history = dao.history(c.id)
         val lastUser = history.indexOfLast { it.role == "user" }
@@ -1542,12 +1548,12 @@ constructor(
         engine.generate(c, provider, model, chatSettings().copy(forceImage = imageTurn), regenerate = true)
     }
 
-    fun continueAnswer() = launch {
+    fun continueAnswer() = launch { sendMutex.withLock {
         val (provider, model) = textModel()
         val c = ensureConversation()
         dao.save(Message(conversationId = c.id, role = "user", text = str(R.string.chat_vm_continue_prompt)))
         engine.generate(c, provider, model, chatSettings())
-    }
+    } }
 
     /** Edits a user message in place and regenerates from there. */
     fun edit(message: Message, text: String) = launch {

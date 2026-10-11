@@ -163,4 +163,27 @@ class MainChatAuditTest {
             dev.flak.ai.data.OrdinaryMemorySetting.set(prefs, false)
         }
     }
+
+    /** Two quick taps on Retry: one new attempt, one request; the second never deletes the first one's reply. */
+    @Test fun aDoubleTapOnRetryMakesOneAttempt() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        TestServer.handler = { TestServer.sse(Fixtures.chunk("Нова відповідь."), Fixtures.finish(), "[DONE]").setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        session.awaitRestored()
+        val c = Conversation.main().also { dao.save(it) }
+        val t = System.currentTimeMillis() - 10_000
+        dao.save(Message(conversationId = c.id, role = "user", text = "Питання", created = t))
+        dao.save(Message(conversationId = c.id, role = "assistant", text = "", status = "Failed", created = t + 1))
+        session.open(c.id)
+        val vm = chatViewModel().also { v -> v.viewModelScope.launch { v.state.collect {} } }
+        withTimeout(5_000) { while (vm.state.value.conversation?.id != c.id) delay(20) }
+        TestServer.requests.clear()
+        val first = vm.retry()
+        val second = vm.retry()
+        withTimeout(10_000) { first.join(); second.join() }
+        withTimeout(10_000) { while (c.id in engine.active.value) delay(20) }
+        val replies = dao.history(c.id).filter { it.role == "assistant" }
+        assertEquals("one attempt: $replies", 1, replies.size)
+        assertEquals("Completed", replies.single().status)
+        assertEquals(1, TestServer.requests.count { it.path!!.endsWith("/chat/completions") })
+    }
 }
