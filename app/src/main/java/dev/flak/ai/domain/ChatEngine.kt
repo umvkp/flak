@@ -2418,7 +2418,7 @@ constructor(
         answer = answer.copy(meta = meta.toString())
         if (dev.flak.ai.BuildConfig.DEBUG) runCatching { android.util.Log.d("FlaK/Timing", "job=$jobId ${trace.line()} states=${trace.stateNames()}") }
         persistTerminalTurn(conversationId, jobId, answer, agentRun, cancelled)
-        if (jobDao.job(jobId)?.jobState == JobState.COMPLETED) scopeRef?.let { afterAnswer(it, activeProvider, activeModel, answer.id, currentCoroutineContext()[CallCost]?.rootTurnId.orEmpty()) }
+        if (jobDao.job(jobId)?.jobState == JobState.COMPLETED) scopeRef?.let { afterAnswer(it, activeProvider, activeModel, answer.id, currentCoroutineContext()[CallCost]?.rootTurnId.orEmpty(), reply = dao.message(answer.id) ?: answer) }
     }
 
     private suspend fun earlyMediaAnswer(
@@ -2470,8 +2470,11 @@ constructor(
     }
 
     /** Continuity work is off the critical path: the answer is already visible. */
-    private fun afterAnswer(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, turnId: String, rootTurnId: String = "") {
+    private fun afterAnswer(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, turnId: String, rootTurnId: String = "", reply: Message? = null) {
         background.update { it + 1 }
+        // Before anything runs in the background: the user may answer at once, and that request must
+        // wait for this reply's judgement (ContinuityEngine.awaitJudgement).
+        val judging = scope is ConversationScope.CharacterChat && reply != null && continuity.expectJudgement(reply)
         this.scope.launch(CallCost(scope.conversation.id, turnId, CallCost.EXTRACTION, rootTurnId)) {
             try {
                 val c = dao.conversation(scope.conversation.id) ?: return@launch
@@ -2488,10 +2491,14 @@ constructor(
                 suspend fun due(mediaAware: Boolean): Boolean {
                     val fresh = dao.conversation(c.id) ?: return false
                     val rows = dao.recentHistory(c.id, 20)
-                    val since = runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject()).optLong("lastExtraction")
+                    val freshConfig = runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                    val since = freshConfig.optLong("lastExtraction")
                     val user = rows.lastOrNull { it.role == "user" }
+                    // The last extraction of this window failed: it is tried again now, not after four more turns.
+                    if (freshConfig.optInt(dev.flak.ai.domain.character.EXTRACTION_FAILURES) > 0 && rows.any { it.created > since }) return true
                     return continuity.extractionDue(rows.count { it.role == "user" && it.created > since }, user?.text.orEmpty(),
-                        mediaAware && continuity.followsMediaFailure(rows, user), afterDecline = mediaAware && continuity.awaitsJudgement(rows))
+                        // This reply declined (registered above), even when the user's next message is already in.
+                        mediaAware && continuity.followsMediaFailure(rows, user), afterDecline = mediaAware && (judging || continuity.awaitsJudgement(rows)))
                 }
                 if (scope is ConversationScope.CharacterChat) visual.expirePendingProposalIfWindowClosed(scope.conversation.id, lastUser?.id)
                 when (scope) {
@@ -2523,12 +2530,15 @@ constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // Continuity is best-effort; the conversation itself is already saved.
+            } catch (e: Throwable) {
+                // Continuity is best-effort; the conversation itself is already saved. Recorded: a failed
+                // extraction leaves a refusal unjudged, and nothing said so (Pixel 10, 2026-10-11).
+                dev.flak.ai.domain.background.JobLog.warn("CONTINUITY_FAILED", "conversation=${scope.conversation.id} turn=$turnId", e)
             } finally {
                 background.update { it - 1 }
             }
-        }
+        // Also when the work is cancelled before it starts: a pending judgement never outlives it.
+        }.invokeOnCompletion { if (judging) continuity.judgementDone(turnId) }
     }
 
     /**
@@ -2553,7 +2563,7 @@ constructor(
         val state = IncrementalSummary.decode(stored["summaryState.${conversation.id}"])
             ?.takeUnless { (it.summaryThroughMessageId.isNotBlank() &&
                 (dao.message(it.summaryThroughMessageId) == null || !dao.deliveredAfterContextReset(conversation.id, it.summaryThroughMessageId))) ||
-                lostCoveredTurn(conversation.id, it) }
+                lostCoveredTurn(conversation.id, it) || markedOutOfRoleSince(conversation.id, it) }
         val legacy = if (state == null && stored["summaryState.${conversation.id}"] == null) stored["summary.${conversation.id}"].orEmpty() else ""
         val current = (state?.text ?: legacy) to state?.summaryThroughMessageId.orEmpty()
         val window = dao.summaryWindow(conversation.id, recentCount + ContextAssembler.COMPACTION_BATCH + 1)
@@ -2659,6 +2669,19 @@ constructor(
     }
 
     /** A turn the summary was built from no longer exists (deleted, edited away or cleared). */
+    /**
+     * A reply the summary covered was marked out of role after the summary was written: the summary read it
+     * as the character's words (a refusal kept as «her limit»). It is rebuilt; the marked reply then reads
+     * as the placeholder.
+     */
+    private suspend fun markedOutOfRoleSince(conversationId: String, state: IncrementalSummary): Boolean {
+        val through = dao.message(state.summaryThroughMessageId) ?: return false
+        return dao.recentHistory(conversationId, 5000).any { m ->
+            m.role == "assistant" && m.created <= through.created &&
+                runCatching { JSONObject(m.meta).optLong(dev.flak.ai.domain.OUT_OF_ROLE_AT) }.getOrDefault(0L) > state.createdAt
+        }
+    }
+
     private suspend fun lostCoveredTurn(conversationId: String, state: IncrementalSummary): Boolean =
         state.coveredCount >= 0 && dao.summaryCoveredCount(conversationId, state.cursor) < state.coveredCount
 

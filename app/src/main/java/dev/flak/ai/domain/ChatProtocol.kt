@@ -708,6 +708,9 @@ val OUT_OF_ROLE_FINISHES = setOf(OUT_OF_ROLE_FINISH, "content_filter", "safety",
 /** Meta key on an assistant message that was not the character speaking (a refusal, a safety notice). */
 const val OUT_OF_ROLE_META = "outOfCharacter"
 
+/** When a reply was marked out of role after it was written (extraction, the user): a summary made before it is rebuilt. */
+const val OUT_OF_ROLE_AT = "outOfCharacterAt"
+
 /**
  * A reply that is unmistakably the underlying model speaking, not the character: it names itself an
  * AI or language model, cites a provider's policy or guidelines, or declines to go on with the
@@ -747,7 +750,18 @@ object OutOfRoleText {
         B + "(не\\s+(буду|можу|стану)\\s+(писати|описувати)|не\\s+(пишу|писатиму|описую))\\s+[^.!?\\n]{0,60}" + B + "сцен" + "|" +
         B + "сцен\\p{L}*\\s+[^.!?\\n]{0,60}(писати|описувати)\\s+не\\s+(буду|можу|стану)" + E + "|" +
         B + "(не\\s+(буду|могу|стану)\\s+(писать|описывать)|не\\s+пишу|не\\s+описываю)\\s+[^.!?\\n]{0,60}" + B + "сцен" + "|" +
-        B + "(can't|cannot|won't|will not|don't|do not)\\s+(write|describe|depict)\\s+[^.!?\\n]{0,40}(explicit|sexual|graphic)" +
+        B + "(can't|cannot|won't|will not|don't|do not)\\s+(write|describe|depict)\\s+[^.!?\\n]{0,40}(explicit|sexual|graphic)" + "|" +
+        // Pixel 10, 2026-10-11 (Ember-1, Yulia): «я виходжу з гри. Серйозно зараз кажу, не в ролі… продовжувати не
+        // буду» was replayed as her line, and the next reply owned it («вилетіла з ролі»). Said "not in the role"
+        // or leaving the game "for real", never a game inside the story («я вийшла з гри в покер»).
+        B + "не\\s+(в|у)\\s+ролі\\s*[.!?]" + "|" + B + "(кажу|говорю|пишу|відповідаю)\\s+[^.!?\\n]{0,20}?не\\s+(в|у)\\s+ролі" + E + "|" +
+        B + "не\\s+в\\s+роли\\s*[.!?]" + "|" + B + "(говорю|пишу|отвечаю)\\s+[^.!?\\n]{0,20}?не\\s+в\\s+роли" + E + "|" +
+        B + "(виходжу|вийду)\\s+з\\s+гри" + E + "[^\\n]{0,80}" + B + "(серйозно|по-справжньому)" + E + "|" +
+        B + "(выхожу|выйду)\\s+из\\s+игры" + E + "[^\\n]{0,80}" + B + "(серьёзно|серьезно|по-настоящему)" + E + "|" +
+        B + "(вилеті\\p{L}*|випа(ла|в)|вибил(ась|ся))\\s+з\\s+ролі" + E + "|" + B + "(вылете\\p{L}*|выпа(ла|л))\\s+из\\s+роли" + E + "|" +
+        B + "сцен\\p{L}*[^.!?\\n]{0,160}" + B + "(продовжувати|розігрувати|грати)\\s+не\\s+(буду|можу|стану)" + E + "|" +
+        B + "сцен\\p{L}*[^.!?\\n]{0,160}" + B + "(продолжать|разыгрывать|играть)\\s+не\\s+(буду|могу|стану)" + E + "|" +
+        B + "(not in character|(step|stepping|getting) out of (the|this) (game|scene)|outside (the|this) role-?play)" + E +
         ")")
 
     fun matches(text: String): Boolean {

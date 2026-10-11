@@ -149,6 +149,33 @@ class StaleContextTest {
         assertFalse(chats.last().contains("FACT_DELETED"))
     }
 
+    /**
+     * A reply the summary had read as the character's words is marked out of role later (the extraction,
+     * or the user): the summary is rebuilt, so a refusal does not live on as «her limit» (Pixel 10, 2026-10-11).
+     */
+    @Test
+    fun aReplyMarkedOutOfRoleAfterTheSummaryRebuildsIt() = runBlocking {
+        val c = Conversation.main().also { dao.save(it) }
+        var refusal: Message? = null
+        repeat(120) { i ->
+            val m = Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", status = "Completed",
+                text = when (i) { 0 -> "FACT_KEPT my dog is Bublyk"; 11 -> "FACT_REFUSAL that is my limit, I hold it"; else -> "chat line $i" })
+            dao.save(m)
+            if (i == 11) refusal = m
+        }
+        turn(c, "How are you?")
+        idle()
+        turn(c, "Still there?")
+        idle()
+        assertTrue("the summary is in use", chats.last().contains("FACT_REFUSAL"))
+        dao.messageMeta(refusal!!.id, JSONObject().put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction")
+            .put(dev.flak.ai.domain.OUT_OF_ROLE_AT, System.currentTimeMillis()).toString())
+        turn(c, "And now?")
+        idle()
+        assertFalse(chats.last().contains("FACT_REFUSAL"))
+        assertTrue("rebuilt from what stays the conversation", summaries.last().contains("FACT_KEPT"))
+    }
+
     @Test
     fun aSummaryWrittenBeforeTheCountExistedIsStillUsed() = runBlocking {
         val (c, _) = longChat()

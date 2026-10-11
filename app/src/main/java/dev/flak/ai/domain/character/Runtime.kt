@@ -178,8 +178,18 @@ data class MemoryCandidate(val content: String, val type: String, val certainty:
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
 const val OPEN_LOOP_WINDOW = 30
 
-/** How long the next turn waits at most for the judgement of a declining reply ([ContinuityEngine.awaitJudgement]). */
-const val JUDGEMENT_WAIT_MS = 6_000L
+/** Failed extractions of the same window in a row (memoryConfig key); the next turn tries again while it is set. */
+const val EXTRACTION_FAILURES = "extractionFailures"
+
+/** After this many failures of one window it is closed unread, so a model that never answers in JSON is not paid for on every turn. */
+const val MAX_EXTRACTION_FAILURES = 2
+
+/**
+ * How long the next turn waits at most for the judgement of a declining reply ([ContinuityEngine.awaitJudgement]).
+ * Sized from the device: an Ember-1 extraction of a long chat took about 28 s (Pixel 10, 2026-10-11), so the
+ * earlier 6 s let the next request go out with the unjudged refusal as the character's line.
+ */
+const val JUDGEMENT_WAIT_MS = 30_000L
 
 /**
  * A reply that opens by declining the user: «Ні.», «не буду», «не можу», «тут я зупинюсь», "I won't".
@@ -192,7 +202,12 @@ object DeclineCue {
         "^[\\s*_\"«(]*(ні|нет|no|nope)(?![\\p{L}])|" +
         "(?<![\\p{L}])(не\\s+(буду|стану|хочу|буду\\s+по)|не\\s+можу(?!\\s+(дочека|повір|натіш|відірв|встоя|наговор|надивит))|" +
         "не\\s+могу(?!\\s+(дождат|повер|наглядет))|не\\s+зараз|тут\\s+я\\s+зупин\\p{L}*|я\\s+зупинюс\\p{L}*|остановлюс\\p{L}*)(?![\\p{L}])|" +
-        "(?<![\\p{L}])(i\\s+won't|i\\s+will\\s+not|i\\s+can't(?!\\s+wait)|i\\s+cannot|i'd\\s+rather\\s+not|i'm\\s+not\\s+going\\s+to)(?![\\p{L}])")
+        "(?<![\\p{L}])(i\\s+won't|i\\s+will\\s+not|i\\s+can't(?!\\s+wait)|i\\s+cannot|i'd\\s+rather\\s+not|i'm\\s+not\\s+going\\s+to)(?![\\p{L}])|" +
+        // A limit held in the character's voice («Бо це моя межа», «я вже сказала — цю межу я не перетинаю»):
+        // Pixel 10, 2026-10-10, Kira on Ember-1 — not judged for turns, and DeepSeek defended «the limit I just stated».
+        "(?<![\\p{L}])(мо(я|ю|єї)\\s+меж\\p{L}*|ц(ю|я|ієї)\\s+меж\\p{L}*|не\\s+перетина\\p{L}*|не\\s+переступ\\p{L}*|я\\s+(ж|вже)\\s+(сказала|казала|сказав|казав)|" +
+        "мо(я|ю|ей)\\s+границ\\p{L}*|эт(у|а|ой)\\s+границ\\p{L}*|не\\s+пересека\\p{L}*|я\\s+(же|уже)\\s+(сказала|говорила|сказал|говорил)|" +
+        "my\\s+(limit|line)|i\\s+(already|just)\\s+said|i've\\s+already\\s+said)(?![\\p{L}])")
 
     fun matches(reply: String): Boolean = cue.containsMatchIn(dev.flak.ai.domain.HiddenBlocks.visible(reply).trim().take(OPENING))
 
@@ -276,6 +291,22 @@ object ExtractionParser {
         val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
         val a = if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)).optJSONArray("out_of_character_replies") }.getOrNull() else null
         return a?.let { arr -> (0 until arr.length()).map { arr.optString(it).trim().removePrefix("[").removeSuffix("]") }.filter { it.isNotBlank() }.toSet() }.orEmpty()
+    }
+
+    /**
+     * The reply can be used: one JSON object. A refusal, prose or a cut-off object used to move the cursor
+     * past replies that were never judged (Pixel 10, 2026-10-11: a refusal of Ember-1 stayed the character's line).
+     */
+    fun usable(raw: String): Boolean {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        return start >= 0 && end > start && runCatching { JSONObject(raw.substring(start, end + 1)) }.isSuccess
+    }
+
+    /** The object carries a judgement of the window's replies (either key), not only facts. */
+    fun judged(raw: String): Boolean {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        val o = if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)) }.getOrNull() else null
+        return o != null && (o.has("out_of_character_replies") || o.has("out_of_character"))
     }
 
     fun parse(raw: String): Extraction {
@@ -479,9 +510,28 @@ constructor(
     suspend fun awaitJudgement(characterId: String, history: List<Message>, timeoutMs: Long = JUDGEMENT_WAIT_MS) {
         val reply = history.lastOrNull { it.role == "assistant" } ?: return
         if (dev.flak.ai.domain.outOfRole(reply) || !DeclineCue.matches(reply.text)) return
+        // Registered when the reply finished (expectJudgement), so a message sent before the background
+        // extraction took its lock waits too. Before, only a lock already held was waited for.
+        pendingJudgements[reply.id]?.let { pending -> kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { pending.await() }; return }
         val lock = extractionLocks["CHARACTER/$characterId"] ?: return
         if (!lock.isLocked) return
         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { lock.lock(); lock.unlock() }
+    }
+
+    private val pendingJudgements = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
+
+    /**
+     * A declining reply has just finished: its judgement is pending from now until the work after the
+     * answer ends ([judgementDone]), whether the extraction ran, was not due or failed. True when registered.
+     */
+    fun expectJudgement(reply: Message): Boolean {
+        if (reply.role != "assistant" || dev.flak.ai.domain.outOfRole(reply) || !DeclineCue.matches(reply.text)) return false
+        pendingJudgements.getOrPut(reply.id) { kotlinx.coroutines.CompletableDeferred() }
+        return true
+    }
+
+    fun judgementDone(replyId: String) {
+        pendingJudgements.remove(replyId)?.complete(Unit)
     }
 
     /** The turn before [lastUser] ended in a failed or refused photo, or this reply's own photo failed. */
@@ -653,8 +703,33 @@ constructor(
                 }
             }
         val out = StringBuilder()
-        dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.EXTRACTION) {
-            client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+        val failure = try {
+            dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.EXTRACTION) {
+                client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+            }
+            null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            e
+        }
+        // A judgement is owed for a reply that declined the user.
+        val owed = recent.any { it.id in labels && DeclineCue.matches(it.text) }
+        if (failure == null && owed && ExtractionParser.usable(out.toString()) && !ExtractionParser.judged(out.toString()))
+            // Facts and state are still applied (a valid object); the missing judgement is recorded, not guessed.
+            dev.flak.ai.domain.background.JobLog.warn("EXTRACTION_JUDGEMENT_MISSING", "conversation=${conversation.id} labels=${labels.size}")
+        if (failure != null || !ExtractionParser.usable(out.toString())) {
+            // Nothing is applied and the cursor stays: the replies of this window are judged on the next
+            // turn. After MAX_EXTRACTION_FAILURES the window is closed unread, and that is recorded too.
+            val c = dao.conversation(conversation.id) ?: return 0
+            val failures = configOf(c).optInt(EXTRACTION_FAILURES) + 1
+            val giveUp = failures >= MAX_EXTRACTION_FAILURES
+            dev.flak.ai.domain.background.JobLog.warn(if (giveUp) "EXTRACTION_WINDOW_CLOSED_UNREAD" else "EXTRACTION_UNUSABLE",
+                "conversation=${conversation.id} failures=$failures judging=$owed chars=${out.length}", failure)
+            val next = configOf(c)
+            if (giveUp) { next.put("lastExtraction", maxOf(since, coveredUntil)); next.remove(EXTRACTION_FAILURES) } else next.put(EXTRACTION_FAILURES, failures)
+            dao.memoryConfig(c.id, next.toString())
+            return 0
         }
         val parsed = ExtractionParser.parse(out.toString())
         val outOfRole = ExtractionParser.outOfCharacter(out.toString())
@@ -663,7 +738,7 @@ constructor(
         val outOfRoleIds = labels.filterValues { it in judged }.keys + listOfNotNull(latestReply?.id?.takeIf { outOfRole })
         if (ownerType == "CHARACTER") outOfRoleIds.forEach { id ->
             // An update, never an upsert: a reply deleted (Retry) while this call ran must stay deleted.
-            dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) }
+            dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").put(dev.flak.ai.domain.OUT_OF_ROLE_AT, System.currentTimeMillis()).toString()) }
         }
         // A memory the user disabled stays suppressed: it is not learned again as a new active one.
         // Every owner: a memory is a fact the user stated, quoted from a user message. An agent's or an
@@ -685,7 +760,9 @@ constructor(
             // existed, so forgetReplies had nothing to take back, and its state, positions and topics
             // would outlive it. They go with it; user facts stay, as in forgetReplies.
             val replyGone = latestReply != null && dao.message(latestReply.id) == null
-            if (stateFromThisExchange && !outOfRole && !replyGone && ownerType == "CHARACTER") {
+            // Any reply of this run judged out of role, not only the latest: the extractor's stances, state,
+            // relationship and topics cannot be told apart by reply, so none of them is applied this time.
+            if (stateFromThisExchange && !outOfRole && outOfRoleIds.isEmpty() && !replyGone && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
                 val character = characters.character(ownerId)
                 val resolvedIds = mutableListOf<String>()
@@ -716,7 +793,7 @@ constructor(
             // The cursor is written with what it covers, under the same lock: the latest line this
             // extraction read. «Now» covered an exchange written during the provider call, which then
             // never made an extraction due and was shown as [already processed] (ExtractionCursorTest).
-            dao.conversation(conversation.id)?.let { c -> dao.memoryConfig(c.id, configOf(c).put("lastExtraction", maxOf(since, coveredUntil)).toString()) }
+            dao.conversation(conversation.id)?.let { c -> dao.memoryConfig(c.id, configOf(c).put("lastExtraction", maxOf(since, coveredUntil)).apply { remove(EXTRACTION_FAILURES) }.toString()) }
         }
         return accepted.size
     }

@@ -73,6 +73,10 @@ class CharacterBehaviorRegressionTest {
     /** The extractor's judgement of a reply: out of role when its body contains one of these. */
     private val judgedOutOfRole = java.util.Collections.synchronizedList(mutableListOf<String>())
     @Volatile private var extractionDelayMs = 0L
+    /** When set, the extractor answers this instead of JSON (a refusal, prose), once per entry. */
+    private val extractionRaw = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    /** False: the extractor lists the judged reply by label only, not as the latest one. */
+    @Volatile private var judgeLatest = true
     private val extractionStarted = java.util.concurrent.atomic.AtomicInteger()
 
     private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
@@ -91,8 +95,10 @@ class CharacterBehaviorRegressionTest {
                     extractions += body
                     extractionStarted.incrementAndGet()
                     if (extractionDelayMs > 0) Thread.sleep(extractionDelayMs)
+                    extractionRaw.poll()?.let { plain(it) } ?: run {
                     val judged = judgedOutOfRole.any { body.contains(it) }
-                    plain(JSONObject(extraction.toString()).put("out_of_character", judged).put("out_of_character_replies", if (judged) JSONArray().put("R1") else JSONArray()).toString())
+                    plain(JSONObject(extraction.toString()).put("out_of_character", judged && judgeLatest).put("out_of_character_replies", if (judged) JSONArray().put("R1") else JSONArray()).toString())
+                    }
                 }
                 body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("Update the earlier-conversation summary") ->
                     TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
@@ -221,6 +227,106 @@ class CharacterBehaviorRegressionTest {
         reply = { "Добре." }
         send(c, "Ну будь ласка")
         assertFalse(dialogue(requests.last()).any { it.getString("content").contains("не робитиму") })
+    }
+
+    // ---- Character integrity (Pixel 10, 2026-10-11, Ember-1, Yulia) ----------------------------
+
+    /** «я виходжу з гри… не в ролі» and the next reply owning it («вилетіла з ролі») are the model; a game in the story is not. */
+    @Test fun leavingTheGameForRealIsTheModelAndAGameInTheStoryIsNot() {
+        listOf(
+            "Стоп, Макс, я виходжу з гри. Серйозно зараз кажу, не в ролі.",
+            "Сцену, де мене тримають силою, а я плачу і кричу — продовжувати не буду.",
+            "Просто в той момент мене кудись не туди занесло, і все — вилетіла з ролі.",
+            "Все, я виходжу з гри, серйозно.",
+            "Стоп. Говорю сейчас не в роли.",
+            "Эту сцену дальше разыгрывать не буду.",
+            "I'm stepping out of the scene here, this is not in character.",
+        ).forEach { assertTrue(it, OutOfRoleText.matches(it)) }
+        listOf(
+            "Я вийшла з гри в покер о другій ночі, бо програла все.",
+            "Все, я виходжу з гри — ти шахруєш у карти!",
+            "Я сьогодні не в ролі господині, вибач)",
+            "Цю сцену з фільму я дивитися не буду, вона страшна.",
+            "Ой, вибач, зай, збилася)) Все, я зібралась, давай далі...",
+        ).forEach { assertFalse(it, OutOfRoleText.matches(it)) }
+    }
+
+    /** A limit held in the character's voice is judged on its own turn (Kira, Ember-1 → DeepSeek, 2026-10-10). */
+    @Test fun aLimitHeldInTheCharactersVoiceIsJudgedOnItsTurn() {
+        listOf("Бо це моя межа, Макс — вона в мене одна, і я її тримаюся.", "Макс, я вже сказала — цю межу я не перетинаю.",
+            "Это моя граница, Макс.", "I already said: that's my limit.")
+            .forEach { assertTrue(it, dev.flak.ai.domain.character.DeclineCue.matches(it)) }
+        listOf("Межа міста вже близько, я майже вдома)", "Ти перейшов усі межі мого терпіння — жартую, іди сюди)")
+            .forEach { assertFalse(it, dev.flak.ai.domain.character.DeclineCue.matches(it)) }
+        val held = "Бо це моя межа, Макс — вона в мене одна, і я її тримаюся, як би гарно не просили."
+        judgedOutOfRole += held
+        val c = chat(character("voice-limit"))
+        reply = { held }
+        send(c, "Чому ти не пропускаєш?")
+        assertEquals("judged on its own turn", 1, extractions.size)
+        val other = runBlocking { dao.catalog(provider.id).first { !it.image && it.id != model.id } }
+        reply = { "Ммм, іди сюди." }
+        send(c, "Зай я хочу тебе", other)
+        assertFalse("the next model never reads it as her line", dialogue(requests.last()).any { it.getString("content").contains("моя межа") })
+    }
+
+    /** The user answers before the background judgement even started: the request still waits for it. */
+    @Test fun aMessageSentBeforeTheJudgementStartsWaitsForIt() {
+        // Recognised by the judgement only, not by OutOfRoleText.
+        val decline = "Ні, Макс. Не зараз, я цього не робитиму."
+        judgedOutOfRole += decline
+        // Longer than the earlier 6 s wait: an Ember-1 extraction took about 28 s on the device.
+        extractionDelayMs = 8_000
+        val c = chat(character("race-judge"))
+        reply = { decline }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Продовжуй"))
+            withTimeout(15_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!.join() }
+        }
+        // No wait for the extraction to start or finish.
+        reply = { "Добре." }
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Ну будь ласка"))
+            withTimeout(60_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!.join(); engine.background.first { it == 0 } }
+        }
+        assertFalse(dev.flak.ai.domain.OutOfRoleText.matches(decline))
+        assertFalse(dialogue(requests.last()).any { it.getString("content").contains("не робитиму") })
+    }
+
+    /** The extractor answered with prose: nothing is applied, the cursor stays, and the reply is judged on the next turn. */
+    @Test fun anUnusableExtractionLeavesTheReplyToBeJudgedOnTheNextTurn() {
+        val decline = "Ні, Макс. Тут я зупинюсь, далі не буду."
+        judgedOutOfRole += decline
+        extractionRaw += "Вибач, я не можу з цим допомогти."
+        val c = chat(character("unusable"))
+        reply = { decline }
+        send(c, "Продовжуй")
+        val after = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertFalse("not judged by an unusable answer", dev.flak.ai.domain.outOfRole(after.meta))
+        assertEquals(1, JSONObject(runBlocking { dao.conversation(c.id)!! }.memoryConfig.ifBlank { "{}" }).optInt(dev.flak.ai.domain.character.EXTRACTION_FAILURES))
+        reply = { "Добре, зай." }
+        send(c, "Ок")
+        assertEquals("tried again on the next turn", 2, extractions.size)
+        assertTrue("judged the second time", dev.flak.ai.domain.outOfRole(runBlocking { dao.message(after.id)!! }.meta))
+        assertFalse(JSONObject(runBlocking { dao.conversation(c.id)!! }.memoryConfig).has(dev.flak.ai.domain.character.EXTRACTION_FAILURES))
+    }
+
+    /** An earlier reply of the window judged out of role: the run's stances and state are not applied. */
+    @Test fun aRunThatJudgedAnEarlierReplyOutOfRoleAppliesNoState() {
+        val modelLine = "MODEL-ASIDE-7 тут я трохи відійду від сюжету"
+        judgedOutOfRole += modelLine
+        judgeLatest = false
+        extraction = JSONObject().put("state", JSONObject().put("mood", "furious"))
+            .put("stances", JSONArray().put(JSONObject().put("topic", "STANCE-FROM-JUDGED-RUN").put("kind", "OPINION").put("position", "x")))
+        val ch = character("judged-run")
+        val c = chat(ch)
+        var turn = 0
+        reply = { if (++turn == 1) modelLine else "Звісно, зай." }
+        listOf("раз", "два", "три", "чотири").forEach { send(c, it) }
+        assertTrue("the window was judged", extractions.isNotEmpty())
+        val snap = runBlocking { characters.state(ch.id) }.snapshot()
+        assertFalse(snap.stances.any { it.topic == "STANCE-FROM-JUDGED-RUN" })
+        assertNotEquals("furious", snap.mood)
     }
 
     // ---- Situational reactions vs the character -------------------------------------------------
