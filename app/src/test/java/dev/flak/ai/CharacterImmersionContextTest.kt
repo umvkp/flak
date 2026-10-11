@@ -216,4 +216,20 @@ class CharacterImmersionContextTest {
         assertTrue(systemB.contains("DARIA_ONLY_BOND") && systemB.contains("DARIA_ONLY_POSITION"))
         assertFalse(systemB.contains("MARTA_ONLY_BOND") || systemB.contains("MARTA_ONLY_POSITION"))
     }
+
+    /** Tool rules travel only with the tools they are about: without them they described an app and a user (Ksyusha, 2026-10-11). */
+    @Test
+    fun toolRulesTravelOnlyWithTheirTools() = runBlocking {
+        val c = Character(id = "plain", name = "Ксюша", instructions = "ти Ксюша")
+        characters.save(c)
+        val conv = Conversation.character(c).also { dao.save(it) }
+        dao.save(Message(conversationId = conv.id, role = "user", text = "Оближи мої губи"))
+        val bare = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = false, videoAvailable = false, toolsAvailable = false)).system
+        assertFalse(bare.contains("A photo only ever reaches the user"))
+        assertFalse(bare.contains("Never narrate your own reasoning"))
+        assertTrue(bare.contains("Right now you cannot send photos or videos."))
+        val withPhoto = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = true, toolsAvailable = false)).system
+        assertTrue(withPhoto.contains("A photo only ever reaches the user"))
+        assertTrue(withPhoto.contains("Never narrate your own reasoning"))
+    }
 }

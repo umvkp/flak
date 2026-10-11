@@ -283,25 +283,13 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // impossible: «Оближи мої губи» → «просто уяви, як я поруч» (Ksyusha, 2026-10-11).
                         // Who is where, and what happens in a scene, is the instructions' and the user's.
                         else append("\nDo not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish.")
-                        append("\nA photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.")
-                        // Root cause of a device-observed false claim: text and a tool call can stream
-                        // in the same reply, and by the time the tool's real result comes back the
-                        // preceding prose already reached the user — no later correction can undo what
-                        // was already shown live. The only real prevention is ordering: never let the
-                        // reply commit to a completed photo before the tool result is known.
-                        append("\nIf you are going to use the photo tool this turn, call it before writing anything that describes the photo as taken or sent — react to it, or to its failure, only after you have the tool's actual result; do not narrate the moment of taking or sending a photo as something that has already happened.")
-                        // Companion to the ordering rule above: the runtime no longer deletes a step's
-                        // visible text just because an image action in that same step produced no
-                        // image — that used to also erase real, unrelated reply content (an answer to
-                        // something else asked the same turn, an acknowledgement) whenever a photo
-                        // request was merely declined. The one thing that must never appear in the
-                        // reply itself is your own deliberation about whether/how to call a tool.
+                        // The photo-tool rules travel only with a photo tool (CHARACTER_TOOL_RULES in the assembler):
+                        // sent to every character, tool or not, they described an app, a user and attachments.
                         // Adult Words: a per-character speech setting. Understanding the user never depends on it.
                         // OFF adds nothing here, and FlaK never masks the reply (docs/CONTENT_POLICY.md).
                         // A prompt line about words to avoid made models cautious about the user's own
                         // wording ("киць").
                         if (c.adultWords) append("\nAdult words are on for you: you understand adult, crude and obscene language and may use it yourself naturally when it fits your personality, your mood and the moment, in the user's language. Never toward or about minors, and never forced where it does not fit.")
-                        append("\nNever narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user.")
                         custom.forEach { (t, v) -> append("\n\n### ").append(t).append("\n").append(v) }
                         // Local device time and timezone used to sit inside this first block, which
                         // changed the leading system prefix every minute and defeated provider
@@ -652,6 +640,19 @@ fun generationRecord(meta: JSONObject, delivered: Int): String? {
         append("]")
     }
 }
+
+/**
+ * FlaK's photo tool rules (truth: a photo exists only when the tool completed). Sent only in a request that
+ * offers the photo tool: sent to every character, they described an app, a user and attachments even where
+ * there was no photo at all (Ksyusha, 2026-10-11).
+ */
+const val CHARACTER_PHOTO_TOOL_RULES =
+    "A photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.\n" +
+        "If you are going to use the photo tool this turn, call it before writing anything that describes the photo as taken or sent — react to it, or to its failure, only after you have the tool's actual result; do not narrate the moment of taking or sending a photo as something that has already happened."
+
+/** Only in a request that offers a tool (photo, web, FlaK's tools). */
+const val CHARACTER_TOOL_NARRATION_RULE =
+    "Never narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user."
 
 /** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
 const val OUT_OF_ROLE_NOTE =
@@ -1241,7 +1242,13 @@ constructor(
         // Minimal capability only (can / cannot send media now); routing and blocking stay in code.
         if (scope is ConversationScope.CharacterChat && (!o.photoAvailable || !o.videoAvailable)) {
             val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
-            parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media in this chat.", 0, required = true, title = "Media capability", perTurn = false)
+            parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media.", 0, required = true, title = "Media capability", perTurn = false)
+        }
+        // Tool rules travel with the tools they are about (infrastructure, not the character).
+        if (scope is ConversationScope.CharacterChat) {
+            val anyTool = o.photoAvailable || o.toolsAvailable || o.web != dev.flak.ai.domain.WebAccess.OFF
+            val rules = listOfNotNull(CHARACTER_PHOTO_TOOL_RULES.takeIf { o.photoAvailable }, CHARACTER_TOOL_NARRATION_RULE.takeIf { anyTool })
+            if (rules.isNotEmpty()) parts += ContextPart(PartKind.CHARACTER_STATE, rules.joinToString("\n"), 0, required = true, title = "Tool rules", perTurn = false)
         }
         // A fact of this request, like the media line above: the reply is delivered as speech.
         if (scope is ConversationScope.CharacterChat && o.voiceReply)
