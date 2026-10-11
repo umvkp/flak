@@ -26,6 +26,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 ## Changelog
 
 ### Current state (2026-10-10)
+- Source after rc.18: Character integrity P1–P3 (`e53927f`, `264f8e7`, `bf10ca6`), 1508/1508, lint 0, not yet in any APK (`docs/CHARACTER_INTEGRITY_AUDIT.md`).
 - `3.0.0-rc.18`/90 on `claude/laughing-mendel-j7bwnn`: APK from `1ccd6b3` (SHA-256 `536aae3704342af49291a301300ed55b0b7bd26279e461ac51f03148f0ad0b9e`, GriM v2), installed on Pixel 10 over rc.17, data kept. Builds rc.14–rc.18, open items and what is not yet verified (live reasoning-off, rc.18 on the device): `HANDOFF.md` (first section). Every GitHub Release only with the user's approval.
 - Local full suite 1490/1490, lint 0. GitHub Actions has been red since `e9a7be8`: each run fails 1–3 UI tests that pass on the Mac (`SendScrollUiTest`, `AppUiTest.imagePresetConfiguration…`, `AgentFallbackTest`). Do not report CI green until that is resolved.
 
@@ -36,7 +37,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Relationship `tension` eases with time when read (`Relationship.decay`). Stored relationship values are the user's and are not rewritten.
 - A memory needs a quote from a user message for every owner (CHARACTER, AGENT, ORDINARY). An assistant's or agent's own conclusion, estimate or refusal is never a fact.
 - `OutOfRoleText` also matches the model talking about the role or about writing the scene. A character's in-story refusal or disagreement must never match; add a negative case for every new pattern.
-- A reply that opens by declining the user (`DeclineCue`) is judged on its own turn (`extractionDue(afterDecline)`). The next request waits for a judgement still running (`ContinuityEngine.awaitJudgement`, at most `JUDGEMENT_WAIT_MS`). `DeclineCue` only schedules the judgement and never judges itself.
+- A reply that opens by declining the user or holds a limit in the character's voice (`DeclineCue`) is judged on its own turn. Its judgement is registered when the reply finishes (`ContinuityEngine.expectJudgement`) and awaited by the next request (`awaitJudgement`, at most `JUDGEMENT_WAIT_MS` = 30 s). `DeclineCue` only schedules the judgement and never judges itself.
+- An extraction that throws or answers without JSON applies nothing and keeps the cursor (`EXTRACTION_FAILURES`, at most `MAX_EXTRACTION_FAILURES`); every failure goes to `JobLog`. A run that judged any reply out of role applies no stances, state, relationship or topics.
+- A reply marked out of role after a summary read it rebuilds that summary (`OUT_OF_ROLE_AT`). The user's `roleMark` (character/model) wins over FlaK's judgement; a reply only the extraction judged reads as `OUT_OF_ROLE_JUDGED_NOTE`.
+- Memories: everyday words never match (`MemoryRanker.relevanceTokens`); a source message's words only bridge scripts. A FICTIONAL memory stays in its chat; another chat's memory is labelled «(another chat)». A user's line inside a scene is EVENT/FICTIONAL, never PREFERENCE. A scene's focus is told only in its chat (`StateSnapshot.focusChat`). Evidence and the 14 fixes: `docs/CHARACTER_INTEGRITY_AUDIT.md`.
+- `BackupRestore` remaps chat ids inside `CharacterState.state` (stances, `focusChat`); a chat missing from the archive keeps its id, never becomes `""`.
 - Trust lost while tension is raised is the conflict's (`Relationship.strain`) and comes back as the tension eases. Never restore trust lost in calm times.
 - A memory records what was said or done, never a reading of motives. Use `MemoryGrounding.isReading` for both cases: a CONFIRMED reading is stored as INFERENCE, and an old one reaches the request labelled, with the user's words. Never rewrite or delete stored memories for this.
 - The state shows the mood and only the dimensions that stand out (`StateSnapshot.describe(baselineEnergy)`, `NOTABLE`). Length and tone follow the user's latest message and the state, never the previous reply.
