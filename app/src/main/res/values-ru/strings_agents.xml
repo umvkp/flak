@@ -79,7 +79,7 @@
     <string name="agent_ed_global_model">Текущая глобальная</string>
     <string name="agent_ed_fallback_model">Резервная модель</string>
     <string name="agent_ed_none">Нет</string>
-    <string name="agent_ed_fallback_hint">Подхватывает при сетевой или серверной ошибке либо rate limit, пока от ответа ничего не пришло</string>
+    <string name="agent_ed_fallback_hint">Подхватывает при сетевой или серверной ошибке либо превышении лимита запросов, пока от ответа ничего не пришло</string>
     <string name="agent_ed_temperature">Своя температура</string>
     <string name="agent_ed_temperature_default">По умолчанию провайдера</string>
     <string name="agent_ed_group_reasoning">Рассуждения</string>
@@ -92,7 +92,7 @@
     <string name="agent_ed_steps">Максимум шагов за запуск</string>
     <string name="agent_ed_steps_footer">Запуск, дошедший до предела, останавливается с сохранённым планом и шагами; «Продолжить» идёт дальше с того места. Меняйте свободно.</string>
     <string name="agent_ed_group_tools">Инструменты</string>
-    <string name="agent_ed_tools_footer">Отправляются только моделям с поддержкой tool calling. Каждый вызов показывается в чате. Когда в чате включён поиск, агент и сам ищет в интернете, если его модель это поддерживает.</string>
+    <string name="agent_ed_tools_footer">Отправляются только моделям, которые поддерживают вызов инструментов. Каждый вызов показывается в чате. Когда в чате включён поиск, агент и сам ищет в интернете, если его модель это поддерживает.</string>
     <string name="agent_ed_tool_needs_project">Работает только в агенте, привязанном к проекту</string>
     <string name="agent_ed_tool_needs_base_url">Задайте base URL коннектора ниже</string>
     <string name="agent_ed_group_device">Действия на устройстве</string>
@@ -120,7 +120,7 @@
     <string name="agent_ed_schema_hint">Отправляется как response_format только моделям со structured outputs</string>
     <string name="agent_ed_invalid_json">Невалидный JSON</string>
     <string name="agent_ed_group_http">HTTP/API коннектор</string>
-    <string name="agent_ed_base_url">Base URL (https://…)</string>
+    <string name="agent_ed_base_url">Базовый URL (https://…)</string>
     <string name="agent_ed_secret_headers">Секретные заголовки JSON · шифруются</string>
     <string name="agent_ed_secret_headers_hint">{\"Authorization\":\"Bearer …\"} — пусто = без изменений</string>
     <string name="agent_ed_group_raw">Сырые параметры</string>
@@ -134,7 +134,7 @@
     <string name="agent_tool_calculator">Калькулятор</string>
     <string name="agent_tool_calculator_hint">Точные арифметические выражения</string>
     <string name="agent_tool_project_search">Поиск в проекте</string>
-    <string name="agent_tool_project_search_hint">Полнотекстовый поиск и, если настроено, embeddings по файлам проекта</string>
+    <string name="agent_tool_project_search_hint">Полнотекстовый поиск и, если настроено, эмбеддинги по файлам проекта</string>
     <string name="agent_tool_file_reader">Чтение файла</string>
     <string name="agent_tool_file_reader_hint">Полный текст файла проекта по названию</string>
     <string name="agent_tool_generate_image">Генерация изображений</string>

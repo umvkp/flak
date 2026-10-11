@@ -91,7 +91,7 @@ class RecoveryRetryNoticeTest {
         val notice = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { notices.events.first() } }
         vm.retryPhoto(card)
 
-        assertTrue(notice.await().text.contains("повтор заблоковано"))
+        assertTrue(notice.await().text.contains(appText(R.string.retry_maybe_accepted)))
         assertEquals(card.meta, dao.message(card.id)!!.meta)
         assertTrue(TestServer.requests.none { it.path!!.contains("/images") })
     }

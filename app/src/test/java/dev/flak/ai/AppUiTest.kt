@@ -542,9 +542,9 @@ class AppUiTest {
         launch()
         clickDesc("Відкрити меню")
         compose.onNodeWithText("Персонажі").performClick()
-        seen("Персонажів поки немає")
+        seen("Персонажів ще немає")
         compose.onNodeWithText("Новий персонаж", useUnmergedTree = true).performClick()
-        compose.onNodeWithText("Ім'я").performTextInput("Оля")
+        compose.onNodeWithText("Ім’я").performTextInput("Оля")
         shot("17_character_create")
         compose.onNodeWithText("Створити").performClick()
         waitFor { runBlocking { dao.conversations().first().isEmpty() && characters().isNotEmpty() } }
@@ -2152,8 +2152,8 @@ class AppUiTest {
         // Pinned first, in pin order (last pinned on top); then the recent ones.
         assertTrue(top("Закріплені") < top("Альфа"))
         assertTrue(top("Альфа") < top("Бета"))
-        assertTrue(top("Бета") < top("Недавні"))
-        assertTrue(top("Недавні") < top("Гамма"))
+        assertTrue(top("Бета") < top("Нещодавні"))
+        assertTrue(top("Нещодавні") < top("Гамма"))
         compose.onAllNodes(hasContentDescription("Закріплено")).assertCountEquals(2)
         shot("46_pinned_chats")
         // New activity in the other pinned chat does not reorder the section.
@@ -2207,7 +2207,7 @@ class AppUiTest {
         compose.onNode(hasText("Вимкнено") and hasAnyAncestor(hasTestTag("chat-choice-Адаптація запиту на зображення"))).performClick()
         waitFor { runBlocking { dao.conversation("own")!!.config.adaptation == "OFF" } }
         assertEquals("the global default is untouched", "SAFE", runBlocking { prefs.values.first()["promptAdaptation"] })
-        compose.onNode(hasText("Вимкнено") and hasAnyAncestor(hasTestTag("chat-choice-Веб-пошук"))).performScrollTo().performClick()
+        compose.onNode(hasText("Вимкнено") and hasAnyAncestor(hasTestTag("chat-choice-Пошук в інтернеті"))).performScrollTo().performClick()
         waitFor { runBlocking { dao.conversation("own")!!.config.web == false } }
         seen("У чату є власні налаштування", substring = true)
         shot("49_chat_settings")
@@ -2428,7 +2428,7 @@ class AppUiTest {
         compose.onAllNodesWithContentDescription("Дії з моделлю", substring = true).onFirst().performClick()
         compose.onNodeWithText("Деталі").performClick()
         seen("Можливості")
-        seen("Vision / вхідні зображення")
+        seen("Розуміє зображення (vision)")
         seen("Підтримується", substring = true)
         waitFor { compose.onAllNodesWithTag("capability-unknown").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Не підтримується").fetchSemanticsNodes().isNotEmpty() }
         shot("59_model_capabilities")

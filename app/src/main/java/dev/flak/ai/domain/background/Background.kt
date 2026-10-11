@@ -273,8 +273,10 @@ object Notifications {
 
     fun channels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(NotificationChannel(TASKS, "Завдання ШІ, що виконуються", NotificationManager.IMPORTANCE_LOW).apply { description = "Генерація відповідей і зображень, поки FlaK згорнуто" })
-        manager.createNotificationChannel(NotificationChannel(RESULTS, "Готові результати", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Зображення чи відповідь готові, коли FlaK у фоні" })
+        // Names follow the in-app language; creating an existing channel again only renames it.
+        fun t(id: Int) = dev.flak.ai.data.AppLanguageSettings.text(context, id)
+        manager.createNotificationChannel(NotificationChannel(TASKS, t(R.string.notif_channel_tasks), NotificationManager.IMPORTANCE_LOW).apply { description = t(R.string.notif_channel_tasks_desc) })
+        manager.createNotificationChannel(NotificationChannel(RESULTS, t(R.string.notif_channel_results), NotificationManager.IMPORTANCE_DEFAULT).apply { description = t(R.string.notif_channel_results_desc) })
         // The old per-feature channel is replaced by the shared one above.
         runCatching { manager.deleteNotificationChannel("research") }
     }
@@ -316,11 +318,12 @@ object Notifications {
         channels(context)
         val first = jobs.firstOrNull()
         val image = jobs.any { it.kind == GenerationJob.KIND_IMAGE }
-        val title = if (image) "FlaK — Генерую зображення…" else "FlaK — Генерую відповідь…"
+        fun t(id: Int, vararg a: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *a)
+        val title = t(if (image) R.string.notif_generating_image else R.string.notif_generating_reply)
         val text =
             when {
-                first == null -> "Завершую…"
-                jobs.size > 1 -> "Завдань: ${jobs.size}"
+                first == null -> t(R.string.notif_finishing)
+                jobs.size > 1 -> t(R.string.notif_tasks_count, jobs.size)
                 else -> first.status.ifBlank { listOf(first.provider, first.model.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ") }
             }
         return NotificationCompat.Builder(context, TASKS)
@@ -339,7 +342,7 @@ object Notifications {
             .apply {
                 if (first != null) {
                     setContentIntent(openChat(context, first.conversationId, "", first.conversationId.hashCode()))
-                    addAction(0, "Скасувати", cancelIntent(context, jobs.map { it.conversationId }.distinct()))
+                    addAction(0, t(R.string.common_cancel), cancelIntent(context, jobs.map { it.conversationId }.distinct()))
                 }
             }
             .build()
@@ -365,7 +368,7 @@ object Notifications {
         val text =
             if (ok && !image) visibleText.trim().ifBlank { str(R.string.notification_answer_ready) }
             else if (ok) str(R.string.notification_image_ready)
-            else NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull())?.let { FailurePresenter.present(it, if (image) FailureOperation.IMAGE else FailureOperation.ANSWER).title }
+            else NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull())?.let { FailurePresenter.present(context, it, if (image) FailureOperation.IMAGE else FailureOperation.ANSWER).title }
                 ?: str(if (image) R.string.notification_image_failed else R.string.notification_answer_failed)
         val id = resultId(job.conversationId)
         val line = text.replace(Regex("\\s+"), " ").trim().let { if (it.length > 80) it.take(79) + "…" else it }
@@ -450,7 +453,7 @@ object Notifications {
         val notification = NotificationCompat.Builder(context, RESULTS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("Дослідження готове")
+            .setContentTitle(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.notif_research_ready))
             .setContentText(preview.take(160))
             .setStyle(NotificationCompat.BigTextStyle().bigText(preview.take(500)))
             .setAutoCancel(true)

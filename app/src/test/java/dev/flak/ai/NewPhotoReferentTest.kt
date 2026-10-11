@@ -11,6 +11,9 @@ import dev.flak.ai.domain.visual.ImageReferentResolver
 import dev.flak.ai.domain.visual.VisualCandidate
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * «Юль, скинь фото в короткій маєчці і шортиках» was read as a pointer into image history: «фото в …»
@@ -19,6 +22,8 @@ import org.junit.Test
  * prevents this anchored its verb at the very start, so an address («Юль,») or «будь ласка» in front
  * of «скинь» defeated it. New photo, continuing scene and editing one image stay distinct.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class NewPhotoReferentTest {
     private val history = listOf(
         VisualCandidate("one", "s1", "{}", "селфі в маєчці і шортиках на кухні tank top shorts kitchen"),

@@ -20,40 +20,21 @@
 
     <!-- Google connector -->
     <string name="connectors_google_title">Google</string>
-    <string name="connectors_google_account_unknown">Google account</string>
-    <string name="connectors_google_error">Connection error</string>
-    <string name="connectors_google_expired">Session expired</string>
-    <string name="connectors_google_expired_body">Your Google session expired. Reconnect to continue.</string>
     <string name="connectors_google_not_connected">Not connected</string>
-    <string name="connectors_google_not_connected_body">Connect your Google account to use Drive, Docs and Sheets in FLAK.</string>
-    <string name="connectors_awaiting_consent">Awaiting Google sign-in</string>
-    <string name="connectors_awaiting_consent_body">Complete the consent screen in the browser tab and return to FLAK.</string>
-    <string name="connectors_exchanging">Exchanging authorization code…</string>
-    <string name="connectors_client_id_title">OAuth Client ID</string>
-    <string name="connectors_client_id_body">Paste the OAuth 2.0 client ID from Google Cloud Console (type: Web application, redirect URI: dev.flak.ai:/oauth2callback).</string>
-    <string name="connectors_client_id_placeholder">1234567890-abc…apps.googleusercontent.com</string>
     <string name="connectors_connect">Connect</string>
     <string name="connectors_reconnect">Reconnect</string>
 
     <!-- Scopes -->
-    <string name="connectors_scope_drive">Google Drive</string>
-    <string name="connectors_scope_docs">Google Docs</string>
-    <string name="connectors_scope_sheets">Google Sheets</string>
 
     <!-- Services -->
     <string name="connectors_service_drive">Drive</string>
-    <string name="connectors_service_drive_body">Browse and select files for context</string>
     <string name="connectors_service_docs">Docs</string>
-    <string name="connectors_service_docs_body">Open and read documents</string>
     <string name="connectors_service_sheets">Sheets</string>
-    <string name="connectors_service_sheets_body">Read ranges of a spreadsheet</string>
 
     <!-- Disconnect -->
     <string name="connectors_disconnect">Disconnect</string>
-    <string name="connectors_disconnect_body">Remove all stored Google tokens and account info</string>
 
     <!-- Help -->
-    <string name="connectors_help_title">How FLAK uses your data</string>
     <string name="connectors_help_body">Drive and Docs are read access. Sheets can create and fill spreadsheets on your request, with a preview and confirmation before each write. Google Play services handles consent and token refresh; tokens are sent only to Google APIs. Disconnect to revoke access.</string>
     <string name="connectors_android_setup">Google authorization requires a Cloud Android client for dev.flak.ai and the release signing certificate, enabled Drive/Docs/Sheets APIs, and an authorized test account or published consent screen. A pasted Web client ID or custom-scheme redirect is not supported.</string>
     <string name="sheets_confirm_title">Confirm Google Sheets write (update may overwrite cells)</string>
@@ -70,8 +51,6 @@
     <string name="connectors_picker_error_title">Couldn’t load files</string>
 
     <!-- Settings: Connectors entry -->
-    <string name="settings_connectors_title">Connectors</string>
-    <string name="settings_connectors_subtitle">Google, and more</string>
     <string name="connectors_picker_pick_body">Agents with Google tools enabled read this file by its ID: %1$s</string>
     <string name="connectors_picker_copy_for_agent">Copy for an agent</string>
     <string name="connectors_picker_copied">Copied: name and ID</string>

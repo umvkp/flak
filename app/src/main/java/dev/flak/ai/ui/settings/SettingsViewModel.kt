@@ -1,5 +1,6 @@
 package dev.flak.ai.ui.settings
 
+import dev.flak.ai.ui.components.labelRes
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -141,7 +142,7 @@ constructor(
                 is ThemeImportResult.Duplicate -> Unit
             }
         } catch (e: ThemeFormatException) {
-            notices.post(e.message ?: AppLanguageSettings.text(context, R.string.e9_settings_theme_import_failed))
+            notices.post(e.text(context).ifBlank { AppLanguageSettings.text(context, R.string.e9_settings_theme_import_failed) })
         }
     }
 
@@ -180,7 +181,7 @@ constructor(
             notices.post(
                 when (result.status) {
                     ConnectionStatus.Connected -> "${p.name}: " + AppLanguageSettings.text(context, R.string.e9_settings_connected_models, result.models)
-                    else -> "${p.name}: ${result.status.label}"
+                    else -> "${p.name}: " + AppLanguageSettings.text(context, result.status.labelRes())
                 },
                 if (result.steps.isEmpty()) result.detail else connectionSteps(result),
             )

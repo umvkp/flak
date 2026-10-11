@@ -20,11 +20,13 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
     private val dao
         get() = database.dao()
 
+    private fun ui(id: Int, vararg args: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *args)
+
     suspend fun duplicate(id: String): Project =
         database.withTransaction {
-            val original = dao.project(id) ?: error("Проєкт не знайдено")
+            val original = dao.project(id) ?: error(ui(dev.flak.ai.R.string.project_missing))
             val copy =
-                original.copy(id = uid(), name = original.name + " · копія", archived = false)
+                original.copy(id = uid(), name = original.name + " · " + ui(dev.flak.ai.R.string.copy_suffix), archived = false)
             dao.save(copy)
             val agentIds =
                 dao.projectAgents(id).associate { agent ->
@@ -133,7 +135,7 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
                 val file = File(value.substringAfter('|')).canonicalFile
                 val directory = File(context.filesDir, "media").canonicalFile
                 require(file.parentFile == directory && file.isFile) {
-                    "Вкладення відсутнє або недоступне"
+                    ui(dev.flak.ai.R.string.project_attachment_missing)
                 }
                 val entry = "media/${file.name}"
                 media[entry] = file
@@ -142,7 +144,7 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
             fun array(values: List<JSONObject>) = JSONArray(values)
             val data =
                 database.withTransaction {
-                    val project = dao.project(id) ?: error("Проєкт не знайдено")
+                    val project = dao.project(id) ?: error(ui(dev.flak.ai.R.string.project_missing))
                     val chats = dao.projectConversations(id)
                     val db = database.openHelper.readableDatabase
                     fun records(table: String, field: String, value: String): List<JSONObject> {
@@ -219,7 +221,7 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
                         zip.closeEntry()
                     }
                 }
-            } ?: error("Не вдалося відкрити файл експорту")
+            } ?: error(ui(dev.flak.ai.R.string.project_export_open_failed))
         }
 
     private val activeStatuses = setOf("Connecting", "Preparing", "Streaming", "ToolCall")

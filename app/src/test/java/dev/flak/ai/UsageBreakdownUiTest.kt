@@ -71,7 +71,7 @@ class UsageBreakdownUiTest {
         compose.onNodeWithTag("usage-estimate").assertTextContains("0.0060", substring = true).assertTextContains("1", substring = true)
         compose.onNodeWithText("$0.0566").assertExists()
         // Per message (section 6): 2 messages, 1.5 requests each; the reported cost and the estimate are averaged apart.
-        compose.onNodeWithTag("usage-per-message").performScrollTo().assertTextContains("(2 повідомлень)", substring = true)
+        compose.onNodeWithTag("usage-per-message").performScrollTo().assertTextContains("(повідомлень: 2)", substring = true)
             .assertTextContains("запитів 1.5", substring = true).assertTextContains("$0.0283", substring = true).assertTextContains("≈$0.0030", substring = true)
         compose.onNodeWithText("За персонажем").performScrollTo().performClick()
         compose.waitUntil(5_000) { idle(); compose.onAllNodesWithText("Юлія").fetchSemanticsNodes().isNotEmpty() }

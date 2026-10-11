@@ -328,7 +328,7 @@ class VisualEngineTest {
             val chat = chat(Conversation.character(characters.character("A")!!))
             val result = send(chat, "Зроби портрет")
             assertEquals("Completed", result.status)
-            assertFalse("the Character answers in role, never with a module message", result.text.contains("Модуль Фото вимкнено"))
+            assertFalse("the Character answers in role, never with a module message", result.text.contains(dev.flak.ai.data.AppLanguageSettings.text(androidx.test.core.app.ApplicationProvider.getApplicationContext(), R.string.photo_module_off)))
             assertEquals("Добре.", result.text)
             assertTrue(imageBodies().isEmpty())
             assertTrue("disabled photo must not buy semantic routing", bodies.none { it.second.contains("CHARACTER_TURN_DECISION") })

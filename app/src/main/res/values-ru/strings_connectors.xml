@@ -17,39 +17,20 @@
     <string name="connectors_status_off">Выкл.</string>
 
     <string name="connectors_google_title">Google</string>
-    <string name="connectors_google_account_unknown">Аккаунт Google</string>
-    <string name="connectors_google_error">Ошибка подключения</string>
-    <string name="connectors_google_expired">Сессия истекла</string>
-    <string name="connectors_google_expired_body">Сессия Google истекла. Переподключитесь, чтобы продолжить.</string>
     <string name="connectors_google_not_connected">Не подключено</string>
-    <string name="connectors_google_not_connected_body">Подключите аккаунт Google, чтобы использовать Drive, Docs и Sheets в FLAK.</string>
-    <string name="connectors_awaiting_consent">Ожидание входа в Google</string>
-    <string name="connectors_awaiting_consent_body">Завершите вход во вкладке браузера и вернитесь в FLAK.</string>
-    <string name="connectors_exchanging">Обмениваем код авторизации…</string>
-    <string name="connectors_client_id_title">OAuth Client ID</string>
-    <string name="connectors_client_id_body">Вставьте OAuth 2.0 Client ID из Google Cloud Console (тип: Web application, redirect URI: dev.flak.ai:/oauth2callback).</string>
-    <string name="connectors_client_id_placeholder">1234567890-abc…apps.googleusercontent.com</string>
     <string name="connectors_connect">Подключить</string>
     <string name="connectors_reconnect">Переподключить</string>
 
-    <string name="connectors_scope_drive">Google Drive</string>
-    <string name="connectors_scope_docs">Google Docs</string>
-    <string name="connectors_scope_sheets">Google Sheets</string>
 
     <string name="connectors_service_drive">Drive</string>
-    <string name="connectors_service_drive_body">Просмотр и выбор файлов в контекст</string>
     <string name="connectors_service_docs">Docs</string>
-    <string name="connectors_service_docs_body">Открытие и чтение документов</string>
     <string name="connectors_service_sheets">Sheets</string>
-    <string name="connectors_service_sheets_body">Чтение диапазонов электронных таблиц</string>
 
     <string name="connectors_disconnect">Отключить</string>
-    <string name="connectors_disconnect_body">Удалить все сохранённые токены Google и данные аккаунта</string>
 
-    <string name="connectors_help_title">Как FLAK использует ваши данные</string>
     <string name="connectors_help_body">Drive и Docs — доступ к чтению. Sheets может создавать и заполнять таблицы по вашему запросу, с просмотром и подтверждением каждой записи. Google Play services управляет согласием и обновлением токенов; токены отправляются только в API Google. Отключите коннектор, чтобы отозвать доступ.</string>
     <string name="connectors_android_setup">Для авторизации нужен Android-клиент в Google Cloud для dev.flak.ai и сертификата релиза, включённые API Drive/Docs/Sheets и разрешённый тестовый аккаунт или опубликованный экран согласия. Вставленный Web Client ID или custom-scheme redirect не поддерживается.</string>
-    <string name="sheets_confirm_title">Подтвердить запись в Google Sheets (update может перезаписать ячейки)</string>
+    <string name="sheets_confirm_title">Подтвердить запись в Google Sheets (обновление может перезаписать ячейки)</string>
     <string name="sheets_confirm_write">Записать</string>
 
     <string name="connectors_picker_drive_title">Google Drive</string>
@@ -61,8 +42,6 @@
     <string name="connectors_picker_empty_body">Попробуйте другой запрос или проверьте, что в аккаунте есть файлы этого типа.</string>
     <string name="connectors_picker_error_title">Не удалось загрузить файлы</string>
 
-    <string name="settings_connectors_title">Коннекторы</string>
-    <string name="settings_connectors_subtitle">Google и другие</string>
     <string name="connectors_picker_pick_body">Агенты с включёнными инструментами Google читают этот файл по его ID: %1$s</string>
     <string name="connectors_picker_copy_for_agent">Копировать для агента</string>
     <string name="connectors_picker_copied">Скопировано: название и ID</string>

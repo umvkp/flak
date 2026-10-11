@@ -438,7 +438,7 @@ class ChatLifecycleTest {
         assertTrue(text.contains("Active model: anthropic/claude-opus-5.5"))
         assertTrue(Regex("Last network error: .*OpenRouter").containsMatchIn(text))
         assertTrue(text.contains("Notifications: "))
-        assertTrue(text.contains("Background tasks: немає"))
+        assertTrue(text.contains("Background tasks: " + dev.flak.ai.data.AppLanguageSettings.text(androidx.test.core.app.ApplicationProvider.getApplicationContext(), R.string.diag_none)))
         assertFalse("no API key", text.contains("sk-secret"))
         assertFalse("no prompt", text.contains("приватний"))
     }

@@ -2,9 +2,6 @@
 
 package dev.flak.ai.ui.settings
 
-import dev.flak.ai.ui.components.titleRes
-import dev.flak.ai.ui.components.hintRes
-import dev.flak.ai.ui.components.labelRes
 import android.net.Uri
 import android.app.Activity
 import android.content.Context
@@ -259,7 +256,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                 "modules" -> item {
                     SettingsGroup {
                         dev.flak.ai.data.MediaModule.entries.forEach { module ->
-                            SettingsSwitch(module.label, null, module.enabled(settings)) { vm.set(module.key, it.toString()) }
+                            SettingsSwitch(stringResource(module.labelRes()), null, module.enabled(settings)) { vm.set(module.key, it.toString()) }
                         }
                     }
                 }
@@ -559,7 +556,7 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
     // Name · provider, then the exact id: similar models differ only at the end of the id.
     val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
     SettingsRow(
-        slot.label,
+        stringResource(slot.labelRes()),
         identity?.let { "${it.title} · ${it.provider}" } ?: if (ref.isNotBlank()) stringResource(R.string.e9_settings_model_not_in_catalog, ref.substringAfter('|')) else stringResource(R.string.model_picker_none),
         extra = if (identity?.hasDisplayName == true) ({ dev.flak.ai.ui.models.ModelIdText(identity.id) }) else null,
     ) { pickModel(slot) }
@@ -795,7 +792,7 @@ private fun ProvidersList(vm: SettingsViewModel, edit: (ProviderEntity) -> Unit)
                     val ok = r.status == ConnectionStatus.Connected
                     Column(Modifier.padding(top = 4.dp)) {
                         Badge(
-                            if (ok) stringResource(R.string.e9_settings_connected_models, r.models) else r.status.label,
+                            if (ok) stringResource(R.string.e9_settings_connected_models, r.models) else stringResource(r.status.labelRes()),
                             if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
                             if (ok) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                         )

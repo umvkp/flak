@@ -108,7 +108,7 @@ class ResearchEngineTest {
         dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))
         val r = Research(question = "Скільки жителів мав Exampleville у 2025 році?", providerId = "or", model = "m", config = config.toJson().toString(), state = ResearchStatus.PLANNING.name)
         dao.save(r)
-        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, llm, agentContext = agentContext).run(r.id) }
+        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, llm, agentContext = agentContext, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext())).run(r.id) }
         dao.research(r.id)!!
     }
 
@@ -138,7 +138,7 @@ class ResearchEngineTest {
         val r = Research(question = "Exampleville?", providerId = "or", model = "m", config = config.toJson().toString(), state = ResearchStatus.PLANNING.name)
         dao.save(r)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(wide), fetch, llm).run(r.id) }
+            kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(wide), fetch, llm, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext())).run(r.id) }
         }
         val sources = rdao.sources(r.id).filter { it.canonicalUrl.contains("site") }
         assertTrue(sources.isNotEmpty())
@@ -311,7 +311,7 @@ class ResearchEngineTest {
 
                 override fun usageJson() = llm.usageJson()
             }
-        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, watchingLlm).run(r.id) }
+        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, watchingLlm, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext())).run(r.id) }
         assertTrue("added mid-run", injected)
         assertTrue(
             "the instruction added while the research was running must reach a later wave's planning, not be silently dropped by the engine's own next save()",
@@ -324,7 +324,7 @@ class ResearchEngineTest {
         dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))
         val r = Research(question = "Q?", providerId = "or", model = "m", config = ResearchConfig(autoStart = true).toJson().toString(), state = ResearchStatus.PAUSED.name)
         dao.save(r)
-        ResearchEngine(dao, rdao, listOf(search), fetcher, llm).run(r.id)
+        ResearchEngine(dao, rdao, listOf(search), fetcher, llm, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext())).run(r.id)
         assertEquals(ResearchStatus.PAUSED.name, dao.research(r.id)!!.state)
         assertTrue(prompts.isEmpty())
     }

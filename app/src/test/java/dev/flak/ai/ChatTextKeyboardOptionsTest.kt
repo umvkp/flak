@@ -26,7 +26,7 @@ class ChatTextKeyboardOptionsTest {
         val fields =
             mapOf(
                 "ui/chat/Composer.kt" to "R.string.chat_message_field",
-                "ui/images/Images.kt" to "Запит зображення",
+                "ui/images/Images.kt" to "R.string.images_prompt_field",
             )
         fields.forEach { (path, contentDescription) ->
             val src = File("src/main/java/dev/flak/ai/$path").readText()

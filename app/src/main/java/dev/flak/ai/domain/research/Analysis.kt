@@ -172,20 +172,20 @@ object ConvergenceEvaluator {
     data class Stats(val wave: Int, val queries: Int, val pagesRead: Int, val sources: Int, val tokens: Int, val cost: Double, val startedAt: Long, val gains: List<Int>)
 
     /** Returns a stop reason, or null to keep researching. */
-    fun stopReason(config: ResearchConfig, stats: Stats, openTasks: List<GapTask>, now: Long): String? {
-        if (openTasks.isEmpty()) return "Питання покриті: немає відкритих прогалин"
-        if (config.maxWaves > 0 && stats.wave >= config.maxWaves) return "Досягнуто налаштованої кількості хвиль (${config.maxWaves})"
-        if (config.maxQueries > 0 && stats.queries >= config.maxQueries) return "Досягнуто налаштованого ліміту запитів (${config.maxQueries})"
-        if (config.maxPages > 0 && stats.pagesRead >= config.maxPages) return "Досягнуто налаштованого ліміту прочитаних сторінок (${config.maxPages})"
-        if (config.maxSources > 0 && stats.sources >= config.maxSources) return "Досягнуто налаштованого ліміту джерел (${config.maxSources})"
-        if (config.maxTokens > 0 && stats.tokens >= config.maxTokens) return "Досягнуто налаштованого бюджету токенів"
-        if (config.maxCostUsd > 0 && stats.cost >= config.maxCostUsd) return "Досягнуто налаштованого бюджету вартості"
-        if (config.maxRuntimeMinutes > 0 && now - stats.startedAt >= config.maxRuntimeMinutes * 60_000L) return "Досягнуто налаштованого часу"
+    fun stopReason(config: ResearchConfig, stats: Stats, openTasks: List<GapTask>, now: Long, text: dev.flak.ai.domain.UiText): String? {
+        if (openTasks.isEmpty()) return text.t(dev.flak.ai.R.string.rs_stop_covered)
+        if (config.maxWaves > 0 && stats.wave >= config.maxWaves) return text.t(dev.flak.ai.R.string.rs_stop_waves, config.maxWaves)
+        if (config.maxQueries > 0 && stats.queries >= config.maxQueries) return text.t(dev.flak.ai.R.string.rs_stop_queries, config.maxQueries)
+        if (config.maxPages > 0 && stats.pagesRead >= config.maxPages) return text.t(dev.flak.ai.R.string.rs_stop_pages, config.maxPages)
+        if (config.maxSources > 0 && stats.sources >= config.maxSources) return text.t(dev.flak.ai.R.string.rs_stop_sources, config.maxSources)
+        if (config.maxTokens > 0 && stats.tokens >= config.maxTokens) return text.t(dev.flak.ai.R.string.rs_stop_tokens)
+        if (config.maxCostUsd > 0 && stats.cost >= config.maxCostUsd) return text.t(dev.flak.ai.R.string.rs_stop_cost)
+        if (config.maxRuntimeMinutes > 0 && now - stats.startedAt >= config.maxRuntimeMinutes * 60_000L) return text.t(dev.flak.ai.R.string.rs_stop_time)
         // Low marginal information gain: the last waves produced no new independent evidence.
         val g = stats.gains
-        if (g.size >= 2 && g.takeLast(2).all { it == 0 }) return "Нові пошуки більше не дають нових незалежних доказів"
+        if (g.size >= 2 && g.takeLast(2).all { it == 0 }) return text.t(dev.flak.ai.R.string.rs_stop_no_gain)
         // Hard safety net even with "unlimited" settings.
-        if (stats.wave >= 25) return "Захисна межа 25 хвиль"
+        if (stats.wave >= 25) return text.t(dev.flak.ai.R.string.rs_stop_safety)
         return null
     }
 }

@@ -374,7 +374,7 @@ constructor(
                 stopRequested -> JobState.CANCELLED
                 else -> JobState.INTERRUPTED
             }
-            jobDao.save(job.copy(state = terminal.name, status = if (stopRequested) "" else "Перервано", error = err.toJson().toString(), updated = System.currentTimeMillis()))
+            jobDao.save(job.copy(state = terminal.name, status = if (stopRequested) "" else ui(dev.flak.ai.R.string.job_interrupted), error = err.toJson().toString(), updated = System.currentTimeMillis()))
             dev.flak.ai.domain.background.JobLog.event("JOB_RECOVERED", job.id, "was=${job.state} -> ${terminal.name} remoteJobId=${job.remoteJobId.ifBlank { "none" }} resent=false")
         }
     }
@@ -474,7 +474,7 @@ constructor(
             semanticRequestKind = intent, parentJobId = parentId,
             providerId = provider?.id.orEmpty(), provider = provider?.name.orEmpty(), model = model?.id.orEmpty(),
             prompt = user?.text.orEmpty().take(500), attachments = user?.images ?: "[]", arguments = arguments,
-            characterId = characterId, state = JobState.GENERATING.name, status = "Генерую зображення…")
+            characterId = characterId, state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_generating_image))
         jobDao.save(child)
         track(parentId) { it.copy(childJobId = child.id) }
         dev.flak.ai.domain.background.JobLog.event("IMAGE_CHILD_STARTED", child.id,
@@ -575,7 +575,7 @@ constructor(
             "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it. " +
                 "Do not invent a cause beyond the reason given above (no Wi-Fi/network/camera/phone/upload problem, no \"I pressed send\", no claim the photo sent/arrived/didn't save, no asking whether the user received it) unless this reason actually says so. " +
                 "Do not say you will try again or are about to — you cannot start another attempt yourself; only the user can ask for one."
-        val reason = FailurePresenter.present(n, FailureOperation.IMAGE).title
+        val reason = FailurePresenter.present(appContext, n, FailureOperation.IMAGE).title
         return if (imageTerminal(n)) "Tool failed: $reason. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
         else "Tool failed: $reason. No image was created. Do not call an image tool again in this turn. $correction"
     }
@@ -622,7 +622,7 @@ constructor(
                 dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_PHOTO_HELD", child.id,
                     "reason=${modelResult.optString("reason")} offerable=${modelResult.optBoolean("offerable")}")
             } else throw dev.flak.ai.domain.visual.ImageEmptyResult(
-                modelResult.optString("reason").ifBlank { "Провайдер не повернув зображення" })
+                modelResult.optString("reason").ifBlank { ui(dev.flak.ai.R.string.img_no_image_returned) })
         }
         return outcome
     }
@@ -654,7 +654,7 @@ constructor(
                         route.intent.name, user?.id, "", route)
                 else
                     failureJson(NormalizedError(ErrorKind.EmptyResponse,
-                        modelResult.optString("reason").ifBlank { "Зображення не створено" }),
+                        modelResult.optString("reason").ifBlank { ui(dev.flak.ai.R.string.img_not_created) }),
                         route.intent.name, user?.id, "", route)
                 DirectImageExecution(outcome, failure)
             }
@@ -864,7 +864,7 @@ constructor(
         return false
     }
 
-    private fun waitingText(wait: Long) = "Немає з’єднання · повтор через ${(wait + 999) / 1000} с"
+    private fun waitingText(wait: Long) = ui(dev.flak.ai.R.string.job_offline_retry, ((wait + 999) / 1000).toInt())
 
     suspend fun cancelAndJoin(id: String) {
         val (job, first) = synchronized(this) {
@@ -1112,27 +1112,27 @@ constructor(
         // it are that reply's cost. Without a CallCost the picture's usage row was filed under the
         // image's own id (no chat) and the helper requests were not recorded at all.
         if (currentCoroutineContext()[CallCost] != null) return retryImageCounted(messageId, generator, onNotice)
-        val conversationId = dao.message(messageId)?.conversationId ?: return "Повідомлення не знайдено"
+        val conversationId = dao.message(messageId)?.conversationId ?: return ui(dev.flak.ai.R.string.retry_message_missing)
         return withContext(CallCost(conversationId, messageId)) { retryImageCounted(messageId, generator, onNotice) }
     }
 
     private suspend fun retryImageCounted(messageId: String, generator: Pair<ProviderEntity, ModelEntity>?,
         onNotice: (String) -> Unit): String? {
-        val message = dao.message(messageId) ?: return "Повідомлення не знайдено"
+        val message = dao.message(messageId) ?: return ui(dev.flak.ai.R.string.retry_message_missing)
         val meta = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        val failure = meta.optJSONObject("imageFailure") ?: return "Немає невдалого зображення"
+        val failure = meta.optJSONObject("imageFailure") ?: return ui(dev.flak.ai.R.string.retry_no_failed_image)
         val scope = resolver.resolve(message.conversationId)
         val user = failure.optString("userMessageId").takeIf { it.isNotBlank() }?.let { dao.message(it) } ?: dao.recentHistory(message.conversationId, 40).lastOrNull { it.role == "user" && it.created <= message.created }
         val args = failure.optString("arguments").takeIf { it.isNotBlank() && it != "{}" }?.let { runCatching { JSONObject(it) }.getOrNull() }
         val intent = dev.flak.ai.domain.visual.ImageIntent.of(failure.optString("intent").ifBlank { if (scope is ConversationScope.CharacterChat) "CHARACTER_PHOTO" else "GENERATE_IMAGE" })
-        if (intent.isCharacter && scope !is ConversationScope.CharacterChat) return "Це не чат персонажа"
+        if (intent.isCharacter && scope !is ConversationScope.CharacterChat) return ui(dev.flak.ai.R.string.retry_not_character_chat)
         val routed = dev.flak.ai.domain.visual.RoutedIntent(intent, 1.0, "retry", failure.optInt("count", 1), failure.optString("style").ifBlank { null }, failure.optBoolean("selfContained"))
         // Retry keeps the original provider/model even if the user switched the picker meanwhile.
         // A missing original model is an explicit error, never a silent reroute to the new model.
         val previous = jobDao.forMessage(messageId)
         if (previous?.jobState == JobState.RECOVERY_REQUIRED ||
             failure.optString("remoteRequestState") in setOf("UNKNOWN", "COMPLETED"))
-            return "Попередній запит міг бути прийнятий генератором. Повтор може створити друге фото й списання; автоматичний повтор заблоковано."
+            return ui(dev.flak.ai.R.string.retry_maybe_accepted)
         // Older failure records lack imageModel/imageProviderId; the frozen wire payload of the
         // failed attempt still names the generator it was built for.
         val frozenPayload = failure.optJSONObject("request")?.optJSONObject("providerPayload")
@@ -1151,7 +1151,7 @@ constructor(
         // otherwise the chat's current compatible generator, and the user is told about the swap.
         val imageRoute = when {
             generator != null -> routeTo(generator, "retry chosen").takeIf { it.availability == ModelResolver.ImageAvailability.AVAILABLE }
-                ?: return "Обраний генератор не підтримує цей запит. Оберіть інший."
+                ?: return ui(dev.flak.ai.R.string.retry_generator_unsupported)
             originalRoute?.availability == ModelResolver.ImageAvailability.AVAILABLE -> originalRoute
             currentUsable && failedModel.isNotBlank() -> currentRoute.also { route ->
                 onNotice(ui(dev.flak.ai.R.string.retry_generator_substituted, failedModel.substringAfterLast('/'),
@@ -1159,7 +1159,7 @@ constructor(
             }
             currentUsable || originalRoute == null && failedModel.isBlank() -> currentRoute
             originalRoute != null -> originalRoute
-            else -> return "Модель попередньої спроби більше недоступна. Оберіть модель явно."
+            else -> return ui(dev.flak.ai.R.string.retry_model_gone)
         }
         // A retry is a new provider execution. Preserve the failed attempt as an immutable
         // terminal job; reusing its id previously made a CHAT job restart as IMAGE in device logs.
@@ -1167,7 +1167,7 @@ constructor(
         val visualBefore = visual.checkpoint(scope, messageId)
         val job =
             (previous ?: GenerationJob(conversationId = message.conversationId, messageId = messageId, requestMessageId = user?.id.orEmpty(), prompt = user?.text.orEmpty().take(500), attachments = user?.images ?: "[]", arguments = failure.optString("arguments"), characterId = (scope as? ConversationScope.CharacterChat)?.character?.id.orEmpty()))
-                .copy(id = uid(), kind = GenerationJob.KIND_IMAGE, semanticRequestKind = intent.name, retryOfJobId = previous?.id.orEmpty(), childJobId = "", state = JobState.GENERATING.name, status = "Генерую зображення…", attempt = (previous?.attempt ?: 0) + 1, error = "", notified = false, providerId = target?.provider?.id.orEmpty(), provider = target?.provider?.name.orEmpty(), model = target?.model?.id.orEmpty(), created = System.currentTimeMillis(), updated = System.currentTimeMillis())
+                .copy(id = uid(), kind = GenerationJob.KIND_IMAGE, semanticRequestKind = intent.name, retryOfJobId = previous?.id.orEmpty(), childJobId = "", state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_generating_image), attempt = (previous?.attempt ?: 0) + 1, error = "", notified = false, providerId = target?.provider?.id.orEmpty(), provider = target?.provider?.name.orEmpty(), model = target?.model?.id.orEmpty(), created = System.currentTimeMillis(), updated = System.currentTimeMillis())
         withContext(NonCancellable) {
             jobDao.save(job)
             dev.flak.ai.domain.background.JobLog.event("JOB_RETRY", job.id, "previous=${previous?.id.orEmpty()} attempt=${job.attempt}")
@@ -1200,7 +1200,7 @@ constructor(
                         imageRoute = imageRoute, onStage = onStage)
                 }
             if (outcome.images.isEmpty()) {
-                val reason = runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrNull()?.ifBlank { null } ?: "Зображення не створено"
+                val reason = runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrNull()?.ifBlank { null } ?: ui(dev.flak.ai.R.string.img_not_created)
                 val err = NormalizedError(ErrorKind.ProviderError, reason, raw = outcome.modelResult)
                 meta.put("imageFailure", failureJson(err, intent.name, user?.id, failure.optString("arguments"), routed))
                 dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Failed.name, diagnostics = reason)) }
@@ -1347,7 +1347,7 @@ constructor(
         // FlaK never writes the character's reply for it: a turn left without text is a technical state.
         val empty = done && answer.text.isBlank() && JSONArray(answer.images).length() == 0 && (!anyToolCalls || meta.has(TECHNICAL_EMPTY))
         if (failedImage != null) return answer.copy(status = GenerationState.Failed.name,
-            diagnostics = failedImage.optString("message").ifBlank { "Зображення не створено" }, meta = meta.toString()) to
+            diagnostics = failedImage.optString("message").ifBlank { ui(dev.flak.ai.R.string.img_not_created) }, meta = meta.toString()) to
             run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         if (empty) {
             val error = NormalizedError(ErrorKind.EmptyResponse, ErrorKind.EmptyResponse.title, provider.name, provider.baseUrl,
@@ -1357,8 +1357,8 @@ constructor(
                     meta.optString(TECHNICAL_EMPTY).let { if (it.isBlank()) "" else " flak=$it" })
             meta.put("error", error.toJson())
             return answer.copy(status = GenerationState.Failed.name,
-                diagnostics = meta.optString(TECHNICAL_EMPTY).takeIf { it.isNotBlank() }?.let { "Хід завершився без тексту персонажа (технічний стан FlaK: $it)." }
-                    ?: "Провайдер завершив хід без тексту, зображення чи дії інструменту (finishReason=${finishReason.ifBlank { "—" }}).",
+                diagnostics = meta.optString(TECHNICAL_EMPTY).takeIf { it.isNotBlank() }?.let { ui(dev.flak.ai.R.string.turn_empty_technical, it) }
+                    ?: ui(dev.flak.ai.R.string.turn_empty_provider, finishReason.ifBlank { "—" }),
                 meta = meta.toString()) to run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         }
         val completed = answer.copy(status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
@@ -1559,7 +1559,7 @@ constructor(
                 jobDao.save(GenerationJob(id = jobId, conversationId = conversationId, messageId = answer.id,
                     kind = GenerationJob.KIND_ROUTING, providerId = provider.id, provider = provider.name,
                     model = model.id, state = if (stopRequested) JobState.CANCEL_REQUESTED.name else JobState.QUEUED.name,
-                    status = "Готую запит…", notified = settings.quiet))
+                    status = ui(dev.flak.ai.R.string.job_preparing), notified = settings.quiet))
             } }
             lastSave = System.currentTimeMillis()
             trace.state(answer.status)
@@ -1638,7 +1638,7 @@ constructor(
         meta.put("mode", "image").put("route", routed.toJson()).put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
         answer = answer.copy(status = GenerationState.ToolCall.name)
         dao.save(answer.copy(meta = meta.toString()))
-        track(jobId) { it.copy(kind = GenerationJob.KIND_IMAGE, state = JobState.GENERATING.name, status = "Генерую зображення…", providerId = imageTarget?.provider?.id ?: it.providerId, provider = imageTarget?.provider?.name ?: it.provider, model = imageTarget?.model?.id ?: it.model) }
+        track(jobId) { it.copy(kind = GenerationJob.KIND_IMAGE, state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_generating_image), providerId = imageTarget?.provider?.id ?: it.providerId, provider = imageTarget?.provider?.name ?: it.provider, model = imageTarget?.model?.id ?: it.model) }
         val direct = executeDirectImage(jobId, r.scopeNow, routed, r.lastUser, answer.id, provider to model, r.turnImageRoute)
         if (direct.cancelled) {
             cancelled = true
@@ -1894,7 +1894,7 @@ constructor(
                     answer = answer.copy(status = GenerationState.Connecting.name, diagnostics = waitingText(wait))
                     persist()
                     delay(wait)
-                    track(jobId) { it.copy(state = JobState.CONNECTING.name, status = "Підключення…") }
+                    track(jobId) { it.copy(state = JobState.CONNECTING.name, status = ui(dev.flak.ai.R.string.job_connecting)) }
                     answer = answer.copy(diagnostics = "")
                     persist()
                 }
@@ -1933,12 +1933,12 @@ constructor(
                                 if (waiting && answer.status != GenerationState.Connecting.name) {
                                     answer = answer.copy(status = GenerationState.Connecting.name)
                                     persist()
-                                    track(jobId) { it.copy(state = JobState.CONNECTING.name, status = "Підключення…") }
+                                    track(jobId) { it.copy(state = JobState.CONNECTING.name, status = ui(dev.flak.ai.R.string.job_connecting)) }
                                 }
                             // Connected: "Підключення…" ends here. Big payloads are still being sent.
                             NetStage.CONNECTED ->
                                 if (waiting) {
-                                    answer = if (uploading) answer.copy(status = GenerationState.Connecting.name, diagnostics = "Надсилаю вкладення…") else answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
+                                    answer = if (uploading) answer.copy(status = GenerationState.Connecting.name, diagnostics = ui(dev.flak.ai.R.string.job_uploading)) else answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
                                     persist()
                                 }
                             // The request is with the provider: waiting for the first token is "thinking", not "connecting".
@@ -1954,7 +1954,7 @@ constructor(
                         trace.mark(RequestTrace.FIRST_TEXT)
                         if (!generating) {
                             generating = true
-                            track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую відповідь…") }
+                            track(jobId) { it.copy(state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_generating_reply)) }
                         }
                         if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
                         text.append(event.value)
@@ -2061,7 +2061,7 @@ constructor(
                     meta.put("mode", "image").put("imageProvider", imageTarget?.provider?.name.orEmpty()).put("imageModel", imageTarget?.model?.id.orEmpty())
                     answer = answer.copy(meta = meta.toString())
                     dao.save(answer)
-                    track(jobId) { it.copy(state = JobState.GENERATING.name, status = "Генерую зображення…") }
+                    track(jobId) { it.copy(state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_generating_image)) }
                     // A text-model tool call owns an explicit image child execution.
                     val outcome = executeToolImage(call, scopeNow, lastUser, answer.id, jobId,
                         activeProvider to activeModel, route.turnImageRoute, { imageChild = it },
@@ -2113,7 +2113,7 @@ constructor(
             }
         imageChild?.let {
             finishImageChild(it, meta)
-            track(jobId) { parent -> parent.copy(state = JobState.GENERATING.name, status = "Завершую відповідь…") }
+            track(jobId) { parent -> parent.copy(state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_finishing_reply)) }
         }
         if (call.name == "web_search")
             runCatching { JSONArray(result) }.getOrNull()?.let { arr ->
@@ -2361,7 +2361,7 @@ constructor(
     private fun Turn.failOnTimeout() {
         val contextTimeout = answer.status == GenerationState.Preparing.name
         val n = NormalizedError(ErrorKind.Timeout,
-            if (contextTimeout) "Підготовка контексту перевищила ${contextPreparationTimeoutMs / 1000} с (етап ${meta.optString("contextStage")})." else "Провайдер не відповідає понад ${streamIdleTimeout.inWholeSeconds} с — жодної події від моделі.",
+            if (contextTimeout) ui(dev.flak.ai.R.string.timeout_context, (contextPreparationTimeoutMs / 1000).toInt(), meta.optString("contextStage")) else ui(dev.flak.ai.R.string.timeout_stream, streamIdleTimeout.inWholeSeconds.toInt()),
             activeProvider.name, activeProvider.baseUrl)
         if (contextTimeout) meta.put("contextFailureStage", meta.optString("contextStage"))
         if (raw.isNotEmpty()) applyRaw(complete = true)
@@ -2454,7 +2454,7 @@ constructor(
             return existingMediaAnswer(scope, user, answer).copy(meta = meta.toString())
         return if (imageRequested && scope !is ConversationScope.CharacterChat && route.availability == ModelResolver.ImageAvailability.DISABLED &&
             !MediaModule.PHOTO.enabled(preferences.values.first())) answer.copy(
-            text = "Модуль Фото вимкнено. Увімкніть його в Налаштуваннях → Модулі, щоб створювати зображення.",
+            text = ui(dev.flak.ai.R.string.photo_module_off),
             status = GenerationState.Completed.name,
             meta = meta.toString(),
         ) else null
@@ -2758,7 +2758,7 @@ class MediaStore @Inject constructor(@ApplicationContext private val context: Co
                 val b64 = url.substringAfter(',')
                 require(b64.length <= 45 * 1024 * 1024) { "Generated image exceeds 32 MB" }
                 mime to try { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }
-                    catch (e: IllegalArgumentException) { throw dev.flak.ai.domain.visual.ImageDecodeFailed("Провайдер повернув некоректні дані зображення") }
+                    catch (e: IllegalArgumentException) { throw dev.flak.ai.domain.visual.ImageDecodeFailed(dev.flak.ai.data.AppLanguageSettings.text(context, dev.flak.ai.R.string.img_bad_data)) }
             } else PageReader().image(url)
         val extension =
             when (mime) {
@@ -2774,7 +2774,7 @@ class MediaStore @Inject constructor(@ApplicationContext private val context: Co
             currentCoroutineContext().ensureActive()
         } catch (failure: Throwable) {
             file.delete()
-            if (failure is java.io.IOException) throw dev.flak.ai.domain.visual.ImageSerializationFailed("Не вдалося записати зображення", failure)
+            if (failure is java.io.IOException) throw dev.flak.ai.domain.visual.ImageSerializationFailed(dev.flak.ai.data.AppLanguageSettings.text(context, dev.flak.ai.R.string.img_write_failed), failure)
             throw failure
         }
         return mime to file

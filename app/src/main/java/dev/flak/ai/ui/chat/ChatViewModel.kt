@@ -1651,7 +1651,7 @@ object ConversationExport {
         return if (json)
             JSONObject()
                 .put("format", "FlaK conversation")
-                .put("title", c.title)
+                .put("title", ConversationTitle.shown(c.title, context))
                 .put(
                     "messages",
                     JSONArray(
@@ -1670,7 +1670,7 @@ object ConversationExport {
                 .toString(2)
         else
             buildString {
-                append("# ").append(c.title).append("\n\n")
+                append("# ").append(ConversationTitle.shown(c.title, context)).append("\n\n")
                 all.filter { it.role != "tool" }.forEach { m ->
                     if (m.role == Message.CONTEXT_RESET) {
                         append("---\n\n_").append(str(R.string.chat_context_cleared)).append("_\n\n")

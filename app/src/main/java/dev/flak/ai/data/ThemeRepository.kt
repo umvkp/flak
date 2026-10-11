@@ -44,7 +44,7 @@ class ThemeStore(private val directory: File, private val stagingDirectory: File
                         val n = input.read(buffer)
                         if (n < 0) break
                         total += n
-                        if (total > ThemePackage.MAX_PACKAGE_BYTES) throw ThemeFormatException("Пакет теми завеликий")
+                        if (total > ThemePackage.MAX_PACKAGE_BYTES) throw ThemeFormatException(dev.flak.ai.R.string.theme_err_too_large)
                         output.write(buffer, 0, n)
                     }
                 }
@@ -54,7 +54,7 @@ class ThemeStore(private val directory: File, private val stagingDirectory: File
             if (existing != null) {
                 if (existing.version == candidate.version && existing.contentHash == candidate.contentHash) return ThemeImportResult.Unchanged(existing)
                 if (!replace) return ThemeImportResult.Duplicate(existing, candidate)
-            } else if (current.value.size >= ThemePackage.MAX_THEMES) throw ThemeFormatException("Досягнуто ліміт збережених тем")
+            } else if (current.value.size >= ThemePackage.MAX_THEMES) throw ThemeFormatException(dev.flak.ai.R.string.theme_err_limit)
             val installed = candidate.copy(importedAt = now)
             directory.mkdirs()
             val atomic = AtomicFile(fileFor(installed.id))

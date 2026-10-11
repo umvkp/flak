@@ -70,7 +70,9 @@ data class UpdateState(
  * here: "Завантажити" opens the link, and Android asks the user to confirm the installation.
  */
 @Singleton
-class UpdateChecker @Inject constructor(private val prefs: Preferences, http: OkHttpClient) {
+class UpdateChecker @Inject constructor(@dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context, private val prefs: Preferences, http: OkHttpClient) {
+    private fun ui(id: Int, vararg args: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *args)
+
     private val client = http.newBuilder().followRedirects(true).callTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
 
     var githubApi = "https://api.github.com"
@@ -113,7 +115,7 @@ class UpdateChecker @Inject constructor(private val prefs: Preferences, http: Ok
             if (current[SOURCE].orEmpty() != s.source) null
             else result.fold(
                 { release -> mapOf(CHECKED to now().toString(), LATEST to release?.toJson()?.toString().orEmpty(),
-                    ERROR to if (release == null) "Джерело не містить жодної версії FlaK" else "") },
+                    ERROR to if (release == null) ui(dev.flak.ai.R.string.update_no_version) else "") },
                 { e -> mapOf(CHECKED to now().toString(), ERROR to (e.message ?: e.javaClass.simpleName)) },
             )
         }
@@ -134,7 +136,7 @@ class UpdateChecker @Inject constructor(private val prefs: Preferences, http: Ok
             val arr = JSONArray(get("$githubApi/repos/$repo/releases?per_page=10"))
             (0 until arr.length()).map { arr.getJSONObject(it) }.filter { !it.optBoolean("draft") }.mapNotNull(::fromGithub).maxWithOrNull(compareBy { VersionName.parse(it.versionName) ?: VersionName(0, 0, 0, 0, 0) })
         } else {
-            require(source.startsWith("https://")) { "Джерело оновлень має бути HTTPS-посиланням або owner/repo на GitHub" }
+            require(source.startsWith("https://")) { ui(dev.flak.ai.R.string.update_bad_source) }
             val o = JSONObject(get(source))
             val name = o.optString("versionName").ifBlank { o.optString("version") }.removePrefix("v")
             if (name.isBlank()) null
@@ -154,12 +156,12 @@ class UpdateChecker @Inject constructor(private val prefs: Preferences, http: Ok
     private suspend fun get(url: String): String =
         withContext(Dispatchers.IO) {
             client.newCall(Request.Builder().url(url).header("Accept", "application/vnd.github+json, application/json").build()).execute().use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}: джерело оновлень недоступне")
-                val body = r.body ?: error("Порожня відповідь")
-                if (body.contentLength() > MAX_BYTES) error("Відповідь джерела завелика")
+                if (!r.isSuccessful) error(ui(dev.flak.ai.R.string.update_http, r.code))
+                val body = r.body ?: error(ui(dev.flak.ai.R.string.update_empty))
+                if (body.contentLength() > MAX_BYTES) error(ui(dev.flak.ai.R.string.update_too_large))
                 body.source().let { src ->
                     src.request(MAX_BYTES + 1L)
-                    if (src.buffer.size > MAX_BYTES) error("Відповідь джерела завелика")
+                    if (src.buffer.size > MAX_BYTES) error(ui(dev.flak.ai.R.string.update_too_large))
                     src.buffer.readUtf8()
                 }
             }

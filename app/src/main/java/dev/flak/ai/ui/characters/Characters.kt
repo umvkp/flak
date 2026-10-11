@@ -1181,18 +1181,18 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                         Box(Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
                             Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
-                    else AsyncImage(File(r.path), stringResource(R.string.e9_character_reference_cd, r.tagList.joinToString { it.label }), contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)))
+                    else AsyncImage(File(r.path), stringResource(R.string.e9_character_reference_cd, r.tagList.map { stringResource(it.labelRes()) }.joinToString()), contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(r.name.ifBlank { File(r.path).name }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOfNotNull(dev.flak.ai.domain.character.CharacterReferenceStore.typeLabel(r), r.size.takeIf { it > 0 }?.let { dev.flak.ai.ui.chat.formatSize(it) }, if (r.isDocument) ContextFileRole.of(r.docRole).label else null).joinToString(" · "),
+                            listOfNotNull(dev.flak.ai.domain.character.CharacterReferenceStore.typeLabel(r), r.size.takeIf { it > 0 }?.let { dev.flak.ai.ui.chat.formatSizeLocalized(it) }, if (r.isDocument) stringResource(ContextFileRole.of(r.docRole).labelRes()) else null).joinToString(" · "),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (!r.isDocument) {
                             Text(
-                                r.tagList.joinToString(" · ") { it.label }.ifBlank { noTagsLabel } +
+                                r.tagList.map { stringResource(it.labelRes()) }.joinToString(" · ").ifBlank { noTagsLabel } +
                                     (if (!r.enabled) " · " + stringResource(R.string.e9_character_disabled_lower) else if (!r.inDefaultSet) " · " + stringResource(R.string.e9_character_not_in_default_set) else ""),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (r.tagList.any { it.identity }) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1216,7 +1216,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                             } else {
                                 Text(stringResource(R.string.e9_character_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                                 ContextFileRole.entries.forEach { role ->
-                                    DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+                                    DropdownMenuItem({ Text(stringResource(role.labelRes())) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
                                 }
                                 HorizontalDivider()
                             }
@@ -1265,7 +1265,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
 private fun TagChips(selected: List<ReferenceTag>, onChange: (List<ReferenceTag>) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ReferenceTag.entries.forEach { t ->
-            FilterChip(t in selected, { onChange(if (t in selected) selected - t else selected + t) }, { Text(t.label) }, modifier = Modifier.testTag("tag-${t.name}"))
+            FilterChip(t in selected, { onChange(if (t in selected) selected - t else selected + t) }, { Text(stringResource(t.labelRes())) }, modifier = Modifier.testTag("tag-${t.name}"))
         }
     }
 }
@@ -1571,7 +1571,7 @@ private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> U
         if (chats.isEmpty()) item { Text(stringResource(R.string.e9_character_no_chats), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(chats, key = { it.id }) { c ->
             ListItem(
-                headlineContent = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                headlineContent = { Text(shownChatTitle(c.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(c.updated))) },
                 leadingContent = { Icon(if (c.pinned) Icons.Filled.PushPin else Icons.Outlined.ChatBubbleOutline, null) },
                 modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable { openChat(c) },

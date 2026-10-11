@@ -759,14 +759,14 @@ private fun Shell(shell: ShellViewModel) {
         }) { chatResearchPicker = false }
     if (chatSpeechPicker) dev.flak.ai.ui.chat.SpeechPickerSheet(chatVm) { chatSpeechPicker = false }
     renaming?.let { c ->
-        EditTextDialog(stringResource(R.string.shell_chat_title), c.title, dismiss = { renaming = null }) {
+        EditTextDialog(stringResource(R.string.shell_chat_title), shownChatTitle(c.title), dismiss = { renaming = null }) {
             shell.rename(c, it)
             renaming = null
         }
     }
     deleting?.let { c ->
         if (c.incognito) ConfirmDialog(stringResource(R.string.shell_close_temporary_title), stringResource(R.string.shell_close_temporary_body), confirm = stringResource(R.string.shell_close), dismiss = { deleting = null }) { shell.delete(c) }
-        else ConfirmDialog(stringResource(R.string.shell_delete_chat_title, c.title), stringResource(R.string.shell_delete_chat_body), dismiss = { deleting = null }) { shell.delete(c) }
+        else ConfirmDialog(stringResource(R.string.shell_delete_chat_title, shownChatTitle(c.title)), stringResource(R.string.shell_delete_chat_body), dismiss = { deleting = null }) { shell.delete(c) }
     }
     // Leaving an open temporary chat (another chat, a new chat, a notification): confirm first.
     val leave by shell.leave.collectAsStateWithLifecycle()
@@ -804,7 +804,6 @@ private fun DrawerContent(
     val chats by shell.conversations.collectAsStateWithLifecycle()
     val current by shell.current.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    val newChatTitle = stringResource(R.string.shell_new_chat)
     DrawerSheet {
         // ChatGPT-style header: app name on the left, one circular search button on the right.
         // The profile/account affordance is no longer pinned to the header; it lives in the
@@ -844,7 +843,7 @@ private fun DrawerContent(
         HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         // Chat list: pinned group + a single flat "Recent" group, like ChatGPT's single Recent
         // section. Incognito / "Новий чат" sentinels stay hidden.
-        val visible = chats.filter { !it.incognito && (it.title != newChatTitle || it.draft.isNotBlank() || it.id == current) }
+        val visible = chats.filter { !it.incognito && (!dev.flak.ai.data.ConversationTitle.isUntitled(it.title) || it.draft.isNotBlank() || it.id == current) }
         val pinned = visible.filter { it.pinned }.sortedByDescending { it.pinnedAt }
         val recent = visible.filterNot { it.pinned }
         LazyColumn(
@@ -962,7 +961,7 @@ private fun ChatRow(
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    c.title,
+                    shownChatTitle(c.title),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium.copy(

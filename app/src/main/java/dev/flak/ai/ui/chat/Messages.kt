@@ -188,10 +188,7 @@ val LocalReadAloud = staticCompositionLocalOf<((Message, String) -> Unit)?> { nu
 val LocalReadingMessageId = staticCompositionLocalOf<String?> { null }
 
 data class FileRef(val name: String, val mime: String, val size: Long) {
-    val label: String
-        get() = listOfNotNull(typeLabel(), size.takeIf { it > 0 }?.let(::formatSize)).joinToString(" · ")
-
-    /** [label] with localized size units (chat UI); the plain [label] keeps the shared formatter. */
+    /** Type and size with localized units. */
     @Composable
     fun displayLabel(): String = listOfNotNull(typeLabel(), size.takeIf { it > 0 }?.let { formatSizeLocalized(it) }).joinToString(" · ")
 
@@ -204,14 +201,7 @@ data class FileRef(val name: String, val mime: String, val size: Long) {
         }
 }
 
-fun formatSize(bytes: Long): String =
-    when {
-        bytes >= 1024 * 1024 -> "%.1f МБ".format(bytes / 1024f / 1024f)
-        bytes >= 1024 -> "${bytes / 1024} КБ"
-        else -> "$bytes Б"
-    }
-
-/** [formatSize] with units from resources, for composable call sites. */
+/** A file size with units from resources. */
 @Composable
 fun formatSizeLocalized(bytes: Long): String =
     when {
@@ -639,7 +629,8 @@ fun AssistantMessage(
         failure?.let { (error, imageOnly) ->
             Spacer(Modifier.height(10.dp))
             val actions = LocalPhotoActions.current
-            val view = remember(error, meta.imageFailure, meta.noImageModel) { dev.flak.ai.domain.FailurePresenter.present(error, if (meta.imageFailure != null) dev.flak.ai.domain.FailureOperation.IMAGE else dev.flak.ai.domain.FailureOperation.ANSWER, meta.noImageModel, meta.adaptationTried) }
+            val failureContext = LocalContext.current
+            val view = remember(error, meta.imageFailure, meta.noImageModel) { dev.flak.ai.domain.FailurePresenter.present(failureContext, error, if (meta.imageFailure != null) dev.flak.ai.domain.FailureOperation.IMAGE else dev.flak.ai.domain.FailureOperation.ANSWER, meta.noImageModel, meta.adaptationTried) }
             FailureCard(
                 view,
                 onRetry =
@@ -887,7 +878,8 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
     val settingsRoute = data?.optString("settingsRoute").orEmpty()
     val openSettings = LocalDeviceActionSettings.current
     val resume = LocalResumeDeviceAction.current
-    val (title, detail, _) = remember(name, arguments) { action?.confirmation?.invoke(dev.flak.ai.domain.android.ActionArgs(args)) ?: Triple(name, "", "") }
+    val actionContext = LocalContext.current
+    val (title, detail, _) = remember(name, arguments) { action?.confirmation?.invoke(dev.flak.ai.domain.UiText.of(actionContext), dev.flak.ai.domain.android.ActionArgs(args)) ?: Triple(name, "", "") }
     var expanded by remember { mutableStateOf(false) }
     val ok = status == "SUCCESS" || status == "OPENED_UI"
     if (disabledToken.isNotBlank()) {
@@ -1078,7 +1070,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                     SelectionContainer {
                         Text(
                             listOfNotNull(
-                                stringResource(R.string.chat_detail_operation, view.operation.label),
+                                stringResource(R.string.chat_detail_operation, stringResource(view.operation.label)),
                                 failureSourceLabel(view),
                                 // The gateway only carried the request; the provider behind it decided.
                                 view.gateway.takeIf { it.isNotBlank() && view.downstream.isNotBlank() }?.let { "Gateway: $it" },
@@ -1140,7 +1132,7 @@ fun ErrorCard(error: NormalizedError, diagnostics: String, onRetry: (() -> Unit)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (error.kind == ErrorKind.NetworkError) Icons.Outlined.WifiOff else Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(10.dp))
-                Text(error.kind.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(stringResource(error.kind.titleRes()), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             }
             if (error.connectionDropped) {
                 Spacer(Modifier.height(6.dp))
@@ -1260,7 +1252,7 @@ fun MessageInfoSheet(message: Message, meta: MessageMeta, dismiss: () -> Unit) {
                     stringResource(R.string.chat_slowest_stage) to meta.ttftBreakdown?.takeIf { it.optString("bottleneck").isNotBlank() }?.let { stringResource(R.string.chat_stage_ms, it.optString("bottleneck"), it.optLong("bottleneckMs")) },
                     stringResource(R.string.chat_total_duration) to meta.latency.takeIf { it > 0 }?.let { stringResource(R.string.chat_ms, it) },
                     stringResource(R.string.chat_finish_reason) to meta.finishReason.ifBlank { null },
-                    stringResource(R.string.chat_request_stages) to dev.flak.ai.domain.RequestTrace.describe(meta.timings).ifBlank { null },
+                    stringResource(R.string.chat_request_stages) to dev.flak.ai.domain.RequestTrace.stages(meta.timings).mapNotNull { (stage, ms) -> requestStageRes(stage)?.let { stringResource(R.string.trace_stage_ms, stringResource(it), ms) } }.joinToString(" · ").ifBlank { null },
                     stringResource(R.string.chat_states) to meta.states.takeIf { it.size > 1 }?.joinToString(" → "),
                 )
                 .filter { !it.second.isNullOrBlank() }

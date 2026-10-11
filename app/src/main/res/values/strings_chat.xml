@@ -3,7 +3,7 @@
 <resources>
     <string name="chat_context_label">Context</string>
     <string name="chat_open_context">Open active context</string>
-    <string name="chat_context_file_count">%1$d attached files</string>
+    <string name="chat_context_file_count">Attached files: %1$d</string>
 
     <!-- ChatScreen.kt -->
     <string name="chat_scroll_to_latest">Jump to latest message</string>
@@ -17,13 +17,11 @@
     <string name="chat_new_chat_with_character">New chat with character</string>
     <string name="chat_actions">Chat actions</string>
     <string name="chat_change_model">Change model</string>
-    <string name="chat_change_model_short">Model</string>
     <string name="chat_model_details">Model details</string>
     <string name="chat_settings">Chat settings</string>
     <string name="chat_rename">Rename</string>
     <string name="chat_pin">Pin</string>
     <string name="chat_unpin">Unpin</string>
-    <string name="chat_duplicate">Duplicate</string>
     <string name="chat_share_markdown">Share as Markdown</string>
     <string name="chat_export_json">Export JSON</string>
     <string name="chat_close_temporary_chat">Close temporary chat</string>
@@ -115,8 +113,6 @@
     <string name="chat_voice_save_failed">Couldn\'t save voice message</string>
     <string name="chat_pause">Pause</string>
     <string name="chat_play_voice">Play voice message</string>
-    <string name="chat_voice_duration">Voice · %1$d s</string>
-    <string name="chat_stop_voice">Stop voice message</string>
     <string name="chat_save_voice">Save voice message</string>
     <string name="chat_voice_failed">Couldn\'t make the voice message</string>
     <string name="chat_voice_generating">Making a voice message…</string>
@@ -325,7 +321,7 @@
     <string name="chat_ci_knowledge_chunks">Knowledge chunks</string>
     <string name="chat_ci_open_loops">Open threads</string>
     <string name="chat_ci_history_messages">History messages</string>
-    <string name="chat_ci_dropped_messages">" (%1$d older didn\'t fit)"</string>
+    <string name="chat_ci_dropped_messages">" (older that did not fit: %1$d)"</string>
     <string name="chat_ci_tokens_budget">≈ Tokens / budget</string>
     <string name="chat_ci_turn_id">Turn ID (turnId)</string>
     <string name="chat_ci_blocks">Blocks: %1$s</string>
@@ -384,7 +380,7 @@
     <string name="chat_vm_uses_global">This chat now uses the global settings</string>
     <string name="chat_vm_file_too_large">File “%1$s” is too large (max %2$d MB)</string>
     <string name="chat_vm_not_an_image">“%1$s” doesn\'t look like an image in a supported format (PNG, JPEG, WebP, HEIC, GIF)</string>
-    <string name="chat_vm_too_many_images">At most %1$d images per message. “%2$s” was not added.</string>
+    <string name="chat_vm_too_many_images">Image limit per message: %1$d. “%2$s” was not added.</string>
     <string name="chat_vm_model_no_vision">The selected model doesn\'t accept images. Choose a model with image support (vision).</string>
     <string name="chat_vm_pick_model_action">Choose model</string>
     <string name="chat_vm_no_text_model">Add a provider and choose a text model</string>
@@ -408,7 +404,6 @@
     <string name="chat_vm_research_question_required">Formulate a research question</string>
     <string name="chat_vm_no_research_model">Choose a research model</string>
     <string name="chat_vm_no_video_model">Choose a video model</string>
-    <string name="chat_vm_video_not_implemented">Video generation will be enabled in a follow-up release.</string>
     <string name="chat_vm_continue_prompt">Continue</string>
     <string name="chat_vm_branch_incognito">A temporary chat can\'t be branched: its history isn\'t saved</string>
     <string name="chat_vm_branch_title">%1$s · branch</string>
@@ -453,7 +448,6 @@
     <string name="chat_vm_audio_module_off">The Audio module is off in Settings → Modules</string>
     <string name="chat_vm_audio_needs_voice">Choose a voice in «Audio» to create audio</string>
     <string name="chat_vm_audio_choose_voice">Choose a voice</string>
-    <string name="voice_picker_languages">Languages</string>
     <string name="voice_picker_all_languages">All languages</string>
     <string name="voice_picker_language_unknown">Language not stated</string>
     <string name="voice_picker_providers">Providers</string>

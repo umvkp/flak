@@ -1,5 +1,6 @@
 package dev.flak.ai.domain.android
 
+import dev.flak.ai.R
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -144,8 +145,8 @@ class AndroidAction(
     val description: String,
     val schema: JSONObject,
     val permission: String? = null,
-    /** Short confirmation text shown before the action runs (title, detail, button). */
-    val confirmation: (ActionArgs) -> Triple<String, String, String>,
+    /** Short confirmation text shown before the action runs (title, detail, button), in the app's language. */
+    val confirmation: dev.flak.ai.domain.UiText.(ActionArgs) -> Triple<String, String, String>,
     /** Actions that only open another app's screen, where the user completes the effect. */
     val opensUi: Boolean = false,
 ) {
@@ -209,85 +210,85 @@ object ActionCatalog {
                 "Set an alarm in the device's clock app. Use only when the user asks for an alarm.",
                 schema(listOf("hour", "minute"), "hour" to """{"type":"integer","minimum":0,"maximum":23}""", "minute" to """{"type":"integer","minimum":0,"maximum":59}""", "label" to STR,
                     "days" to """{"type":"array","items":{"type":"integer","minimum":1,"maximum":7},"description":"1=Sunday … 7=Saturday for repeating alarms"}""", "vibrate" to BOOL),
-                confirmation = { a -> Triple("Будильник", "%02d:%02d".format(a.int("hour") ?: 0, a.int("minute") ?: 0) + a.str("label").let { if (it.isBlank()) "" else " · «$it»" }, "Встановити") },
+                confirmation = { a -> Triple(t(R.string.act_alarm), "%02d:%02d".format(a.int("hour") ?: 0, a.int("minute") ?: 0) + a.str("label").let { if (it.isBlank()) "" else " · «$it»" }, t(R.string.act_set)) },
             ),
-            AndroidAction("show_alarms", ActionGroup.ALARMS, ActionRisk.PASSIVE, "Open the list of alarms in the clock app.", schema(emptyList()), confirmation = { Triple("Будильники", "Відкрити список будильників", "Відкрити") }, opensUi = true),
+            AndroidAction("show_alarms", ActionGroup.ALARMS, ActionRisk.PASSIVE, "Open the list of alarms in the clock app.", schema(emptyList()), confirmation = { Triple(t(R.string.act_group_alarms), t(R.string.act_alarms_open), t(R.string.act_open)) }, opensUi = true),
             AndroidAction(
                 "set_timer", ActionGroup.TIMERS, ActionRisk.LOW, "Start a countdown timer in the clock app.",
                 schema(listOf("duration_seconds"), "duration_seconds" to """{"type":"integer","minimum":1,"maximum":86400}""", "label" to STR),
-                confirmation = { a -> Triple("Таймер", formatDuration(a.int("duration_seconds") ?: 0) + a.str("label").let { if (it.isBlank()) "" else " · «$it»" }, "Запустити") },
+                confirmation = { a -> Triple(t(R.string.act_timer), formatDuration(a.int("duration_seconds") ?: 0, this) + a.str("label").let { if (it.isBlank()) "" else " · «$it»" }, t(R.string.act_start)) },
             ),
             AndroidAction(
                 "open_dialer", ActionGroup.PHONE, ActionRisk.EXTERNAL, "Open the phone dialer with a number filled in. The user places the call.",
                 schema(listOf("phone_number"), "phone_number" to STR, "contact_name" to STR),
-                confirmation = { a -> Triple("Відкрити набір номера", listOf(a.str("contact_name"), a.str("phone_number")).filter { it.isNotBlank() }.joinToString("\n"), "Відкрити") }, opensUi = true,
+                confirmation = { a -> Triple(t(R.string.act_dialer), listOf(a.str("contact_name"), a.str("phone_number")).filter { it.isNotBlank() }.joinToString("\n"), t(R.string.act_open)) }, opensUi = true,
             ),
             AndroidAction(
                 "place_call", ActionGroup.PHONE, ActionRisk.SENSITIVE, "Call a phone number directly. Never invent numbers; use a number the user gave or pick_contact.",
                 schema(listOf("phone_number"), "phone_number" to STR, "contact_name" to STR), permission = Manifest.permission.CALL_PHONE,
-                confirmation = { a -> Triple("Подзвонити", listOf(a.str("contact_name"), a.str("phone_number")).filter { it.isNotBlank() }.joinToString("\n"), "Подзвонити") },
+                confirmation = { a -> Triple(t(R.string.act_call), listOf(a.str("contact_name"), a.str("phone_number")).filter { it.isNotBlank() }.joinToString("\n"), t(R.string.act_call)) },
             ),
-            AndroidAction("pick_contact", ActionGroup.CONTACTS, ActionRisk.PASSIVE, "Let the user pick one contact; returns only its name and phone number.", schema(emptyList(), "purpose" to STR), confirmation = { Triple("Вибір контакту", "", "Вибрати") }),
+            AndroidAction("pick_contact", ActionGroup.CONTACTS, ActionRisk.PASSIVE, "Let the user pick one contact; returns only its name and phone number.", schema(emptyList(), "purpose" to STR), confirmation = { Triple(t(R.string.act_pick_contact), "", t(R.string.act_choose)) }),
             AndroidAction(
                 "compose_sms", ActionGroup.MESSAGING, ActionRisk.EXTERNAL, "Open the messaging app with a draft SMS. The user sends it.",
                 schema(listOf("recipient"), "recipient" to STR, "message" to STR),
-                confirmation = { a -> Triple("SMS", a.str("recipient") + "\n" + a.str("message").take(160), "Відкрити") }, opensUi = true,
+                confirmation = { a -> Triple("SMS", a.str("recipient") + "\n" + a.str("message").take(160), t(R.string.act_open)) }, opensUi = true,
             ),
             AndroidAction(
                 "compose_email", ActionGroup.MESSAGING, ActionRisk.EXTERNAL, "Open an email app with a draft. The user sends it.",
                 schema(emptyList(), "to" to STR, "subject" to STR, "body" to STR),
-                confirmation = { a -> Triple("Лист", listOf(a.str("to"), a.str("subject")).filter { it.isNotBlank() }.joinToString("\n"), "Відкрити") }, opensUi = true,
+                confirmation = { a -> Triple(t(R.string.act_email), listOf(a.str("to"), a.str("subject")).filter { it.isNotBlank() }.joinToString("\n"), t(R.string.act_open)) }, opensUi = true,
             ),
             AndroidAction(
                 "create_calendar_event", ActionGroup.CALENDAR, ActionRisk.LOW, "Open the calendar app's new-event screen prefilled. Times are ISO-8601 local date-times (2026-09-24T10:00) or dates for all-day events.",
                 schema(listOf("title", "start"), "title" to STR, "start" to STR, "end" to STR, "location" to STR, "description" to STR, "all_day" to BOOL),
-                confirmation = { a -> Triple("Подія в календарі", a.str("title") + "\n" + a.str("start"), "Відкрити") }, opensUi = true,
+                confirmation = { a -> Triple(t(R.string.act_calendar_event), a.str("title") + "\n" + a.str("start"), t(R.string.act_open)) }, opensUi = true,
             ),
-            AndroidAction("take_photo", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera so the user can take a photo; the photo is attached to the chat.", schema(emptyList(), "purpose" to STR), confirmation = { Triple("Камера", "Зробити фото", "Відкрити камеру") }),
-            AndroidAction("record_video", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera to record a video; the file is saved in the app.", schema(emptyList(), "purpose" to STR), confirmation = { Triple("Камера", "Записати відео", "Відкрити камеру") }),
+            AndroidAction("take_photo", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera so the user can take a photo; the photo is attached to the chat.", schema(emptyList(), "purpose" to STR), confirmation = { Triple(t(R.string.act_group_camera), t(R.string.act_take_photo), t(R.string.act_open_camera)) }),
+            AndroidAction("record_video", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera to record a video; the file is saved in the app.", schema(emptyList(), "purpose" to STR), confirmation = { Triple(t(R.string.act_group_camera), t(R.string.act_record_video), t(R.string.act_open_camera)) }),
             AndroidAction(
                 "capture_screen", ActionGroup.SCREEN, ActionRisk.SENSITIVE, "Capture the device screen after Android's screen-capture consent. Optional delay lets the user switch to another app.",
                 schema(emptyList(), "delay_seconds" to """{"type":"integer","minimum":0,"maximum":15}""", "purpose" to STR),
-                confirmation = { a -> Triple("Знімок екрана", "Android попросить дозвіл на запис екрана." + (a.int("delay_seconds")?.takeIf { it > 0 }?.let { " Знімок через $it с." } ?: ""), "Продовжити") },
+                confirmation = { a -> Triple(t(R.string.act_group_screen), t(R.string.act_screenshot_consent) + (a.int("delay_seconds")?.takeIf { it > 0 }?.let { " " + t(R.string.act_screenshot_delay, it) } ?: ""), t(R.string.act_continue)) },
             ),
-            AndroidAction("capture_app_screen", ActionGroup.SCREEN, ActionRisk.PASSIVE, "Take a screenshot of this app's own window and attach it.", schema(emptyList()), confirmation = { Triple("Знімок застосунку", "", "Зробити") }),
-            AndroidAction("pick_file", ActionGroup.FILES, ActionRisk.PASSIVE, "Let the user pick a document; text content is returned, images are attached.", schema(emptyList(), "mime_types" to """{"type":"array","items":{"type":"string"}}"""), confirmation = { Triple("Вибір файлу", "", "Вибрати") }),
-            AndroidAction("pick_photo", ActionGroup.FILES, ActionRisk.PASSIVE, "Let the user pick a photo with the system photo picker; it is attached.", schema(emptyList()), confirmation = { Triple("Вибір фото", "", "Вибрати") }),
+            AndroidAction("capture_app_screen", ActionGroup.SCREEN, ActionRisk.PASSIVE, "Take a screenshot of this app's own window and attach it.", schema(emptyList()), confirmation = { Triple(t(R.string.act_app_screenshot), "", t(R.string.act_take)) }),
+            AndroidAction("pick_file", ActionGroup.FILES, ActionRisk.PASSIVE, "Let the user pick a document; text content is returned, images are attached.", schema(emptyList(), "mime_types" to """{"type":"array","items":{"type":"string"}}"""), confirmation = { Triple(t(R.string.act_pick_file), "", t(R.string.act_choose)) }),
+            AndroidAction("pick_photo", ActionGroup.FILES, ActionRisk.PASSIVE, "Let the user pick a photo with the system photo picker; it is attached.", schema(emptyList()), confirmation = { Triple(t(R.string.act_pick_photo), "", t(R.string.act_choose)) }),
             AndroidAction(
                 "open_map", ActionGroup.MAPS, ActionRisk.PASSIVE, "Show a place in the user's map app.",
                 schema(emptyList(), "query" to STR, "latitude" to NUM, "longitude" to NUM),
-                confirmation = { a -> Triple("Карта", a.str("query"), "Відкрити") }, opensUi = true,
+                confirmation = { a -> Triple(t(R.string.act_map), a.str("query"), t(R.string.act_open)) }, opensUi = true,
             ),
             AndroidAction(
                 "navigate_to", ActionGroup.MAPS, ActionRisk.PASSIVE, "Start navigation to a destination in the user's map app.",
                 schema(emptyList(), "destination" to STR, "latitude" to NUM, "longitude" to NUM, "travel_mode" to """{"type":"string","enum":["driving","walking","bicycling","transit"]}"""),
-                confirmation = { a -> Triple("Навігація", a.str("destination"), "Почати") }, opensUi = true,
+                confirmation = { a -> Triple(t(R.string.act_navigation), a.str("destination"), t(R.string.act_begin)) }, opensUi = true,
             ),
-            AndroidAction("open_app", ActionGroup.APPS, ActionRisk.LOW, "Open an installed app by its visible name.", schema(listOf("app_name"), "app_name" to STR), confirmation = { a -> Triple("Відкрити застосунок", a.str("app_name"), "Відкрити") }, opensUi = true),
-            AndroidAction("open_url", ActionGroup.WEB, ActionRisk.LOW, "Open an http(s) link in the browser or the app that handles it.", schema(listOf("url"), "url" to STR), confirmation = { a -> Triple("Відкрити посилання", a.str("url"), "Відкрити") }, opensUi = true),
+            AndroidAction("open_app", ActionGroup.APPS, ActionRisk.LOW, "Open an installed app by its visible name.", schema(listOf("app_name"), "app_name" to STR), confirmation = { a -> Triple(t(R.string.act_open_app), a.str("app_name"), t(R.string.act_open)) }, opensUi = true),
+            AndroidAction("open_url", ActionGroup.WEB, ActionRisk.LOW, "Open an http(s) link in the browser or the app that handles it.", schema(listOf("url"), "url" to STR), confirmation = { a -> Triple(t(R.string.act_open_link), a.str("url"), t(R.string.act_open)) }, opensUi = true),
             AndroidAction(
                 "share_content", ActionGroup.WEB, ActionRisk.SENSITIVE, "Share text or a link through the Android share sheet.",
                 schema(emptyList(), "text" to STR, "url" to STR, "subject" to STR),
-                confirmation = { a -> Triple("Поділитися", (a.str("text") + " " + a.str("url")).trim().take(200), "Поділитися") }, opensUi = true,
+                confirmation = { a -> Triple(t(R.string.act_share), (a.str("text") + " " + a.str("url")).trim().take(200), t(R.string.act_share)) }, opensUi = true,
             ),
             AndroidAction(
                 "open_settings", ActionGroup.SETTINGS, ActionRisk.PASSIVE, "Open a system settings screen. Opening a screen does not change any setting.",
                 schema(listOf("screen"), "screen" to """{"type":"string","enum":["main","wifi","bluetooth","display","location","notifications","app","sound","battery","date"]}"""),
-                confirmation = { a -> Triple("Налаштування", a.str("screen"), "Відкрити") }, opensUi = true,
+                confirmation = { a -> Triple(t(R.string.act_settings), a.str("screen"), t(R.string.act_open)) }, opensUi = true,
             ),
-            AndroidAction("set_flashlight", ActionGroup.SETTINGS, ActionRisk.LOW, "Turn the flashlight on or off.", schema(listOf("on"), "on" to BOOL), confirmation = { a -> Triple("Ліхтарик", if (a.bool("on")) "Увімкнути" else "Вимкнути", "Так") }),
-            AndroidAction("copy_to_clipboard", ActionGroup.CLIPBOARD, ActionRisk.LOW, "Copy text to the clipboard.", schema(listOf("text"), "text" to STR), confirmation = { a -> Triple("Копіювати", a.str("text").take(200), "Копіювати") }),
-            AndroidAction("read_clipboard", ActionGroup.CLIPBOARD, ActionRisk.SENSITIVE, "Read the current clipboard text (only while the app is open).", schema(emptyList()), confirmation = { Triple("Прочитати буфер обміну", "Модель отримає поточний текст із буфера", "Дозволити") }),
+            AndroidAction("set_flashlight", ActionGroup.SETTINGS, ActionRisk.LOW, "Turn the flashlight on or off.", schema(listOf("on"), "on" to BOOL), confirmation = { a -> Triple(t(R.string.act_flashlight), if (a.bool("on")) t(R.string.act_turn_on) else t(R.string.act_turn_off), t(R.string.act_yes)) }),
+            AndroidAction("copy_to_clipboard", ActionGroup.CLIPBOARD, ActionRisk.LOW, "Copy text to the clipboard.", schema(listOf("text"), "text" to STR), confirmation = { a -> Triple(t(R.string.act_copy), a.str("text").take(200), t(R.string.act_copy)) }),
+            AndroidAction("read_clipboard", ActionGroup.CLIPBOARD, ActionRisk.SENSITIVE, "Read the current clipboard text (only while the app is open).", schema(emptyList()), confirmation = { Triple(t(R.string.act_read_clipboard), t(R.string.act_read_clipboard_detail), t(R.string.act_allow)) }),
             AndroidAction(
                 "show_notification", ActionGroup.NOTIFICATIONS, ActionRisk.LOW, "Show a local notification now.",
                 schema(listOf("title"), "title" to STR, "text" to STR), permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null,
-                confirmation = { a -> Triple("Сповіщення", a.str("title"), "Показати") },
+                confirmation = { a -> Triple(t(R.string.act_notification), a.str("title"), t(R.string.act_show)) },
             ),
             AndroidAction(
                 "set_reminder", ActionGroup.NOTIFICATIONS, ActionRisk.LOW, "Schedule a local reminder notification after a delay.",
                 schema(listOf("title", "delay_minutes"), "title" to STR, "text" to STR, "delay_minutes" to """{"type":"integer","minimum":1,"maximum":525600}"""),
                 permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null,
-                confirmation = { a -> Triple("Нагадування", a.str("title") + " · через " + formatDuration((a.int("delay_minutes") ?: 0) * 60), "Запланувати") },
+                confirmation = { a -> Triple(t(R.string.act_reminder), t(R.string.act_reminder_after, a.str("title"), formatDuration((a.int("delay_minutes") ?: 0) * 60, this)), t(R.string.act_schedule)) },
             ),
         )
 
@@ -295,11 +296,12 @@ object ActionCatalog {
 
     fun find(name: String) = all.find { it.name == name }
 
-    fun formatDuration(seconds: Int): String {
+    fun formatDuration(seconds: Int, text: dev.flak.ai.domain.UiText): String {
         val h = seconds / 3600
         val m = seconds % 3600 / 60
         val s = seconds % 60
-        return listOfNotNull(h.takeIf { it > 0 }?.let { "$it год" }, m.takeIf { it > 0 }?.let { "$it хв" }, s.takeIf { it > 0 }?.let { "$it с" }).joinToString(" ").ifBlank { "0 с" }
+        return listOfNotNull(h.takeIf { it > 0 }?.let { text.t(R.string.act_hours, it) }, m.takeIf { it > 0 }?.let { text.t(R.string.act_minutes, it) }, s.takeIf { it > 0 }?.let { text.t(R.string.act_seconds, it) })
+            .joinToString(" ").ifBlank { text.t(R.string.act_seconds, 0) }
     }
 }
 
@@ -399,7 +401,7 @@ constructor(
         ArgumentValidator.validate(action.schema, json)?.let { return ActionResult(ActionStatus.INVALID_ARGUMENTS, it) }
         val args = ActionArgs(json)
         if (needsConfirmation(action, scope)) {
-            val (title, detail, button) = action.confirmation(args)
+            val (title, detail, button) = action.confirmation(dev.flak.ai.domain.UiText.of(context), args)
             onAwaitingConfirmation()
             val decision = gate.request(title, detail, button, action.risk, requester)
             if (decision != ConfirmationDecision.CONFIRMED) return ActionResult.notConfirmed(decision)
@@ -465,7 +467,7 @@ constructor(
                 val intent = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, a.int("duration_seconds")!!).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 a.str("label").takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
                 bridge.start(intent)
-                ActionResult(ActionStatus.SUCCESS, "Timer started in the clock app: ${ActionCatalog.formatDuration(a.int("duration_seconds")!!)}", JSONObject().put("seconds", a.int("duration_seconds")))
+                ActionResult(ActionStatus.SUCCESS, "Timer started in the clock app: ${ActionCatalog.formatDuration(a.int("duration_seconds")!!, dev.flak.ai.domain.UiText.of(context))}", JSONObject().put("seconds", a.int("duration_seconds")))
             }
             "open_dialer" -> { bridge.start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone(a.str("phone_number")), null))); opened("Dialer") }
             "place_call" -> {
@@ -617,7 +619,7 @@ constructor(
             "set_reminder" -> {
                 if (!notificationsAllowed()) return ActionResult(ActionStatus.PERMISSION_DENIED, "Notifications are not allowed for this app")
                 Reminders.schedule(context, a.str("title"), a.str("text"), a.int("delay_minutes")!!.toLong(), TimeUnit.MINUTES)
-                ActionResult(ActionStatus.SUCCESS, "Reminder scheduled in ${ActionCatalog.formatDuration(a.int("delay_minutes")!! * 60)}")
+                ActionResult(ActionStatus.SUCCESS, "Reminder scheduled in ${ActionCatalog.formatDuration(a.int("delay_minutes")!! * 60, dev.flak.ai.domain.UiText.of(context))}")
             }
             else -> ActionResult(ActionStatus.UNAVAILABLE, "Not implemented on this device")
         }

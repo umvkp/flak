@@ -2,6 +2,8 @@
 
 package dev.flak.ai.ui.components
 
+import dev.flak.ai.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -125,10 +127,10 @@ fun ErrorState(
 @Composable
 fun OfflineState(modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     ErrorState(
-        title = "Offline",
-        body = "No internet connection. Reconnect and try again.",
+        title = stringResource(R.string.common_offline_title),
+        body = stringResource(R.string.common_offline_body),
         onRetry = onRetry,
-        retryLabel = "Retry",
+        retryLabel = stringResource(R.string.chat_retry),
         modifier = modifier,
     )
 }

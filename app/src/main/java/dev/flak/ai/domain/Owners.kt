@@ -36,7 +36,7 @@ constructor(
         database.withTransaction {
             val source = characters.character(id) ?: return@withTransaction null
             val now = System.currentTimeMillis()
-            val copy = source.copy(id = uid(), name = source.name + " · копія", created = now, updated = now)
+            val copy = source.copy(id = uid(), name = source.name + " · " + ui(dev.flak.ai.R.string.copy_suffix), created = now, updated = now)
             characters.save(copy)
             characters.references(id).forEach { r ->
                 copyMedia(r.path)?.let { characters.save(r.copy(id = uid(), characterId = copy.id, path = it)) }
@@ -79,7 +79,7 @@ constructor(
 
     suspend fun duplicateAgent(id: String): Agent? {
         val a = dao.agent(id) ?: return null
-        val copy = a.copy(id = uid(), name = a.name + " · копія", updated = System.currentTimeMillis())
+        val copy = a.copy(id = uid(), name = a.name + " · " + ui(dev.flak.ai.R.string.copy_suffix), updated = System.currentTimeMillis())
         dao.save(copy)
         return copy
     }
@@ -94,7 +94,7 @@ constructor(
      * that is a real gap, not a bug — flagged here rather than silently losing data without saying so.
      */
     suspend fun exportCharacter(id: String, includeMemory: Boolean): String {
-        val c = characters.character(id) ?: error("Персонажа не знайдено")
+        val c = characters.character(id) ?: error(ui(dev.flak.ai.R.string.owner_character_missing))
         val o =
             JSONObject()
                 .put("format", FORMAT_CHARACTER)
@@ -162,14 +162,14 @@ constructor(
 
     suspend fun importCharacter(json: String, projectId: String? = null): Character {
         val o = JSONObject(json)
-        require(o.optString("format") == FORMAT_CHARACTER) { "Це не файл персонажа FlaK" }
-        require(o.optInt("schemaVersion") in 1..SCHEMA) { "Непідтримувана версія файлу персонажа" }
+        require(o.optString("format") == FORMAT_CHARACTER) { ui(dev.flak.ai.R.string.owner_not_character_file) }
+        require(o.optInt("schemaVersion") in 1..SCHEMA) { ui(dev.flak.ai.R.string.owner_character_version) }
         val importedVoice = portableVoiceConfig(o.optJSONObject("voiceConfig")?.toString() ?: "{}")
         val voiceRef = localModel(importedVoice.optString("modelId"))
         if (voiceRef.isNotBlank()) importedVoice.put("providerId", voiceRef.substringBefore('|'))
         val c =
             Character(
-                name = o.getString("name").ifBlank { "Персонаж" },
+                name = o.getString("name").ifBlank { ui(dev.flak.ai.R.string.owner_character_default_name) },
                 avatar = o.optString("avatar").takeUnless { it.startsWith("avatar:") }.orEmpty().take(2),
                 description = o.optString("description"),
                 projectId = projectId,
@@ -226,7 +226,7 @@ constructor(
     }
 
     suspend fun exportAgent(id: String): String {
-        val a = dao.agent(id) ?: error("Агента не знайдено")
+        val a = dao.agent(id) ?: error(ui(dev.flak.ai.R.string.owner_agent_missing))
         // Connector headers live in the encrypted credential store and are never read here.
         return JSONObject()
             .put("format", FORMAT_AGENT)
@@ -249,11 +249,11 @@ constructor(
 
     suspend fun importAgent(json: String, projectId: String? = null): Agent {
         val o = JSONObject(json)
-        require(o.optString("format") == FORMAT_AGENT) { "Це не файл агента FlaK" }
-        require(o.optInt("schemaVersion") in 1..SCHEMA) { "Непідтримувана версія файлу агента" }
+        require(o.optString("format") == FORMAT_AGENT) { ui(dev.flak.ai.R.string.owner_not_agent_file) }
+        require(o.optInt("schemaVersion") in 1..SCHEMA) { ui(dev.flak.ai.R.string.owner_agent_version) }
         val a =
             Agent(
-                name = o.getString("name").ifBlank { "Агент" },
+                name = o.getString("name").ifBlank { ui(dev.flak.ai.R.string.owner_agent_default_name) },
                 instruction = o.optString("instruction"),
                 avatar = o.optString("avatar"),
                 description = o.optString("description"),
@@ -294,6 +294,8 @@ constructor(
         source.copyTo(target)
         return target.absolutePath
     }
+
+    private fun ui(id: Int, vararg args: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *args)
 
     companion object {
         const val FORMAT_CHARACTER = "FlaK character"

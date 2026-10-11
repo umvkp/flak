@@ -272,7 +272,7 @@ class ProductFeaturesTest {
         assertEquals("SAFE", i.mode)
         assertFalse(i.unchanged)
         assertEquals(3, i.referenceCount)
-        assertEquals("Обличчя", PromptInspection.label("FACE"))
+        assertEquals(R.string.ref_tag_face, PromptInspection.labelRes("FACE"))
         // Nothing changed: shown as "Запит надіслано без змін" instead of two copies.
         val same = PromptInspection.from(JSONObject().put("rawRequest", "a red fox").put("prompt", "a red fox"), null)!!
         assertTrue(same.unchanged)

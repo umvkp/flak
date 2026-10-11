@@ -37,7 +37,6 @@ import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.Preferences
 import dev.flak.ai.data.RunDao
 import dev.flak.ai.domain.ChatEngine
-import dev.flak.ai.domain.ToolCatalog
 import dev.flak.ai.domain.agent.AgentDelegation
 import dev.flak.ai.domain.agent.AgentProgress
 import dev.flak.ai.domain.agent.AgentRunStats
@@ -209,7 +208,7 @@ internal fun RunCard(stats: AgentRunStats, steps: List<AgentRunStep>, origin: Ru
             Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (stats.tools.isNotEmpty())
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    stats.tools.forEach { Badge(if (it == AgentDelegation.TOOL) stringResource(R.string.agent_run_delegation) else ToolCatalog.label(it)) }
+                    stats.tools.forEach { Badge(if (it == AgentDelegation.TOOL) stringResource(R.string.agent_run_delegation) else toolBadge(it)) }
                 }
             if (expanded) {
                 stats.plan?.let { plan ->

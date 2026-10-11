@@ -44,6 +44,8 @@ class ResearchEngine(
     private val now: () -> Long = System::currentTimeMillis,
     /** Standard Deep Research when null; unaffected by anything below. */
     private val agentContext: ResearchAgentContext? = null,
+    /** Progress lines and stop reasons in the app's language. */
+    private val text: dev.flak.ai.domain.UiText,
 ) {
     /**
      * A separate, clearly labelled block — never merged into [ResearchConfig.instructions] (the
@@ -125,7 +127,7 @@ class ResearchEngine(
     // ------------------------------------------------------------------ plan
 
     private suspend fun plan() {
-        save(ResearchStatus.PLANNING, "Планую дослідження")
+        save(ResearchStatus.PLANNING, text.t(dev.flak.ai.R.string.rs_p_planning))
         val prompt =
             buildString {
                 append("You plan a multi-step web research. Current date: ${java.time.LocalDate.now()}.\n")
@@ -142,7 +144,7 @@ class ResearchEngine(
             }
         val parsed = ResearchPlan.parse(llm.ask("planner", prompt), r.question) ?: ResearchPlan(r.question, subQuestions = listOf(ResearchPlan.SubQuestion("q1", r.question)))
         cp.put("phase", "QUERIES").put("wave", 1)
-        save(if (config.autoStart) ResearchStatus.SEARCHING else ResearchStatus.PLAN_READY, if (config.autoStart) "План готовий · починаю пошук" else "План готовий — перегляньте й запустіть") { it.copy(plan = parsed.toJson().toString(2)) }
+        save(if (config.autoStart) ResearchStatus.SEARCHING else ResearchStatus.PLAN_READY, if (config.autoStart) text.t(dev.flak.ai.R.string.rs_p_plan_ready_start) else text.t(dev.flak.ai.R.string.rs_p_plan_ready_review)) { it.copy(plan = parsed.toJson().toString(2)) }
     }
 
     // ------------------------------------------------------------------ main loop
@@ -174,10 +176,10 @@ class ResearchEngine(
         val remaining = if (config.maxQueries > 0) config.maxQueries - previous.size else Int.MAX_VALUE
         if (remaining <= 0) {
             cp.put("phase", "SYNTH")
-            save(progress = "Ліміт запитів вичерпано") { it.copy(stopReason = "Досягнуто налаштованого ліміту запитів (${config.maxQueries})") }
+            save(progress = text.t(dev.flak.ai.R.string.rs_p_query_limit)) { it.copy(stopReason = text.t(dev.flak.ai.R.string.rs_stop_queries, config.maxQueries)) }
             return
         }
-        save(ResearchStatus.SEARCHING, "Хвиля $wave · формую пошукові запити")
+        save(ResearchStatus.SEARCHING, text.t(dev.flak.ai.R.string.rs_p_wave_forming, wave))
         val p = plan
         val prompt =
             buildString {
@@ -216,7 +218,7 @@ class ResearchEngine(
         if (created.isEmpty() && wave > 1) {
             cp.put("gains", JSONArray(gains() + 0))
             cp.put("phase", "GAPS")
-            save(progress = "Нових запитів немає")
+            save(progress = text.t(dev.flak.ai.R.string.rs_p_no_new_queries))
             return
         }
         if (created.isEmpty()) created += ResearchQuery(researchId = r.id, wave = wave, query = r.question, purpose = "broad")
@@ -224,13 +226,13 @@ class ResearchEngine(
         // Instructions turned into tasks are now consumed.
         cp.put("pendingInstructions", JSONArray())
         cp.put("phase", "SEARCH")
-        save(progress = "Хвиля $wave · ${created.size} запитів")
+        save(progress = text.t(dev.flak.ai.R.string.rs_p_wave_queries, wave, created.size))
     }
 
     private suspend fun search() {
         val queued = rdao.queries(r.id).filter { it.status == "QUEUED" }
         val gate = Semaphore(config.parallelSearches.coerceIn(1, 8))
-        save(ResearchStatus.SEARCHING, "Шукаю: ${queued.size} запитів")
+        save(ResearchStatus.SEARCHING, text.t(dev.flak.ai.R.string.rs_p_searching, queued.size))
         coroutineScope {
             queued.map { q ->
                 async {
@@ -256,9 +258,9 @@ class ResearchEngine(
         }
         if (interrupted()) return
         val all = rdao.queries(r.id)
-        if (all.isNotEmpty() && all.all { it.status == "FAILED" } && rdao.sources(r.id).isEmpty()) throw IllegalStateException("Усі пошукові запити завершилися помилкою: " + all.first().error)
+        if (all.isNotEmpty() && all.all { it.status == "FAILED" } && rdao.sources(r.id).isEmpty()) throw IllegalStateException(text.t(dev.flak.ai.R.string.rs_p_all_queries_failed, all.first().error))
         cp.put("phase", "READ")
-        save(progress = "Знайдено джерел: ${rdao.sources(r.id).size}")
+        save(progress = text.t(dev.flak.ai.R.string.rs_p_sources_found, rdao.sources(r.id).size))
     }
 
     private fun excluded(domain: String) = config.excludedDomains.any { domain == it || domain.endsWith(".$it") }
@@ -294,10 +296,10 @@ class ResearchEngine(
         val candidates = rdao.sources(r.id).filter { it.status == SourceStatus.DISCOVERED.name || it.status == SourceStatus.QUEUED.name }.sortedByDescending { it.priority }.take(budget.coerceAtLeast(0))
         if (candidates.isEmpty()) {
             cp.put("phase", "ANALYZE")
-            save(progress = "Нових джерел для читання немає")
+            save(progress = text.t(dev.flak.ai.R.string.rs_p_no_new_sources))
             return
         }
-        save(ResearchStatus.READING, "Читаю джерела: 0 / ${candidates.size}")
+        save(ResearchStatus.READING, text.t(dev.flak.ai.R.string.rs_p_reading, 0, candidates.size))
         val gate = Semaphore(config.parallelFetches.coerceIn(1, 12))
         var done = 0
         coroutineScope {
@@ -307,7 +309,7 @@ class ResearchEngine(
                         if (interrupted() || rdao.claim(s.id) == 0) return@withPermit
                         readOne(s)
                         synchronized(this@ResearchEngine) { done++ }
-                        save(progress = "Читаю джерела: $done / ${candidates.size}")
+                        save(progress = text.t(dev.flak.ai.R.string.rs_p_reading, done, candidates.size))
                     }
                 }
             }.awaitAll()
@@ -387,14 +389,14 @@ class ResearchEngine(
     // ------------------------------------------------------------------ evidence
 
     private suspend fun analyze() {
-        save(ResearchStatus.ANALYZING, "Аналізую докази")
+        save(ResearchStatus.ANALYZING, text.t(dev.flak.ai.R.string.rs_p_analyzing))
         val extracted = cp.optJSONArray("extracted")?.let { a -> (0 until a.length()).map { a.getString(it) }.toMutableSet() } ?: mutableSetOf()
         val toRead = rdao.sources(r.id).filter { it.status == SourceStatus.READ.name && it.id !in extracted }
         val p = plan
         val taskText = cp.optJSONArray("tasks")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("description") } } ?: emptyList()
         for ((i, s) in toRead.withIndex()) {
             if (interrupted()) return
-            save(progress = "Витягую докази: ${i + 1} / ${toRead.size}")
+            save(progress = text.t(dev.flak.ai.R.string.rs_p_extracting, i + 1, toRead.size))
             try {
                 extract(s, p, taskText)
             } catch (e: CancellationException) {
@@ -414,7 +416,7 @@ class ResearchEngine(
         val gain = reevaluate()
         cp.put("gains", JSONArray(gains() + gain))
         cp.put("phase", "GAPS")
-        save(ResearchStatus.VERIFYING, "Нових незалежних доказів у хвилі: $gain")
+        save(ResearchStatus.VERIFYING, text.t(dev.flak.ai.R.string.rs_p_wave_gain, gain))
     }
 
     private suspend fun extract(s: ResearchSource, p: ResearchPlan, tasks: List<String>) {
@@ -480,7 +482,7 @@ class ResearchEngine(
     }
 
     private suspend fun gaps() {
-        save(ResearchStatus.VERIFYING, "Шукаю прогалини й суперечності")
+        save(ResearchStatus.VERIFYING, text.t(dev.flak.ai.R.string.rs_p_gaps))
         val attempted = attempted()
         val sources = rdao.sources(r.id).filter { it.status != SourceStatus.EXCLUDED.name }.associateBy { it.id }
         val tasks = GapAnalyzer.tasks(plan, rdao.claims(r.id), rdao.evidence(r.id).filter { it.sourceId in sources }, sources, config, attempted, pending(), now())
@@ -491,7 +493,7 @@ class ResearchEngine(
                 pagesRead = sources.values.count { it.status == SourceStatus.READ.name && it.origin != "PROJECT_FILE" },
                 sources = sources.size, tokens = tokens, cost = cost, startedAt = cp.optLong("startedAt", now()), gains = gains(),
             )
-        val stop = ConvergenceEvaluator.stopReason(config, stats, tasks, now())
+        val stop = ConvergenceEvaluator.stopReason(config, stats, tasks, now(), text)
         // Contradictions that got a follow-up and are still open are reported as unresolved.
         if (stop != null) {
             rdao.contradictions(r.id).filter { it.resolution != "RESOLVED" }.forEach { rdao.save(it.copy(resolution = "UNRESOLVED")) }
@@ -506,21 +508,21 @@ class ResearchEngine(
         cp.put("tasks", JSONArray(chosen.map { JSONObject().put("kind", it.kind).put("description", it.description).put("subQuestion", it.subQuestion).put("claimId", it.claimId ?: "") }))
         cp.put("wave", cp.optInt("wave", 1) + 1)
         cp.put("phase", "QUERIES")
-        save(ResearchStatus.SEARCHING, "Хвиля ${cp.optInt("wave")} · ${chosen.size} цільових задач")
+        save(ResearchStatus.SEARCHING, text.t(dev.flak.ai.R.string.rs_p_wave_tasks, cp.optInt("wave"), chosen.size))
     }
 
     // ------------------------------------------------------------------ synthesis
 
     private suspend fun synthesize() {
-        save(ResearchStatus.SYNTHESIZING, "Пишу звіт")
+        save(ResearchStatus.SYNTHESIZING, text.t(dev.flak.ai.R.string.rs_p_writing))
         val all = rdao.sources(r.id)
         val usable = all.filter { it.status == SourceStatus.READ.name }
         // Search hits are not sources: with nothing actually read, a "report" could only come from
         // the model's memory while looking researched. Fail honestly instead.
         if (usable.isEmpty())
             throw IllegalStateException(
-                if (all.isEmpty()) "Пошук не знайшов жодного джерела — звіт без джерел не складається."
-                else "Не вдалося прочитати жодного зі знайдених джерел (${all.size}) — звіт без джерел не складається."
+                if (all.isEmpty()) text.t(dev.flak.ai.R.string.rs_p_no_sources_found)
+                else text.t(dev.flak.ai.R.string.rs_p_no_sources_read, all.size)
             )
         val usableIds = usable.map { it.id }.toSet()
         val evidence = rdao.evidence(r.id).filter { it.sourceId in usableIds }
@@ -579,7 +581,7 @@ class ResearchEngine(
         val summary = raw.substringAfter("SUMMARY:", "").substringBefore("REPORT:").trim()
         val report = raw.substringAfter("REPORT:", raw).trim()
         cp.put("phase", "VALIDATE")
-        save(ResearchStatus.VALIDATING, "Перевіряю цитати") { it.copy(report = report, summary = summary) }
+        save(ResearchStatus.VALIDATING, text.t(dev.flak.ai.R.string.rs_p_checking_citations)) { it.copy(report = report, summary = summary) }
     }
 
     private suspend fun validate() {
@@ -615,7 +617,7 @@ class ResearchEngine(
         val invalid = (result.checks + summaryResult.checks).count { !it.valid }
         val read = sources.count { it.status == SourceStatus.READ.name }
         val claims = rdao.claims(r.id)
-        val done = "Готово · прочитано $read джерел · тверджень ${claims.size} · підтверджено ${claims.count { it.status == ClaimStatus.SUPPORTED.name }}" + if (invalid > 0) " · прибрано $invalid непідтверджених посилань" else ""
+        val done = text.t(dev.flak.ai.R.string.rs_p_done, read, claims.size, claims.count { it.status == ClaimStatus.SUPPORTED.name }) + if (invalid > 0) " · " + text.t(dev.flak.ai.R.string.rs_p_done_removed, invalid) else ""
         cp.put("phase", "DONE")
         save(ResearchStatus.COMPLETED, done) { it.copy(report = result.report, summary = summary) }
     }

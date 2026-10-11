@@ -146,7 +146,7 @@ class ResearchWorker(context: Context, params: WorkerParameters) :
                 withContext(NonCancellable) {
                     dao.research(taskId)?.let { latest ->
                         val s = dev.flak.ai.domain.research.ResearchStatus.of(latest.state)
-                        if (s.active) dao.save(latest.copy(state = dev.flak.ai.domain.research.ResearchStatus.PAUSED.name, progress = "Зупинено системою · натисніть «Продовжити»"))
+                        if (s.active) dao.save(latest.copy(state = dev.flak.ai.domain.research.ResearchStatus.PAUSED.name, progress = dev.flak.ai.data.AppLanguageSettings.text(applicationContext, dev.flak.ai.R.string.rs_p_stopped_by_system, dev.flak.ai.data.AppLanguageSettings.text(applicationContext, dev.flak.ai.R.string.research_continue))))
                     }
                 }
                 throw e

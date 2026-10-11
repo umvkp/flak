@@ -221,7 +221,7 @@ class NetworkFailureTest {
         assertEquals("Статус фото на сервері невідомий", present(failed).title)
         assertEquals(JobState.RECOVERY_REQUIRED, runBlocking { jobs.forMessage(failed.id) }?.jobState)
         assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
-        assertTrue(runBlocking { engine.retryImage(failed.id) }.orEmpty().contains("повтор заблоковано"))
+        assertTrue(runBlocking { engine.retryImage(failed.id) }.orEmpty().contains(appText(R.string.retry_maybe_accepted)))
         assertEquals(1, TestServer.requests.count { it.path!!.contains("/images") })
     }
 
@@ -697,7 +697,7 @@ class NetworkFailureTest {
         assertEquals(JobState.RECOVERY_REQUIRED, runBlocking { jobs.forMessage(failed.id) }?.jobState)
         // …and the Retry button refuses to re-send it blindly.
         val sent = TestServer.requests.count { it.path!!.contains("/images") }
-        assertTrue(runBlocking { engine.retryImage(failed.id) }.orEmpty().contains("повтор заблоковано"))
+        assertTrue(runBlocking { engine.retryImage(failed.id) }.orEmpty().contains(appText(R.string.retry_maybe_accepted)))
         assertEquals(sent, TestServer.requests.count { it.path!!.contains("/images") })
         assertEquals(1, runBlocking { dao.history(c.id) }.count { it.role == "assistant" })
     }

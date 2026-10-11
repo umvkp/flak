@@ -209,7 +209,7 @@ fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.model_identity_title), style = MaterialTheme.typography.titleLarge)
-            IdentityField(stringResource(R.string.model_identity_provider), identity.provider.ifBlank { "Невідомо" })
+            IdentityField(stringResource(R.string.model_identity_provider), identity.provider.ifBlank { stringResource(R.string.agent_run_unknown) })
             IdentityField(stringResource(R.string.model_identity_model), identity.displayName.ifBlank { stringResource(R.string.model_identity_no_name) })
             // The id is copied with the button (exactly, without the display-only break marks).
             IdentityField(stringResource(R.string.model_identity_id)) { ModelIdText(identity.id, Modifier.testTag("model-identity-id"), MaterialTheme.typography.bodyLarge) }

@@ -36,7 +36,7 @@
     <string name="e9_settings_cleanup_agents_done">Все агенты удалены (%1$d)</string>
     <string name="e9_settings_cleanup_characters_done">Все персонажи удалены (%1$d)</string>
     <string name="e9_settings_cleanup_memory_done">Память и накопленный контекст очищены</string>
-    <string name="e9_settings_cleanup_web_learning_done">Web Learning очищен (%1$d)</string>
+    <string name="e9_settings_cleanup_web_learning_done">Знания из интернета очищены (%1$d)</string>
     <string name="e9_settings_theme_not_found">Эта тема не найдена; оставлена текущая</string>
     <string name="e9_settings_theme_deleted">Импортированная тема удалена</string>
     <string name="e9_settings_theme_cannot_delete">Встроенную или отсутствующую тему удалить нельзя</string>
@@ -47,8 +47,8 @@
     <string name="e9_settings_theme_already_installed">Эта версия темы уже установлена</string>
     <string name="e9_settings_theme_import_failed">Не удалось импортировать тему</string>
     <string name="e9_settings_provider_name_required">Укажите название</string>
-    <string name="e9_settings_provider_https_required">Base URL должен быть HTTPS</string>
-    <string name="e9_settings_connected_models">Connected · %1$d моделей</string>
+    <string name="e9_settings_provider_https_required">Базовый URL должен быть HTTPS</string>
+    <string name="e9_settings_connected_models">Подключено · моделей: %1$d</string>
     <string name="e9_settings_provider_deleted">Провайдер %1$s удалён вместе с ключом и каталогом</string>
     <string name="e9_settings_search_key_deleted">Ключ поиска удалён</string>
     <string name="e9_settings_search_key_saved">Ключ поиска сохранён</string>
@@ -71,7 +71,7 @@
     <string name="e9_settings_theme_mint_hint">У FlaK Mint только тёмная палитра; в светлой теме или с динамическими цветами действует стандартная палитра.</string>
     <string name="e9_settings_theme_schema">Схема</string>
     <string name="e9_settings_model_not_in_catalog">%1$s (нет в каталоге)</string>
-    <string name="e9_settings_embeddings_hint">Embeddings необязательны: без них поиск по файлам проектов работает полнотекстово (FTS).</string>
+    <string name="e9_settings_embeddings_hint">Эмбеддинги необязательны: без них поиск по файлам проектов работает полнотекстово (FTS).</string>
     <string name="e9_settings_catalog_auto_refresh">Автообновление каталогов</string>
     <string name="e9_settings_catalog_auto_refresh_hint">Раз в сутки через Wi-Fi; каталог кешируется на устройстве</string>
     <string name="e9_settings_add_model_manually">Добавить модель вручную / задать возможности</string>
@@ -94,7 +94,7 @@
     <string name="e9_settings_generation_known">Показаны параметры, которые %1$s поддерживает по данным провайдера.</string>
     <string name="e9_settings_generation_unknown">Провайдер не публикует список параметров для %1$s; показаны общие. Неподдерживаемые провайдер отклонит с пояснением.</string>
     <string name="e9_settings_max_tokens">Max tokens (пусто — по умолчанию)</string>
-    <string name="e9_settings_stop_sequences">Stop sequences (по одной на строку)</string>
+    <string name="e9_settings_stop_sequences">Стоп-последовательности (по одной на строку)</string>
     <string name="e9_settings_reasoning_default">Рассуждения (по умолчанию)</string>
     <string name="e9_settings_web_results">Результатов веб-поиска на запрос</string>
     <string name="e9_settings_default_value">по умолчанию</string>
@@ -116,7 +116,7 @@
     <string name="e9_settings_research_budget">Бюджет токенов</string>
     <string name="e9_settings_research_budget_hint">Используются реальные токены из ответа провайдера, иначе — оценка</string>
     <string name="e9_settings_research_timeout">Тайм-аут, минут</string>
-    <string name="e9_settings_research_cost_estimate">Ориентировочная максимальная стоимость одного исследования: ≈ $%1$s (бюджет %2$d токенов × цены %3$s). Фактическая стоимость — в разделе «Использование».</string>
+    <string name="e9_settings_research_cost_estimate">Ориентировочная максимальная стоимость одного исследования: ≈ $%1$s (бюджет токенов %2$d × цены %3$s). Фактическая стоимость — в разделе «Использование».</string>
     <string name="e9_settings_research_cost_unavailable">Оценка стоимости недоступна: провайдер не публикует цены для выбранной модели.</string>
     <string name="e9_settings_search_key_saved_label">API-ключ поиска · сохранён %1$s</string>
     <string name="e9_settings_search_key_label">API-ключ поиска</string>
@@ -132,7 +132,7 @@
     <string name="e9_settings_api_compatibility">Совместимость API</string>
     <string name="e9_settings_organization_id">Organization ID (необязательно)</string>
     <string name="e9_settings_project_id">Project ID (необязательно)</string>
-    <string name="e9_settings_headers_saved">Custom headers JSON · сохранено (пусто — без изменений)</string>
+    <string name="e9_settings_headers_saved">Свои заголовки (JSON) · сохранено (пусто — без изменений)</string>
     <string name="e9_settings_headers_encrypted">Custom headers JSON · шифруются</string>
     <string name="e9_settings_save_and_test">Сохранить и проверить</string>
     <string name="e9_settings_delete_provider_title">Удалить %1$s?</string>
@@ -143,9 +143,6 @@
     <string name="e9_settings_accepts_images">Принимает изображения (vision)</string>
     <string name="e9_settings_generates_images">Генерирует изображения</string>
     <string name="e9_settings_supported_params">Поддерживаемые параметры, через запятую</string>
-    <string name="e9_settings_storage_database">База данных: %1$s · %2$d сообщений</string>
-    <string name="e9_settings_storage_media">Медиа (вложения, изображения): %1$s</string>
-    <string name="e9_settings_storage_cache">Кеш: %1$s</string>
     <string name="e9_settings_clear_cache">Очистить кеш</string>
     <string name="e9_settings_export_backup">Экспортировать резервную копию</string>
     <string name="e9_settings_import_backup">Импортировать резервную копию</string>
@@ -161,7 +158,7 @@
     <string name="e9_settings_cleanup_agents_sub">Агенты, их память и журналы запусков</string>
     <string name="e9_settings_cleanup_characters_sub">Персонажи с каноном, памятью, состоянием и референсами</string>
     <string name="e9_settings_cleanup_memory_sub">Автоматическая память, состояние, контекст сцен и сводки</string>
-    <string name="e9_settings_cleanup_memory_records">%1$d записей памяти</string>
+    <string name="e9_settings_cleanup_memory_records">Записей памяти: %1$d</string>
     <string name="e9_settings_cleanup_web_learning_sub">Знания, полученные персонажами из поиска в интернете</string>
     <string name="e9_settings_cleanup_all">все</string>
     <string name="e9_settings_cleanup_chats_what">Разговоров к удалению: %1$s (всех типов). Вместе с сообщениями, контекстом изображений и сводками.</string>
@@ -185,7 +182,7 @@
     <string name="e9_settings_privacy_search">• Поиск: %1$s (только если задан ключ)</string>
     <string name="e9_settings_privacy_sources">• Страницы-источники: читаются напрямую по HTTPS во время Deep Research и инструментом url_reader</string>
     <string name="e9_settings_privacy_no_moderation">Приложение не добавляет модерации, классификаторов или скрытых системных промптов. Текст сообщения отправляется выбранной модели без изменений. Каждый запрос виден в Network Inspector (недоступно только в STABLE-релизе) с замаскированными ключами.</string>
-    <string name="e9_settings_privacy_no_backup">Android backup приложения отключён: ключи и история не копируются системой в облако.</string>
+    <string name="e9_settings_privacy_no_backup">Резервное копирование Android для приложения отключено: ключи и история не копируются системой в облако.</string>
     <string name="e9_settings_job_log_hint">Лог событий задач (FlaK/Job): id, состояния, провайдер и модель — без содержимого.</string>
     <string name="e9_settings_inspector_hint">Последние запросы/ответы в памяти процесса для просмотра ниже.</string>
     <string name="e9_settings_clear_log">Очистить журнал</string>
@@ -198,7 +195,6 @@
     <string name="e9_character_keep_chats">Оставить чаты как обычные</string>
     <string name="e9_character_delete_with_chats">Удалить вместе со всеми чатами</string>
     <string name="e9_character_refresh_failed">Не удалось обновить %1$s: %2$s</string>
-    <string name="e9_character_voice_sample_play_failed">Не удалось воспроизвести образец голоса</string>
     <string name="e9_character_voice_preview_failed">Прослушать голос не удалось: %1$s</string>
     <string name="e9_character_avatar_save_failed">Не удалось сохранить аватар: %1$s</string>
     <string name="e9_character_saved_instructions">Сохранено · инструкции v%1$d действуют со следующего ответа</string>
@@ -225,12 +221,8 @@
     <string name="e9_character_canon">Канон</string>
     <string name="e9_character_tab_appearance">Внешность</string>
     <string name="e9_character_tab_state">Состояние</string>
-    <string name="e9_character_pick_voice_provider">Выбрать провайдера голоса</string>
-    <string name="e9_character_pick_voice_model">Выбрать голосовую модель</string>
     <string name="e9_character_refreshing_catalog">Обновляю каталог…</string>
     <string name="e9_character_refresh_voice_models">Обновить голосовые модели</string>
-    <string name="e9_character_preparing">Готовлю…</string>
-    <string name="e9_character_listen">Прослушать</string>
     <string name="e9_character_voice_profile_hint">Манера, темп, произношение и эмоциональная подача; базовый голос остаётся тем же.</string>
     <string name="e9_character_voice_profile_unsupported">Сохранено для персонажа; эта модель не принимает голосовые инструкции.</string>
     <string name="e9_character_discard_title">Выйти без сохранения?</string>
@@ -350,7 +342,7 @@
     <string name="e9_character_photo_natural">Естественно</string>
     <string name="e9_character_photo_frequent">Часто</string>
     <string name="e9_character_photo_custom">Собственные</string>
-    <string name="e9_character_photo_policy">Интервал ≥ %1$d мин · до %2$d фото за чат · %3$s</string>
+    <string name="e9_character_photo_policy">Интервал ≥ %1$d мин · фото за чат: до %2$d · %3$s</string>
     <string name="e9_character_photo_can_initiate">может инициировать</string>
     <string name="e9_character_photo_request_only">только по запросу</string>
     <string name="e9_character_min_interval">Минимальный интервал: %1$d мин</string>
@@ -428,7 +420,7 @@
     <string name="e9_character_mood_focused">сосредоточенный</string>
     <string name="e9_character_mood_playful">игривый</string>
     <string name="e9_character_mood_neutral">нейтральный</string>
-    <string name="e9_character_no_chats">Чатов ещё нет</string>
+    <string name="e9_character_no_chats">Чатов пока нет</string>
     <string name="settings_check_key">Ключ</string>
     <string name="settings_check_models">Модели</string>
     <string name="settings_check_generation">Генерация</string>

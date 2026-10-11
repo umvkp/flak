@@ -123,23 +123,12 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
                 NetStage.FIRST_BYTE -> FIRST_CHUNK
             }
 
-        /** Human-readable timeline for the message details ("Підключено +320 мс · …"). */
-        fun describe(timings: JSONObject?): String {
-            timings ?: return ""
-            val names =
-                listOf(
-                    CREATED to "Старт",
-                    CONTEXT_READY to "Контекст",
-                    STARTED to "Запит",
-                    CONNECTED to "Підключено",
-                    SENT to "Надіслано",
-                    HEADERS to "Заголовки",
-                    FIRST_CHUNK to "Перші дані",
-                    FIRST_REASONING to "Міркування",
-                    FIRST_TEXT to "Перший текст",
-                    FINISHED to "Готово",
-                )
-            return names.filter { timings.has(it.first) }.joinToString(" · ") { (k, label) -> "$label +${timings.optLong(k)} мс" }
+        /** The recorded stages in order, as (stage, ms), for the message details' timeline. */
+        fun stages(timings: JSONObject?): List<Pair<String, Long>> {
+            timings ?: return emptyList()
+            return listOf(CREATED, CONTEXT_READY, STARTED, CONNECTED, SENT, HEADERS, FIRST_CHUNK, FIRST_REASONING, FIRST_TEXT, FINISHED)
+                .filter { timings.has(it) }
+                .map { it to timings.optLong(it) }
         }
     }
 }

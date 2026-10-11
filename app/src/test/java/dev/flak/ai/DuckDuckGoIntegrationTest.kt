@@ -161,7 +161,7 @@ class DuckDuckGoIntegrationTest {
         val r = seedResearch()
         val hits = listOf(SearchHit("Good page", "https://good.example.com/a", "a snippet only"), SearchHit("Bad page", "https://bad.example.com/b", "another snippet only", rank = 1))
         val fetcher = FakeFetcher(ok = setOf("https://good.example.com/a"))
-        val engine = ResearchEngine(dao, rdao, listOf(SnippetOnlyProvider(hits)), fetcher, fixedLlm)
+        val engine = ResearchEngine(dao, rdao, listOf(SnippetOnlyProvider(hits)), fetcher, fixedLlm, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext()))
         val cp = JSONObject().put("phase", "SEARCH").put("wave", 1)
         dao.save(r.copy(checkpoint = cp.toString(), plan = ResearchPlan(mainQuestion = "Test question").toJson().toString()))
         rdao.save(ResearchQuery(researchId = r.id, wave = 1, query = "q", status = "QUEUED"))
@@ -189,12 +189,13 @@ class DuckDuckGoIntegrationTest {
                 return if (role == "planner") JSONArray().put(JSONObject().put("query", "q").put("purpose", "broad").put("subQuestion", "q1")).toString() else "Report from memory."
             }
         }
-        val engine = ResearchEngine(dao, rdao, listOf(SnippetOnlyProvider(hits)), FakeFetcher(ok = emptySet()), llm)
+        val engine = ResearchEngine(dao, rdao, listOf(SnippetOnlyProvider(hits)), FakeFetcher(ok = emptySet()), llm, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext()))
         dao.save(r.copy(checkpoint = JSONObject().put("phase", "SEARCH").put("wave", 1).toString(), plan = ResearchPlan(mainQuestion = "Test question").toJson().toString()))
         rdao.save(ResearchQuery(researchId = r.id, wave = 1, query = "q", status = "QUEUED"))
         val failure = runCatching { engine.run(r.id) }.exceptionOrNull()
         val after = dao.research(r.id)!!
-        val failedHonestly = failure?.message.orEmpty().contains("жодного") || ResearchStatus.of(after.state) == ResearchStatus.FAILED && after.progress.contains("жодного")
+        val reasons = listOf(appText(R.string.rs_p_no_sources_found), appText(R.string.rs_p_no_sources_read, rdao.sources(r.id).size))
+        val failedHonestly = failure?.message.orEmpty() in reasons || ResearchStatus.of(after.state) == ResearchStatus.FAILED && after.progress in reasons
         assertTrue("fails with a clear reason (${failure?.message} / ${after.state} ${after.progress})", failedHonestly)
         assertTrue("no report text was written", after.report.isBlank())
         assertTrue("both pages were really attempted", rdao.sources(r.id).all { it.status == SourceStatus.FAILED.name })
@@ -210,7 +211,7 @@ class DuckDuckGoIntegrationTest {
                 override suspend fun ask(role: String, prompt: String): String =
                     if (role == "planner" && prompt.startsWith("Current date")) JSONArray().put(JSONObject().put("query", "same exact query")).toString() else "[]"
             }
-        val engine = ResearchEngine(dao, rdao, listOf(SnippetOnlyProvider(emptyList())), FakeFetcher(emptySet()), repeating)
+        val engine = ResearchEngine(dao, rdao, listOf(SnippetOnlyProvider(emptyList())), FakeFetcher(emptySet()), repeating, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext()))
         dao.save(r.copy(plan = ResearchPlan(mainQuestion = "Test question").toJson().toString()))
         // Query already exists from a previous wave — the planner is asked to produce the same one again.
         rdao.save(ResearchQuery(researchId = r.id, wave = 1, query = "same exact query", status = "DONE"))

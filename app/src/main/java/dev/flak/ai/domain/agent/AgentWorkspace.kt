@@ -1,5 +1,7 @@
 package dev.flak.ai.domain.agent
 
+import dev.flak.ai.domain.UiText
+import dev.flak.ai.R
 import android.content.Context
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -52,6 +54,8 @@ class AgentWorkspace @Inject constructor(
     private val memory: MemoryDao,
     private val owners: OwnerRepository,
 ) {
+    private val text = UiText.of(context)
+
     enum class Part(val fileName: String) { CONTEXT("CONTEXT.md"), WORK_LOG("WORK_LOG.md"), RESULT("RESULT.md"), SOURCES("SOURCES.md"), AGENT_WORK("AGENT_WORK.md") }
 
     /** A file of the chat and where it goes in the archive. */
@@ -64,13 +68,13 @@ class AgentWorkspace @Inject constructor(
     data class RunRecord(val run: AgentRun, val steps: List<AgentRunStep>)
 
     suspend fun build(conversationId: String): Snapshot = withContext(Dispatchers.IO) {
-        val chat = dao.conversation(conversationId) ?: error("Чат не знайдено")
+        val chat = dao.conversation(conversationId) ?: error(text.t(R.string.ws_chat_missing))
         val agent = chat.agentId?.let { dao.agent(it) }
         val messages = dao.history(chat.id)
         val records = runs.runsOf(chat.id).map { RunRecord(it, runs.steps(it.id)) }
         val memories = agent?.let { a -> memory.active("AGENT", a.id).map { it.content } }.orEmpty()
         val agentJson = agent?.let { runCatching { JSONObject(owners.exportAgent(it.id)) }.getOrNull() }
-        render(chat, agent, agentJson, messages, records, memories, Date())
+        render(chat, agent, agentJson, messages, records, memories, Date(), text)
     }
 
     /** The whole workspace as a ZIP: the five Markdown files, workspace.json, artifacts/ and attachments/. */
@@ -102,7 +106,7 @@ class AgentWorkspace @Inject constructor(
                 val name = entry.name
                 if (entry.isDirectory) continue
                 when {
-                    name == JSON_NAME -> json = JSONObject(zip.readBounded(MAX_JSON_BYTES).decodeToString())
+                    name == JSON_NAME -> json = JSONObject(zip.readBounded(MAX_JSON_BYTES) { text.t(R.string.ws_json_too_large) }.decodeToString())
                     safeMediaPath(name) -> {
                         val target = File(media, "${uid()}-${name.substringAfterLast('/').takeLast(60)}")
                         target.outputStream().use { out ->
@@ -111,7 +115,7 @@ class AgentWorkspace @Inject constructor(
                                 val n = zip.read(buffer)
                                 if (n < 0) break
                                 total += n
-                                require(total <= MAX_ARCHIVE_BYTES) { "Архів завеликий" }
+                                require(total <= MAX_ARCHIVE_BYTES) { text.t(R.string.ws_archive_too_large) }
                                 out.write(buffer, 0, n)
                             }
                         }
@@ -121,15 +125,15 @@ class AgentWorkspace @Inject constructor(
                 zip.closeEntry()
             }
         }
-        val o = json ?: error("У файлі немає workspace.json — це не робочий простір FlaK")
-        require(o.optString("format") == FORMAT) { "Це не робочий простір агента FlaK" }
-        require(o.optInt("schemaVersion") in 1..SCHEMA) { "Непідтримувана версія робочого простору" }
+        val o = json ?: error(text.t(R.string.ws_no_json))
+        require(o.optString("format") == FORMAT) { text.t(R.string.ws_not_workspace) }
+        require(o.optInt("schemaVersion") in 1..SCHEMA) { text.t(R.string.ws_version) }
         val agentJson = o.optJSONObject("agent")
         val agent = agentJson?.let { a ->
             dao.agents().first().firstOrNull { it.name == a.optString("name") }
                 ?: owners.importAgent(a.toString())
         }
-        val chat = (agent?.let { Conversation.agent(it) } ?: Conversation()).copy(title = o.optJSONObject("chat")?.optString("title").orEmpty().ifBlank { "Робочий простір" })
+        val chat = (agent?.let { Conversation.agent(it) } ?: Conversation()).copy(title = o.optJSONObject("chat")?.optString("title").orEmpty().ifBlank { text.t(R.string.ws_default_title) })
         val ids = mutableMapOf<String, String>()
         fun paths(a: JSONArray?) = JSONArray().apply { (0 until (a?.length() ?: 0)).forEach { i -> a!!.optJSONObject(i)?.let { f -> extracted[f.optString("file")]?.let { put(f.optString("mime", "application/octet-stream") + "|" + it.absolutePath) } } } }
         val messages = o.optJSONArray("messages") ?: JSONArray()
@@ -174,13 +178,13 @@ class AgentWorkspace @Inject constructor(
         fun safeMediaPath(name: String): Boolean =
             (name.startsWith("artifacts/") || name.startsWith("attachments/")) && !name.contains("..") && !name.contains('\\') && name.count { it == '/' } == 1 && name.length < 200
 
-        private fun InputStream.readBounded(max: Int): ByteArray {
+        private fun InputStream.readBounded(max: Int, tooLarge: () -> String): ByteArray {
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val n = read(buffer)
                 if (n < 0) break
-                require(out.size() + n <= max) { "workspace.json завеликий" }
+                require(out.size() + n <= max, tooLarge)
                 out.write(buffer, 0, n)
             }
             return out.toByteArray()
@@ -198,7 +202,8 @@ class AgentWorkspace @Inject constructor(
         }.orEmpty()
 
         /** Pure rendering of a chat into the workspace (tested without a device). */
-        fun render(chat: Conversation, agent: Agent?, agentJson: JSONObject?, messages: List<Message>, records: List<RunRecord>, memories: List<String>, now: Date): Snapshot {
+        fun render(chat: Conversation, agent: Agent?, agentJson: JSONObject?, messages: List<Message>, records: List<RunRecord>, memories: List<String>, now: Date, text: UiText): Snapshot {
+            fun t(id: Int, vararg a: Any) = text.t(id, *a)
             val files = mutableListOf<WorkspaceFile>()
             val fileOf = mutableMapOf<String, String>()
             fun place(folder: String, path: String, name: String): String = fileOf.getOrPut(path) {
@@ -207,32 +212,32 @@ class AgentWorkspace @Inject constructor(
             }
             val visible = messages.filter { it.role == "user" || it.role == "assistant" }
             val tools = messages.filter { it.role == "tool" }.mapNotNull { runCatching { JSONObject(it.text) }.getOrNull()?.let { j -> it to j } }
-            val title = chat.title.ifBlank { agent?.name ?: "Робочий простір" }
+            val title = chat.title.ifBlank { agent?.name ?: t(R.string.ws_default_title) }
 
             val contextMd = buildString {
-                append("# ").append(title).append(" — контекст\n\n")
-                append("Експортовано з FlaK ").append(BuildConfig.VERSION_NAME).append(", ").append(stamp.format(now)).append(".\n\n")
+                append("# ").append(t(R.string.ws_title_context, title)).append("\n\n")
+                append(t(R.string.ws_exported, BuildConfig.VERSION_NAME, stamp.format(now))).append("\n\n")
                 if (agent != null) {
-                    append("## Агент\n\n- Назва: ").append(agent.name).append('\n')
-                    if (agent.description.isNotBlank()) append("- Опис: ").append(agent.description).append('\n')
-                    if (agent.model.isNotBlank()) append("- Модель: ").append(agent.model.substringAfter('|')).append('\n')
-                    if (agent.tools.isNotBlank()) append("- Інструменти: ").append(agent.tools.split(',').joinToString(", ") { it.trim() }).append('\n')
+                    append("## ").append(t(R.string.ws_agent)).append("\n\n- ").append(t(R.string.ws_name)).append(": ").append(agent.name).append('\n')
+                    if (agent.description.isNotBlank()) append("- ").append(t(R.string.ws_description)).append(": ").append(agent.description).append('\n')
+                    if (agent.model.isNotBlank()) append("- ").append(t(R.string.ws_model)).append(": ").append(agent.model.substringAfter('|')).append('\n')
+                    if (agent.tools.isNotBlank()) append("- ").append(t(R.string.ws_tools)).append(": ").append(agent.tools.split(',').joinToString(", ") { it.trim() }).append('\n')
                     val sections = AgentInstructions.compile(agent)
                     if (sections.isNotEmpty()) {
-                        append("\n## Інструкції агента\n")
+                        append("\n## ").append(t(R.string.ws_instructions)).append('\n')
                         sections.forEach { (t, v) -> append("\n### ").append(t).append("\n\n").append(SensitiveData.maskSecrets(v.trim())).append('\n') }
                     }
                 }
-                append("\n## Завдання й вимоги (повідомлення користувача)\n")
+                append("\n## ").append(t(R.string.ws_tasks)).append('\n')
                 val asks = visible.filter { it.role == "user" }
-                if (asks.isEmpty()) append("\n(немає)\n")
+                if (asks.isEmpty()) append("\n").append(t(R.string.ws_none)).append('\n')
                 asks.forEachIndexed { i, m ->
-                    append("\n### ").append(i + 1).append(". ").append(time(m.created)).append("\n\n").append(clean(m.text).ifBlank { "(без тексту)" }).append('\n')
+                    append("\n### ").append(i + 1).append(". ").append(time(m.created)).append("\n\n").append(clean(m.text).ifBlank { t(R.string.ws_no_text) }).append('\n')
                     val attached = mediaList(m.images).map { (mime, p) -> place("attachments", p, File(p).name) to mime } + filesOf(m).map { (n, p) -> place("attachments", p, n) to "text/plain" }
-                    if (attached.isNotEmpty()) append("\nВкладення: ").append(attached.joinToString(", ") { "`${it.first}`" }).append('\n')
+                    if (attached.isNotEmpty()) append("\n").append(t(R.string.ws_attachments)).append(": ").append(attached.joinToString(", ") { "`${it.first}`" }).append('\n')
                 }
                 if (memories.isNotEmpty()) {
-                    append("\n## Пам'ять агента\n\n")
+                    append("\n## ").append(t(R.string.ws_memory)).append("\n\n")
                     memories.forEach { append("- ").append(SensitiveData.maskSecrets(it)).append('\n') }
                 }
             }
@@ -252,26 +257,26 @@ class AgentWorkspace @Inject constructor(
             }
 
             val workMd = buildString {
-                append("# ").append(title).append(" — журнал роботи\n\n")
-                if (records.isEmpty()) append("Запусків агента в цьому чаті не було.\n")
+                append("# ").append(t(R.string.ws_title_work_log, title)).append("\n\n")
+                if (records.isEmpty()) append(t(R.string.ws_no_runs)).append('\n')
                 records.forEachIndexed { i, (run, steps) ->
-                    append("## Запуск ").append(i + 1).append(" — ").append(run.status).append("\n\n")
-                    append("- Почато: ").append(time(run.started)).append("; завершено: ").append(time(run.finished)).append('\n')
-                    if (run.model.isNotBlank()) append("- Модель: ").append(run.model).append('\n')
-                    run.cost?.let { append("- Вартість (провайдер): $").append("%.4f".format(Locale.ROOT, it)).append('\n') }
+                    append("## ").append(t(R.string.ws_run, i + 1, run.status)).append("\n\n")
+                    append("- ").append(t(R.string.ws_started, time(run.started), time(run.finished))).append('\n')
+                    if (run.model.isNotBlank()) append("- ").append(t(R.string.ws_model)).append(": ").append(run.model).append('\n')
+                    run.cost?.let { append("- ").append(t(R.string.ws_cost, "%.4f".format(Locale.ROOT, it))).append('\n') }
                     val request = visible.lastOrNull { it.role == "user" && it.created <= run.started }
-                    if (request != null) append("\n**Запит:**\n\n").append(quote(clean(request.text).take(2000))).append('\n')
-                    AgentRunStats.of(run, steps).plan?.let { append("\n**План:**\n\n").append(AgentProgress.render(it)).append('\n') }
+                    if (request != null) append("\n**").append(t(R.string.ws_request)).append(":**\n\n").append(quote(clean(request.text).take(2000))).append('\n')
+                    AgentRunStats.of(run, steps).plan?.let { append("\n**").append(t(R.string.ws_plan)).append(":**\n\n").append(AgentProgress.render(it)).append('\n') }
                     val work = steps.filter { it.type != "MODEL" && it.type != AgentProgress.PLAN_STEP }
                     if (work.isNotEmpty()) {
-                        append("\n**Кроки:**\n")
+                        append("\n**").append(t(R.string.ws_steps)).append(":**\n")
                         work.forEachIndexed { k, s ->
                             append("\n").append(k + 1).append(". `").append(s.name).append("` — ").append(s.status).append('\n')
-                            if (s.input.isNotBlank()) append("   - Вхід: `").append(SensitiveData.maskSecrets(s.input).take(500).replace('\n', ' ').replace('`', '\'')).append("`\n")
-                            if (s.output.isNotBlank()) append("   - Результат: ").append(SensitiveData.maskSecrets(s.output).take(1500).replace('\n', ' ')).append('\n')
+                            if (s.input.isNotBlank()) append("   - ").append(t(R.string.ws_input)).append(": `").append(SensitiveData.maskSecrets(s.input).take(500).replace('\n', ' ').replace('`', '\'')).append("`\n")
+                            if (s.output.isNotBlank()) append("   - ").append(t(R.string.ws_output)).append(": ").append(SensitiveData.maskSecrets(s.output).take(1500).replace('\n', ' ')).append('\n')
                         }
                     }
-                    visible.firstOrNull { it.id == run.messageId }?.let { a -> append("\n**Відповідь:**\n\n").append(clean(a.text).ifBlank { "(без тексту)" }).append('\n') }
+                    visible.firstOrNull { it.id == run.messageId }?.let { a -> append("\n**").append(t(R.string.ws_answer)).append(":**\n\n").append(clean(a.text).ifBlank { t(R.string.ws_no_text) }).append('\n') }
                     append('\n')
                 }
             }
@@ -279,44 +284,43 @@ class AgentWorkspace @Inject constructor(
             val finalAnswer = visible.lastOrNull { it.role == "assistant" && it.status == "Completed" && clean(it.text).isNotBlank() }
                 ?: visible.lastOrNull { it.role == "assistant" && clean(it.text).isNotBlank() }
             val resultMd = buildString {
-                append("# ").append(title).append(" — результат\n\n")
-                if (finalAnswer == null) append("Готового результату ще немає.\n")
+                append("# ").append(t(R.string.ws_title_result, title)).append("\n\n")
+                if (finalAnswer == null) append(t(R.string.ws_no_result)).append('\n')
                 else {
-                    if (finalAnswer.status != "Completed") append("_Останній запуск не завершено (").append(finalAnswer.status).append("); нижче — що є на цей момент._\n\n")
+                    if (finalAnswer.status != "Completed") append("_").append(t(R.string.ws_unfinished, finalAnswer.status)).append("_\n\n")
                     append(clean(finalAnswer.text)).append('\n')
                     val made = mediaList(finalAnswer.images).map { (_, p) -> place("artifacts", p, File(p).name) }
-                    if (made.isNotEmpty()) { append("\n## Створені файли\n\n"); made.forEach { append("- `").append(it).append("`\n") } }
+                    if (made.isNotEmpty()) { append("\n## ").append(t(R.string.ws_created_files)).append("\n\n"); made.forEach { append("- `").append(it).append("`\n") } }
                 }
             }
             // Images the agent made in earlier answers are artifacts too.
             visible.filter { it.role == "assistant" }.forEach { m -> mediaList(m.images).forEach { (_, p) -> place("artifacts", p, File(p).name) } }
 
             val sourcesMd = buildString {
-                append("# ").append(title).append(" — джерела\n\n")
-                if (sources.isEmpty()) append("Зовнішніх джерел не використано.\n")
+                append("# ").append(t(R.string.ws_title_sources, title)).append("\n\n")
+                if (sources.isEmpty()) append(t(R.string.ws_no_sources)).append('\n')
                 sources.entries.forEachIndexed { i, (url, t) -> append(i + 1).append(". ").append(if (t.isNotBlank()) "[${t.replace("]", ")")}]($url)" else "<$url>").append('\n') }
             }
 
             val last = records.lastOrNull()
             val plan = last?.let { AgentRunStats.of(it.run, it.steps).plan }
             val agentWorkMd = buildString {
-                append("# ").append(title).append(" — стан роботи\n\n")
-                append("- Статус: ").append(last?.run?.status ?: "без запусків").append('\n')
-                append("- Запусків: ").append(records.size).append("; кроків з інструментами: ").append(records.sumOf { r -> r.steps.count { it.type != "MODEL" && it.type != AgentProgress.PLAN_STEP } }).append('\n')
-                records.mapNotNull { it.run.cost }.takeIf { it.isNotEmpty() }?.let { append("- Вартість усіх запусків: $").append("%.4f".format(Locale.ROOT, it.sum())).append('\n') }
+                append("# ").append(t(R.string.ws_title_state, title)).append("\n\n")
+                append("- ").append(t(R.string.ws_status, last?.run?.status ?: t(R.string.ws_no_runs_status))).append('\n')
+                append("- ").append(t(R.string.ws_runs, records.size, records.sumOf { r -> r.steps.count { it.type != "MODEL" && it.type != AgentProgress.PLAN_STEP } })).append('\n')
+                records.mapNotNull { it.run.cost }.takeIf { it.isNotEmpty() }?.let { append("- ").append(t(R.string.ws_total_cost, "%.4f".format(Locale.ROOT, it.sum()))).append('\n') }
                 if (plan != null) {
-                    append("- Прогрес плану: ").append(plan.count { it.status == "done" }).append(" з ").append(plan.size).append("\n\n## План\n\n").append(AgentProgress.render(plan)).append('\n')
+                    append("- ").append(t(R.string.ws_plan_progress, plan.count { it.status == "done" }, plan.size)).append("\n\n## ").append(t(R.string.ws_plan)).append("\n\n").append(AgentProgress.render(plan)).append('\n')
                 }
-                append("\n## Наступні кроки\n\n")
+                append("\n## ").append(t(R.string.ws_next_steps)).append("\n\n")
                 val open = plan?.filter { it.status != "done" }.orEmpty()
                 when {
                     open.isNotEmpty() -> open.forEach { append("- ").append(it.title).append('\n') }
-                    last?.run?.status in setOf("STEP_LIMIT", "INTERRUPTED") -> append("- Продовжити останній запуск: він зупинився до завершення.\n")
-                    finalAnswer != null -> append("- Завдання виконано; результат у RESULT.md.\n")
-                    else -> append("- Поставити завдання агенту.\n")
+                    last?.run?.status in setOf("STEP_LIMIT", "INTERRUPTED") -> append("- ").append(t(R.string.ws_next_continue)).append('\n')
+                    finalAnswer != null -> append("- ").append(t(R.string.ws_next_done)).append('\n')
+                    else -> append("- ").append(t(R.string.ws_next_give_task)).append('\n')
                 }
-                append("\n## Як продовжити деінде\n\nДайте іншому AI файли CONTEXT.md (завдання), AGENT_WORK.md (стан), RESULT.md (результат) і, за потреби, WORK_LOG.md та SOURCES.md. ")
-                append("Файли з artifacts/ і attachments/ — створене агентом і вкладене користувачем. workspace.json — повний структурований стан для імпорту назад у FlaK.\n")
+                append("\n## ").append(t(R.string.ws_continue_elsewhere)).append("\n\n").append(t(R.string.ws_continue_text)).append('\n')
             }
 
             fun mediaJson(raw: String) = JSONArray().apply { mediaList(raw).forEach { (mime, p) -> fileOf[p]?.let { put(JSONObject().put("mime", mime).put("file", it)) } } }

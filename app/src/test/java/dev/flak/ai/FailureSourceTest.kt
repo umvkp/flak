@@ -10,11 +10,16 @@ import dev.flak.ai.domain.adult.AdultGenerationRefused
 import dev.flak.ai.domain.normalized
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * A failure says who decided: FlaK itself (validation, its own check), the provider, or the
  * connection. Regression (RC10): FlaK's own check was presented as «Provider content policy».
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class FailureSourceTest {
     private fun view(e: NormalizedError) = FailurePresenter.present(e, FailureOperation.IMAGE)
 

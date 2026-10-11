@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Chat surface strings (Ukrainian). Keys: chat_*; grouped per source file. -->
 <resources>
-    <string name="chat_change_model_short">Модель</string>
     <string name="chat_create_video">Створити відео</string>
     <string name="chat_mode_video">Відео</string>
     <string name="chat_placeholder_video">Опишіть відео</string>
     <string name="chat_vm_no_video_model">Оберіть модель відео</string>
-    <string name="chat_vm_video_not_implemented">Генерацію відео буде ввімкнено в наступному релізі.</string>
     <string name="chat_context_label">Контекст</string>
     <string name="chat_open_context">Відкрити активний контекст</string>
     <string name="chat_context_file_count">Прикріплених файлів: %1$d</string>
@@ -28,7 +26,6 @@
     <string name="chat_rename">Перейменувати</string>
     <string name="chat_pin">Закріпити</string>
     <string name="chat_unpin">Відкріпити</string>
-    <string name="chat_duplicate">Дублювати</string>
     <string name="chat_share_markdown">Поділитися Markdown</string>
     <string name="chat_export_json">Експорт JSON</string>
     <string name="chat_close_temporary_chat">Закрити тимчасовий чат</string>
@@ -117,8 +114,6 @@
     <string name="chat_voice_save_failed">Не вдалося зберегти голосове</string>
     <string name="chat_pause">Пауза</string>
     <string name="chat_play_voice">Прослухати голосове</string>
-    <string name="chat_voice_duration">Голосове · %1$d с</string>
-    <string name="chat_stop_voice">Зупинити голосове</string>
     <string name="chat_save_voice">Зберегти голосове</string>
     <string name="chat_voice_failed">Не вдалося створити голосове</string>
     <string name="chat_voice_generating">Створюю голосове…</string>
@@ -144,7 +139,7 @@
     <string name="chat_branch_from_here">Гілка звідси</string>
     <string name="chat_remember">Запам’ятати</string>
     <string name="chat_delete_message_title">Видалити повідомлення?</string>
-    <string name="chat_delete_message_body">Цю дію неможливо скасувати.</string>
+    <string name="chat_delete_message_body">Цю дію не можна скасувати.</string>
 
     <!-- Messages.kt — assistant message -->
     <string name="chat_thinking">Міркую…</string>
@@ -249,7 +244,7 @@
     <string name="chat_input_tokens">Вхідні токени</string>
     <string name="chat_output_tokens">Вихідні токени</string>
     <string name="chat_total">Усього</string>
-    <string name="chat_reasoning_tokens">Reasoning токени</string>
+    <string name="chat_reasoning_tokens">Токени міркувань</string>
     <string name="chat_cost">Вартість</string>
     <string name="chat_ttft">Час до першого токена</string>
     <string name="chat_ms_since_tap">%1$d мс від натискання</string>
@@ -327,7 +322,7 @@
     <string name="chat_ci_knowledge_chunks">Фрагментів знань</string>
     <string name="chat_ci_open_loops">Відкритих тем</string>
     <string name="chat_ci_history_messages">Повідомлень історії</string>
-    <string name="chat_ci_dropped_messages">" (%1$d старіших не вмістилось)"</string>
+    <string name="chat_ci_dropped_messages">" (старіших, що не вмістилися: %1$d)"</string>
     <string name="chat_ci_tokens_budget">≈ Токенів / бюджет</string>
     <string name="chat_ci_turn_id">ID репліки (turnId)</string>
     <string name="chat_ci_blocks">Блоки: %1$s</string>
@@ -348,7 +343,7 @@
     <string name="chat_disabled">Вимкнено</string>
     <string name="chat_settings_image_adaptation">Адаптація запиту на зображення</string>
     <string name="chat_settings_global_value">Глобально (%1$s)</string>
-    <string name="chat_settings_web_search">Веб-пошук</string>
+    <string name="chat_settings_web_search">Пошук в інтернеті</string>
     <string name="chat_settings_tools">Інструменти</string>
     <string name="chat_settings_reasoning">Міркування</string>
     <string name="chat_settings_as_model">Як у моделі</string>
@@ -386,7 +381,7 @@
     <string name="chat_vm_uses_global">Чат використовує глобальні налаштування</string>
     <string name="chat_vm_file_too_large">Файл «%1$s» завеликий (максимум %2$d МБ)</string>
     <string name="chat_vm_not_an_image">«%1$s» не схоже на зображення підтримуваного формату (PNG, JPEG, WebP, HEIC, GIF)</string>
-    <string name="chat_vm_too_many_images">В одному повідомленні — не більше %1$d зображень. «%2$s» не додано.</string>
+    <string name="chat_vm_too_many_images">Ліміт зображень в одному повідомленні — %1$d. «%2$s» не додано.</string>
     <string name="chat_vm_model_no_vision">Вибрана модель не приймає зображення. Оберіть модель із підтримкою зображень (vision).</string>
     <string name="chat_vm_pick_model_action">Обрати модель</string>
     <string name="chat_vm_no_text_model">Додайте провайдера й оберіть текстову модель</string>
@@ -408,7 +403,7 @@
     <string name="chat_vm_stop_before_clear">Спершу зупиніть генерацію, потім очистіть контекст</string>
     <string name="chat_vm_context_cleared_notice">Контекст очищено: модель не бачитиме попередніх повідомлень цього чату</string>
     <string name="chat_vm_research_question_required">Сформулюйте дослідницьке питання</string>
-    <string name="chat_vm_no_research_model">Оберіть research model</string>
+    <string name="chat_vm_no_research_model">Оберіть модель дослідження</string>
     <string name="chat_vm_continue_prompt">Продовжуй</string>
     <string name="chat_vm_branch_incognito">Тимчасовий чат не можна розгалузити: його історія не зберігається</string>
     <string name="chat_vm_branch_title">%1$s · гілка</string>
@@ -453,7 +448,6 @@
     <string name="chat_vm_audio_module_off">Модуль «Аудіо» вимкнено в Налаштуваннях → Модулі</string>
     <string name="chat_vm_audio_needs_voice">Щоб створити аудіо, виберіть голос в «Аудіо»</string>
     <string name="chat_vm_audio_choose_voice">Вибрати голос</string>
-    <string name="voice_picker_languages">Мови</string>
     <string name="voice_picker_all_languages">Усі мови</string>
     <string name="voice_picker_language_unknown">Мову не вказано</string>
     <string name="voice_picker_providers">Провайдери</string>

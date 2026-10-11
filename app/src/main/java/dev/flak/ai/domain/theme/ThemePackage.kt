@@ -1,5 +1,6 @@
 package dev.flak.ai.domain.theme
 
+import dev.flak.ai.R
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -30,7 +31,24 @@ data class ThemeSpec(
     val contentHash: String = "",
 )
 
-class ThemeFormatException(message: String) : IllegalArgumentException(message)
+/**
+ * A rejected theme package. The reason is a string resource ([res], [args]) shown in the app's
+ * language by [text]; [message] keeps the plain arguments for logs. [fallback] replaces a blank
+ * first argument.
+ */
+class ThemeFormatException private constructor(message: String, @androidx.annotation.StringRes val res: Int, private val args: Array<out Any>, @androidx.annotation.StringRes private val fallback: Int) :
+    IllegalArgumentException(message) {
+    /** An already localized reason. */
+    constructor(message: String) : this(message, 0, emptyArray(), 0)
+
+    constructor(@androidx.annotation.StringRes res: Int, vararg args: Any, fallback: Int = 0) : this("theme rejected: ${args.joinToString()}", res, args, fallback)
+
+    fun text(context: android.content.Context): String {
+        if (res == 0) return message.orEmpty()
+        val shown = args.mapIndexed { i, a -> if (i == 0 && fallback != 0 && a.toString().isBlank()) dev.flak.ai.data.AppLanguageSettings.text(context, fallback) else a }.toTypedArray()
+        return dev.flak.ai.data.AppLanguageSettings.text(context, res, *shown)
+    }
+}
 
 object ThemePackage {
     const val MAX_PACKAGE_BYTES = 512 * 1024
@@ -71,8 +89,8 @@ object ThemePackage {
     private val colorPattern = Regex("#[0-9a-fA-F]{6}")
 
     fun parse(file: File, displayName: String): ThemeSpec {
-        if (!displayName.endsWith(".flaktheme", ignoreCase = true)) throw ThemeFormatException("Оберіть файл .flaktheme")
-        if (file.length() !in 1..MAX_PACKAGE_BYTES.toLong()) throw ThemeFormatException("Пакет теми завеликий або порожній")
+        if (!displayName.endsWith(".flaktheme", ignoreCase = true)) throw ThemeFormatException(R.string.theme_err_pick_file)
+        if (file.length() !in 1..MAX_PACKAGE_BYTES.toLong()) throw ThemeFormatException(R.string.theme_err_size)
         val files = linkedMapOf<String, ByteArray>()
         var total = 0
         try {
@@ -81,17 +99,17 @@ object ThemePackage {
                     val entry = zip.nextEntry ?: break
                     val path = entry.name
                     if (path.startsWith('/') || path.contains('\\') || path.contains(':') || path.removeSuffix("/").split('/').any { it == ".." || it == "." || it.isEmpty() })
-                        throw ThemeFormatException("Небезпечний шлях у пакеті теми")
+                        throw ThemeFormatException(R.string.theme_err_unsafe_path)
                     if (entry.isDirectory && path in setOf("icons/", "preview/")) { zip.closeEntry(); continue }
-                    if (entry.isDirectory || path !in optionalFiles + "manifest.json") throw ThemeFormatException("Непідтримуваний файл у темі: $path")
-                    if (files.size >= MAX_ENTRIES || files.containsKey(path)) throw ThemeFormatException("Забагато або повторні файли в темі")
+                    if (entry.isDirectory || path !in optionalFiles + "manifest.json") throw ThemeFormatException(R.string.theme_err_unsupported_file, path)
+                    if (files.size >= MAX_ENTRIES || files.containsKey(path)) throw ThemeFormatException(R.string.theme_err_entries)
                     val out = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(4096)
                     while (true) {
                         val n = zip.read(buffer)
                         if (n < 0) break
                         total += n
-                        if (out.size() + n > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES) throw ThemeFormatException("Розпакований пакет теми завеликий")
+                        if (out.size() + n > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES) throw ThemeFormatException(R.string.theme_err_unpacked_size)
                         out.write(buffer, 0, n)
                     }
                     files[path] = out.toByteArray()
@@ -101,9 +119,9 @@ object ThemePackage {
         } catch (e: ThemeFormatException) {
             throw e
         } catch (e: Exception) {
-            throw ThemeFormatException("Пошкоджений ZIP пакет теми: ${e.message ?: "невідома помилка"}")
+            throw ThemeFormatException(R.string.theme_err_zip, e.message ?: "", fallback = R.string.theme_err_unknown)
         }
-        val manifest = files["manifest.json"] ?: throw ThemeFormatException("Відсутній manifest.json")
+        val manifest = files["manifest.json"] ?: throw ThemeFormatException(R.string.theme_err_no_manifest)
         val spec = fromObjects(
             json(manifest),
             files["colors.json"]?.let(::json),
@@ -137,7 +155,7 @@ object ThemePackage {
     }.toString().toByteArray(StandardCharsets.UTF_8)
 
     fun readStored(bytes: ByteArray): ThemeSpec {
-        if (bytes.size > MAX_TOTAL_BYTES) throw ThemeFormatException("Збережена тема завелика")
+        if (bytes.size > MAX_TOTAL_BYTES) throw ThemeFormatException(R.string.theme_err_stored_size)
         val root = json(bytes)
         val manifest = root.getJSONObject("manifest")
         return fromObjects(
@@ -151,51 +169,51 @@ object ThemePackage {
     private fun json(bytes: ByteArray): JSONObject = try {
         val text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
         JSONObject(text)
-    } catch (e: Exception) { throw ThemeFormatException("Невалідний JSON або UTF-8 у темі") }
+    } catch (e: Exception) { throw ThemeFormatException(R.string.theme_err_json) }
 
     private fun fromObjects(manifest: JSONObject, colors: JSONObject?, typography: JSONObject?, shapes: JSONObject?, metrics: JSONObject?, motion: JSONObject?, icons: JSONObject?, preview: JSONObject?, paths: Set<String>): ThemeSpec {
-        if (manifest.optString("format") != "FlaK Theme") throw ThemeFormatException("Це не пакет FlaK Theme")
-        if (manifest.optInt("schemaVersion", -1) != 1) throw ThemeFormatException("Непідтримувана версія схеми теми")
+        if (manifest.optString("format") != "FlaK Theme") throw ThemeFormatException(R.string.theme_err_format)
+        if (manifest.optInt("schemaVersion", -1) != 1) throw ThemeFormatException(R.string.theme_err_schema)
         val id = requiredText(manifest, "id", 160)
-        if (!idPattern.matches(id) || id == "default" || id == "mint") throw ThemeFormatException("Невалідний ID теми")
+        if (!idPattern.matches(id) || id == "default" || id == "mint") throw ThemeFormatException(R.string.theme_err_id)
         val name = requiredText(manifest, "name", 80)
         val author = optionalText(manifest, "author", 80)
         val version = requiredText(manifest, "version", 32)
         val description = optionalText(manifest, "description", 300)
         val mode = requiredText(manifest, "themeMode", 12)
-        if (mode !in setOf("dark", "light", "adaptive")) throw ThemeFormatException("Невідомий режим теми")
+        if (mode !in setOf("dark", "light", "adaptive")) throw ThemeFormatException(R.string.theme_err_mode)
         val declared = manifest.optJSONArray("capabilities") ?: org.json.JSONArray()
         val capabilities = (0 until declared.length()).map { declared.optString(it) }.toSet()
-        if (capabilities.size != declared.length() || !capabilityFiles.keys.containsAll(capabilities)) throw ThemeFormatException("Невідома або повторна capability")
-        if (capabilities.any { capabilityFiles[it] !in paths }) throw ThemeFormatException("Відсутній заявлений файл теми")
-        if (capabilityFiles.any { (key, path) -> path in paths && key !in capabilities }) throw ThemeFormatException("Файл теми не заявлений у capabilities")
+        if (capabilities.size != declared.length() || !capabilityFiles.keys.containsAll(capabilities)) throw ThemeFormatException(R.string.theme_err_capability)
+        if (capabilities.any { capabilityFiles[it] !in paths }) throw ThemeFormatException(R.string.theme_err_declared_missing)
+        if (capabilityFiles.any { (key, path) -> path in paths && key !in capabilities }) throw ThemeFormatException(R.string.theme_err_undeclared)
         val parsedColors = scalarStrings(colors, colorRoles).mapValues { (key, value) -> color(value, key) }
         validateContrast(parsedColors, mode)
         val parsedText = mutableMapOf<String, ThemeTextToken>()
         typography?.let { obj -> for (key in obj.keys()) {
-            if (key !in textRoles) throw ThemeFormatException("Невідома роль шрифту: $key")
-            val value = obj.optJSONObject(key) ?: throw ThemeFormatException("Невалідний шрифт: $key")
+            if (key !in textRoles) throw ThemeFormatException(R.string.theme_err_font_role, key)
+            val value = obj.optJSONObject(key) ?: throw ThemeFormatException(R.string.theme_err_font, key)
             val size = number(value, "sizeSp", 10f, if (key == "headline") 32f else 24f)
             val line = number(value, "lineHeightSp", size, size * 1.8f)
             val weight = value.optInt("weight", -1)
-            if (weight !in listOf(400, 500, 600, 700)) throw ThemeFormatException("Невалідна насиченість шрифту")
-            if (value.keys().asSequence().any { it !in setOf("sizeSp", "lineHeightSp", "weight") }) throw ThemeFormatException("Невідомий параметр шрифту")
+            if (weight !in listOf(400, 500, 600, 700)) throw ThemeFormatException(R.string.theme_err_font_weight)
+            if (value.keys().asSequence().any { it !in setOf("sizeSp", "lineHeightSp", "weight") }) throw ThemeFormatException(R.string.theme_err_font_param)
             parsedText[key] = ThemeTextToken(size, line, weight)
         } }
         val parsedShapes = scalarNumbers(shapes, shapeRoles, 0f, 32f)
         val parsedMetrics = mutableMapOf<String, Float>()
         metrics?.let { obj -> for (key in obj.keys()) {
-            val range = metricRanges[key] ?: throw ThemeFormatException("Невідома метрика: $key")
+            val range = metricRanges[key] ?: throw ThemeFormatException(R.string.theme_err_metric, key)
             parsedMetrics[key] = number(obj, key, range.start, range.endInclusive)
         } }
         val parsedIcons = scalarStrings(icons, iconSlots)
-        if (parsedIcons.any { (slot, glyph) -> glyph !in glyphsForSlot.getValue(slot) }) throw ThemeFormatException("Неприпустимий символ для іконки дії")
+        if (parsedIcons.any { (slot, glyph) -> glyph !in glyphsForSlot.getValue(slot) }) throw ThemeFormatException(R.string.theme_err_icon)
         val parsedPreview = scalarStrings(preview, setOf("background", "surface", "primary", "userMessage")).mapValues { (key, value) -> color(value, key) }
         val preset = motion?.let { obj ->
             if (obj.length() == 0) null else {
-                if (obj.length() != 1 || !obj.has("preset")) throw ThemeFormatException("Невідомий параметр руху")
+                if (obj.length() != 1 || !obj.has("preset")) throw ThemeFormatException(R.string.theme_err_motion_param)
                 (obj.opt("preset") as? String)?.takeIf { it in setOf("standard", "calm", "none") }
-                    ?: throw ThemeFormatException("Невідомий пресет руху")
+                    ?: throw ThemeFormatException(R.string.theme_err_motion_preset)
             }
         }
         if ((parsedColors.isNotEmpty() && "colors" !in capabilities) ||
@@ -204,39 +222,39 @@ object ThemePackage {
             (parsedMetrics.isNotEmpty() && "metrics" !in capabilities) ||
             (parsedIcons.isNotEmpty() && "icons" !in capabilities) ||
             (preset != null && "motion" !in capabilities))
-            throw ThemeFormatException("Токени теми не відповідають заявленим capabilities")
+            throw ThemeFormatException(R.string.theme_err_tokens)
         return ThemeSpec(id, name, author, version, description, mode, capabilities, parsedColors, parsedText, parsedShapes, parsedMetrics, parsedIcons, parsedPreview, preset)
     }
 
-    private fun requiredText(obj: JSONObject, key: String, max: Int): String = optionalText(obj, key, max).ifBlank { throw ThemeFormatException("Відсутнє поле $key") }
+    private fun requiredText(obj: JSONObject, key: String, max: Int): String = optionalText(obj, key, max).ifBlank { throw ThemeFormatException(R.string.theme_err_field_missing, key) }
     private fun optionalText(obj: JSONObject, key: String, max: Int): String {
         if (!obj.has(key)) return ""
-        val value = obj.opt(key) as? String ?: throw ThemeFormatException("Невалідне поле $key")
-        if (value.length > max || value.any { it.isISOControl() }) throw ThemeFormatException("Невалідне поле $key")
+        val value = obj.opt(key) as? String ?: throw ThemeFormatException(R.string.theme_err_field, key)
+        if (value.length > max || value.any { it.isISOControl() }) throw ThemeFormatException(R.string.theme_err_field, key)
         return value.trim()
     }
     private fun color(value: String, key: String): String {
-        if (!colorPattern.matches(value)) throw ThemeFormatException("Невалідний колір: $key")
+        if (!colorPattern.matches(value)) throw ThemeFormatException(R.string.theme_err_color, key)
         return value.uppercase()
     }
     private fun scalarStrings(obj: JSONObject?, allowed: Set<String>): Map<String, String> {
         if (obj == null) return emptyMap()
         return obj.keys().asSequence().associateWith { key ->
-            if (key !in allowed) throw ThemeFormatException("Невідомий токен: $key")
-            obj.opt(key) as? String ?: throw ThemeFormatException("Невалідний токен: $key")
+            if (key !in allowed) throw ThemeFormatException(R.string.theme_err_token_unknown, key)
+            obj.opt(key) as? String ?: throw ThemeFormatException(R.string.theme_err_token, key)
         }
     }
     private fun scalarNumbers(obj: JSONObject?, allowed: Set<String>, min: Float, max: Float): Map<String, Float> {
         if (obj == null) return emptyMap()
         return obj.keys().asSequence().associateWith { key ->
-            if (key !in allowed) throw ThemeFormatException("Невідомий токен: $key")
+            if (key !in allowed) throw ThemeFormatException(R.string.theme_err_token_unknown, key)
             number(obj, key, min, max)
         }
     }
     private fun number(obj: JSONObject, key: String, min: Float, max: Float): Float {
         val raw = obj.opt(key)
-        val n = (raw as? Number)?.toFloat() ?: throw ThemeFormatException("Невалідне число: $key")
-        if (!n.isFinite() || n < min || n > max) throw ThemeFormatException("Поза безпечним діапазоном: $key")
+        val n = (raw as? Number)?.toFloat() ?: throw ThemeFormatException(R.string.theme_err_number, key)
+        if (!n.isFinite() || n < min || n > max) throw ThemeFormatException(R.string.theme_err_range, key)
         return n
     }
 
@@ -252,15 +270,15 @@ object ThemePackage {
             if (contrast(primaryText, background) < 4.5 || contrast(primaryText, surface) < 4.5 ||
                 contrast(primaryText, elevated) < 4.5 || contrast(primaryText, assistant) < 4.5 ||
                 contrast(secondaryText, surface) < 3.0 || contrast(secondaryText, assistant) < 3.0)
-                throw ThemeFormatException("Недостатній контраст тексту й поверхні")
+                throw ThemeFormatException(R.string.theme_err_contrast_text)
             val mediaChrome = colors["mediaChrome"] ?: if (dark) "#0E1514" else "#171D1C"
             val mediaText = colors["mediaText"] ?: "#FFFFFF"
             if (("mediaChrome" in colors || "mediaText" in colors) && contrast(mediaText, mediaChrome) < 4.5)
-                throw ThemeFormatException("Недостатній контраст елементів переглядача")
+                throw ThemeFormatException(R.string.theme_err_contrast_viewer)
             val noticeBackground = colors["noticeBackground"] ?: if (dark) "#303134" else "#303134"
             val noticeText = colors["noticeText"] ?: "#FFFFFF"
             if (("noticeBackground" in colors || "noticeText" in colors) && contrast(noticeText, noticeBackground) < 4.5)
-                throw ThemeFormatException("Недостатній контраст сповіщення")
+                throw ThemeFormatException(R.string.theme_err_contrast_notice)
         }
     }
 

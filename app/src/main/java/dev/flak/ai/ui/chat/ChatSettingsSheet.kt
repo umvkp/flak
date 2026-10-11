@@ -242,9 +242,9 @@ private fun ReferencePicker(all: List<CharacterReference>, selected: List<String
                 coil.compose.AsyncImage(r.path, null, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${primary.label} #$n", style = MaterialTheme.typography.bodyMedium)
+                    Text("${stringResource(primary.labelRes())} #$n", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        (r.tagList.joinToString(" · ") { it.label }.ifBlank { stringResource(R.string.chat_no_tags) }) + " · " + r.name.ifBlank { stringResource(R.string.chat_photo_fallback) },
+                        (r.tagList.map { stringResource(it.labelRes()) }.joinToString(" · ").ifBlank { stringResource(R.string.chat_no_tags) }) + " · " + r.name.ifBlank { stringResource(R.string.chat_photo_fallback) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

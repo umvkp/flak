@@ -11,7 +11,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
-/** One line of Settings → Діагностика. [key] is the stable English name used in the copied text. */
+/** One line of Settings → Діагностика. [key] is the stable English name used in the copied text; [label] and [value] follow the in-app language. */
 data class DiagnosticRow(val key: String, val label: String, val value: String)
 
 /**
@@ -44,25 +44,27 @@ constructor(
         val provider = dao.providers().first().find { it.id == providerId }
         val health = provider?.let { availability.providers.value[it.id] }
         val failures = jobs.recentFailures()
-        val network = failures.firstOrNull { isNetwork(it) }
+        val network = failures.firstOrNull { isNetwork(context, it) }
         val generation = failures.firstOrNull()
         val active = jobs.active().first()
         return listOf(
-            DiagnosticRow("FlaK version", "Версія FlaK", b.versionName),
-            DiagnosticRow("Build", "Збірка", b.versionCode.toString()),
-            DiagnosticRow("Build type", "Тип збірки", b.buildType),
-            DiagnosticRow("Commit", "Commit", b.commit),
+            DiagnosticRow("FlaK version", t(dev.flak.ai.R.string.diag_version), b.versionName),
+            DiagnosticRow("Build", t(dev.flak.ai.R.string.diag_build), b.versionCode.toString()),
+            DiagnosticRow("Build type", t(dev.flak.ai.R.string.diag_build_type), b.buildType),
+            DiagnosticRow("Commit", t(dev.flak.ai.R.string.diag_commit), b.commit),
             DiagnosticRow("Android", "Android", b.android),
-            DiagnosticRow("Device", "Пристрій", b.device),
-            DiagnosticRow("Active provider", "Провайдер", provider?.let { "${it.name} (${it.protocol})" } ?: "не вибрано"),
-            DiagnosticRow("Active model", "Модель", text.substringAfter('|').ifBlank { "не вибрано" }),
-            DiagnosticRow("Provider connection", "З’єднання з провайдером", health?.availability?.let { status(it) + (health.checkedAt.takeIf { t -> t > 0 }?.let { t -> " · ${time(t)}" } ?: "") } ?: "не перевірено"),
-            DiagnosticRow("Last network error", "Остання мережева помилка", network?.let { describe(it) } ?: "немає"),
-            DiagnosticRow("Last generation error", "Остання помилка генерації", generation?.let { describe(it) } ?: "немає"),
-            DiagnosticRow("Notifications", "Сповіщення", notifications()),
-            DiagnosticRow("Background tasks", "Фонові завдання", if (active.isEmpty()) "немає" else active.groupingBy { it.kind }.eachCount().entries.joinToString { (k, n) -> "${if (k == GenerationJob.KIND_IMAGE) "зображення" else "відповіді"}: $n" }),
+            DiagnosticRow("Device", t(dev.flak.ai.R.string.diag_device), b.device),
+            DiagnosticRow("Active provider", t(dev.flak.ai.R.string.diag_provider), provider?.let { "${it.name} (${it.protocol})" } ?: t(dev.flak.ai.R.string.diag_not_selected)),
+            DiagnosticRow("Active model", t(dev.flak.ai.R.string.diag_model), text.substringAfter('|').ifBlank { t(dev.flak.ai.R.string.diag_not_selected) }),
+            DiagnosticRow("Provider connection", t(dev.flak.ai.R.string.diag_connection), health?.availability?.let { status(it) + (health.checkedAt.takeIf { t -> t > 0 }?.let { t -> " · ${time(t)}" } ?: "") } ?: t(dev.flak.ai.R.string.diag_not_checked)),
+            DiagnosticRow("Last network error", t(dev.flak.ai.R.string.diag_last_network), network?.let { describe(it) } ?: t(dev.flak.ai.R.string.diag_none)),
+            DiagnosticRow("Last generation error", t(dev.flak.ai.R.string.diag_last_generation), generation?.let { describe(it) } ?: t(dev.flak.ai.R.string.diag_none)),
+            DiagnosticRow("Notifications", t(dev.flak.ai.R.string.diag_notifications), notifications()),
+            DiagnosticRow("Background tasks", t(dev.flak.ai.R.string.diag_background), if (active.isEmpty()) t(dev.flak.ai.R.string.diag_none) else active.groupingBy { it.kind }.eachCount().entries.joinToString { (k, n) -> t(if (k == GenerationJob.KIND_IMAGE) dev.flak.ai.R.string.diag_kind_images else dev.flak.ai.R.string.diag_kind_replies, n) }),
         )
     }
+
+    private fun t(id: Int, vararg a: Any) = AppLanguageSettings.text(context, id, *a)
 
     /** Plain text for "Копіювати діагностику". */
     suspend fun text(): String = "FlaK diagnostics\n" + rows().joinToString("\n") { "${it.key}: ${it.value}" }
@@ -72,24 +74,24 @@ constructor(
 
     private fun status(a: ModelAvailability) =
         when (a) {
-            ModelAvailability.Available -> "доступний"
-            ModelAvailability.Checking -> "перевіряється"
-            ModelAvailability.Unknown -> "не перевірено"
-            is ModelAvailability.Unavailable -> "недоступний: ${a.reason}"
+            ModelAvailability.Available -> t(dev.flak.ai.R.string.diag_available)
+            ModelAvailability.Checking -> t(dev.flak.ai.R.string.diag_checking)
+            ModelAvailability.Unknown -> t(dev.flak.ai.R.string.diag_not_checked)
+            is ModelAvailability.Unavailable -> t(dev.flak.ai.R.string.diag_unavailable, AvailabilityReasons.res(a.reason)?.let { t(it) } ?: a.reason)
         }
 
     private fun notifications(): String {
         val enabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
         val runtime = android.os.Build.VERSION.SDK_INT >= 33
         return when {
-            enabled -> "дозволено"
-            runtime -> "не дозволено"
-            else -> "вимкнено в налаштуваннях Android"
+            enabled -> t(dev.flak.ai.R.string.diag_notif_allowed)
+            runtime -> t(dev.flak.ai.R.string.diag_notif_denied)
+            else -> t(dev.flak.ai.R.string.diag_notif_off)
         }
     }
 
     private fun describe(job: GenerationJob): String {
-        val view = view(job) ?: return listOf(time(job.updated), job.state).joinToString(" · ")
+        val view = view(context, job) ?: return listOf(time(job.updated), job.state).joinToString(" · ")
         // Title and provider only (no raw bodies, which can echo request content).
         return listOf(time(job.updated), view.title, view.typeLabel.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
     }
@@ -99,11 +101,11 @@ constructor(
     companion object {
         private val networkCategories = setOf(FailureCategory.NO_CONNECTION, FailureCategory.DNS, FailureCategory.TIMEOUT, FailureCategory.TLS)
 
-        fun view(job: GenerationJob): FailureView? {
+        fun view(context: android.content.Context, job: GenerationJob): FailureView? {
             val error = NormalizedError.from(runCatching { JSONObject(job.error) }.getOrNull()) ?: return null
-            return FailurePresenter.present(error, if (job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()) FailureOperation.IMAGE else FailureOperation.ANSWER)
+            return FailurePresenter.present(context, error, if (job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()) FailureOperation.IMAGE else FailureOperation.ANSWER)
         }
 
-        fun isNetwork(job: GenerationJob) = view(job)?.category in networkCategories
+        fun isNetwork(context: android.content.Context, job: GenerationJob) = view(context, job)?.category in networkCategories
     }
 }

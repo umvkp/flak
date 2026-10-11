@@ -25,6 +25,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Localization audit (2026-10-12, source only)
+- uk/ru/en audit: `docs/LOCALIZATION_AUDIT_4_0.md`. Text the user sees outside Compose (notifications, errors, statuses, exported files) goes through `UiText.of(context)` / `AppLanguageSettings.text`, never a literal; an enum shown in the UI gets a `labelRes()`/`titleRes()` mapper in `ui/components/VisualLabels.kt` and keeps its stored or model-facing `label`.
+- `LocalizationResourcesTest` guards key and placeholder parity, plural forms, mixed letters, the Ukrainian `’`, dead keys and Cyrillic literals in `ui/`. Delete a key in all three languages when its last use goes.
+- An untitled chat's title is the stored sentinel `ConversationTitle.UNTITLED`; compare with `ConversationTitle.isUntitled`, show with `shownChatTitle`/`ConversationTitle.shown`, never compare with the localized «New chat».
+
 ### Current state (2026-10-11, night)
 - **4.0.3/94** installed on Pixel 10 over 4.0.2 (data kept; APK SHA-256 `662b43bfd6850351da53559e2f6b59683c210bffca73c340cdd3009e8e2cc061`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.3/`): main chat audit stage 1 (`248da3e`) and the character clear audit (`docs/CHARACTER_CLEAR_AUDIT.md`).
 - **Main chat:** the main and agent chats stream with tools offered; only a Character's step prose is provisional (`TextTurn.provisionalProse`). Wrap provider streams in `idleTimeout`, never `Flow.timeout` (it lost the chunk before a failure). Prepare only the turns a request sends; `outOfRole(message)` is cached per reply (`OutOfRoleReplies`) — never run the role patterns per reply on the main thread.

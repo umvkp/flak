@@ -1,5 +1,6 @@
 package dev.flak.ai.ui.settings
 
+import dev.flak.ai.ui.components.labelRes
 import dev.flak.ai.ui.components.SettingsCheck
 import dev.flak.ai.ui.components.SettingsGroup
 import dev.flak.ai.ui.components.SettingsRadio
@@ -26,7 +27,7 @@ fun ActionGroupsEditor(selected: Set<ActionGroup>, registry: AndroidToolRegistry
             val actions = ActionCatalog.all.filter { it.group == g }
             val supported = registry?.let { r -> actions.count { r.supported(it) } } ?: actions.size
             SettingsCheck(
-                g.label,
+                stringResource(g.labelRes()),
                 actions.joinToString { it.name } + if (supported == 0) " · " + stringResource(R.string.e9_settings_action_unsupported) else if (supported < actions.size) " · " + stringResource(R.string.e9_settings_action_partial) else "",
                 g in selected,
                 enabled = supported > 0,

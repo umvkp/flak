@@ -126,7 +126,7 @@ if (query.isNotBlank() && results.empty) item { EmptyState(stringResource(R.stri
                   items(results.messages.size, key = { "$messagesGroup:$it" }) { idx ->
                       val (m, title) = results.messages[idx]
                       ListItem(
-                          headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                          headlineContent = { Text(shownChatTitle(title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                           supportingContent = { Text(snippet(m.text, query), maxLines = 3, overflow = TextOverflow.Ellipsis) },
                           leadingContent = { Icon(if (m.role == "user") Icons.Outlined.Person else Icons.Outlined.AutoAwesome, null) },
                           modifier = Modifier.clickable { openChat(m.conversationId) },
@@ -266,7 +266,7 @@ class UsageViewModel @Inject constructor(dao: LumaDao, characterDao: CharacterDa
     /** Chat title and character name per chat, for the «За чатом» / «За персонажем» breakdowns. */
     val chats = combine(dao.conversations(), characterDao.characters()) { conversations, characters ->
         val names = characters.associate { it.id to it.name }
-        conversations.associate { it.id to dev.flak.ai.domain.UsageReport.ChatLabel(it.title, it.characterId?.let(names::get)) }
+        conversations.associate { it.id to dev.flak.ai.domain.UsageReport.ChatLabel(it.title.takeUnless(dev.flak.ai.data.ConversationTitle::isUntitled).orEmpty(), it.characterId?.let(names::get)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     /** Catalog prices by (provider name, model id): the estimate for requests without a reported cost. */

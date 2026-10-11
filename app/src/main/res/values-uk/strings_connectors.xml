@@ -17,39 +17,20 @@
     <string name="connectors_status_off">Вимкнено</string>
 
     <string name="connectors_google_title">Google</string>
-    <string name="connectors_google_account_unknown">Обліковий запис Google</string>
-    <string name="connectors_google_error">Помилка підключення</string>
-    <string name="connectors_google_expired">Сесія завершилася</string>
-    <string name="connectors_google_expired_body">Сесію Google завершено. Перепідключіться, щоб продовжити.</string>
     <string name="connectors_google_not_connected">Не підключено</string>
-    <string name="connectors_google_not_connected_body">Підключіть обліковий запис Google, щоб використовувати Drive, Docs і Sheets у FLAK.</string>
-    <string name="connectors_awaiting_consent">Очікуємо вхід у Google</string>
-    <string name="connectors_awaiting_consent_body">Завершіть вхід у вкладці браузера та поверніться до FLAK.</string>
-    <string name="connectors_exchanging">Обмінюємо код авторизації…</string>
-    <string name="connectors_client_id_title">OAuth Client ID</string>
-    <string name="connectors_client_id_body">Вставте OAuth 2.0 Client ID з Google Cloud Console (тип: Web application, redirect URI: dev.flak.ai:/oauth2callback).</string>
-    <string name="connectors_client_id_placeholder">1234567890-abc…apps.googleusercontent.com</string>
     <string name="connectors_connect">Підключити</string>
     <string name="connectors_reconnect">Перепідключити</string>
 
-    <string name="connectors_scope_drive">Google Drive</string>
-    <string name="connectors_scope_docs">Google Docs</string>
-    <string name="connectors_scope_sheets">Google Sheets</string>
 
     <string name="connectors_service_drive">Drive</string>
-    <string name="connectors_service_drive_body">Переглядайте й додавайте файли в контекст</string>
     <string name="connectors_service_docs">Docs</string>
-    <string name="connectors_service_docs_body">Відкривайте й читайте документи</string>
     <string name="connectors_service_sheets">Sheets</string>
-    <string name="connectors_service_sheets_body">Читайте діапазони електронних таблиць</string>
 
     <string name="connectors_disconnect">Відключити</string>
-    <string name="connectors_disconnect_body">Видалити всі збережені токени Google та дані облікового запису</string>
 
-    <string name="connectors_help_title">Як FLAK використовує ваші дані</string>
     <string name="connectors_help_body">Drive і Docs — доступ до читання. Sheets може створювати й заповнювати таблиці за вашим запитом, з попереднім переглядом і підтвердженням кожного запису. Google Play services керує дозволами й оновленням токенів; токени надсилаються лише до API Google. Відключіть конектор, щоб відкликати доступ.</string>
     <string name="connectors_android_setup">Для авторизації потрібен Android-клієнт у Google Cloud для dev.flak.ai та сертифіката релізу, увімкнені API Drive/Docs/Sheets і дозволений тестовий акаунт або опублікований екран згоди. Вставлений Web Client ID чи custom-scheme redirect не підтримується.</string>
-    <string name="sheets_confirm_title">Підтвердити запис у Google Sheets (update може перезаписати клітинки)</string>
+    <string name="sheets_confirm_title">Підтвердити запис у Google Sheets (оновлення може перезаписати клітинки)</string>
     <string name="sheets_confirm_write">Записати</string>
 
     <string name="connectors_picker_drive_title">Google Drive</string>
@@ -61,8 +42,6 @@
     <string name="connectors_picker_empty_body">Спробуйте інший запит або перевірте, що в акаунті є файли цього типу.</string>
     <string name="connectors_picker_error_title">Не вдалося завантажити файли</string>
 
-    <string name="settings_connectors_title">Конектори</string>
-    <string name="settings_connectors_subtitle">Google та інші</string>
     <string name="connectors_picker_pick_body">Агенти з увімкненими інструментами Google читають цей файл за його ID: %1$s</string>
     <string name="connectors_picker_copy_for_agent">Копіювати для агента</string>
     <string name="connectors_picker_copied">Скопійовано: назву й ID</string>

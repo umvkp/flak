@@ -28,6 +28,7 @@ class ProviderResearchLlm(
     private val client: ProviderClient,
     private val research: Research,
     private val config: ResearchConfig,
+    private val text: dev.flak.ai.domain.UiText,
 ) : ResearchLlm {
     private val usage = runCatching { JSONObject(research.usage.ifBlank { "{}" }) }.getOrDefault(JSONObject())
 
@@ -50,11 +51,11 @@ class ProviderResearchLlm(
     override suspend fun ask(role: String, prompt: String): String {
         if (role != "synthesis") {
             val (tokens, cost) = spent()
-            if (config.maxTokens > 0 && tokens >= config.maxTokens) throw BudgetReached("Досягнуто бюджету токенів (${config.maxTokens})")
-            if (config.maxCostUsd > 0 && cost >= config.maxCostUsd) throw BudgetReached("Досягнуто бюджету вартості ($${config.maxCostUsd})")
+            if (config.maxTokens > 0 && tokens >= config.maxTokens) throw BudgetReached(text.t(dev.flak.ai.R.string.rs_p_budget_tokens, config.maxTokens))
+            if (config.maxCostUsd > 0 && cost >= config.maxCostUsd) throw BudgetReached(text.t(dev.flak.ai.R.string.rs_p_budget_cost, config.maxCostUsd.toString()))
         }
         val roleRef = when (role) { "planner" -> config.plannerModel; "reader" -> config.readerModel; "synthesis" -> config.synthesisModel; else -> "" }
-        val primary = target(roleRef) ?: (dao.provider(research.providerId) ?: error("Провайдер дослідження видалено")).let { p -> p to (dao.catalog(p.id).find { it.id == research.model } ?: ModelEntity(p.id, research.model, research.model, "{}", false)) }
+        val primary = target(roleRef) ?: (dao.provider(research.providerId) ?: error(text.t(dev.flak.ai.R.string.rs_p_provider_deleted))).let { p -> p to (dao.catalog(p.id).find { it.id == research.model } ?: ModelEntity(p.id, research.model, research.model, "{}", false)) }
         return try {
             call(role, primary.first, primary.second, prompt)
         } catch (e: CancellationException) {
@@ -106,6 +107,8 @@ constructor(
     private val memory: MemoryDao,
     private val agentReferences: AgentReferenceDao,
 ) {
+    private val text = dev.flak.ai.domain.UiText.of(context)
+
     // A failure here must never take app startup down; it is logged instead.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> dev.flak.ai.domain.background.JobLog.error("RESEARCH_RECONCILE_FAILURE", error = e) })
 
@@ -127,7 +130,7 @@ constructor(
         for (r in dao.activeResearch()) {
             val infos = runCatching { workManager.getWorkInfosForUniqueWork("research-${r.id}").get() }.getOrDefault(emptyList())
             val alive = infos.any { !it.state.isFinished }
-            if (!alive) dao.save(r.copy(state = ResearchStatus.PAUSED.name, progress = "Перервано перезапуском застосунку · натисніть «Продовжити»"))
+            if (!alive) dao.save(r.copy(state = ResearchStatus.PAUSED.name, progress = text.t(dev.flak.ai.R.string.rs_p_interrupted_restart, text.t(dev.flak.ai.R.string.research_continue))))
         }
     }
 
@@ -142,11 +145,11 @@ constructor(
             }
         // A deleted agent (or none picked) is Standard Deep Research — never a hard failure.
         val agentContext = r.agentId?.let { id -> dao.agent(id) }?.let { ResearchAgentCompiler.compile(it, memory, agentReferences) }
-        return ResearchEngine(dao, rdao, providers, HttpDocumentFetcher(context), ProviderResearchLlm(dao, client, r, config), agentContext = agentContext)
+        return ResearchEngine(dao, rdao, providers, HttpDocumentFetcher(context), ProviderResearchLlm(dao, client, r, config, text), agentContext = agentContext, text = text)
     }
 
     suspend fun create(question: String, provider: ProviderEntity, model: ModelEntity, config: ResearchConfig, projectId: String?, conversationId: String? = null, parentId: String? = null, agentId: String? = null): Research {
-        val r = Research(question = question, providerId = provider.id, model = model.id, projectId = projectId, conversationId = conversationId, parentId = parentId, config = config.toJson().toString(), state = ResearchStatus.PLANNING.name, progress = "Планую дослідження", agentId = agentId)
+        val r = Research(question = question, providerId = provider.id, model = model.id, projectId = projectId, conversationId = conversationId, parentId = parentId, config = config.toJson().toString(), state = ResearchStatus.PLANNING.name, progress = text.t(dev.flak.ai.R.string.rs_p_planning), agentId = agentId)
         dao.save(r)
         ResearchScheduler.enqueue(context, r.id)
         return r
@@ -156,17 +159,17 @@ constructor(
     suspend fun start(id: String, plan: ResearchPlan? = null) {
         val r = dao.research(id) ?: return
         val cp = JSONObject(r.checkpoint.ifBlank { "{}" }).put("phase", "QUERIES").put("wave", 1)
-        dao.save(r.copy(state = ResearchStatus.SEARCHING.name, plan = plan?.toJson()?.toString(2) ?: r.plan, checkpoint = cp.toString(), config = ResearchConfig.parse(r.config).copy(autoStart = true).toJson().toString(), progress = "Починаю пошук"))
+        dao.save(r.copy(state = ResearchStatus.SEARCHING.name, plan = plan?.toJson()?.toString(2) ?: r.plan, checkpoint = cp.toString(), config = ResearchConfig.parse(r.config).copy(autoStart = true).toJson().toString(), progress = text.t(dev.flak.ai.R.string.rs_p_starting_search)))
         ResearchScheduler.enqueue(context, id)
     }
 
     suspend fun pause(id: String) {
-        dao.research(id)?.let { dao.save(it.copy(state = ResearchStatus.PAUSED.name, progress = "Призупинено · зібране збережено")) }
+        dao.research(id)?.let { dao.save(it.copy(state = ResearchStatus.PAUSED.name, progress = text.t(dev.flak.ai.R.string.rs_p_paused))) }
         ResearchScheduler.cancel(context, id)
     }
 
     suspend fun cancel(id: String) {
-        dao.research(id)?.let { dao.save(it.copy(state = ResearchStatus.CANCELLED.name, progress = "Скасовано · зібране збережено")) }
+        dao.research(id)?.let { dao.save(it.copy(state = ResearchStatus.CANCELLED.name, progress = text.t(dev.flak.ai.R.string.rs_p_cancelled))) }
         ResearchScheduler.cancel(context, id)
     }
 
@@ -184,7 +187,7 @@ constructor(
                 phase == "VALIDATE" -> ResearchStatus.VALIDATING
                 else -> ResearchStatus.SEARCHING
             }
-        dao.save(r.copy(state = status.name, config = ResearchConfig.parse(r.config).copy(autoStart = true).toJson().toString(), progress = "Продовжую"))
+        dao.save(r.copy(state = status.name, config = ResearchConfig.parse(r.config).copy(autoStart = true).toJson().toString(), progress = text.t(dev.flak.ai.R.string.rs_p_resuming)))
         ResearchScheduler.enqueue(context, id)
     }
 
@@ -200,7 +203,7 @@ constructor(
         val status = ResearchStatus.of(r.state)
         if (status == ResearchStatus.COMPLETED || status == ResearchStatus.CANCELLED || status == ResearchStatus.FAILED) {
             cp.put("phase", "GAPS")
-            dao.save(r.copy(checkpoint = cp.toString(), config = merged.copy(autoStart = true).toJson().toString(), state = ResearchStatus.VERIFYING.name, progress = "Додаю задачу: $instruction"))
+            dao.save(r.copy(checkpoint = cp.toString(), config = merged.copy(autoStart = true).toJson().toString(), state = ResearchStatus.VERIFYING.name, progress = text.t(dev.flak.ai.R.string.rs_p_adding_task, instruction)))
             ResearchScheduler.enqueue(context, id)
         } else dao.save(r.copy(checkpoint = cp.toString(), config = merged.toJson().toString()))
     }
@@ -213,7 +216,7 @@ constructor(
         rdao.save(ResearchSource(researchId = id, url = url.trim(), canonicalUrl = canonical, domain = UrlNormalizer.domain(canonical), origin = "USER_PROVIDED", priority = 10, sourceType = SourceClassifier.classify(canonical).name))
         if (ResearchStatus.of(r.state) == ResearchStatus.COMPLETED) {
             val cp = JSONObject(r.checkpoint.ifBlank { "{}" }).put("phase", "READ")
-            dao.save(r.copy(checkpoint = cp.toString(), state = ResearchStatus.READING.name, progress = "Читаю додане джерело"))
+            dao.save(r.copy(checkpoint = cp.toString(), state = ResearchStatus.READING.name, progress = text.t(dev.flak.ai.R.string.rs_p_reading_added)))
             ResearchScheduler.enqueue(context, id)
         }
         return true
@@ -235,7 +238,7 @@ constructor(
         val parent = dao.research(parentId) ?: return null
         val provider = dao.provider(parent.providerId) ?: return null
         val model = dao.catalog(provider.id).find { it.id == parent.model } ?: ModelEntity(provider.id, parent.model, parent.model, "{}", false)
-        val child = Research(question = question, providerId = provider.id, model = model.id, projectId = parent.projectId, conversationId = parent.conversationId, parentId = parent.id, config = parent.config, state = ResearchStatus.PLANNING.name, progress = "Планую поглиблення")
+        val child = Research(question = question, providerId = provider.id, model = model.id, projectId = parent.projectId, conversationId = parent.conversationId, parentId = parent.id, config = parent.config, state = ResearchStatus.PLANNING.name, progress = text.t(dev.flak.ai.R.string.rs_p_planning_deeper))
         database.withTransaction {
             dao.save(child)
             rdao.sources(parentId).filter { it.status == SourceStatus.READ.name }.forEach { s ->
@@ -256,12 +259,12 @@ constructor(
     fun markdown(r: Research, sources: List<ResearchSource>): String =
         buildString {
             append("# ").append(r.question).append("\n\n")
-            if (r.summary.isNotBlank()) append("## Коротко\n\n").append(r.summary).append("\n\n")
-            append(r.report).append("\n\n## Джерела\n\n")
+            if (r.summary.isNotBlank()) append("## ").append(text.t(dev.flak.ai.R.string.rs_export_summary)).append("\n\n").append(r.summary).append("\n\n")
+            append(r.report).append("\n\n## ").append(text.t(dev.flak.ai.R.string.rs_export_sources)).append("\n\n")
             sources.filter { it.number > 0 }.sortedBy { it.number }.forEach { s ->
                 append("[${s.number}] ${s.title.ifBlank { s.domain }} — ${s.canonicalUrl}")
                 s.publishedAt?.let { append(" (").append(java.time.Instant.ofEpochMilli(it).toString().take(10)).append(')') }
-                append(" · отримано ").append(java.time.Instant.ofEpochMilli(s.retrievedAt).toString().take(10)).append('\n')
+                append(" · ").append(text.t(dev.flak.ai.R.string.rs_export_retrieved, java.time.Instant.ofEpochMilli(s.retrievedAt).toString().take(10))).append('\n')
             }
         }
 

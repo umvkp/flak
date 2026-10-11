@@ -730,7 +730,7 @@ class BackgroundExecutionTest {
         // A synchronous request might have reached the provider before process death. Retry is
         // blocked until the user starts a distinct request knowingly; no hidden duplicate POST.
         val warning = runBlocking { engine.retryImage(stuck.id) }
-        assertTrue(warning.orEmpty().contains("повтор заблоковано"))
+        assertTrue(warning.orEmpty().contains(appText(R.string.retry_maybe_accepted)))
         assertEquals(0, TestServer.requests.count { it.path!!.contains("/images") })
     }
 
@@ -812,9 +812,9 @@ class BackgroundExecutionTest {
         val shadow = shadowOf(service)
         val ongoing = shadow.lastForegroundNotification
         assertNotNull(ongoing)
-        assertEquals("FlaK — Генерую зображення…", ongoing.extras.getString("android.title"))
+        assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.notif_generating_image), ongoing.extras.getString("android.title"))
         assertEquals("OpenRouter · gpt-image-2.5-flare", ongoing.extras.getString("android.text"))
-        assertEquals("Скасувати", ongoing.actions.single().title)
+        assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.common_cancel), ongoing.actions.single().title)
         assertEquals(Notifications.TASKS, ongoing.channelId)
         runtime.end("j1")
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -894,13 +894,13 @@ class BackgroundExecutionTest {
         runtime.begin(RunningJob("j2", c2.id, GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
         val shadow = shadowOf(startedService())
         assertEquals(2, runtime.running.value.size)
-        assertEquals("Завдань: 2", shadow.lastForegroundNotification.extras.getString("android.text"))
+        assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.notif_tasks_count, 2), shadow.lastForegroundNotification.extras.getString("android.text"))
 
         // 2 -> 1: the notification must immediately reflect the real remaining count, not "Завдань: 2".
         runBlocking { runtime.finished(GenerationJob(id = "j1", conversationId = c1.id, kind = GenerationJob.KIND_IMAGE, state = "COMPLETED")) }
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(setOf("j2"), runtime.running.value.keys)
-        assertFalse("must never freeze at the old 2-job text once only one job remains", shadow.lastForegroundNotification.extras.getString("android.text") == "Завдань: 2")
+        assertFalse("must never freeze at the old 2-job text once only one job remains", shadow.lastForegroundNotification.extras.getString("android.text") == dev.flak.ai.data.AppLanguageSettings.text(app, R.string.notif_tasks_count, 2))
         assertFalse(shadow.isForegroundStopped)
 
         // 1 -> 0: the ongoing notification and the foreground service must both end.

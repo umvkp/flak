@@ -1,5 +1,6 @@
 package dev.flak.ai.ui.chat
 
+import dev.flak.ai.ui.components.labelRes
 import dev.flak.ai.ui.components.titleRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -124,21 +125,18 @@ data class PromptInspection(
             return PromptInspection(original, a?.optString("mode")?.takeIf { it.isNotBlank() }, note, final, refs, sections, diagnostics, ownership, noteRes)
         }
 
-        /** Catalog tag label (non-composable); the two chat-only tags resolve via [labelRes]. */
-        fun label(tag: String) = ReferenceTag.entries.find { it.name == tag }?.label ?: tag
-
         @StringRes
         fun labelRes(tag: String): Int? =
             when (tag) {
                 "USER_REFERENCE" -> R.string.chat_pi_tag_user_reference
                 "PREVIOUS_IMAGE" -> R.string.chat_pi_tag_previous_image
-                else -> null
+                else -> ReferenceTag.entries.find { it.name == tag }?.labelRes()
             }
     }
 }
 
 @Composable
-private fun referenceTagLabel(tag: String): String = PromptInspection.labelRes(tag)?.let { stringResource(it) } ?: PromptInspection.label(tag)
+private fun referenceTagLabel(tag: String): String = PromptInspection.labelRes(tag)?.let { stringResource(it) } ?: tag
 
 /** A thin, low-contrast "Промпт ⌄" in the message's action row; it never adds height when closed. */
 @Composable

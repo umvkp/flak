@@ -43,7 +43,23 @@ class AgentWorkspaceTest {
 
     private val media get() = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media").apply { mkdirs() }
 
-    @Before fun setUp() = hilt.inject()
+    // The exported Markdown follows the app language; these assertions read the Ukrainian files.
+    @Before fun setUp() {
+        hilt.inject()
+        dev.flak.ai.data.AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), dev.flak.ai.data.AppLanguage.UKRAINIAN)
+    }
+
+    @org.junit.After fun resetLanguage() = dev.flak.ai.data.AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), dev.flak.ai.data.AppLanguage.SYSTEM)
+
+    @Test fun exportFollowsTheAppLanguage() = runBlocking {
+        val chat = seed()
+        dev.flak.ai.data.AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), dev.flak.ai.data.AppLanguage.ENGLISH)
+        val english = workspace.build(chat.id)
+        assertTrue(english.markdown(Part.CONTEXT).contains("# Ціни на квитки — context"))
+        assertTrue(english.markdown(Part.AGENT_WORK).contains("Plan progress: 2 of 2"))
+        dev.flak.ai.data.AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), dev.flak.ai.data.AppLanguage.RUSSIAN)
+        assertTrue(workspace.build(chat.id).markdown(Part.AGENT_WORK).contains("Прогресс плана: 2 из 2"))
+    }
 
     private fun seed(): Conversation = runBlocking {
         val agent = Agent(id = "ws-agent", name = "Kirk", instruction = "Research prices carefully.", tools = "web_search,url_reader", description = "Дослідник")

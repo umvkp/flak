@@ -80,19 +80,19 @@ constructor(
     fun duplicate(a: Agent) =
         viewModelScope.launch {
             owners.duplicateAgent(a.id)
-            notices.post("Агента продубльовано")
+            notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_duplicated))
         }
 
     fun import(uri: Uri, done: (String) -> Unit) =
         viewModelScope.launch {
             try {
-                val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } } ?: error("Не вдалося прочитати файл")
-                require(text.length < 2_000_000) { "Файл завеликий" }
+                val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } } ?: error(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_file_unreadable))
+                require(text.length < 2_000_000) { dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_file_too_big) }
                 val a = owners.importAgent(text)
-                notices.post("Агента «${a.name}» імпортовано")
+                notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_imported, a.name))
                 done(a.id)
             } catch (e: Exception) {
-                notices.post("Імпорт не вдався: ${e.message}")
+                notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_import_failed, e.message.orEmpty()))
             }
         }
 }
@@ -134,16 +134,16 @@ constructor(
                             try {
                                 context.contentResolver.openInputStream(uri)!!.use { it.readBounded(dev.flak.ai.domain.agent.AgentReferenceStore.MAX_BYTES) }
                             } catch (e: IllegalArgumentException) {
-                                throw dev.flak.ai.domain.agent.AgentReferenceStore.Rejected("Файл «$name» завеликий (максимум ${dev.flak.ai.domain.agent.AgentReferenceStore.MAX_BYTES / 1024 / 1024} МБ)")
+                                throw dev.flak.ai.domain.agent.AgentReferenceStore.Rejected(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_file_too_big_named, name, dev.flak.ai.domain.agent.AgentReferenceStore.MAX_BYTES / 1024 / 1024))
                             }
                         Triple(name, bytes, context.contentResolver.getType(uri))
                     }
                 val saved = referenceStore.add(requested, name, bytes, declared, docRole = ContextFileRole.KNOWLEDGE_REFERENCE.name, replacing = replacing)
-                notices.post(if (replacing != null) "Файл замінено: ${saved.name}" else "Файл додано: ${saved.name}")
+                notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, if (replacing != null) R.string.agents_file_replaced else R.string.agents_file_added, saved.name))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notices.post(if (e is dev.flak.ai.domain.agent.AgentReferenceStore.Rejected) e.message.orEmpty() else "Не вдалося додати файл: ${e.message ?: e.javaClass.simpleName}")
+                notices.post(if (e is dev.flak.ai.domain.agent.AgentReferenceStore.Rejected) e.message.orEmpty() else dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_file_add_failed, e.message ?: e.javaClass.simpleName))
             }
         }
 
@@ -188,10 +188,10 @@ constructor(
     fun save(a: Agent, headers: String?, done: () -> Unit) =
         viewModelScope.launch {
             try {
-                require(a.name.isNotBlank()) { "Вкажіть назву" }
+                require(a.name.isNotBlank()) { dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_name_required) }
                 JSONObject(a.parameters.ifBlank { "{}" })
                 val config = JSONObject(a.config.ifBlank { "{}" })
-                config.optJSONObject("http")?.optString("baseUrl")?.let { require(it.isBlank() || it.startsWith("https://")) { "Base URL конектора має бути HTTPS" } }
+                config.optJSONObject("http")?.optString("baseUrl")?.let { require(it.isBlank() || it.startsWith("https://")) { dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_base_url_https) } }
                 if (headers != null) {
                     JSONObject(headers.ifBlank { "{}" })
                     withContext(Dispatchers.IO) { credentials.put("connector.${a.id}", headers.ifBlank { "{}" }) }
@@ -199,10 +199,10 @@ constructor(
                 val old = dao.agent(a.id)
                 val changed = old != null && (old.instruction != a.instruction || old.sections != a.sections)
                 dao.save(a.copy(instructionVersion = if (changed) old!!.instructionVersion + 1 else a.instructionVersion, updated = System.currentTimeMillis()))
-                notices.post("Агента збережено")
+                notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_saved))
                 done()
             } catch (e: Exception) {
-                notices.post(e.message ?: "Некоректні дані")
+                notices.post(e.message ?: dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_invalid_data))
             }
         }
 
@@ -233,7 +233,7 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
                     ?.let { it[0] == 'P'.code.toByte() && it[1] == 'K'.code.toByte() } == true
                 if (zip) workspaceVm.import(uri) { openChat() } else vm.import(uri, edit)
             }
-            ScreenTopBar("Агенти", onBack, actions = {
+            ScreenTopBar(stringResource(R.string.shell_agents), onBack, actions = {
                 IconButton({ importer.launch(arrayOf("application/json", "application/zip", "text/plain", "*/*")) }) { Icon(Icons.Outlined.FileOpen, stringResource(R.string.agent_ws_import)) }
             })
         },
@@ -243,8 +243,8 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
             if (agents.isEmpty())
                 item {
                     EmptyState(
-                        "Агентів ще немає",
-                        "Агент — це інструкція, модель і набір інструментів (пошук, читання сторінок, файли проєкту, зображення, API). Кожен виклик інструмента видно в чаті.",
+                        stringResource(R.string.agents_empty_title),
+                        stringResource(R.string.agents_empty_body),
                     )
                 }
             items(agents, key = { it.id }) { a ->
@@ -263,7 +263,7 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             projects.find { it.id == a.projectId }?.let { Badge("📁 ${it.name}") }
-                            a.tools.split(',').filter { it.isNotBlank() }.forEach { Badge(ToolCatalog.label(it)) }
+                            a.tools.split(',').filter { it.isNotBlank() }.forEach { Badge(toolBadge(it)) }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton({ vm.duplicate(a) }) { Text(stringResource(R.string.agent_duplicate)) }
@@ -556,6 +556,10 @@ private fun sectionTitle(key: String, fallback: String): String = when (key) {
 @Composable
 private fun toolLabel(name: String, fallback: String): String = toolText(name, false)?.let { stringResource(it) } ?: fallback
 
+/** A catalog tool's name in the app's language, for badges. */
+@Composable
+internal fun toolBadge(name: String): String = toolLabel(name, dev.flak.ai.domain.ToolCatalog.label(name))
+
 @Composable
 private fun toolHint(name: String, fallback: String): String = toolText(name, true)?.let { stringResource(it) } ?: fallback
 
@@ -591,7 +595,7 @@ private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: 
     val fileName = r.name.ifBlank { stringResource(R.string.agent_ed_file) }
     SettingsRow(
         fileName,
-        listOfNotNull(dev.flak.ai.domain.agent.AgentReferenceStore.typeLabel(r), ContextFileRole.of(r.docRole).label,
+        listOfNotNull(dev.flak.ai.domain.agent.AgentReferenceStore.typeLabel(r), stringResource(ContextFileRole.of(r.docRole).labelRes()),
             if (!r.enabled) stringResource(R.string.agent_ed_file_disabled) else null).joinToString(" · "),
         icon = if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else FlakIcons.document,
         enabled = r.enabled,
@@ -609,7 +613,7 @@ private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: 
                         HorizontalDivider()
                         Text(stringResource(R.string.agent_ed_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         ContextFileRole.entries.forEach { role ->
-                            DropdownMenuItem({ Text(role.label) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+                            DropdownMenuItem({ Text(stringResource(role.labelRes())) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
                         }
                         HorizontalDivider()
                         DropdownMenuItem({ Text(stringResource(R.string.agent_ed_replace)) }, { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })

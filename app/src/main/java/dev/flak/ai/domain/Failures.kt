@@ -1,5 +1,7 @@
 package dev.flak.ai.domain
 
+import dev.flak.ai.R
+
 /**
  * One failure → one user-facing explanation. The operation (answer, image, …) is context; the
  * category comes from the underlying cause, so a DNS failure during image generation is shown as
@@ -61,9 +63,9 @@ enum class FailureSource {
     TRANSPORT,
 }
 
-enum class FailureOperation(val label: String) {
-    ANSWER("Відповідь"),
-    IMAGE("Створення зображення"),
+enum class FailureOperation(@androidx.annotation.StringRes val label: Int) {
+    ANSWER(R.string.fail_op_answer),
+    IMAGE(R.string.fail_op_image),
 }
 
 data class FailureView(
@@ -213,81 +215,79 @@ object FailurePresenter {
      * is honest. Each explanation says only what can actually change the outcome — never a bare
      * "спробуйте ще раз" for a cause retrying cannot lift (section 4).
      */
-    fun photoPolicyReason(message: String): String = when {
-        message.contains("photo limit", ignoreCase = true) ->
-            "Досягнуто ліміт фото для цієї розмови. Наступне фото — коли персонаж знову запропонує або ви явно попросите пізніше."
-        message.contains("disabled in character settings", ignoreCase = true) ->
-            "Цей тип фото вимкнено в налаштуваннях персонажа. Увімкніть його в профілі персонажа — повтор запиту сам по собі не допоможе."
-        message.contains("a photo was sent recently", ignoreCase = true) ->
-            "Фото надсилали зовсім нещодавно. Персонаж запропонує наступне пізніше — або попросіть явно."
-        message.contains("no new visual information", ignoreCase = true) ->
-            "Схоже фото вже надсилали. Уточніть, що саме має змінитися на новому."
-        message.contains("only on explicit user request", ignoreCase = true) ->
-            "Фото персонажа надсилається лише на явне ваше прохання."
-        message.contains("no clear reason", ignoreCase = true) ->
-            "Персонаж не побачив причини показати фото. Уточніть, що показати."
-        else -> message.lineSequence().firstOrNull().orEmpty().take(200)
+    fun photoPolicyReason(context: android.content.Context, message: String): String {
+        fun t(id: Int) = dev.flak.ai.data.AppLanguageSettings.text(context, id)
+        return when {
+            message.contains("photo limit", ignoreCase = true) -> t(R.string.fail_policy_limit)
+            message.contains("disabled in character settings", ignoreCase = true) -> t(R.string.fail_policy_disabled)
+            message.contains("a photo was sent recently", ignoreCase = true) -> t(R.string.fail_policy_recent)
+            message.contains("no new visual information", ignoreCase = true) -> t(R.string.fail_policy_same)
+            message.contains("only on explicit user request", ignoreCase = true) -> t(R.string.fail_policy_explicit)
+            message.contains("no clear reason", ignoreCase = true) -> t(R.string.fail_policy_no_reason)
+            else -> message.lineSequence().firstOrNull().orEmpty().take(200)
+        }
     }
 
-    fun present(e: NormalizedError, operation: FailureOperation, noImageModel: Boolean = false, adaptationTried: Boolean = false): FailureView {
+    /** The failure card's title and explanation in the app's language ([context]); technical fields stay as reported. */
+    fun present(context: android.content.Context, e: NormalizedError, operation: FailureOperation, noImageModel: Boolean = false, adaptationTried: Boolean = false): FailureView {
+        fun t(id: Int, vararg a: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *a)
         val c = category(e, noImageModel)
         val raw = e.raw + " " + e.message
-        val provider = e.provider.ifBlank { "провайдером" }
-        val who = e.provider.ifBlank { "Провайдер" }
+        val provider = e.provider.ifBlank { t(R.string.fail_provider_with) }
+        val who = e.provider.ifBlank { t(R.string.fail_provider_who) }
         val host = host(e)
         val (title, explanation) =
             when (c) {
                 FailureCategory.NO_CONNECTION, FailureCategory.DNS ->
-                    "Немає з’єднання з $provider" to "Не вдалося підключитися до ${host.ifBlank { "сервера" }}. Перевірте інтернет або спробуйте ще раз."
-                FailureCategory.NETWORK -> "Мережева помилка $provider" to
-                    "З’єднання перервалося під час запиту або відповіді. Отриманий текст збережено, якщо він уже надійшов. Повторіть або продовжіть розмову."
-                FailureCategory.TIMEOUT -> "$who не відповідає" to "Час очікування вичерпано. Спробуйте ще раз."
-                FailureCategory.TLS -> "Не вдалося встановити захищене з’єднання" to "Перевірте мережу (VPN, проксі, Wi‑Fi з авторизацією) і спробуйте ще раз."
-                FailureCategory.AUTH -> "Недійсний API-ключ" to "$who відхилив ключ. Перевірте його в Налаштування → Провайдери."
-                FailureCategory.ACCESS_DENIED -> "Доступ заборонено" to "$who не дозволяє цей запит для вашого ключа або моделі."
-                FailureCategory.RATE_LIMIT -> "Перевищено ліміт запитів" to "$who тимчасово обмежив запити. Зачекайте трохи й повторіть."
-                FailureCategory.MODEL_UNAVAILABLE -> "Модель недоступна" to "$who не може виконати запит цією моделлю. Оберіть іншу модель."
-                FailureCategory.UNSUPPORTED -> "Модель цього не підтримує" to e.message.take(200)
-                FailureCategory.NO_IMAGE_MODEL -> "Модель генерації зображень недоступна" to "Оберіть модель зображень і повторіть."
+                    t(R.string.fail_no_connection, provider) to t(R.string.fail_no_connection_body, host.ifBlank { t(R.string.fail_server_to) })
+                FailureCategory.NETWORK -> (if (e.provider.isBlank()) t(R.string.connection_network_error) else t(R.string.fail_network, e.provider)) to t(R.string.fail_network_body)
+                FailureCategory.TIMEOUT -> t(R.string.fail_timeout, who) to t(R.string.fail_timeout_body)
+                FailureCategory.TLS -> t(R.string.fail_tls) to t(R.string.fail_tls_body)
+                FailureCategory.AUTH -> t(R.string.connection_invalid_key) to t(R.string.fail_auth_body, who)
+                FailureCategory.ACCESS_DENIED -> t(R.string.availability_reason_denied) to t(R.string.fail_denied_body, who)
+                FailureCategory.RATE_LIMIT -> t(R.string.connection_rate_limited) to t(R.string.fail_rate_body, who)
+                FailureCategory.MODEL_UNAVAILABLE -> t(R.string.availability_reason_model) to t(R.string.fail_model_body, who)
+                FailureCategory.UNSUPPORTED -> t(R.string.fail_unsupported) to e.message.take(200)
+                FailureCategory.NO_IMAGE_MODEL -> t(R.string.fail_no_image_model) to t(R.string.fail_no_image_model_body)
                 FailureCategory.CONTENT_BLOCKED -> {
                     val attribution = attribution(e)
-                    val rejectedBy = attribution.provider ?: e.provider.ifBlank { "Генератор" }
+                    val rejectedBy = attribution.provider ?: e.provider.ifBlank { t(R.string.fail_generator) }
                     val reported = providerMessage(e.raw).takeIf { it.isNotBlank() && it != e.kind.title }?.take(150)
-                    "Генератор відхилив запит" to
+                    t(R.string.fail_blocked) to
                         buildString {
                             append(rejectedBy)
                             append(": ")
-                            append(reported ?: attribution.reason.ifBlank { "правила контенту" })
-                            if (adaptationTried) append(". Мінімальне уточнення теж відхилено; оберіть інший генератор.")
+                            append(reported ?: attribution.reason.ifBlank { t(R.string.fail_content_rules) })
+                            if (adaptationTried) append(". ").append(t(R.string.fail_adaptation_refused))
                         }
                 }
                 FailureCategory.UNSUPPORTED_PARAMETER ->
-                    "Модель не підтримує параметри запиту" to
-                        (if (e.message.contains(dev.flak.ai.domain.visual.ImageParameterUnsupported.MARKER)) e.message.take(200) else "FlaK більше не надсилатиме цій моделі ці параметри за замовчуванням — натисніть «Повторити». ${e.message.lineSequence().firstOrNull().orEmpty().take(160)}".trim())
+                    t(R.string.fail_parameters) to
+                        (if (e.message.contains(dev.flak.ai.domain.visual.ImageParameterUnsupported.MARKER)) e.message.take(200) else (t(R.string.fail_parameters_body) + " " + e.message.lineSequence().firstOrNull().orEmpty().take(160)).trim())
                 FailureCategory.REFERENCE_NOT_SUPPORTED ->
                     when {
-                        raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.NO_PREVIOUS) -> "Немає зображення, на яке спертися" to "Додайте фото або опишіть, кого показати."
-                        raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.PREVIOUS) -> "Ця модель не може взяти попереднє фото за основу" to "Інакше вийде інша людина. Оберіть сумісну модель."
-                        else -> "Ця модель не підтримує референс-фото персонажа" to "Оберіть сумісну модель."
+                        raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.NO_PREVIOUS) -> t(R.string.fail_no_base_image) to t(R.string.fail_no_base_image_body)
+                        raw.contains(dev.flak.ai.domain.visual.ReferenceNotSupported.PREVIOUS) -> t(R.string.fail_no_previous) to t(R.string.fail_no_previous_body)
+                        else -> t(R.string.fail_no_reference) to t(R.string.fail_choose_compatible)
                     }
-                FailureCategory.NO_COMPATIBLE_PROVIDER -> "Немає сумісного провайдера для цієї моделі" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
-                FailureCategory.REFERENCE_TRANSPORT_FAILED -> "Референс не передано" to e.message.take(200)
-                FailureCategory.REFERENT_NOT_FOUND -> "Зображення не знайдено" to e.message.take(200)
-                FailureCategory.AMBIGUOUS_REFERENT -> "Уточніть зображення" to e.message.take(200)
-                FailureCategory.IMAGE_DECODE_FAILED -> "Отримане зображення пошкоджене" to e.message.take(200)
-                FailureCategory.IMAGE_SERIALIZATION_FAILED -> "Не вдалося зберегти зображення" to e.message.take(200)
-                FailureCategory.INTERNAL_ERROR -> "Внутрішня помилка FlaK" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
-                FailureCategory.CONTEXT_TOO_LONG -> "Контекст завеликий для моделі" to "Скоротіть розмову або оберіть модель із більшим контекстом."
-                FailureCategory.PROMPT_TOO_LONG -> "Промпт завеликий для генератора" to "${e.message.take(170)}. Оберіть генератор з більшим лімітом або повторіть після зміни запиту."
-                FailureCategory.SERVER -> "Помилка сервера $provider" to "Провайдер повернув помилку${e.status?.let { " $it" } ?: ""}. Спробуйте пізніше."
-                FailureCategory.INVALID_REQUEST -> "$who відхилив запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
-                FailureCategory.CANCELLED -> (if (operation == FailureOperation.IMAGE) "Створення зображення зупинено" else "Генерацію зупинено") to ""
-                FailureCategory.INTERRUPTED -> "Генерацію перервано" to "FlaK було закрито до завершення, результат не отримано. Повторіть запит."
-                FailureCategory.RECOVERY_REQUIRED -> "Статус фото на сервері невідомий" to "Запит міг бути прийнятий генератором. Автоматичний повтор вимкнено, щоб не створити дублікат і подвійне списання."
-                FailureCategory.EMPTY_RESPONSE -> "$who не повернув відповіді" to "Хід завершився без тексту, зображення чи дії інструменту. Спробуйте ще раз або оберіть іншу модель."
-                FailureCategory.PHOTO_POLICY -> "Фото обмежено політикою персонажа" to photoPolicyReason(e.message)
-                FailureCategory.LOCAL_SAFETY -> "FlaK не надіслав запит" to "Запит не надіслано жодному провайдеру: сексуальний або оголений контент там, де може йтися про неповнолітню особу."
-                FailureCategory.UNKNOWN -> "Не вдалося виконати запит" to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+                FailureCategory.NO_COMPATIBLE_PROVIDER -> t(R.string.fail_no_provider) to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+                FailureCategory.REFERENCE_TRANSPORT_FAILED -> t(R.string.fail_reference_transport) to e.message.take(200)
+                FailureCategory.REFERENT_NOT_FOUND -> t(R.string.fail_referent_missing) to e.message.take(200)
+                FailureCategory.AMBIGUOUS_REFERENT -> t(R.string.fail_referent_ambiguous) to e.message.take(200)
+                FailureCategory.IMAGE_DECODE_FAILED -> t(R.string.fail_decode) to e.message.take(200)
+                FailureCategory.IMAGE_SERIALIZATION_FAILED -> t(R.string.fail_save) to e.message.take(200)
+                FailureCategory.INTERNAL_ERROR -> t(R.string.fail_internal) to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+                FailureCategory.CONTEXT_TOO_LONG -> t(R.string.fail_context) to t(R.string.fail_context_body)
+                FailureCategory.PROMPT_TOO_LONG -> t(R.string.fail_prompt) to t(R.string.fail_prompt_body, e.message.take(170))
+                FailureCategory.SERVER -> t(R.string.fail_server, who) to t(R.string.fail_server_body, e.status?.let { " $it" } ?: "")
+                FailureCategory.INVALID_REQUEST -> t(R.string.fail_invalid, who) to e.message.lineSequence().firstOrNull().orEmpty().take(200)
+                FailureCategory.CANCELLED -> t(if (operation == FailureOperation.IMAGE) R.string.fail_image_stopped else R.string.fail_stopped) to ""
+                FailureCategory.INTERRUPTED -> t(R.string.fail_interrupted) to t(R.string.fail_interrupted_body)
+                FailureCategory.RECOVERY_REQUIRED -> t(R.string.fail_recovery) to t(R.string.fail_recovery_body)
+                FailureCategory.EMPTY_RESPONSE -> t(R.string.fail_empty, who) to t(R.string.fail_empty_body)
+                FailureCategory.PHOTO_POLICY -> t(R.string.fail_photo_policy) to photoPolicyReason(context, e.message)
+                FailureCategory.LOCAL_SAFETY -> t(R.string.fail_local_safety) to t(R.string.fail_local_safety_body)
+                FailureCategory.UNKNOWN -> t(R.string.fail_unknown) to e.message.lineSequence().firstOrNull().orEmpty().take(200)
             }
         val typeLabel =
             when (c) {

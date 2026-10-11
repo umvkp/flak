@@ -113,7 +113,7 @@ constructor(
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         val n = e.normalized(p.name)
-                        notices.post("${p.name}: ${n.kind.title}", n.raw)
+                        notices.post("${p.name}: ${AppLanguageSettings.text(appContext, n.kind.titleRes())}", n.raw)
                     }
                 }
                 notices.post(AppLanguageSettings.plural(appContext, R.plurals.model_catalog_refreshed, total, total))
@@ -290,7 +290,7 @@ fun ModelPickerSheet(
             }
             if (onPicked == null)
                 SecondaryScrollableTabRow(selectedTabIndex = slots.indexOf(slot).coerceAtLeast(0), edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    slots.forEachIndexed { index, s -> Tab(s == slot, { scope.launch { if (reducedMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index) } }, text = { Text(s.label) }) }
+                    slots.forEachIndexed { index, s -> Tab(s == slot, { scope.launch { if (reducedMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index) } }, text = { Text(stringResource(s.labelRes())) }) }
                 }
             OutlinedTextField(
                 query,
@@ -472,7 +472,7 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
     val identity = remember(e) { ModelIdentity.of(e) }
     val caps = capabilityIcons(info)
     var menu by remember { mutableStateOf(false) }
-    val tooltip = (caps.map { it.second } + status.label).joinToString(" · ")
+    val tooltip = (caps.map { it.second } + status.text()).joinToString(" · ")
     // Name / provider (+ status) / exact id, all wrapping: the whole identity is readable before
     // choosing, and near-identical models stay distinguishable by the ends of their ids. Status and
     // capability icons sit on the provider line (not in a right-hand column) so the text keeps the
@@ -551,22 +551,32 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
     }
 }
 
-fun capabilityBadges(info: ModelInfo): List<String> =
-    buildList {
-        when (info.api) {
-            ModelApi.IMAGES -> add("Image")
-            ModelApi.EMBEDDINGS -> add("Embeddings")
-            ModelApi.SPEECH -> add("Speech")
-            ModelApi.VIDEOS -> add("Video")
-            ModelApi.CHAT -> if (info.capabilities.images) add("Image out")
-        }
-        if (info.capabilities.vision) add("Vision")
-        if (info.capabilities.tools) add("Tools")
-        if (info.reasoning.supported) add("Reasoning")
-        if (info.capabilities.webSearch) add("Web")
-        if (info.capabilities.structuredOutput) add("JSON")
-        if (info.userConfigured) add("Вручну")
+/** The model's kinds and capabilities as short badges, in the app's language (the same words as the picker). */
+@Composable
+fun capabilityBadges(info: ModelInfo): List<String> {
+    val api = when (info.api) {
+        ModelApi.IMAGES -> stringResource(R.string.model_filter_image)
+        ModelApi.EMBEDDINGS -> stringResource(R.string.model_slot_embeddings)
+        ModelApi.SPEECH -> stringResource(R.string.model_badge_speech)
+        ModelApi.VIDEOS -> stringResource(R.string.model_filter_video)
+        ModelApi.CHAT -> if (info.capabilities.images) stringResource(R.string.model_capability_image_generation) else null
+        else -> null
     }
+    val vision = stringResource(R.string.model_capability_vision)
+    val tools = stringResource(R.string.model_capability_tools)
+    val reasoning = stringResource(R.string.model_capability_reasoning)
+    val web = stringResource(R.string.agent_tool_web_search)
+    val manual = stringResource(R.string.model_badge_manual)
+    return buildList {
+        api?.let(::add)
+        if (info.capabilities.vision) add(vision)
+        if (info.capabilities.tools) add(tools)
+        if (info.reasoning.supported) add(reasoning)
+        if (info.capabilities.webSearch) add(web)
+        if (info.capabilities.structuredOutput) add("JSON")
+        if (info.userConfigured) add(manual)
+    }
+}
 
 /** An age hint is shown only when the provider explicitly declares the model category. */
 internal fun ModelInfo.declaresAdultContent(): Boolean {
@@ -576,15 +586,16 @@ internal fun ModelInfo.declaresAdultContent(): Boolean {
         rating in setOf("adult", "18+", "nsfw") || labels.any { it in setOf("adult", "18+", "nsfw") }
 }
 
+@Composable
 fun priceLine(info: ModelInfo): String? {
     val p = info.pricing
     if (!p.known) return null
     val input = formatPrice(p.prompt)
     val output = formatPrice(p.completion)
     return when {
-        input != null && output != null -> if (input == "0" && output == "0") "Безкоштовно" else "$$input / $$output за 1M"
-        p.image != null -> "$${formatPrice(p.image)} за 1M image-токенів"
-        p.request != null -> "$${p.request} за запит"
+        input != null && output != null -> if (input == "0" && output == "0") stringResource(R.string.price_free) else stringResource(R.string.price_per_million, input, output)
+        p.image != null -> stringResource(R.string.price_image_per_million, formatPrice(p.image).orEmpty())
+        p.request != null -> stringResource(R.string.price_per_request, p.request.toString())
         else -> null
     }
 }
@@ -604,35 +615,36 @@ fun ModelDetailsSheet(e: CatalogEntry, status: ModelAvailability = ModelAvailabi
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(status)
                 Spacer(Modifier.width(8.dp))
-                Text(status.label, style = MaterialTheme.typography.bodyMedium)
+                Text(status.text(), style = MaterialTheme.typography.bodyMedium)
             }
             // Wraps: seven badges do not fit a narrow screen in one row.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { capabilityBadges(info).forEach { Badge(it) } }
             if (info.description.isNotBlank()) Text(info.description, style = MaterialTheme.typography.bodyMedium)
             HorizontalDivider()
-            DetailRow("Контекст", info.context.takeIf { it > 0 }?.let { formatTokens(it) + " токенів" } ?: "Провайдер не вказав")
-            if (info.maxOutput > 0) DetailRow("Макс. відповідь", formatTokens(info.maxOutput) + " токенів")
-            DetailRow("Вхід", info.inputModalities.joinToString().ifBlank { "невідомо" })
-            DetailRow("Вихід", info.outputModalities.joinToString().ifBlank { "невідомо" })
-            DetailRow("Ціна", priceLine(info) ?: "Провайдер не публікує ціну")
+            DetailRow(stringResource(R.string.model_detail_context), info.context.takeIf { it > 0 }?.let { stringResource(R.string.model_detail_tokens, formatTokens(it)) } ?: stringResource(R.string.model_detail_not_stated))
+            if (info.maxOutput > 0) DetailRow(stringResource(R.string.model_detail_max_output), stringResource(R.string.model_detail_tokens, formatTokens(info.maxOutput)))
+            DetailRow(stringResource(R.string.model_detail_input), info.inputModalities.joinToString().ifBlank { stringResource(R.string.model_detail_unknown) })
+            DetailRow(stringResource(R.string.model_detail_output), info.outputModalities.joinToString().ifBlank { stringResource(R.string.model_detail_unknown) })
+            DetailRow(stringResource(R.string.model_detail_price), priceLine(info) ?: stringResource(R.string.model_detail_no_price))
             CapabilityList(info)
             if (info.reasoning.supported)
-                DetailRow("Міркування", (if (info.reasoning.mandatory) "обов’язкові · " else "") + info.reasoning.efforts.joinToString())
+                DetailRow(stringResource(R.string.model_capability_reasoning), (if (info.reasoning.mandatory) stringResource(R.string.model_detail_mandatory) + " · " else "") + info.reasoning.efforts.joinToString())
             if (info.params.isNotEmpty()) {
-                Text("Підтримувані параметри", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.model_detail_parameters), style = MaterialTheme.typography.titleSmall)
+                val yesNo = stringResource(R.string.model_detail_yes_no)
                 Text(
                     info.params.joinToString { p ->
                         when (p) {
                             is ParamSpec.Choice -> "${p.name} (${p.values.joinToString("/")})"
                             is ParamSpec.Range -> "${p.name} ${p.min.clean()}–${p.max.clean()}"
-                            is ParamSpec.Toggle -> "${p.name} (так/ні)"
+                            is ParamSpec.Toggle -> "${p.name} ($yesNo)"
                             is ParamSpec.Free -> p.name
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else Text("Провайдер не публікує список параметрів; доступні лише загальні налаштування.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Text(stringResource(R.string.model_detail_no_parameters), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -648,12 +660,12 @@ private fun CapabilityList(info: ModelInfo) {
     val matrix = remember(info) { info.capabilityMatrix() }
     val known = matrix.filterValues { it != dev.flak.ai.domain.Support.UNKNOWN }
     val unknown = matrix.filterValues { it == dev.flak.ai.domain.Support.UNKNOWN }.keys
-    Text("Можливості", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.model_detail_capabilities), style = MaterialTheme.typography.titleSmall)
     known.forEach { (capability, support) ->
         Row(Modifier.fillMaxWidth().testTag("capability-${capability.name}"), verticalAlignment = Alignment.CenterVertically) {
-            Text(capability.label, Modifier.weight(1.4f).padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(capability.labelRes()), Modifier.weight(1.4f).padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                support.label,
+                stringResource(support.labelRes()),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (support == dev.flak.ai.domain.Support.SUPPORTED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -662,13 +674,13 @@ private fun CapabilityList(info: ModelInfo) {
     }
     if (unknown.isNotEmpty())
         Text(
-            "Невідомо (провайдер не публікує): " + unknown.joinToString { it.label.replaceFirstChar { c -> c.lowercase() } },
+            stringResource(R.string.model_detail_unknown_capabilities, unknown.map { stringResource(it.labelRes()) }.joinToString { it.replaceFirstChar { c -> c.lowercase() } }),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("capability-unknown"),
         )
     if (info.modalitySource == "hint")
-        Text("Вхід/вихід визначено за назвою моделі: провайдер не публікує модальності.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.model_detail_modality_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

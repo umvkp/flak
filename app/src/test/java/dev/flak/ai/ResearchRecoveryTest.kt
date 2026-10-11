@@ -73,7 +73,7 @@ class ResearchRecoveryTest {
         val after = runBlocking { dao.research(r.id)!! }
         assertEquals("PAUSED", after.state)
         assertFalse("no longer reads as running", ResearchStatus.of(after.state).active)
-        assertTrue("says why, without pretending it resumed itself", after.progress.contains("Продовжити"))
+        assertTrue("says why, without pretending it resumed itself", after.progress.contains(appText(R.string.research_continue)))
     }
 
     @Test

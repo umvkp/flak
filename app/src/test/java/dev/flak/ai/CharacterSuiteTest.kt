@@ -821,7 +821,7 @@ class CharacterSuiteTest {
         assertEquals("", answer.text)
         assertFalse(answer.text.contains("Я тут") || answer.text.contains("I'm here"))
         assertEquals("Failed", answer.status)
-        assertTrue(answer.diagnostics, answer.diagnostics.contains("технічний стан FlaK"))
+        assertTrue(answer.diagnostics, answer.diagnostics.contains(appText(R.string.turn_empty_technical, "|").substringBefore("|")))
         assertEquals("EmptyResponse", JSONObject(answer.meta).getJSONObject("error").getString("kind"))
     }
 

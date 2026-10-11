@@ -45,6 +45,20 @@ object AvailabilityReasons {
     const val RATE_LIMITED = "Перевищено ліміт запитів"
     const val ERROR = "Помилка провайдера"
 
+    /** The localized text of a known reason (these constants are stored and compared); other reasons are shown as reported. */
+    @androidx.annotation.StringRes
+    fun res(reason: String): Int? =
+        when (reason) {
+            DISCONNECTED -> dev.flak.ai.R.string.availability_reason_disconnected
+            INVALID_KEY -> dev.flak.ai.R.string.connection_invalid_key
+            MODEL -> dev.flak.ai.R.string.availability_reason_model
+            UNREACHABLE -> dev.flak.ai.R.string.availability_reason_unreachable
+            DENIED -> dev.flak.ai.R.string.availability_reason_denied
+            RATE_LIMITED -> dev.flak.ai.R.string.connection_rate_limited
+            ERROR -> dev.flak.ai.R.string.connection_failed
+            else -> null
+        }
+
     fun of(e: NormalizedError): String =
         when {
             e.status == 403 -> DENIED

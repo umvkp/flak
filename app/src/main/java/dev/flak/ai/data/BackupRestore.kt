@@ -32,7 +32,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                 val bundle = JSONObject(File(stage, "data.json").readText())
                 val schema = bundle.optInt("schema")
                 require(bundle.optString("format") == "FlaK backup" && bundle.optInt("version") == 1 && schema in 4..LATEST_VERSION) {
-                    "Непідтримуваний формат або версія резервної копії"
+                    ui(dev.flak.ai.R.string.backup_unsupported)
                 }
                 val rows =
                     TABLES.associateWith { table ->
@@ -44,7 +44,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                     TABLES.filter { it !in setOf("ModelEntity", "CharacterState", "CharacterPhoto", "VisualState") }
                         .associateWith { table ->
                             val originals = rows.getValue(table).map { it.getString("id") }
-                            require(originals.distinct().size == originals.size) { "Повторні ID в $table" }
+                            require(originals.distinct().size == originals.size) { ui(dev.flak.ai.R.string.backup_duplicate_ids, table) }
                             originals.associateWith { uid() }
                         }
                 fun ref(table: String, id: String?): String? = id?.let { ids.getValue(table)[it] }
@@ -56,11 +56,11 @@ constructor(@ApplicationContext private val context: Context, private val databa
                         source.name to File(context.filesDir, "media/${uid()}-${source.name}")
                     }
                 fun mediaPath(path: String): String =
-                    media[File(path).name]?.absolutePath ?: error("В архіві відсутнє вкладення")
+                    media[File(path).name]?.absolutePath ?: error(ui(dev.flak.ai.R.string.backup_missing_attachment))
                 fun attachment(value: String): String =
                     if (value.startsWith("data:")) value
                     else {
-                        require(value.contains('|')) { "Пошкоджене вкладення" }
+                        require(value.contains('|')) { ui(dev.flak.ai.R.string.backup_damaged_attachment) }
                         value.substringBefore('|') + "|" + mediaPath(value.substringAfter('|'))
                     }
                 /** Optional link: remapped, or null when the target is not part of the archive. */
@@ -374,8 +374,8 @@ constructor(@ApplicationContext private val context: Context, private val databa
                             val columns = columns(db, table)
                             rows.getValue(table).forEach { row ->
                                 val keys = row.keys().asSequence().toSet()
-                                if (schema == LATEST_VERSION) require(keys == columns.keys) { "Некоректні поля $table" }
-                                else require(columns.keys.containsAll(keys)) { "Некоректні поля $table" }
+                                if (schema == LATEST_VERSION) require(keys == columns.keys) { ui(dev.flak.ai.R.string.backup_bad_fields, table) }
+                                else require(columns.keys.containsAll(keys)) { ui(dev.flak.ai.R.string.backup_bad_fields, table) }
                                 val names = mutableListOf<String>()
                                 val args = mutableListOf<Any?>()
                                 columns.forEach { (column, info) ->
@@ -389,7 +389,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                             is Number -> value.toDouble()
                                             is Boolean -> if (value) 1L else 0L
                                             is String -> value
-                                            else -> error("Некоректне значення $table.$column")
+                                            else -> error(ui(dev.flak.ai.R.string.backup_bad_value, "$table.$column"))
                                         }
                                 }
                                 // Identifiers are quoted: some columns (e.g. "references") are SQL keywords.
@@ -415,6 +415,8 @@ constructor(@ApplicationContext private val context: Context, private val databa
     private class Column(val fallback: Any?)
 
     /** Column → value used when an older backup lacks it (null = let SQLite apply its DEFAULT). */
+    private fun ui(id: Int, vararg args: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *args)
+
     private fun columns(db: androidx.sqlite.db.SupportSQLiteDatabase, table: String): Map<String, Column> =
         db.query("PRAGMA table_info($table)").use { c ->
             buildMap {
@@ -445,9 +447,9 @@ constructor(@ApplicationContext private val context: Context, private val databa
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
                     require(!entry.isDirectory && (name == "data.json" || name.matches(Regex("media/[A-Za-z0-9._-]+"))) && !name.contains("..")) {
-                        "Неприпустимий шлях в архіві"
+                        ui(dev.flak.ai.R.string.backup_bad_path)
                     }
-                    require(entries.add(name) && entries.size <= 10000) { "Повторні записи або забагато файлів" }
+                    require(entries.add(name) && entries.size <= 10000) { ui(dev.flak.ai.R.string.backup_entries) }
                     val target = File(stage, name).apply { parentFile!!.mkdirs() }
                     var size = 0L
                     target.outputStream().use { out ->
@@ -458,7 +460,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                             size += count
                             total += count
                             require(size <= (if (name == "data.json") 32L else 64L) * 1024 * 1024 && total <= 512L * 1024 * 1024) {
-                                "Резервна копія перевищує технічний ліміт імпорту"
+                                ui(dev.flak.ai.R.string.backup_too_large)
                             }
                             out.write(buffer, 0, count)
                             currentCoroutineContext().ensureActive()
@@ -466,8 +468,8 @@ constructor(@ApplicationContext private val context: Context, private val databa
                     }
                 }
             }
-        } ?: error("Не вдалося відкрити архів")
-        require(File(stage, "data.json").isFile) { "В архіві немає data.json" }
+        } ?: error(ui(dev.flak.ai.R.string.backup_open_failed))
+        require(File(stage, "data.json").isFile) { ui(dev.flak.ai.R.string.backup_no_data) }
     }
 
     companion object {

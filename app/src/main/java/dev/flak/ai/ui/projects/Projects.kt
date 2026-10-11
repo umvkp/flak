@@ -127,9 +127,9 @@ constructor(
                         }
                     val result = withContext(Dispatchers.IO) { ingestor.ingest(id, name, bytes) }
                     notices.post(
-                        "$name: ${result.chunks} фрагм." +
-                            (if (result.embedded > 0) " · embeddings ${result.embedded}" else "") +
-                            (result.embeddingError?.let { " · embeddings недоступні: $it" } ?: "")
+                        dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_ingested, name, result.chunks) +
+                            (if (result.embedded > 0) " · " + dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_embedded, result.embedded) else "") +
+                            (result.embeddingError?.let { " · " + dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_embeddings_failed, it) } ?: "")
                     )
                 } finally {
                     ingesting.update { it - 1 }
@@ -145,7 +145,7 @@ constructor(
 
     fun duplicate(open: (String) -> Unit) = launch {
         val copy = repository.duplicate(id)
-        notices.post("Створено «${copy.name}»")
+        notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_created_copy, copy.name))
         open(copy.id)
     }
 
@@ -155,13 +155,13 @@ constructor(
             if (session.current.value == it.id) session.open(null)
         }
         repository.delete(id)
-        notices.post("Проєкт видалено")
+        notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_deleted))
         done()
     }
 
     fun export(uri: Uri) = launch {
         repository.export(id, uri)
-        notices.post("Проєкт експортовано (ZIP із JSON і вкладеннями, без ключів)")
+        notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_exported))
     }
 }
 
@@ -173,7 +173,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
     var query by remember { mutableStateOf("") }
     var archived by remember { mutableStateOf(false) }
     Scaffold(
-        topBar = { ScreenTopBar("Проєкти", onBack) },
+        topBar = { ScreenTopBar(stringResource(R.string.shell_projects), onBack) },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.project_new_project)) }) },
     ) { padding ->
         val visible = projects.filter { it.archived == archived && (query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true)) }
@@ -186,7 +186,7 @@ fun ProjectsRoute(onBack: () -> Unit, open: (String) -> Unit, vm: ProjectsViewMo
                 }
             }
             if (visible.isEmpty())
-                item { EmptyState(if (archived) "Архів порожній" else "Ще немає проєктів", "Проєкт об’єднує інструкції, файли-базу знань, чати, агентів і дослідження.") }
+                item { EmptyState(if (archived) stringResource(R.string.projects_archive_empty) else stringResource(R.string.project_empty), stringResource(R.string.projects_empty_body)) }
             items(visible, key = { it.id }) { p ->
                 Surface(onClick = { open(p.id) }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -216,7 +216,7 @@ fun ProjectEditorSheet(project: Project?, dismiss: () -> Unit, save: (String, St
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
         // Scrollable above the keyboard so Save is always reachable.
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (project == null) "Новий проєкт" else "Проєкт", style = MaterialTheme.typography.titleLarge)
+            Text(if (project == null) stringResource(R.string.project_new_project) else stringResource(R.string.projects_title_one), style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_name)) }, singleLine = true)
             OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_description)) }, minLines = 2)
             Text(stringResource(R.string.project_icon), style = MaterialTheme.typography.labelLarge)
@@ -229,7 +229,7 @@ fun ProjectEditorSheet(project: Project?, dismiss: () -> Unit, save: (String, St
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 projectColors.forEach { c ->
                     Box(
-                        Modifier.size(32.dp).clip(CircleShape).background(Color(c.toInt())).clickable(onClickLabel = "Колір") { color = c }.border(if (color == c) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                        Modifier.size(32.dp).clip(CircleShape).background(Color(c.toInt())).clickable(onClickLabel = stringResource(R.string.project_color)) { color = c }.border(if (color == c) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                     )
                 }
             }
@@ -258,7 +258,7 @@ fun ProjectDetailRoute(
     val research by vm.research.collectAsStateWithLifecycle()
     val ingesting by vm.ingesting.collectAsStateWithLifecycle()
     val p = project ?: return
-    val tabs = listOf("Огляд", "Чати", "Файли", "Агенти", "Дослідження", "Налаштування")
+    val tabs = listOf(stringResource(R.string.projects_tab_overview), stringResource(R.string.project_chats), stringResource(R.string.project_files), stringResource(R.string.project_agents), stringResource(R.string.project_research), stringResource(R.string.project_settings))
     val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
@@ -276,17 +276,17 @@ fun ProjectDetailRoute(
                         Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
-                navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back)) } },
                 actions = {
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Дії з проєктом") }
+                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.projects_actions)) }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Редагувати") }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
-                            DropdownMenuItem({ Text(if (p.archived) "Повернути з архіву" else "Архівувати") }, { menu = false; vm.update { it.copy(archived = !it.archived) } }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
-                            DropdownMenuItem({ Text("Дублювати") }, { menu = false; vm.duplicate { navigate("project/$it") } }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                            DropdownMenuItem({ Text("Експорт ZIP") }, { menu = false; exporter.launch("FlaK-${p.name}.zip") }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.project_edit)) }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
+                            DropdownMenuItem({ Text(if (p.archived) stringResource(R.string.projects_unarchive) else stringResource(R.string.project_archive_action)) }, { menu = false; vm.update { it.copy(archived = !it.archived) } }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.project_duplicate)) }, { menu = false; vm.duplicate { navigate("project/$it") } }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.projects_export_zip)) }, { menu = false; exporter.launch("FlaK-${p.name}.zip") }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
                             dev.flak.ai.ui.components.FlakMenuDivider()
-                            DropdownMenuItem({ Text("Видалити", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                            DropdownMenuItem({ Text(stringResource(R.string.project_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
                         }
                     }
                 },
@@ -294,7 +294,7 @@ fun ProjectDetailRoute(
         },
         floatingActionButton = {
             AnimatedVisibility(pager.currentPage <= 1, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                ExtendedFloatingActionButton(onClick = { newChat(p.id, null) }, icon = { Icon(Icons.Outlined.EditNote, null) }, text = { Text("Чат у проєкті") })
+                ExtendedFloatingActionButton(onClick = { newChat(p.id, null) }, icon = { Icon(Icons.Outlined.EditNote, null) }, text = { Text(stringResource(R.string.projects_new_chat)) })
             }
         },
     ) { padding ->
@@ -305,10 +305,10 @@ fun ProjectDetailRoute(
             HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
                 when (page) {
                     0 -> Overview(p, chats.size, files, agents.size, research.size) { scope.launch { pager.animateScrollToPage(it) } }
-                    1 -> ListOrEmpty(chats.isEmpty(), "Чатів ще немає", "Інструкції та файли проєкту автоматично додаються як контекст.") {
+                    1 -> ListOrEmpty(chats.isEmpty(), stringResource(R.string.projects_no_chats), stringResource(R.string.projects_no_chats_body)) {
                         items(chats, key = { it.id }) { c ->
                             ListItem(
-                                headlineContent = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                headlineContent = { Text(shownChatTitle(c.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.updated)), style = MaterialTheme.typography.labelSmall) },
                                 leadingContent = { Icon(if (c.pinned) Icons.Filled.PushPin else Icons.Outlined.ChatBubbleOutline, null) },
                                 modifier = Modifier.clickable { openChat(c) },
@@ -321,11 +321,11 @@ fun ProjectDetailRoute(
                                 OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) {
                                     Icon(Icons.Outlined.UploadFile, null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Додати файли до бази знань")
+                                    Text(stringResource(R.string.projects_add_files))
                                 }
                                 if (ingesting > 0) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                                 Text(
-                                    "PDF (Android 15+), TXT, Markdown, код, JSON, CSV, DOCX, XLSX, PPTX. Текст ділиться на фрагменти й індексується повнотекстово; embeddings — якщо вибрано embedding model.",
+                                    stringResource(R.string.projects_files_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 8.dp),
@@ -333,19 +333,19 @@ fun ProjectDetailRoute(
                             }
                             items(files, key = { it.source }) { f -> FileRow(f) { vm.deleteFile(f) } }
                         }
-                    3 -> ListOrEmpty(agents.isEmpty(), "Немає агентів проєкту", "Створіть агента в розділі «Агенти» і прив’яжіть до цього проєкту.") {
+                    3 -> ListOrEmpty(agents.isEmpty(), stringResource(R.string.projects_no_agents), stringResource(R.string.projects_no_agents_body)) {
                         items(agents, key = { it.id }) { a ->
                             ListItem(
                                 headlineContent = { Text(a.name) },
                                 supportingContent = { Text(a.description.ifBlank { a.instruction }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 leadingContent = { Text(a.avatar.ifBlank { "🤖" }, style = MaterialTheme.typography.titleLarge) },
-                                trailingContent = { TextButton({ newChat(p.id, a.id) }) { Text("Почати") } },
+                                trailingContent = { TextButton({ newChat(p.id, a.id) }) { Text(stringResource(R.string.project_start)) } },
                                 modifier = Modifier.clickable { navigate("agent/${a.id}") },
                             )
                         }
-                        item { TextButton({ navigate("agent/new?project=${p.id}") }, Modifier.padding(16.dp)) { Text("Створити агента проєкту") } }
+                        item { TextButton({ navigate("agent/new?project=${p.id}") }, Modifier.padding(16.dp)) { Text(stringResource(R.string.projects_create_agent)) } }
                     }
-                    4 -> ListOrEmpty(research.isEmpty(), "Досліджень ще немає", "У чаті проєкту оберіть режим Deep Research — звіт з’явиться тут.") {
+                    4 -> ListOrEmpty(research.isEmpty(), stringResource(R.string.projects_no_research), stringResource(R.string.projects_no_research_body)) {
                         items(research, key = { it.id }) { r ->
                             ListItem(
                                 headlineContent = { Text(r.question, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -362,7 +362,7 @@ fun ProjectDetailRoute(
     }
     if (editing) ProjectEditorSheet(p, dismiss = { editing = false }) { name, icon, color, description -> vm.update { it.copy(name = name, icon = icon, color = color, description = description) } }
     if (deleting)
-        ConfirmDialog("Видалити «${p.name}»?", "Буде видалено чати, агентів, файли та прив’язку досліджень цього проєкту. Інші проєкти не зачіпаються. За потреби спочатку зробіть експорт ZIP.", dismiss = { deleting = false }) {
+        ConfirmDialog(stringResource(R.string.projects_delete_title, p.name), stringResource(R.string.projects_delete_body), dismiss = { deleting = false }) {
             vm.delete(onBack)
         }
 }
@@ -379,18 +379,18 @@ private fun Overview(p: Project, chats: Int, files: List<ProjectFile>, agents: I
         if (p.description.isNotBlank()) item { Text(p.description, style = MaterialTheme.typography.bodyLarge) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("Чати", chats.toString(), Modifier.weight(1f)) { go(1) }
-                Stat("Файли", files.size.toString(), Modifier.weight(1f)) { go(2) }
-                Stat("Агенти", agents.toString(), Modifier.weight(1f)) { go(3) }
-                Stat("Звіти", research.toString(), Modifier.weight(1f)) { go(4) }
+                Stat(stringResource(R.string.project_chats), chats.toString(), Modifier.weight(1f)) { go(1) }
+                Stat(stringResource(R.string.project_files), files.size.toString(), Modifier.weight(1f)) { go(2) }
+                Stat(stringResource(R.string.project_agents), agents.toString(), Modifier.weight(1f)) { go(3) }
+                Stat(stringResource(R.string.projects_reports), research.toString(), Modifier.weight(1f)) { go(4) }
             }
         }
         item {
             Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth(), onClick = { go(5) }) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Інструкції проєкту", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.projects_instructions), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(6.dp))
-                    Text(p.instructions.ifBlank { "Не задано. Інструкції додаються до кожного чату проєкту як контекст рівня проєкту." }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    Text(p.instructions.ifBlank { stringResource(R.string.projects_instructions_empty) }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -398,8 +398,8 @@ private fun Overview(p: Project, chats: Int, files: List<ProjectFile>, agents: I
             item {
                 Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Пам’ять проєкту", style = MaterialTheme.typography.titleSmall)
-                        Text(p.memory.ifBlank { "Порожньо" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6)
+                        Text(stringResource(R.string.projects_memory), style = MaterialTheme.typography.titleSmall)
+                        Text(p.memory.ifBlank { stringResource(R.string.projects_memory_empty) }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6)
                     }
                 }
             }
@@ -422,18 +422,18 @@ private fun FileRow(f: ProjectFile, onDelete: () -> Unit) {
     var preview by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = { Text(f.source, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text("${f.chunks} фрагм. · ${formatTokens(f.characters)} символів" + if (f.embedded > 0) " · embeddings ${f.embedded}/${f.chunks}" else "") },
+        supportingContent = { Text(stringResource(R.string.projects_file_stats, f.chunks, formatTokens(f.characters)) + if (f.embedded > 0) " · embeddings ${f.embedded}/${f.chunks}" else "") },
         leadingContent = { Icon(Icons.Outlined.Description, null) },
-        trailingContent = { IconButton({ confirm = true }) { Icon(Icons.Outlined.Delete, "Видалити файл") } },
+        trailingContent = { IconButton({ confirm = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.projects_delete_file)) } },
         modifier = Modifier.clickable { preview = true },
     )
-    if (confirm) ConfirmDialog("Видалити ${f.source}?", "Файл буде прибрано з бази знань проєкту.", dismiss = { confirm = false }, onConfirm = onDelete)
+    if (confirm) ConfirmDialog(stringResource(R.string.projects_delete_file_title, f.source), stringResource(R.string.projects_delete_file_body), dismiss = { confirm = false }, onConfirm = onDelete)
     if (preview)
         dev.flak.ai.ui.components.FlakBottomSheet({ preview = false }) {
             LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
                 item { Text(f.source, style = MaterialTheme.typography.titleLarge) }
                 items(f.documents, key = { it.id }) { d ->
-                    Text("Фрагмент ${d.chunk + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp))
+                    Text(stringResource(R.string.projects_chunk, d.chunk + 1), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp))
                     Text(d.text.take(3000), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -448,25 +448,25 @@ private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (S
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instructions = it }
-            OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(), label = { Text("Інструкції проєкту") }, minLines = 4)
+            OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.projects_instructions)) }, minLines = 4)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(importFile) { Text("Імпортувати з файлу (TXT, MD, PDF…)") }
-                TextButton({ vm.update { it.copy(instructions = instructions) } }, enabled = instructions != p.instructions) { Text("Зберегти інструкції") }
+                TextButton(importFile) { Text(stringResource(R.string.agent_ed_import)) }
+                TextButton({ vm.update { it.copy(instructions = instructions) } }, enabled = instructions != p.instructions) { Text(stringResource(R.string.projects_save_instructions)) }
             }
         }
-        item { SectionLabel("Моделі проєкту") }
-        item { ModelRefRow("Текстова модель", p.textModel) { pickerFor = ModelSlot.TEXT } }
-        item { ModelRefRow("Модель зображень", p.imageModel) { pickerFor = ModelSlot.IMAGE } }
-        item { ModelRefRow("Модель досліджень", p.researchModel) { pickerFor = ModelSlot.RESEARCH } }
+        item { SectionLabel(stringResource(R.string.projects_models)) }
+        item { ModelRefRow(stringResource(R.string.projects_text_model), p.textModel) { pickerFor = ModelSlot.TEXT } }
+        item { ModelRefRow(stringResource(R.string.projects_image_model), p.imageModel) { pickerFor = ModelSlot.IMAGE } }
+        item { ModelRefRow(stringResource(R.string.projects_research_model), p.researchModel) { pickerFor = ModelSlot.RESEARCH } }
         item {
-            SectionLabel("Пам’ять")
+            SectionLabel(stringResource(R.string.projects_memory_section))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Додавати нотатки пам’яті до контексту", Modifier.weight(1f))
+                Text(stringResource(R.string.projects_memory_in_context), Modifier.weight(1f))
                 Switch(p.memoryEnabled, { on -> vm.update { it.copy(memoryEnabled = on) } })
             }
             if (p.memoryEnabled) {
-                OutlinedTextField(memory, { memory = it }, Modifier.fillMaxWidth(), label = { Text("Що пам’ятати в цьому проєкті") }, minLines = 3)
-                TextButton({ vm.update { it.copy(memory = memory) } }, enabled = memory != p.memory) { Text("Зберегти пам’ять") }
+                OutlinedTextField(memory, { memory = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.projects_memory_field)) }, minLines = 3)
+                TextButton({ vm.update { it.copy(memory = memory) } }, enabled = memory != p.memory) { Text(stringResource(R.string.projects_save_memory)) }
             }
         }
     }
@@ -488,7 +488,7 @@ private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (S
 private fun ModelRefRow(label: String, ref: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(label) },
-        supportingContent = { Text(dev.flak.ai.ui.models.modelRefLabel(ref, "Глобальний вибір")) },
+        supportingContent = { Text(dev.flak.ai.ui.models.modelRefLabel(ref, stringResource(R.string.projects_global_choice))) },
         trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
         modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick),
     )

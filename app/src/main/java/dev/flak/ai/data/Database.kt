@@ -307,6 +307,12 @@ object ConversationTitle {
     const val UNTITLED = "Новий чат"
     /** Legacy alias kept for backward compatibility with rows written before the constant. */
     const val UNTITLED_LEGACY = "Новий чат"
+
+    fun isUntitled(title: String) = title == UNTITLED || title == UNTITLED_LEGACY
+
+    /** The title as shown outside Compose: the sentinel reads «New chat» in the app's language. */
+    fun shown(title: String, context: android.content.Context) =
+        if (isUntitled(title)) AppLanguageSettings.text(context, dev.flak.ai.R.string.shell_new_chat) else title
 }
 
 object LibrarySource {

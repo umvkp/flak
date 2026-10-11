@@ -54,9 +54,9 @@ class TurnCostSheetUiTest {
         // The turn's rows load in the sheet's own coroutine.
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Разом", substring = true).fetchSemanticsNodes().isNotEmpty() }
         // The amounts follow the device locale (uk: a decimal comma), like the rest of the sheet.
-        compose.onNodeWithText("Разом: 4 запитів · $0,0590").assertExists()
+        compose.onNodeWithText("Разом: запитів 4 · $0,0590").assertExists()
         compose.onNodeWithText("Делеговані агенти").assertExists()
-        compose.onNodeWithText("Пам'ять і стан").assertExists()
+        compose.onNodeWithText("Пам’ять і стан").assertExists()
         compose.onNodeWithText("Куди пішли вхідні токени").assertExists()
         // 3519 of 6556 estimated tokens: the instructions are 54% of this request.
         compose.onNodeWithText("Інструкції").assertExists()
