@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.horizontalScroll
@@ -741,11 +742,7 @@ private fun Field(label: String, value: String, minLines: Int = 1, hint: String?
 internal fun LearnedKnowledgeRow(knowledge: List<CharacterKnowledge>, onDelete: (String) -> Unit, onClear: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.char_learning_view)) },
-        supportingContent = { Text(pluralStringResource(R.plurals.char_learning_count, knowledge.size, knowledge.size)) },
-        modifier = Modifier.testTag("learned-knowledge").clickable { open = true },
-    )
+    SettingsRow(stringResource(R.string.char_learning_view), pluralStringResource(R.plurals.char_learning_count, knowledge.size, knowledge.size), modifier = Modifier.testTag("learned-knowledge")) { open = true }
     if (open) dev.flak.ai.ui.components.FlakBottomSheet(onDismissRequest = { open = false }) {
         Text(stringResource(R.string.char_learning_view), Modifier.listTextInset(), style = MaterialTheme.typography.titleMedium)
         if (knowledge.isEmpty())
@@ -825,121 +822,140 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
     fun profile(next: CharacterProfile) = update(c.copy(profile = next.toJson().toString()))
     var picking by remember { mutableStateOf<ModelSlot?>(null) }
     val list = rememberLazyListState()
-    LaunchedEffect(focusActions) { if (focusActions) list.scrollToItem(21) }
-    LazyColumn(state = list, contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // The «Реальні дії на пристрої» group (item 4 below).
+    LaunchedEffect(focusActions) { if (focusActions) list.requestScrollToItem(4) }
+    // SettingsKit, like every settings sub-screen: a group per topic, fields inside the card,
+    // single choices as radio rows (the chips ran off the screen edge).
+    LazyColumn(state = list, contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CharacterAvatar(c, 48.dp)
-                Spacer(Modifier.width(12.dp))
-                OutlinedTextField(c.name, { update(c.copy(name = it)) }, Modifier.weight(1f), label = { Text(stringResource(R.string.char_name)) }, singleLine = true)
+            SettingsGroup {
+                SettingsField {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CharacterAvatar(c, 48.dp)
+                        Spacer(Modifier.width(12.dp))
+                        OutlinedTextField(c.name, { update(c.copy(name = it)) }, Modifier.weight(1f), label = { Text(stringResource(R.string.char_name)) }, singleLine = true)
+                    }
+                }
+                SettingsAction(stringResource(R.string.char_photo), FlakIcons.gallery) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                SettingsAction(stringResource(R.string.char_file), FlakIcons.files) { filePicker.launch(arrayOf("image/*")) }
+                if (references.any { !it.isDocument }) SettingsAction(stringResource(R.string.char_from_reference), FlakIcons.person) { choosingReference = true }
+                if (c.avatar.isNotBlank()) SettingsAction(stringResource(R.string.char_remove), FlakIcons.trash, destructive = true) { update(c.copy(avatar = "")) }
+                if (CharacterAvatarStore.path(c.avatar) == null) SettingsField {
+                    OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(120.dp), label = { Text(stringResource(R.string.char_emoji), maxLines = 1) }, singleLine = true)
+                }
+                SettingsField { Field(stringResource(R.string.char_short_description), c.description) { update(c.copy(description = it)) } }
             }
         }
         item {
-            FlowRow(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.char_photo)) }
-                OutlinedButton({ filePicker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.char_file)) }
-                OutlinedButton({ choosingReference = true }, enabled = references.any { !it.isDocument }) { Text(stringResource(R.string.char_from_reference)) }
-                if (c.avatar.isNotBlank()) TextButton({ update(c.copy(avatar = "")) }) { Text(stringResource(R.string.char_remove)) }
+            SettingsGroup(stringResource(R.string.char_personality)) {
+                SettingsField { Field(stringResource(R.string.char_who_is_this), p.identity, 2) { profile(p.copy(identity = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_temperament), p.personality, 2) { profile(p.copy(personality = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_communication_style), p.communicationStyle, 2) { profile(p.copy(communicationStyle = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_values), p.values, 2) { profile(p.copy(values = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_likes), p.likes, 2) { profile(p.copy(likes = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_dislikes), p.dislikes, 2, stringResource(R.string.e9_character_dislikes_hint)) { profile(p.copy(dislikes = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_goals), p.goals, 2) { profile(p.copy(goals = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_behavior_rules), p.behaviorRules, 2) { profile(p.copy(behaviorRules = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_boundaries), p.boundaries, 2) { profile(p.copy(boundaries = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_initiative), p.initiative, 2) { profile(p.copy(initiative = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_state_behavior), p.stateBehavior, 2) { profile(p.copy(stateBehavior = it)) } }
             }
         }
-        if (CharacterAvatarStore.path(c.avatar) == null) item {
-            OutlinedTextField(c.avatar, { update(c.copy(avatar = it.take(2))) }, Modifier.width(120.dp), label = { Text(stringResource(R.string.char_emoji), maxLines = 1) }, singleLine = true)
-        }
-        item { Field(stringResource(R.string.char_short_description), c.description) { update(c.copy(description = it)) } }
-        item { SectionLabel(stringResource(R.string.char_personality)) }
-        item { Field(stringResource(R.string.char_who_is_this), p.identity, 2) { profile(p.copy(identity = it)) } }
-        item { Field(stringResource(R.string.e9_character_temperament), p.personality, 2) { profile(p.copy(personality = it)) } }
-        item { Field(stringResource(R.string.e9_character_communication_style), p.communicationStyle, 2) { profile(p.copy(communicationStyle = it)) } }
-        item { Field(stringResource(R.string.e9_character_values), p.values, 2) { profile(p.copy(values = it)) } }
-        item { Field(stringResource(R.string.e9_character_likes), p.likes, 2) { profile(p.copy(likes = it)) } }
-        item { Field(stringResource(R.string.e9_character_dislikes), p.dislikes, 2, stringResource(R.string.e9_character_dislikes_hint)) { profile(p.copy(dislikes = it)) } }
-        item { Field(stringResource(R.string.e9_character_goals), p.goals, 2) { profile(p.copy(goals = it)) } }
-        item { Field(stringResource(R.string.e9_character_behavior_rules), p.behaviorRules, 2) { profile(p.copy(behaviorRules = it)) } }
-        item { Field(stringResource(R.string.e9_character_boundaries), p.boundaries, 2) { profile(p.copy(boundaries = it)) } }
-        item { Field(stringResource(R.string.e9_character_initiative), p.initiative, 2) { profile(p.copy(initiative = it)) } }
-        item { Field(stringResource(R.string.e9_character_state_behavior), p.stateBehavior, 2) { profile(p.copy(stateBehavior = it)) } }
-        item { SectionLabel(stringResource(R.string.e9_character_relationships)) }
         item {
-            FlakSwitchRow(stringResource(R.string.e9_character_track_relationships), null, c.relationshipEnabled) { update(c.copy(relationshipEnabled = it)) }
+            SettingsGroup(stringResource(R.string.e9_character_relationships)) {
+                SettingsSwitch(stringResource(R.string.e9_character_track_relationships), null, c.relationshipEnabled) { update(c.copy(relationshipEnabled = it)) }
+                Column(Modifier.selectableGroup()) {
+                    listOf("" to stringResource(R.string.e9_character_rel_none), "acquaintance" to stringResource(R.string.e9_character_rel_acquaintance), "friend" to stringResource(R.string.e9_character_rel_friend), "colleague" to stringResource(R.string.e9_character_rel_colleague), "mentor" to stringResource(R.string.e9_character_rel_mentor), "rival" to stringResource(R.string.e9_character_rel_rival)).forEach { (v, l) ->
+                        SettingsRadio(l, selected = p.relationshipLabel == v) { profile(p.copy(relationshipLabel = v)) }
+                    }
+                }
+                SettingsField { Field(stringResource(R.string.e9_character_relationship_rules), p.relationshipRules, 2) { profile(p.copy(relationshipRules = it)) } }
+            }
         }
-        item { Chips(listOf("acquaintance" to stringResource(R.string.e9_character_rel_acquaintance), "friend" to stringResource(R.string.e9_character_rel_friend), "colleague" to stringResource(R.string.e9_character_rel_colleague), "mentor" to stringResource(R.string.e9_character_rel_mentor), "rival" to stringResource(R.string.e9_character_rel_rival)), p.relationshipLabel) { profile(p.copy(relationshipLabel = it)) } }
-        item { Field(stringResource(R.string.e9_character_relationship_rules), p.relationshipRules, 2) { profile(p.copy(relationshipRules = it)) } }
-        item { SectionLabel(stringResource(R.string.e9_character_mode_autonomy)) }
-        item { Chips(listOf("realistic" to stringResource(R.string.char_realistic_badge), "story" to stringResource(R.string.e9_character_mode_story)), c.fictionMode) { update(c.copy(fictionMode = it)) } }
         item {
-            val autonomyLabels = mapOf("LOW" to stringResource(R.string.e9_character_autonomy_low), "NORMAL" to stringResource(R.string.e9_character_autonomy_normal), "HIGH" to stringResource(R.string.e9_character_high), "CUSTOM" to stringResource(R.string.e9_character_autonomy_custom))
-            Chips(Autonomy.entries.map { it.name to autonomyLabels[it.name]!! }, c.autonomy) { update(c.copy(autonomy = it)) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsGroup(stringResource(R.string.e9_character_mode_autonomy)) {
+                    Column(Modifier.selectableGroup()) {
+                        listOf("realistic" to stringResource(R.string.char_realistic_badge), "story" to stringResource(R.string.e9_character_mode_story)).forEach { (v, l) ->
+                            SettingsRadio(l, selected = c.fictionMode == v) { update(c.copy(fictionMode = v)) }
+                        }
+                    }
+                }
+                val autonomyLabels = mapOf("LOW" to stringResource(R.string.e9_character_autonomy_low), "NORMAL" to stringResource(R.string.e9_character_autonomy_normal), "HIGH" to stringResource(R.string.e9_character_high), "CUSTOM" to stringResource(R.string.e9_character_autonomy_custom))
+                SettingsGroup(stringResource(R.string.char_autonomy_group)) {
+                    Column(Modifier.selectableGroup()) {
+                        Autonomy.entries.forEach { a -> SettingsRadio(autonomyLabels[a.name]!!, selected = c.autonomy == a.name) { update(c.copy(autonomy = a.name)) } }
+                    }
+                }
+            }
         }
-        item { SectionLabel(stringResource(R.string.e9_character_real_device_actions)) }
         item {
             val autonomy = runCatching { JSONObject(c.autonomyConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             val groups = autonomy.optJSONArray("androidTools")?.let { arr -> dev.flak.ai.domain.android.ActionGroup.parse((0 until arr.length()).map { arr.getString(it) }) } ?: emptySet()
-            Text(
-                stringResource(R.string.e9_character_real_actions_hint),
-                Modifier.listTextInset(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            dev.flak.ai.ui.settings.ActionGroupsEditor(groups, vm.deviceTools) { next ->
-                update(c.copy(autonomyConfig = autonomy.apply { if (next.isEmpty()) remove("androidTools") else put("androidTools", org.json.JSONArray(next.map { it.name })) }.toString()))
+            SettingsGroup(stringResource(R.string.e9_character_real_device_actions), footer = stringResource(R.string.e9_character_real_actions_hint)) {
+                dev.flak.ai.ui.settings.ActionGroupsEditor(groups, vm.deviceTools) { next ->
+                    update(c.copy(autonomyConfig = autonomy.apply { if (next.isEmpty()) remove("androidTools") else put("androidTools", org.json.JSONArray(next.map { it.name })) }.toString()))
+                }
             }
         }
-        item { SectionLabel(stringResource(R.string.settings_section_models)) }
-        item { PickRow(stringResource(R.string.e9_character_text_model), dev.flak.ai.ui.models.modelRefLabel(c.textModel, stringResource(R.string.e9_character_model_inherit))) { picking = ModelSlot.TEXT } }
-        item { PickRow(stringResource(R.string.chat_image_model), dev.flak.ai.ui.models.modelRefLabel(c.imageModel, stringResource(R.string.e9_character_model_inherit))) { picking = ModelSlot.IMAGE } }
-        if (c.textModel.isNotBlank() || c.imageModel.isNotBlank()) item { TextButton({ update(c.copy(textModel = "", imageModel = "")) }) { Text(stringResource(R.string.e9_character_reset_models)) } }
+        item {
+            SettingsGroup(stringResource(R.string.settings_section_models)) {
+                SettingsRow(stringResource(R.string.e9_character_text_model), dev.flak.ai.ui.models.modelRefLabel(c.textModel, stringResource(R.string.e9_character_model_inherit))) { picking = ModelSlot.TEXT }
+                SettingsRow(stringResource(R.string.chat_image_model), dev.flak.ai.ui.models.modelRefLabel(c.imageModel, stringResource(R.string.e9_character_model_inherit))) { picking = ModelSlot.IMAGE }
+                if (c.textModel.isNotBlank() || c.imageModel.isNotBlank()) SettingsAction(stringResource(R.string.e9_character_reset_models), FlakIcons.refreshGlyph) { update(c.copy(textModel = "", imageModel = "")) }
+            }
+        }
         // The character's own reasoning default (ChatSettings.reasoningFor): a chat's own choice still comes first.
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.char_reasoning), Modifier.listTextInset(), style = MaterialTheme.typography.titleSmall)
-                Chips(
+            SettingsGroup(stringResource(R.string.char_reasoning), footer = stringResource(R.string.char_reasoning_hint)) {
+                Column(Modifier.selectableGroup()) {
                     listOf(
                         "" to stringResource(R.string.char_reasoning_inherit),
                         dev.flak.ai.domain.REASONING_AS_MODEL to stringResource(R.string.chat_settings_as_model),
                         "none" to stringResource(R.string.chat_disabled),
                         "low" to dev.flak.ai.ui.chat.chatEffortLabel("low"),
                         "high" to dev.flak.ai.ui.chat.chatEffortLabel("high"),
-                    ),
-                    c.textReasoning,
-                ) { update(c.copy(textReasoning = it)) }
-                Text(stringResource(R.string.char_reasoning_hint), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ).forEach { (v, l) -> SettingsRadio(l, selected = c.textReasoning == v) { update(c.copy(textReasoning = v)) } }
+                }
             }
         }
-        item { SectionLabel(stringResource(R.string.e9_character_internet_access)) }
         item {
-            FlakSwitchRow(stringResource(R.string.char_web_search_label), stringResource(R.string.char_web_search_hint), c.webSearch) { update(c.copy(webSearch = it)) }
+            SettingsGroup(stringResource(R.string.e9_character_internet_access)) {
+                SettingsSwitch(stringResource(R.string.char_web_search_label), stringResource(R.string.char_web_search_hint), c.webSearch) { update(c.copy(webSearch = it)) }
+            }
         }
-        item { SectionLabel(stringResource(R.string.char_assistant_section)) }
         item {
-            FlakSwitchRow(stringResource(R.string.char_assistant_label), stringResource(R.string.char_assistant_hint), c.assistantMode) { update(c.copy(assistantMode = it)) }
+            SettingsGroup(stringResource(R.string.char_assistant_section)) {
+                SettingsSwitch(stringResource(R.string.char_assistant_label), stringResource(R.string.char_assistant_hint), c.assistantMode) { update(c.copy(assistantMode = it)) }
+            }
         }
-        item { SectionLabel(stringResource(R.string.char_adult_section)) }
         item {
-            FlakSwitchRow(stringResource(R.string.char_adult_label), stringResource(R.string.char_adult_hint), c.adultWords) { update(c.copy(adultWords = it)) }
-        }
-        item { SectionLabel(stringResource(R.string.char_learning_section)) }
-        item {
-            FlakSwitchRow(stringResource(R.string.char_learning_label), stringResource(R.string.char_learning_hint), c.webLearning) { update(c.copy(webLearning = it)) }
+            SettingsGroup(stringResource(R.string.char_adult_section)) {
+                SettingsSwitch(stringResource(R.string.char_adult_label), stringResource(R.string.char_adult_hint), c.adultWords) { update(c.copy(adultWords = it)) }
+            }
         }
         item {
             val knowledge by vm.knowledge.collectAsStateWithLifecycle()
-            LearnedKnowledgeRow(knowledge, vm::deleteKnowledge, vm::clearKnowledge)
+            SettingsGroup(stringResource(R.string.char_learning_section)) {
+                SettingsSwitch(stringResource(R.string.char_learning_label), stringResource(R.string.char_learning_hint), c.webLearning) { update(c.copy(webLearning = it)) }
+                LearnedKnowledgeRow(knowledge, vm::deleteKnowledge, vm::clearKnowledge)
+            }
         }
-        item { SectionLabel(stringResource(R.string.chat_project)) }
         item {
-            Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(c.projectId == null, { update(c.copy(projectId = null)) }, { Text(stringResource(R.string.char_no_project)) })
-                projects.forEach { pr -> FilterChip(c.projectId == pr.id, { update(c.copy(projectId = pr.id)) }, { Text(pr.name) }) }
+            SettingsGroup(stringResource(R.string.chat_project)) {
+                Column(Modifier.selectableGroup()) {
+                    SettingsRadio(stringResource(R.string.char_no_project), selected = c.projectId == null) { update(c.copy(projectId = null)) }
+                    projects.forEach { pr -> SettingsRadio(pr.name, selected = c.projectId == pr.id) { update(c.copy(projectId = pr.id)) } }
+                }
+                if (c.projectId != null)
+                    SettingsSwitch(stringResource(R.string.e9_character_use_project_context), stringResource(R.string.e9_character_use_project_context_hint), p.useProjectContext) { profile(p.copy(useProjectContext = it)) }
             }
         }
-        if (c.projectId != null)
-            item {
-                FlakSwitchRow(stringResource(R.string.e9_character_use_project_context), stringResource(R.string.e9_character_use_project_context_hint), p.useProjectContext) { profile(p.copy(useProjectContext = it)) }
-            }
-        item { SectionLabel(stringResource(R.string.e9_character_quality_checks)) }
         item {
             val q = runCatching { JSONObject(c.quality.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-            FlakSwitchRow(stringResource(R.string.e9_character_flag_deviations), stringResource(R.string.e9_character_flag_deviations_hint), q.optBoolean("enabled", true)) { update(c.copy(quality = q.put("enabled", it).toString())) }
+            SettingsGroup(stringResource(R.string.e9_character_quality_checks)) {
+                SettingsSwitch(stringResource(R.string.e9_character_flag_deviations), stringResource(R.string.e9_character_flag_deviations_hint), q.optBoolean("enabled", true)) { update(c.copy(quality = q.put("enabled", it).toString())) }
+            }
         }
     }
     picking?.let { slot ->

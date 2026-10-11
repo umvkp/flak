@@ -1283,4 +1283,6 @@
     <string name="settings_privacy_search_label">Поиск</string>
     <string name="settings_privacy_sources_label">Страницы-источники</string>
     <string name="connectors_services">Сервисы</string>
+    <string name="e9_character_rel_none">Не задано</string>
+    <string name="char_autonomy_group">Автономность</string>
 </resources>

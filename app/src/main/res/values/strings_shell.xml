@@ -1277,4 +1277,6 @@
     <string name="settings_privacy_search_label">Search</string>
     <string name="settings_privacy_sources_label">Source pages</string>
     <string name="connectors_services">Services</string>
+    <string name="e9_character_rel_none">Not set</string>
+    <string name="char_autonomy_group">Autonomy</string>
 </resources>

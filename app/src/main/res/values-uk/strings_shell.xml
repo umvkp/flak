@@ -1283,4 +1283,6 @@
     <string name="settings_privacy_search_label">Пошук</string>
     <string name="settings_privacy_sources_label">Сторінки-джерела</string>
     <string name="connectors_services">Сервіси</string>
+    <string name="e9_character_rel_none">Не задано</string>
+    <string name="char_autonomy_group">Автономність</string>
 </resources>
