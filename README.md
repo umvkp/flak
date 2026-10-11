@@ -2,7 +2,11 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current state — 2026-10-09
+## Current state — 2026-10-11
+
+**FlaK 4.0.0** (code 91) on `claude/laughing-mendel-j7bwnn`: APK from `ffe823a` (SHA-256 `82c0c25e85f0ff4aa08db65202546d5bc7ce86cac5bc0a8347cd9fa357d7c427`, GriM v2), published as GitHub Release [`v4.0.0`](https://github.com/umvkp/flak/releases/tag/v4.0.0) and installed on Pixel 10 (clean install). Character integrity, model choice in new character chats, GLM/DeepSeek fixes and a neutral realistic template: `CHANGELOG.md`, `docs/CHARACTER_INTEGRITY_AUDIT.md`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`. Local suite 1518/1519 (`SendScrollUiTest` flaky under load), lint 0; CI red on 1–3 UI tests. Queue: `HANDOFF.md`.
+
+## (History) State — 2026-10-10
 
 `3.0.0-rc.18`/90 on `claude/laughing-mendel-j7bwnn`: APK from `1ccd6b3` (SHA-256 `536aae3704342af49291a301300ed55b0b7bd26279e461ac51f03148f0ad0b9e`, GriM v2), installed on Pixel 10. The last published GitHub Release is `v3.0.0-rc.7` (pre-release). Local suite 1490/1490, lint 0; CI red on 1–3 UI tests (see `HANDOFF.md`). See `HANDOFF.md` and `docs/FLAK3_PLAN.md`.
 

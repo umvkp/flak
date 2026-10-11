@@ -4,7 +4,7 @@
 
 ## [4.0.0] - 2026-10-11
 
-VERSION_CODE 91. Цілісність персонажа (`docs/CHARACTER_INTEGRITY_AUDIT.md`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`).
+VERSION_CODE 91, APK з `ffe823a`, GitHub Release `v4.0.0`. Цілісність персонажа (`docs/CHARACTER_INTEGRITY_AUDIT.md`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`).
 
 ### Виправлено
 - **P1, вихід із ролі.**

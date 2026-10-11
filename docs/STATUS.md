@@ -1,4 +1,6 @@
-> Поточний стан (2026-10-09): `3.0.0-rc.7`/79 на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0.
+> Поточний стан (2026-10-11): FlaK `4.0.0`/91 з `ffe823a`, GitHub Release `v4.0.0`, встановлено на Pixel 10 — `HANDOFF.md`.
+
+> Стан 2026-10-09: `3.0.0-rc.7`/79 на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0.
 
 > Історичний знімок стану версії 0.3.0. Актуальний стан — source `2.0.0-rc.12` (`074e180`; останній перевірений на пристрої — `2.0.0-rc.10`), розбіжність із раніше зібраним APK та відкриті перевірки описано в `README.md`, `plan.md`, `docs/VISUAL_AUDIT_2_0.md` і `docs/RC2_0_1_VERIFICATION.md`. Нижчі твердження про непідписаний debug APK та відсутність Pixel-перевірок стосуються лише версії 0.3.0.
 

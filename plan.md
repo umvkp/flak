@@ -1,4 +1,6 @@
-> 2026-10-11: аудит Character Pipeline (Ember-1, вихід із ролі, пам'ять) і 14 виправлень P1–P3 (`e53927f`, `264f8e7`, `bf10ca6`), 1508/1508, lint 0, лише в коді — `docs/CHARACTER_INTEGRITY_AUDIT.md`. На Pixel 10 і далі rc.18.
+> 2026-10-11: **FlaK 4.0.0/91** з `ffe823a` підписано (APK SHA-256 `82c0c25e85f0ff4aa08db65202546d5bc7ce86cac5bc0a8347cd9fa357d7c427`), опубліковано як GitHub Release `v4.0.0` і встановлено на Pixel 10 начисто (rc.18 користувач видалив сам). Усередині P1–P3, вибір моделі в новому чаті персонажа (`a5863a0`), виправлення за аудитом GLM/DeepSeek (`14ec3a5`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`), шаблон «Реалістичний персонаж» без рис і стосунків (`ffe823a`). Локально 1518/1519, lint 0. Сценарії на пристрої тестує користувач. Рефакторинг глобального меню — наступний. Черга — `HANDOFF.md`.
+
+> 2026-10-11 (раніше): аудит Character Pipeline (Ember-1, вихід із ролі, пам'ять) і 14 виправлень P1–P3 (`e53927f`, `264f8e7`, `bf10ca6`), 1508/1508, lint 0, тоді лише в коді, тепер у 4.0.0 — `docs/CHARACTER_INTEGRITY_AUDIT.md`.
 
 > 2026-10-10 (пізній вечір): `3.0.0-rc.18`/90 з `1ccd6b3` підписано й встановлено на Pixel 10 поверх rc.17, дані збережено.
 > - **rc.15** — Character Behavior і облік вартості.
@@ -26,7 +28,7 @@
 
 # FlaK — поточна черга та перевірений стан (2026-10-08)
 
-Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), поточна версія — `3.0.0-rc.18`/90 (див. `HANDOFF.md`; нижче — історія rc.7) на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
+Канонічні пріоритети всього проєкту — `DEVELOPMENT_PLAN.md`. Цей файл веде поточний релізний чекліст. Репозиторій `umvkp/flak`, гілка `claude/laughing-mendel-j7bwnn` ([PR #1](https://github.com/umvkp/flak/pull/1) у `main`), поточна версія — `4.0.0`/91 (див. `HANDOFF.md`; нижче — історія rc.7) на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0. Поточний source-стан — `docs/CURRENT_AUDIT.md`, передача — `HANDOFF.md`.
 
 ## Робочий план (2026-10-05) — усі поточні вимоги користувача
 
