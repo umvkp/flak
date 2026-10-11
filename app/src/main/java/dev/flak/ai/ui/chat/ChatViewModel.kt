@@ -252,9 +252,31 @@ constructor(
     /** Messages are windowed: very long conversations load only the newest [window] rows. */
     private val window = MutableStateFlow(PAGE)
 
+    /**
+     * The user's message from the tap on Send until Room emits it: [Echo.chat] is the chat open at the
+     * tap (null: a chat that is still being created). Before, the message appeared only after the whole
+     * send preparation (5–7 serial reads, model resolution, the write) and Room's invalidation, so on a
+     * loaded device it showed late and the composer kept the text meanwhile (SendScrollUiTest, CI red
+     * since rc.15). The saved row has the same id, so the list keeps its item and nothing jumps.
+     */
+    private data class Echo(val chat: String?, val message: Message)
+    private val echo = MutableStateFlow<Echo?>(null)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val messages =
-        combine(session.current, window, ::Pair).flatMapLatest { (id, limit) -> if (id == null) flowOf(emptyList()) else dao.recentMessages(id, limit) }
+        combine(
+            combine(session.current, window, ::Pair).flatMapLatest { (id, limit) -> if (id == null) flowOf(emptyList()) else dao.recentMessages(id, limit) },
+            session.current,
+            echo,
+        ) { rows, current, pending ->
+            when {
+                pending == null -> rows
+                // Saved and emitted: the row itself is shown from now on.
+                rows.any { it.id == pending.message.id } -> { echo.compareAndSet(pending, null); rows }
+                pending.chat == null || pending.chat == current -> rows + pending.message
+                else -> rows
+            }
+        }
 
     /** Message id → state of its latest voice delivery (GENERATING, FAILED, …) in the open chat. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1130,6 +1152,38 @@ constructor(
         val text = draft.value
         val files = attachments.value
         if (text.isBlank() && files.isEmpty()) return@withLock
+        // An ordinary chat message is shown and the composer emptied in the frame of the tap; the slower
+        // preparation below runs after. Commands, media modes and a cancel of a pending image keep their
+        // own paths (they write different rows).
+        val sent = if (mode.value == ComposerMode.CHAT && !(files.isEmpty() && isClearCommand(text)) &&
+            !CharacterIntentDecisionPolicy.requestsVideoGeneration(text) && !MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true))
+            Message(conversationId = session.current.value.orEmpty(), role = "user", text = text,
+                images = JSONArray(files.filter { it.isImage }.map { it.value }).toString()).also { m ->
+                clearComposer()
+                echo.value = Echo(session.current.value, m)
+            }
+        else null
+        var saved = false
+        try {
+            saved = sendNow(text, files, sent)
+        } finally {
+            // Not sent (no model chosen, a model without vision, an error): the text comes back to the
+            // composer unless something was typed meanwhile, and the shown message goes.
+            if (sent != null && !saved) {
+                echo.compareAndSet(echo.value?.takeIf { it.message.id == sent.id }, null)
+                if (draft.value.isEmpty() && attachments.value.isEmpty()) {
+                    draftEditRevision++
+                    draft.value = text
+                    draftGeneration.update { it + 1 }
+                    attachmentEditRevision++
+                    attachments.value = files
+                }
+            }
+        }
+    } }
+
+    /** True when [sent] (the message already shown) was saved. */
+    private suspend fun sendNow(text: String, files: List<Attachment>, sent: Message?): Boolean {
         // No model chosen in a chat that needs one: nothing is sent and nothing is saved; the draft stays.
         // The chat a message goes to, as ensureConversation finds it (a character's chat still opening
         // included): read before that, the global model stood in for the one the user had not chosen.
@@ -1141,16 +1195,16 @@ constructor(
         if (target?.config?.chooseModel == true && target.modelOverride.isBlank()) {
             notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             _effects.tryEmit(ChatEffect.PickModel)
-            return@withLock
+            return false
         }
         val activeConversation = session.current.value?.takeIf { it in engine.active.value }
         if (activeConversation != null && files.isEmpty() && MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true)) {
             engine.cancelAndJoin(activeConversation)
-            val conversation = dao.conversation(activeConversation) ?: return@withLock
+            val conversation = dao.conversation(activeConversation) ?: return false
             dao.save(Message(conversationId = activeConversation, role = "user", text = text))
             visual.dismissPendingImage(activeConversation)
             consumeDraft(conversation, text)
-            return@withLock
+            return false
         }
         if (mode.value != ComposerMode.RESEARCH) offerNotifications()
         val videoAsked = mode.value == ComposerMode.CHAT && files.isEmpty() && CharacterIntentDecisionPolicy.requestsVideoGeneration(text)
@@ -1160,13 +1214,14 @@ constructor(
         val videoOff = videoAsked && (characterVideoOff() || characterChat && !MediaModule.VIDEO.enabled(prefs.values.first()))
         val requestedMode = if (videoAsked && !videoOff) ComposerMode.VIDEO else mode.value
         when (requestedMode) {
-            ComposerMode.CHAT -> sendChat(text, files)
+            ComposerMode.CHAT -> return sendChat(text, files, sent)
             ComposerMode.IMAGE -> sendImage(text, files)
             ComposerMode.VIDEO -> sendVideo(text, files)
             ComposerMode.AUDIO -> sendAudio(text)
             ComposerMode.RESEARCH -> sendResearch(text)
         }
-    } }
+        return false
+    }
 
     /**
      * «Створити аудіо»: the user's text becomes an audio clip in the chat's voice (its «Аудіо», else
@@ -1251,23 +1306,35 @@ constructor(
         engine.generateVideo(c, provider, video.entity, user)
     }
 
-    private suspend fun consumeDraft(c: Conversation, title: String) {
+    /** Empties the composer (text and attachments); the field keeps focus (keyed replacement, as before). */
+    private fun clearComposer() {
         draftJob?.cancel()
         draftEditRevision++
         draft.value = ""
         draftGeneration.update { it + 1 }
         attachmentEditRevision++
         attachments.value = emptyList()
+    }
+
+    /**
+     * The stored draft is consumed and the chat titled. [clearField] false: the composer was emptied at the
+     * tap already, and text typed since then stays.
+     */
+    private suspend fun consumeDraft(c: Conversation, title: String, clearField: Boolean = true) {
+        if (clearField) clearComposer()
         dao.consumeDraft(c.id, title.take(60).ifBlank { str(R.string.chat_vm_attachment_title) }, System.currentTimeMillis())
     }
 
-    private suspend fun sendChat(text: String, files: List<Attachment>) {
-        if (files.isEmpty() && isClearCommand(text)) return clearContext()
+    /** True when the message was saved. [sent]: the message shown at the tap (its id and time are kept). */
+    private suspend fun sendChat(text: String, files: List<Attachment>, sent: Message? = null): Boolean {
+        if (files.isEmpty() && isClearCommand(text)) { clearContext(); return false }
         // «@агент» / «@персонаж»: kept on the user turn, so the engine and Retry see the same one.
         // The chat's own agent or character needs no mention (mentionCandidates leaves it out).
         val mention = dev.flak.ai.domain.Mentions.find(text, mentionCandidates.first())
         val (provider, model) = mention?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }?.let { agentModel(it.id) } ?: textModel()
         val c = ensureConversation()
+        // The shown message belongs to this chat from now on (it was shown before the chat existed).
+        if (sent != null) echo.value?.takeIf { it.message.id == sent.id && it.chat != c.id }?.let { echo.compareAndSet(it, it.copy(chat = c.id)) }
         if (c.id in engine.active.value) {
             engine.cancelAndJoin(c.id)
             notices.post(str(R.string.chat_vm_previous_stopped))
@@ -1276,13 +1343,15 @@ constructor(
         if (imagesOut.isNotEmpty() && !models.info(model).capabilities.vision) {
             // Never send an image as text: say why and offer a vision model instead.
             notices.post(str(R.string.chat_vm_model_no_vision_named, model.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
-            return
+            return false
         }
         val documents = files.filterNot { it.isImage }
         val preset = selectedPresetFor(c)
         // One user turn: images, files and the user's own words, stored as separate parts.
         dao.save(
             Message(
+                id = sent?.id ?: uid(),
+                created = sent?.created ?: System.currentTimeMillis(),
                 conversationId = c.id,
                 role = "user",
                 text = text,
@@ -1294,8 +1363,9 @@ constructor(
                 }.toString(),
             )
         )
-        consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() })
+        consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() }, clearField = sent == null)
         engine.generate(dao.conversation(c.id) ?: c, provider, model, chatSettings())
+        return true
     }
 
     /**

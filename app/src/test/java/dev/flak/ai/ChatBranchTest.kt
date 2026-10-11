@@ -117,7 +117,11 @@ class ChatBranchTest {
         assertTrue(visualDao.snapshots(chat.id, 10).isEmpty())
         vm.updateDraft("Привіт")
         vm.send()
-        withTimeout(8_000) { while (vm.draft.value.isNotEmpty() || chat.id in engine.active.value) kotlinx.coroutines.delay(20) }
+        // The composer empties at the tap now (before the turn starts): wait for the reply to «Привіт» itself.
+        withTimeout(8_000) {
+            while (dao.history(chat.id).let { h -> h.indexOfLast { it.role == "user" && it.text == "Привіт" }.let { i -> i < 0 || h.drop(i + 1).none { it.role == "assistant" && it.status in setOf("Completed", "Failed") } } } || chat.id in engine.active.value)
+                kotlinx.coroutines.delay(20)
+        }
         assertEquals("Completed", dao.history(chat.id).last { it.role == "assistant" }.status)
     }
 

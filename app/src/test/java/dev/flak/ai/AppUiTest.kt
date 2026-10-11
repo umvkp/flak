@@ -584,6 +584,8 @@ class AppUiTest {
         compose.onNodeWithText("Персонажі").performClick()
         seen("Міра")
         compose.onNodeWithText("Міра").performClick()
+        // The profile loads the character from Room (not tracked by idle): as the second edit below.
+        waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("Міра нова")
         compose.onNodeWithText("Зберегти").performClick()
         waitFor { runBlocking { characterDao.character("dirty-char")?.name == "Міра нова" } }
