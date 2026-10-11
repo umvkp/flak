@@ -122,8 +122,8 @@ class NetworkFailureTest {
         }
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
-        // Without tools the reply streams on screen as it arrives (with tools offered, or in a
-        // character chat, a step's prose stays provisional until the step ends and is never shown).
+        // The reply streams on screen as it arrives (in a character chat a step's prose stays
+        // provisional until the step ends).
         val chat = Conversation(chatConfig = dev.flak.ai.data.ChatConfig(tools = false).toJson()).also { runBlocking { dao.save(it) } }
 
         val answer = send(chat, provider, model, "Привіт", force = false)
@@ -569,8 +569,12 @@ class NetworkFailureTest {
         assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
     }
 
+    /**
+     * The main chat streams its reply with tools offered too, so Stop keeps what was already on screen,
+     * once (before, any offered tool held the whole reply back until it was complete).
+     */
     @Test
-    fun stopMidToolEnabledStreamNeverLeaksProvisionalText() {
+    fun stopMidToolEnabledStreamKeepsTheTextAlreadyShownOnce() {
         val provider = runBlocking { Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl()) }
         val model = runBlocking { dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" } }
         val head = "data: ${Fixtures.chunk("Перша частина. ")}\n\n"
@@ -588,7 +592,7 @@ class NetworkFailureTest {
         assertTrue(c.id !in engine.active.value)
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("Cancelled", answer.status)
-        assertFalse("provisional text is not persisted before tool-call decision", answer.text.contains("Перша"))
+        assertEquals("the text already shown stays, once: «${answer.text}»", 1, Regex("Перша частина").findAll(answer.text).count())
         assertFalse("text after the stop point never arrives", answer.text.contains("Друга"))
     }
 

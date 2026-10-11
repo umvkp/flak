@@ -1063,7 +1063,9 @@ constructor(
             ?.takeIf { rest -> rest.any { it.role == "user" && it.id != o.excludeMessageId } } ?: fetched
         var history =
             unsummarized.filter {
-                val meta = runCatching { JSONObject(it.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                // Parsed only when it can hold what is read here (up to 800 rows per request).
+                val meta = if (!it.meta.contains("imageFailure") && !it.meta.contains("\"mode\"")) JSONObject()
+                    else runCatching { JSONObject(it.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
                 val imageFailure = meta.has("imageFailure")
                 // A video turn has no text or image of its own; without its runtime note the model
                 // saw an unanswered video request and did not know a video had been delivered.
@@ -1073,7 +1075,7 @@ constructor(
                     // A failed/cancelled photo request has no text and no image of its own, but must
                     // still surface as the authoritative "no photo was sent" turn (imageEventNote)
                     // instead of vanishing as if the request had never happened.
-                    (it.text.isNotBlank() || JSONArray(it.images).length() > 0 || imageFailure || videoTurn)
+                    (it.text.isNotBlank() || (it.images != "[]" && JSONArray(it.images).length() > 0) || imageFailure || videoTurn)
             }
         if (o.regenerate) {
             val lastUser = history.indexOfLast { it.role == "user" }
@@ -1107,8 +1109,14 @@ constructor(
             else -> null
         }
         val firstKept = keepOlder?.let { (lastUser - it).coerceAtLeast(0) } ?: 0
+        // Turns before the strategy's window are never sent: they are not prepared (meta, private blocks,
+        // out-of-role reading, image notes). On a 2000-message chat that was ~430 ms of every request's
+        // preparation for up to 800 rows of which ~50 were kept. The two before the request still are
+        // (retrievalQuery reads them).
+        val firstBuilt = minOf(firstKept, (lastUser - 2).coerceAtLeast(0))
         val turns =
             history.mapIndexed { i, m ->
+                if (i < firstBuilt) return@mapIndexed Turn(m.role, m.text)
                 val imgs = JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it) } }
                 val images =
                     if (m.role != "user" || imgs.isEmpty()) emptyList()
@@ -1266,7 +1274,8 @@ constructor(
         }
         // The reply follows the dialogue, not the interface: the app's language is only the fallback
         // (ConversationLanguage). Rendered right after the owner's instructions (see PartKind order).
-        val dialogueLanguage = ConversationLanguage.detect(history.asReversed().filter { it.role == "user" }.map { dev.flak.ai.domain.HiddenBlocks.visible(it.text) })
+        val dialogueLanguage = ConversationLanguage.detect(history.asReversed().asSequence().filter { it.role == "user" }
+            .take(ConversationLanguage.TURNS_READ).map { dev.flak.ai.domain.HiddenBlocks.visible(it.text) }.toList())
         parts += ContextPart(PartKind.DEFAULT_LANGUAGE,
             ConversationLanguage.instruction(dialogueLanguage, defaultLanguage, character = scope is ConversationScope.CharacterChat),
             0, required = true)

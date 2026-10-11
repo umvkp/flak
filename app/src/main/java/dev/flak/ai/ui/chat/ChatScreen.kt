@@ -145,7 +145,8 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             onRequestPreset = vm::chooseRequestPreset,
         )
     val rememberAction: ((Message) -> Unit)? =
-        if (state.ownerType == ConversationType.AGENT || state.ownerType == ConversationType.CHARACTER) vm::remember else null
+        if (state.ownerType == ConversationType.AGENT || state.ownerType == ConversationType.CHARACTER ||
+            state.ownerType == ConversationType.MAIN && state.ordinaryMemory) vm::remember else null
     val photoActions = remember(vm, callbacks) { PhotoActions(vm::retryPhoto, regenerate = vm::regeneratePhoto, changeModel = { m -> vm.beginGeneratorChange(m); callbacks.pickModel("photo") }, changeTextModel = { callbacks.pickModel("text") }, useModel = vm::useSuggestedImageModel, alternative = vm::suggestAlternative, stopVideo = vm::stopOwnVideo) }
     val saveImage = remember(vm) { { value: String -> vm.saveImage(value); Unit } }
     val alternative by vm.alternative.collectAsStateWithLifecycle()

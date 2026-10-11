@@ -783,9 +783,33 @@ object OutOfRoleText {
  * written before the marking existed (older history is read the same way, never rewritten).
  */
 fun outOfRole(message: dev.flak.ai.data.Message): Boolean =
-    roleMark(message.meta)?.let { it == ROLE_MARK_MODEL } ?: (outOfRole(message.meta) || message.role == "assistant" && OutOfRoleText.matches(message.text))
+    roleMark(message.meta)?.let { it == ROLE_MARK_MODEL } ?: (outOfRole(message.meta) || message.role == "assistant" && OutOfRoleReplies.matches(message))
 
-fun outOfRole(meta: String): Boolean = roleMark(meta)?.let { it == ROLE_MARK_MODEL } ?: runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false)
+fun outOfRole(meta: String): Boolean = roleMark(meta)?.let { it == ROLE_MARK_MODEL } ?:
+    (meta.contains(OUT_OF_ROLE_META) && runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false))
+
+/**
+ * [OutOfRoleText] per stored reply. Its patterns take ~1 ms on a reply of a few kilobytes, and the same replies are
+ * read again and again: every request's context (the kept window), every summary round and the chat list. A reply's
+ * text does not change once written; a changed text (a streamed reply growing, an edit) is a new key.
+ */
+internal object OutOfRoleReplies {
+    private const val SIZE = 4096
+    private val cache = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > SIZE
+    }
+
+    /** How many replies were read with the patterns (tests). */
+    @Volatile var evaluations = 0
+        private set
+
+    fun matches(m: dev.flak.ai.data.Message): Boolean {
+        val key = "${m.id}:${m.text.length}:${m.text.hashCode()}"
+        synchronized(cache) { cache[key] }?.let { return it }
+        evaluations++
+        return OutOfRoleText.matches(m.text).also { synchronized(cache) { cache[key] = it } }
+    }
+}
 
 /**
  * The user's own call on a reply (Message.meta): [ROLE_MARK_CHARACTER] or [ROLE_MARK_MODEL]. It wins over
@@ -797,7 +821,8 @@ const val ROLE_MARK_CHARACTER = "character"
 const val ROLE_MARK_MODEL = "model"
 
 fun roleMark(meta: String): String? =
-    runCatching { org.json.JSONObject(meta.ifBlank { "{}" }).optString(ROLE_MARK) }.getOrNull()?.takeIf { it == ROLE_MARK_CHARACTER || it == ROLE_MARK_MODEL }
+    if (!meta.contains(ROLE_MARK)) null
+    else runCatching { org.json.JSONObject(meta.ifBlank { "{}" }).optString(ROLE_MARK) }.getOrNull()?.takeIf { it == ROLE_MARK_CHARACTER || it == ROLE_MARK_MODEL }
 
 /** Marked out of role only by the extraction's judgement (not by the provider, the text or the user). */
 fun judgedOutOfRoleOnly(meta: String): Boolean =

@@ -1495,6 +1495,14 @@ constructor(
         // A provider can emit an image tool call even when no image tool was offered. Leave
         // one text-only step to recover without creating an image job or showing a failure.
         val maxSteps = agent?.maxSteps?.coerceAtLeast(1) ?: if (tools.isNotEmpty()) 12 else if (route.scopeNow is ConversationScope.CharacterChat && !characterAutonomy) 2 else 1
+        /**
+         * A Character's step prose waits for the step's end: a model can append a tool call after it, and
+         * its private plan («I'll call the image tool…») is never the character's words. Every other chat
+         * streams the reply as it arrives, tools offered or not; prose before a tool call is part of the
+         * answer, as in any assistant app. Before (from `31c49d5`), any offered tool held the whole reply
+         * back, so on a tool-capable model the main chat showed nothing until the answer was complete.
+         */
+        val provisionalProse get() = route.guardCharacterProse || (tools.isNotEmpty() && route.scopeNow is ConversationScope.CharacterChat)
         val lastUserText = assembled.turns.lastOrNull { it.role == "user" }?.text.orEmpty()
     }
 
@@ -1813,7 +1821,7 @@ constructor(
             text.clear()
             meta.put(TECHNICAL_EMPTY, "media blocked by «Лише на прохання»; the model gave no text")
         }
-        if (calls.isEmpty() && (tools.isNotEmpty() || route.guardCharacterProse)) {
+        if (calls.isEmpty() && provisionalProse) {
             raw.append(text)
             if (!route.guardCharacterProse) applyRaw(complete = true)
             answer = answer.copy(status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name, diagnostics = "")
@@ -1836,7 +1844,8 @@ constructor(
             done = true
             return true
         }
-        messages.put(assistantToolTurn(dialect, "", calls, opaque))
+        // What the model wrote before its call is part of its turn (already on screen outside a Character chat).
+        messages.put(assistantToolTurn(dialect, if (provisionalProse) "" else HiddenBlocks.visible(text.toString()), calls, opaque))
         val results = mutableListOf<Pair<ToolCall, String>>()
         // Independent reads of one step (several searches, pages, calculations) run together; anything
         // with a side effect, a confirmation or an image stays in the model's order, one at a time.
@@ -1854,7 +1863,7 @@ constructor(
         // still runs and is appended to this same message, so a false claim gets an honest,
         // visible self-correction right below it instead of a silent disappearance.
         toolResultTurns(dialect, results).forEach(messages::put)
-        if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
+        if (raw.isNotBlank() && !raw.endsWith("\n\n")) { raw.setLength(raw.trimEnd().length); raw.append("\n\n") }
         true
     }
 
@@ -1870,7 +1879,7 @@ constructor(
         val stepUsage = JSONObject()
         try { client
             .chat(activeProvider, request)
-            .timeout(streamIdleTimeout)
+            .idleTimeout(streamIdleTimeout)
             .retryWhen { cause, attempt ->
                 // Only when the connection could not be opened and nothing arrived yet.
                 val retry = cause is ChatTransportFailure && !cause.requestMayHaveStarted && text.isEmpty() && calls.isEmpty() && connectPhase(cause) && attempt < networkRetryDelays.size
@@ -1908,7 +1917,7 @@ constructor(
                 tools = if (toolsAllowed) selection.tools else emptyList()
                 answer = answer.copy(model = nextModel.id, provider = nextProvider.name)
                 dao.save(Message(conversationId = conversationId, role = "tool", text = toolRecord("fallback", "${nextProvider.name} / ${nextModel.id}", n.kind.title, "done")))
-                emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, info = activeInfo)).timeout(streamIdleTimeout))
+                emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, info = activeInfo)).idleTimeout(streamIdleTimeout))
             }
             .collect { event ->
                 when (event) {
@@ -1945,10 +1954,8 @@ constructor(
                         }
                         if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
                         text.append(event.value)
-                        // With tools offered, the provider may append a structured tool call
-                        // after this prose. Until the step ends, the prose is provisional and
-                        // may be private tool planning. Never stream or persist it as a reply.
-                        if (tools.isEmpty() && !route.guardCharacterProse) {
+                        // A Character's prose is provisional until the step ends (TextTurn.provisionalProse).
+                        if (!provisionalProse) {
                             raw.append(event.value)
                             applyRaw(complete = false)
                             val status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name
@@ -2678,9 +2685,9 @@ constructor(
      */
     private suspend fun markedOutOfRoleSince(conversationId: String, state: IncrementalSummary): Boolean {
         val through = dao.message(state.summaryThroughMessageId) ?: return false
-        return dao.recentHistory(conversationId, 5000).any { m ->
-            m.role == "assistant" && m.created <= through.created &&
-                runCatching { JSONObject(m.meta).optLong(dev.flak.ai.domain.OUT_OF_ROLE_AT) }.getOrDefault(0L) > state.createdAt
+        // Only replies whose meta carries the mark: every turn used to read and parse up to 5000 rows.
+        return dao.repliesWithMeta(conversationId, through.created, dev.flak.ai.domain.OUT_OF_ROLE_AT).any { m ->
+            runCatching { JSONObject(m.meta).optLong(dev.flak.ai.domain.OUT_OF_ROLE_AT) }.getOrDefault(0L) > state.createdAt
         }
     }
 
@@ -2690,6 +2697,17 @@ constructor(
     /** Conversations whose summary is being refreshed in the background (one refresh at a time). */
     private val summarizing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 }
+
+/**
+ * [timeout] that hands on every event before the failure that follows it. [timeout] collects the upstream in a
+ * child coroutine; a failure right after an event (a 502 frame after the first chunk, a cut connection)
+ * cancelled the collector before that event was handed on. The received text vanished and the fallback model
+ * was asked as if nothing had arrived: a second paid request, its answer in place of the first (AgentFallbackTest,
+ * 4 of 25 runs; one of the tests CI failed now and then). The failure now travels in order, as an event.
+ */
+@OptIn(FlowPreview::class)
+internal fun <T> Flow<T>.idleTimeout(timeout: kotlin.time.Duration): Flow<T> =
+    map { Result.success(it) }.catch { emit(Result.failure(it)) }.timeout(timeout).map { it.getOrThrow() }
 
 /** Tool activity is stored as JSON so the UI can render operational cards, not reasoning. */
 /** The model called a tool this scope/config does not offer — a FlaK-side config rejection, distinct

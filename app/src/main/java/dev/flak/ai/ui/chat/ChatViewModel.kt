@@ -87,6 +87,8 @@ data class ChatUiState(
     val greetingName: String = "",
     val attaching: Boolean = false,
     val ownerType: ConversationType = ConversationType.MAIN,
+    /** «Пам'ять між чатами» is on: a main chat can remember a message too. */
+    val ordinaryMemory: Boolean = false,
     val ownerAvatar: String = "",
     val ownerId: String? = null,
     /** Temporary chat (open or about to be created): shown with an indicator in the header. */
@@ -435,6 +437,7 @@ constructor(
                         else -> dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE
                     },
                     videoModuleEnabled = MediaModule.VIDEO.enabled(settings),
+                    ordinaryMemory = settings["ordinaryChatMemory"] == "true",
                     audioModuleEnabled = MediaModule.AUDIO.enabled(settings),
                     researchModel = research,
                     attachments = extras.attachments,
@@ -991,6 +994,8 @@ constructor(
             when (c.kind) {
                 ConversationType.CHARACTER -> "CHARACTER" to c.ownerId
                 ConversationType.AGENT -> "AGENT" to c.ownerId
+                // The memory every main chat reads when «Пам'ять між чатами» is on (MemoryContextProvider).
+                ConversationType.MAIN -> if (dev.flak.ai.data.OrdinaryMemorySetting.enabled(prefs)) "ORDINARY" to dev.flak.ai.domain.context.MemoryContextProvider.ORDINARY_OWNER else null to null
                 else -> null to null
             }
         if (type == null || owner == null) {

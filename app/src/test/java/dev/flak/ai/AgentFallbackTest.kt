@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 
 /**
  * An agent's fallback model takes over only while nothing of the first model's answer has
- * arrived. With tools offered, streamed prose is held in a provisional buffer, not in the reply;
+ * arrived. Streamed prose was held in a provisional buffer with tools offered (a Character's still is);
  * the fallback check looked only at the reply, so after a mid-stream 5xx the fallback model's
  * whole answer was appended to the first model's half answer (and to its reasoning blocks).
  */
@@ -75,7 +75,7 @@ class AgentFallbackTest {
     @Test
     fun aFailureAfterTheFirstModelStartedAnsweringIsNotPatchedWithTheFallbacksAnswer() {
         val answer = send()
-        assertFalse("no second paid request once the first model has answered", FALLBACK in models)
+        assertFalse("no second paid request once the first model has answered: $models «${answer.text}» ${answer.status} ${answer.diagnostics}", FALLBACK in models)
         assertFalse(answer.text, answer.text.contains("HALF_FROM_PRIMARY") && answer.text.contains("FULL_FROM_FALLBACK"))
         assertFalse(answer.text.contains("FULL_FROM_FALLBACK"))
     }

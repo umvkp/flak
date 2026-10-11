@@ -20,8 +20,11 @@ object ConversationLanguage {
     private val latin = Regex("\\p{IsLatin}")
 
     /** "Ukrainian", "Russian" or null when the user's recent turns do not name one. Newest turn first. */
+    /** How many of the latest user turns [detect] reads. */
+    const val TURNS_READ = 3
+
     fun detect(userTurnsNewestFirst: List<String>): String? {
-        for (text in userTurnsNewestFirst.take(3)) {
+        for (text in userTurnsNewestFirst.take(TURNS_READ)) {
             val uk = ukrainian.containsMatchIn(text)
             val ru = russian.containsMatchIn(text)
             if (uk && !ru) return "Ukrainian"

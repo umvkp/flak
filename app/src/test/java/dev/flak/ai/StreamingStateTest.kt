@@ -206,4 +206,44 @@ class StreamingStateTest {
         assertEquals("Character prose is held until runtime-truth verification completes", listOf("Preparing", "Connecting", "Thinking", "Completed"), states(o.answer))
         assertEquals("Привіт, я Міра.", o.answer.text)
     }
+
+    /**
+     * The main chat as it is by default (tools on, a tool-capable model) streams its reply. From `31c49d5`
+     * any offered tool held the whole reply back until it was complete; every streaming test here turned
+     * tools off and missed it.
+     */
+    @Test
+    fun theMainChatStreamsWithToolsOffered() {
+        val words = (1..24).map { "слово$it " }.toTypedArray()
+        respond(sse(*words)) { setBodyDelay(300, TimeUnit.MILLISECONDS).throttleBody(160, 40, TimeUnit.MILLISECONDS) }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val o = send(c)
+        val sent = JSONObject(TestServer.requests.first { it.path!!.endsWith("/chat/completions") }.body.clone().readUtf8())
+        assertTrue("tools were offered", (sent.optJSONArray("tools")?.length() ?: 0) > 0)
+        assertEquals(expected, states(o.answer))
+        assertTrue("partial text was visible before completion: ${o.lengths.distinct()}", o.lengths.any { it in 1 until o.answer.text.length })
+    }
+
+    /** What the model wrote before a tool call stays in the reply (it was already shown) and in its own turn. */
+    @Test
+    fun proseBeforeAToolCallStaysInTheReplyAndInTheModelsTurn() {
+        val bodies = CopyOnWriteArrayList<JSONObject>()
+        TestServer.handler = { r ->
+            if (!r.path!!.endsWith("/chat/completions")) MockResponse().setResponseCode(404)
+            else {
+                val body = JSONObject(r.body.clone().readUtf8()).also { bodies += it }
+                if (bodies.size == 1) TestServer.sse(Fixtures.chunk("Зараз порахую. "),
+                    JSONObject().put("choices", org.json.JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", org.json.JSONArray().put(
+                        JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "calculator").put("arguments", "{\"expression\":\"2+2\"}"))))))).toString(),
+                    Fixtures.finish("tool_calls"), "[DONE]")
+                else TestServer.sse(Fixtures.chunk("Виходить 4."), Fixtures.finish(), "[DONE]")
+            }
+        }
+        val c = Conversation().also { runBlocking { dao.save(it) } }
+        val o = send(c, "Скільки буде 2+2?")
+        assertEquals("Completed", o.answer.status)
+        assertEquals("Зараз порахую.\n\nВиходить 4.", o.answer.text)
+        val turn = bodies[1].getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }.first { it.optString("role") == "assistant" && it.has("tool_calls") }
+        assertEquals("Зараз порахую. ", turn.optString("content"))
+    }
 }

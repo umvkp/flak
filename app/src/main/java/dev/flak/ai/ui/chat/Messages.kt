@@ -684,8 +684,10 @@ fun AssistantMessage(
         // Model name is one line + ellipsis; actions follow the supplied reference: Copy, Share, More, Sources.
         val imageResult = meta.mode == "image" && images.isNotEmpty()
         // In a character chat a reply FlaK (or the user) holds to be the model is said so, where it can be undone.
-        val markedModel = remember(message.meta, message.text) { dev.flak.ai.domain.outOfRole(message) }
-        if (LocalRoleMark.current != null && !active && markedModel)
+        // Read only where it is shown (a character chat, a finished reply): the patterns ran for every reply of
+        // every chat on the main thread, again on each streamed update.
+        val markedModel = LocalRoleMark.current != null && !active && remember(message.meta, message.text) { dev.flak.ai.domain.outOfRole(message) }
+        if (markedModel)
             Text(stringResource(R.string.chat_out_of_role_caption), Modifier.padding(top = 4.dp).testTag("out-of-role-caption"),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (shown.isNotBlank() || images.isNotEmpty() || video.isNotBlank() || active)
