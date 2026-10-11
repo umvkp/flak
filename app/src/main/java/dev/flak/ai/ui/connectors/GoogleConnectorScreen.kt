@@ -15,6 +15,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.flak.ai.R
+import dev.flak.ai.ui.components.SettingsAction
+import dev.flak.ai.ui.components.SettingsFooter
+import dev.flak.ai.ui.components.SettingsGroup
+import dev.flak.ai.ui.components.SettingsRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.foundation.layout.size
 import dev.flak.ai.domain.connectors.*
 import dev.flak.ai.ui.components.ScreenTopBar
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,22 +66,23 @@ fun GoogleConnectorRoute(onBack: () -> Unit, openDrive: () -> Unit, openDocs: ()
     val error by vm.error.collectAsState()
     val connected = snapshot.google is ConnectorStatus.Connected
     Scaffold(topBar = { ScreenTopBar(stringResource(R.string.connectors_google_title), onBack) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(if (connected) R.string.connectors_google_connected else R.string.connectors_google_not_connected), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.connectors_android_setup))
-            Text(stringResource(R.string.connectors_help_body))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("google-auth-error")) }
-            Button(vm::connect, enabled = !busy, modifier = Modifier.testTag("google-connect")) {
-                Text(stringResource(if (connected) R.string.connectors_reconnect else R.string.connectors_connect))
+        // The settings design system (SettingsKit): status and commands as rows in groups.
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsGroup(footer = stringResource(R.string.connectors_android_setup)) {
+                SettingsRow(stringResource(R.string.connectors_google_title), stringResource(if (connected) R.string.connectors_google_connected else R.string.connectors_google_not_connected),
+                    icon = dev.flak.ai.ui.components.FlakIcons.person, trailing = { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) })
+                SettingsAction(stringResource(if (connected) R.string.connectors_reconnect else R.string.connectors_connect), dev.flak.ai.ui.components.FlakIcons.link, enabled = !busy, modifier = Modifier.testTag("google-connect"), onClick = vm::connect)
+                if (connected) SettingsAction(stringResource(R.string.connectors_disconnect), dev.flak.ai.ui.components.FlakIcons.unlink, destructive = true, enabled = !busy) { vm.disconnect() }
             }
-            if (busy) CircularProgressIndicator()
-            if (connected) {
-                OutlinedButton(openDrive) { Text(stringResource(R.string.connectors_service_drive)) }
-                OutlinedButton(openDocs) { Text(stringResource(R.string.connectors_service_docs)) }
-                OutlinedButton(openSheets) { Text(stringResource(R.string.connectors_service_sheets)) }
-                TextButton({ vm.disconnect() }, enabled = !busy) { Text(stringResource(R.string.connectors_disconnect)) }
-            }
+            error?.let { SettingsFooter(it, Modifier.testTag("google-auth-error"), color = MaterialTheme.colorScheme.error) }
+            if (connected)
+                SettingsGroup(stringResource(R.string.connectors_services)) {
+                    SettingsRow(stringResource(R.string.connectors_service_drive), icon = dev.flak.ai.ui.components.FlakIcons.folder, onClick = openDrive)
+                    SettingsRow(stringResource(R.string.connectors_service_docs), icon = dev.flak.ai.ui.components.FlakIcons.document, onClick = openDocs)
+                    SettingsRow(stringResource(R.string.connectors_service_sheets), icon = dev.flak.ai.ui.components.FlakIcons.table, onClick = openSheets)
+                }
+            SettingsFooter(stringResource(R.string.connectors_help_body))
         }
     }
 }

@@ -84,22 +84,22 @@ private data class Section(val id: String, @androidx.annotation.StringRes val ti
 
 private val sections =
     listOf(
-        Section("general", R.string.settings_section_general, R.string.settings_section_general_subtitle, Icons.Outlined.Tune, "secondary", R.string.settings_group_basic),
-        Section("appearance", R.string.settings_section_appearance, R.string.settings_section_appearance_subtitle, Icons.Outlined.Palette, "primary", R.string.settings_group_basic),
-        Section("providers", R.string.settings_section_providers, R.string.settings_section_providers_subtitle, Icons.Outlined.Key, "tertiary", R.string.settings_group_ai),
-        Section("models", R.string.settings_section_models, R.string.settings_section_models_subtitle, Icons.Outlined.SmartToy, "secondary", R.string.settings_group_ai),
-        Section("modules", R.string.settings_section_modules, R.string.settings_section_modules_subtitle, Icons.Outlined.Extension, "primary", R.string.settings_group_ai),
-        Section("chat", R.string.settings_section_chat, R.string.settings_section_chat_subtitle, Icons.Outlined.ChatBubbleOutline, "primary", R.string.settings_group_ai),
-        Section("images", R.string.settings_section_images, R.string.settings_section_images_subtitle, Icons.Outlined.Image, "tertiary", R.string.settings_group_ai),
-        Section("research", R.string.settings_section_research, R.string.settings_section_research_subtitle, Icons.Outlined.TravelExplore, "primary", R.string.settings_group_ai),
-        Section("connectors", R.string.settings_section_connectors, R.string.settings_section_connectors_subtitle, Icons.Outlined.AccountTree, "secondary", R.string.settings_group_ai),
-        Section("storage", R.string.settings_section_storage, R.string.settings_section_storage_subtitle, Icons.Outlined.Storage, "secondary", R.string.settings_group_data),
-        Section("privacy", R.string.settings_section_privacy, R.string.settings_section_privacy_subtitle, Icons.Outlined.Shield, "primary", R.string.settings_group_data),
-        Section("cleanup", R.string.settings_section_cleanup, R.string.settings_section_cleanup_subtitle, Icons.Outlined.CleaningServices, "error", R.string.settings_group_data),
-        Section("experimental", R.string.exp_section, R.string.exp_section_subtitle, Icons.Outlined.Science, "tertiary", R.string.settings_group_system),
-        Section("actions", R.string.settings_section_actions, R.string.settings_section_actions_subtitle, Icons.Outlined.PhoneAndroid, "primary", R.string.settings_group_system),
-        Section("developer", R.string.settings_section_developer, R.string.settings_section_developer_subtitle, Icons.Outlined.Code, "secondary", R.string.settings_group_system),
-        Section("about", R.string.settings_section_about, R.string.settings_section_about_subtitle, Icons.Outlined.Info, "primary", R.string.settings_group_system),
+        Section("general", R.string.settings_section_general, R.string.settings_section_general_subtitle, FlakIcons.tools, "secondary", R.string.settings_group_basic),
+        Section("appearance", R.string.settings_section_appearance, R.string.settings_section_appearance_subtitle, FlakIcons.palette, "primary", R.string.settings_group_basic),
+        Section("providers", R.string.settings_section_providers, R.string.settings_section_providers_subtitle, FlakIcons.key, "tertiary", R.string.settings_group_ai),
+        Section("models", R.string.settings_section_models, R.string.settings_section_models_subtitle, FlakIcons.model, "secondary", R.string.settings_group_ai),
+        Section("modules", R.string.settings_section_modules, R.string.settings_section_modules_subtitle, FlakIcons.modules, "primary", R.string.settings_group_ai),
+        Section("chat", R.string.settings_section_chat, R.string.settings_section_chat_subtitle, FlakIcons.chat, "primary", R.string.settings_group_ai),
+        Section("images", R.string.settings_section_images, R.string.settings_section_images_subtitle, FlakIcons.image, "tertiary", R.string.settings_group_ai),
+        Section("research", R.string.settings_section_research, R.string.settings_section_research_subtitle, FlakIcons.research, "primary", R.string.settings_group_ai),
+        Section("connectors", R.string.settings_section_connectors, R.string.settings_section_connectors_subtitle, FlakIcons.connectors, "secondary", R.string.settings_group_ai),
+        Section("storage", R.string.settings_section_storage, R.string.settings_section_storage_subtitle, FlakIcons.storage, "secondary", R.string.settings_group_data),
+        Section("privacy", R.string.settings_section_privacy, R.string.settings_section_privacy_subtitle, FlakIcons.shield, "primary", R.string.settings_group_data),
+        Section("cleanup", R.string.settings_section_cleanup, R.string.settings_section_cleanup_subtitle, FlakIcons.trash, "error", R.string.settings_group_data),
+        Section("experimental", R.string.exp_section, R.string.exp_section_subtitle, FlakIcons.flask, "tertiary", R.string.settings_group_system),
+        Section("actions", R.string.settings_section_actions, R.string.settings_section_actions_subtitle, FlakIcons.phone, "primary", R.string.settings_group_system),
+        Section("developer", R.string.settings_section_developer, R.string.settings_section_developer_subtitle, FlakIcons.code, "secondary", R.string.settings_group_system),
+        Section("about", R.string.settings_section_about, R.string.settings_section_about_subtitle, FlakIcons.about, "primary", R.string.settings_group_system),
     )
 
 @Composable
@@ -211,24 +211,11 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 filteredGroups.forEach { (groupRes, list) ->
-                    item(key = "g-$groupRes") {
-                        Text(
-                            stringResource(groupRes),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp)
-                        )
-                    }
+                    // The same group as every sub-screen (SettingsKit): label, card, rows.
                     item(key = "c-$groupRes") {
-                        Surface(
-                            shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(vertical = 4.dp)) {
-                                list.forEach { s ->
-                                    SettingsTileRow(stringResource(s.titleRes), stringResource(s.subtitleRes), s.icon, sectionAccent(s.accent), chevron = true) { open(s.id) }
-                                }
+                        SettingsGroup(stringResource(groupRes)) {
+                            list.forEach { s ->
+                                SettingsTileRow(stringResource(s.titleRes), stringResource(s.subtitleRes), s.icon, sectionAccent(s.accent), chevron = true) { open(s.id) }
                             }
                         }
                     }
@@ -269,9 +256,11 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                 "appearance" -> appearance(settings, vm)
                 "providers" -> item { ProvidersList(vm) { providerEditor = it } }
                 "models" -> models(settings, vm, pickModel, onManual = { manualModel = true })
-                "modules" -> {
-                    dev.flak.ai.data.MediaModule.entries.forEach { module ->
-                        item { SwitchRow(module.label, null, module.enabled(settings)) { vm.set(module.key, it.toString()) } }
+                "modules" -> item {
+                    SettingsGroup {
+                        dev.flak.ai.data.MediaModule.entries.forEach { module ->
+                            SettingsSwitch(module.label, null, module.enabled(settings)) { vm.set(module.key, it.toString()) }
+                        }
                     }
                 }
                 "chat" -> chat(settings, vm)
@@ -284,10 +273,10 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                             stringResource(R.string.settings_images_routing_body),
                             dev.flak.ai.data.ImageRoutingMode.entries.map { Triple(it.name, stringResource(it.labelRes()), "") },
                             imageRouting.name,
+                            footer = stringResource(R.string.settings_images_params_hint),
+                            extra = { if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) SettingsRow(stringResource(R.string.settings_image_default_params), icon = FlakIcons.tools) { imageParams = true } },
                         ) { vm.set(dev.flak.ai.data.ImageRoutingMode.KEY, it) }
                     }
-                    if (imageRouting != dev.flak.ai.data.ImageRoutingMode.NONE) item { OutlinedButton({ imageParams = true }, Modifier.listTextInset()) { Text(stringResource(R.string.settings_image_default_params)) } }
-                    item { Hint(stringResource(R.string.settings_images_params_hint)) }
                     item {
                         ChoiceGroup(
                             stringResource(R.string.settings_adaptation_title),
@@ -309,6 +298,7 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                             stringResource(R.string.image_preset_default_title),
                             dev.flak.ai.domain.visual.ImagePresetState.parse(settings[dev.flak.ai.domain.visual.ImagePresetState.KEY], dev.flak.ai.domain.visual.ImagePresetState.AUTO),
                             null,
+                            asGroup = true,
                         ) { vm.set(dev.flak.ai.domain.visual.ImagePresetState.KEY, it.encode()) }
                     }
                 }
@@ -363,15 +353,14 @@ internal fun ExperimentalFeatures(vm: SettingsViewModel) {
     val (settings, all) = state
     var picking by remember { mutableStateOf(false) }
     var enableAfterPick by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SwitchRow(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
+    SettingsGroup {
+        SettingsSwitch(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
             if (!on) vm.setProactive(false)
             else if (settings.characters.isEmpty()) { enableAfterPick = true; picking = true }
             else vm.setProactive(true)
         }
         val names = all.filter { it.id in settings.characters }.joinToString(", ") { it.name }.ifBlank { stringResource(R.string.exp_proactive_characters_none) }
-        dev.flak.ai.ui.components.FlakSheetRow(stringResource(R.string.exp_proactive_characters, names), onClick = { enableAfterPick = false; picking = true },
-            modifier = Modifier.testTag("proactive-characters"))
+        SettingsRow(stringResource(R.string.exp_proactive_characters, names), modifier = Modifier.testTag("proactive-characters")) { enableAfterPick = false; picking = true }
     }
     if (picking)
         ProactiveCharacterPicker(all, settings.characters,
@@ -408,12 +397,7 @@ internal fun ProactiveCharacterPicker(all: List<dev.flak.ai.data.Character>, ini
 }
 
 @Composable
-private fun Hint(text: String) {
-    Text(text, Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) = FlakSwitchRow(title, subtitle, checked, onChange = onChange)
+private fun Hint(text: String) = SettingsFooter(text)
 
 @Composable
 fun SettingText(label: String, key: String, settings: Map<String, String>, vm: SettingsViewModel, default: String = "", number: Boolean = false, json: Boolean = false, hint: String? = null) {
@@ -444,23 +428,20 @@ fun SettingText(label: String, key: String, settings: Map<String, String>, vm: S
 }
 
 private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsViewModel) {
-    item { SettingText(stringResource(R.string.settings_display_name), "displayName", settings, vm) }
+    item { SettingsGroup { SettingsField { SettingText(stringResource(R.string.settings_display_name), "displayName", settings, vm) } } }
     item {
         val context = LocalContext.current
         var selected by remember { mutableStateOf(AppLanguageSettings.selected(context)) }
-        SectionLabel(stringResource(R.string.setting_language))
-        Column(Modifier.selectableGroup().testTag("app-language-setting")) {
-            AppLanguage.entries.forEach { language ->
-                val label = stringResource(when (language) {
-                    AppLanguage.SYSTEM -> R.string.setting_language_system
-                    AppLanguage.UKRAINIAN -> R.string.setting_language_uk
-                    AppLanguage.ENGLISH -> R.string.setting_language_en
-                    AppLanguage.RUSSIAN -> R.string.setting_language_ru
-                })
-                ListItem(
-                    headlineContent = { Text(label) },
-                    leadingContent = { RadioButton(selected == language, null) },
-                    modifier = Modifier.fillMaxWidth().selectable(selected == language, role = androidx.compose.ui.semantics.Role.RadioButton) {
+        SettingsGroup(stringResource(R.string.setting_language), footer = stringResource(R.string.settings_general_about_hint)) {
+            Column(Modifier.selectableGroup().testTag("app-language-setting")) {
+                AppLanguage.entries.forEach { language ->
+                    val label = stringResource(when (language) {
+                        AppLanguage.SYSTEM -> R.string.setting_language_system
+                        AppLanguage.UKRAINIAN -> R.string.setting_language_uk
+                        AppLanguage.ENGLISH -> R.string.setting_language_en
+                        AppLanguage.RUSSIAN -> R.string.setting_language_ru
+                    })
+                    SettingsRadio(label, selected = selected == language) {
                         if (selected != language) {
                             AppLanguageSettings.set(context, language)
                             selected = language
@@ -468,26 +449,25 @@ private fun LazyListScope.general(settings: Map<String, String>, vm: SettingsVie
                             while (current is ContextWrapper && current !is Activity) current = current.baseContext
                             (current as? Activity)?.recreate()
                         }
-                    },
-                )
+                    }
+                }
             }
         }
     }
-    item { Hint(stringResource(R.string.settings_general_about_hint)) }
 }
 
 private fun LazyListScope.appearance(settings: Map<String, String>, vm: SettingsViewModel) {
     item {
-        SectionLabel(stringResource(R.string.settings_theme_label))
-        Row(Modifier.listTextInset().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("System" to stringResource(R.string.e9_settings_theme_system), "Light" to stringResource(R.string.e9_settings_theme_light), "Dark" to stringResource(R.string.e9_settings_theme_dark)).forEach { (v, l) ->
-                FilterChip((settings["theme"] ?: "System") == v, { vm.set("theme", v) }, { Text(l) })
+        SettingsGroup(stringResource(R.string.settings_theme_label)) {
+            Column(Modifier.selectableGroup()) {
+                listOf("System" to stringResource(R.string.e9_settings_theme_system), "Light" to stringResource(R.string.e9_settings_theme_light), "Dark" to stringResource(R.string.e9_settings_theme_dark)).forEach { (v, l) ->
+                    SettingsRadio(l, selected = (settings["theme"] ?: "System") == v) { vm.set("theme", v) }
+                }
             }
+            SettingsSwitch(stringResource(R.string.e9_settings_dynamic_colors), stringResource(R.string.e9_settings_dynamic_colors_hint), settings["dynamic"] == "true") { vm.set("dynamic", it.toString()) }
         }
     }
-    item { SwitchRow(stringResource(R.string.e9_settings_dynamic_colors), stringResource(R.string.e9_settings_dynamic_colors_hint), settings["dynamic"] == "true") { vm.set("dynamic", it.toString()) } }
     item { AppearanceThemes(settings["palette"] ?: "Default", vm) }
-    item { Hint(stringResource(R.string.e9_settings_animations_hint)) }
 }
 
 @Composable
@@ -501,23 +481,19 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
         if (uri != null) vm.importTheme(uri) { result -> if (result is ThemeImportResult.Duplicate) duplicate = uri to result }
     }
     val importedLabel = stringResource(R.string.e9_settings_theme_imported_label)
-    SectionLabel(stringResource(R.string.settings_themes_label))
-    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("theme-list")) {
-        Column(Modifier.padding(vertical = 4.dp)) {
-            ThemeListRow("Default", stringResource(R.string.e9_settings_theme_default_name), stringResource(R.string.e9_settings_theme_builtin), Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
-            ThemeListRow("Mint", "FlaK Mint", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
-            installed.values.sortedWith(compareBy<ThemeSpec> { it.name.lowercase() }.thenBy { it.id }).forEach { theme ->
-                key(theme.id) {
-                    val swatch = theme.preview["primary"] ?: theme.colors["primary"] ?: "#82D5C8"
-                    ThemeListRow(theme.id, theme.name, theme.author.ifBlank { importedLabel }, Color((swatch.substring(1).toLong(16) or 0xFF000000L).toInt()), selected == theme.id, true,
-                        { vm.selectTheme(theme.id) }, { details = theme }, { deleting = theme })
-                }
+    val footer = listOfNotNull(stringResource(R.string.e9_settings_theme_mint_hint).takeIf { selected == "Mint" }, stringResource(R.string.e9_settings_animations_hint)).joinToString("\n\n")
+    SettingsGroup(stringResource(R.string.settings_themes_label), Modifier.testTag("theme-list"), footer = footer) {
+        ThemeListRow("Default", stringResource(R.string.e9_settings_theme_default_name), stringResource(R.string.e9_settings_theme_builtin), Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
+        ThemeListRow("Mint", "FlaK Mint", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
+        installed.values.sortedWith(compareBy<ThemeSpec> { it.name.lowercase() }.thenBy { it.id }).forEach { theme ->
+            key(theme.id) {
+                val swatch = theme.preview["primary"] ?: theme.colors["primary"] ?: "#82D5C8"
+                ThemeListRow(theme.id, theme.name, theme.author.ifBlank { importedLabel }, Color((swatch.substring(1).toLong(16) or 0xFF000000L).toInt()), selected == theme.id, true,
+                    { vm.selectTheme(theme.id) }, { details = theme }, { deleting = theme })
             }
         }
+        SettingsAction(stringResource(R.string.settings_theme_import), FlakIcons.files, modifier = Modifier.testTag("theme-import")) { picker.launch(arrayOf("*/*")) }
     }
-    Spacer(Modifier.height(metrics.sectionSpacing))
-    OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.listTextInset().testTag("theme-import")) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.settings_theme_import)) }
-    if (selected == "Mint") Hint(stringResource(R.string.e9_settings_theme_mint_hint))
     duplicate?.let { (uri, result) ->
         AlertDialog(
             onDismissRequest = { duplicate = null },
@@ -550,17 +526,19 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
 @Composable
 private fun ThemeListRow(id: String, name: String, subtitle: String, swatch: Color, selected: Boolean, imported: Boolean, apply: () -> Unit, details: () -> Unit, delete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    // A SettingsKit row: same frame, swatch in the leading slot, check and menu at the end.
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = apply).testTag("theme-row-$id").padding(start = 12.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
+            .clickable(onClick = apply).testTag("theme-row-$id").heightIn(min = SettingsKit.RowMinHeight).padding(start = SettingsKit.RowInnerH, end = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(swatch))
-        Spacer(Modifier.width(12.dp))
+        Box(Modifier.size(SettingsKit.IconSize).clip(RoundedCornerShape(6.dp)).background(swatch))
+        Spacer(Modifier.width(SettingsKit.LeadingGap))
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (selected) Icon(Icons.Outlined.Check, stringResource(R.string.model_picker_selected), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        if (selected) Icon(Icons.Outlined.Check, stringResource(R.string.model_picker_selected), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         if (imported) Box {
             IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.model_actions)) }
             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
@@ -578,19 +556,13 @@ private fun ModelSlotRow(vm: SettingsViewModel, slot: ModelSlot, settings: Map<S
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     val ref = settings[slot.key].orEmpty()
     val entry = catalog.find { it.ref == ref }
-    ListItem(
-        headlineContent = { Text(slot.label) },
-        supportingContent = {
-            // Name · provider, then the exact id: similar models differ only at the end of the id.
-            val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
-            Column {
-                Text(identity?.let { "${it.title} · ${it.provider}" } ?: if (ref.isNotBlank()) stringResource(R.string.e9_settings_model_not_in_catalog, ref.substringAfter('|')) else stringResource(R.string.model_picker_none))
-                if (identity?.hasDisplayName == true) dev.flak.ai.ui.models.ModelIdText(identity.id)
-            }
-        },
-        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
-        modifier = Modifier.clickable { pickModel(slot) },
-    )
+    // Name · provider, then the exact id: similar models differ only at the end of the id.
+    val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
+    SettingsRow(
+        slot.label,
+        identity?.let { "${it.title} · ${it.provider}" } ?: if (ref.isNotBlank()) stringResource(R.string.e9_settings_model_not_in_catalog, ref.substringAfter('|')) else stringResource(R.string.model_picker_none),
+        extra = if (identity?.hasDisplayName == true) ({ dev.flak.ai.ui.models.ModelIdText(identity.id) }) else null,
+    ) { pickModel(slot) }
 }
 
 private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit, onManual: () -> Unit) {
@@ -598,43 +570,55 @@ private fun LazyListScope.models(settings: Map<String, String>, vm: SettingsView
     // image generator: it is saved as a global preference and applied to new chats and characters
     // unless they set their own image model. A per-chat pick (chatVm.chooseImageModel) updates
     // only that chat's config and never overwrites the global value.
-    ModelSlot.entries.filter { it != ModelSlot.EMBEDDING && it.enabled(settings) }.forEach { slot -> item(key = slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
-    item { Hint(stringResource(R.string.e9_settings_embeddings_hint)) }
-    item { SwitchRow(stringResource(R.string.e9_settings_catalog_auto_refresh), stringResource(R.string.e9_settings_catalog_auto_refresh_hint), settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) } }
-    item { OutlinedButton(onManual, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_add_model_manually)) } }
-    item { Hint(stringResource(R.string.e9_settings_manual_capabilities_hint)) }
+    item {
+        SettingsGroup(stringResource(R.string.settings_group_default_models), footer = stringResource(R.string.e9_settings_embeddings_hint)) {
+            ModelSlot.entries.filter { it != ModelSlot.EMBEDDING && it.enabled(settings) }.forEach { slot -> key(slot.name) { ModelSlotRow(vm, slot, settings, pickModel) } }
+        }
+    }
+    item {
+        SettingsGroup(stringResource(R.string.settings_group_catalog), footer = stringResource(R.string.e9_settings_manual_capabilities_hint)) {
+            SettingsSwitch(stringResource(R.string.e9_settings_catalog_auto_refresh), stringResource(R.string.e9_settings_catalog_auto_refresh_hint), settings["catalogAutoRefresh"] != "false") { vm.setAutoRefresh(it) }
+            SettingsAction(stringResource(R.string.e9_settings_add_model_manually), FlakIcons.add, onClick = onManual)
+        }
+    }
 }
 
 private fun LazyListScope.chat(settings: Map<String, String>, vm: SettingsViewModel) {
-    item { SwitchRow("Streaming", stringResource(R.string.e9_settings_streaming_hint), settings["streaming"] != "false") { vm.set("streaming", it.toString()) } }
     item {
-        SwitchRow(
-            stringResource(R.string.e9_settings_cross_chat_memory),
-            stringResource(R.string.e9_settings_cross_chat_memory_hint),
-            settings["ordinaryChatMemory"] == "true",
-        ) { vm.set("ordinaryChatMemory", it.toString()) }
+        SettingsGroup(stringResource(R.string.settings_group_replies)) {
+            SettingsSwitch("Streaming", stringResource(R.string.e9_settings_streaming_hint), settings["streaming"] != "false") { vm.set("streaming", it.toString()) }
+            SettingsSwitch(
+                stringResource(R.string.e9_settings_cross_chat_memory),
+                stringResource(R.string.e9_settings_cross_chat_memory_hint),
+                settings["ordinaryChatMemory"] == "true",
+            ) { vm.set("ordinaryChatMemory", it.toString()) }
+        }
     }
     item {
-        SectionLabel(stringResource(R.string.e9_settings_context_strategy))
-        FlowRow(Modifier.listTextInset().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("FULL" to stringResource(R.string.e9_settings_context_full), "LAST_N_MESSAGES" to stringResource(R.string.e9_settings_context_last_n), "TOKEN_WINDOW" to stringResource(R.string.e9_settings_context_token_window), "SUMMARY_PLUS_RECENT" to stringResource(R.string.e9_settings_context_summary_recent)).forEach { (v, l) ->
-                FilterChip((settings["context"] ?: dev.flak.ai.domain.DEFAULT_CONTEXT_STRATEGY.name) == v, { vm.set("context", v) }, { Text(l) })
+        SettingsGroup(stringResource(R.string.e9_settings_context_strategy), footer = stringResource(R.string.e9_settings_context_hint)) {
+            Column(Modifier.selectableGroup()) {
+                listOf("FULL" to stringResource(R.string.e9_settings_context_full), "LAST_N_MESSAGES" to stringResource(R.string.e9_settings_context_last_n), "TOKEN_WINDOW" to stringResource(R.string.e9_settings_context_token_window), "SUMMARY_PLUS_RECENT" to stringResource(R.string.e9_settings_context_summary_recent)).forEach { (v, l) ->
+                    SettingsRadio(l, selected = (settings["context"] ?: dev.flak.ai.domain.DEFAULT_CONTEXT_STRATEGY.name) == v) { vm.set("context", v) }
+                }
+            }
+            SettingsField {
+                SettingText(
+                    stringResource(if ((settings["context"] ?: "") == "TOKEN_WINDOW") R.string.e9_settings_context_token_limit else R.string.e9_settings_context_message_count),
+                    "contextLimit",
+                    settings,
+                    vm,
+                    "40",
+                    number = true,
+                )
             }
         }
-        SettingText(
-            stringResource(if ((settings["context"] ?: "") == "TOKEN_WINDOW") R.string.e9_settings_context_token_limit else R.string.e9_settings_context_message_count),
-            "contextLimit",
-            settings,
-            vm,
-            "40",
-            number = true,
-            hint = stringResource(R.string.e9_settings_context_hint),
-        )
     }
-    item { SectionLabel(stringResource(R.string.e9_settings_generation_params)) }
     item { GenerationEditor(settings, vm) }
-    item { SectionLabel("Raw parameters") }
-    item { SettingText(stringResource(R.string.e9_settings_raw_params_label), "rawParams", settings, vm, "{}", json = true, hint = stringResource(R.string.e9_settings_raw_params_hint)) }
+    item {
+        SettingsGroup("Raw parameters", footer = stringResource(R.string.e9_settings_raw_params_hint)) {
+            SettingsField { SettingText(stringResource(R.string.e9_settings_raw_params_label), "rawParams", settings, vm, "{}", json = true) }
+        }
+    }
 }
 
 @Composable
@@ -648,43 +632,48 @@ private fun GenerationEditor(settings: Map<String, String>, vm: SettingsViewMode
         vm.set("generation", o.toString())
     }
     val known = info?.parametersKnown == true
-    Hint(
-        if (info == null) stringResource(R.string.e9_settings_generation_pick_model)
-        else if (known) stringResource(R.string.e9_settings_generation_known, info.name)
-        else stringResource(R.string.e9_settings_generation_unknown, info.name)
-    )
     fun shown(p: String) = info == null || !known || info.supports(p)
-    if (shown("temperature")) SliderSetting("Temperature", options.temperature, 0f..2f) { v -> save { if (v == null) it.remove("temperature") else it.put("temperature", v) } }
-    if (shown("top_p")) SliderSetting("Top P", options.topP, 0f..1f) { v -> save { if (v == null) it.remove("top_p") else it.put("top_p", v) } }
-    if (shown("frequency_penalty")) SliderSetting("Frequency penalty", options.frequencyPenalty, -2f..2f) { v -> save { if (v == null) it.remove("frequency_penalty") else it.put("frequency_penalty", v) } }
-    if (shown("presence_penalty")) SliderSetting("Presence penalty", options.presencePenalty, -2f..2f) { v -> save { if (v == null) it.remove("presence_penalty") else it.put("presence_penalty", v) } }
-    NumberSetting(stringResource(R.string.e9_settings_max_tokens), options.maxTokens?.toString().orEmpty()) { v -> save { if (v == null) it.remove("max_tokens") else it.put("max_tokens", v) } }
-    if (shown("seed")) NumberSetting("Seed", options.seed?.toString().orEmpty()) { v -> save { if (v == null) it.remove("seed") else it.put("seed", v) } }
-    if (shown("stop")) {
-        var stop by remember(options.stop) { mutableStateOf(options.stop.joinToString("\n")) }
-        OutlinedTextField(stop, { stop = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_stop_sequences)) }, minLines = 1, trailingIcon = {
-            if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Outlined.Check, stringResource(R.string.settings_save)) }
-        })
-    }
-    if (info?.reasoning?.supported == true) {
-        SectionLabel(stringResource(R.string.e9_settings_reasoning_default))
-        Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            (listOf("") + (if (info.reasoning.mandatory) emptyList() else listOf("none")) + info.reasoning.efforts).distinct().forEach { e ->
-                FilterChip((settings["reasoning"] ?: "") == e, { vm.set("reasoning", e) }, { Text(dev.flak.ai.ui.chat.effortLabel(e.ifBlank { null })) })
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroup(
+            stringResource(R.string.e9_settings_generation_params),
+            footer = if (info == null) stringResource(R.string.e9_settings_generation_pick_model)
+                else if (known) stringResource(R.string.e9_settings_generation_known, info.name)
+                else stringResource(R.string.e9_settings_generation_unknown, info.name),
+        ) {
+            if (shown("temperature")) SliderSetting("Temperature", options.temperature, 0f..2f) { v -> save { if (v == null) it.remove("temperature") else it.put("temperature", v) } }
+            if (shown("top_p")) SliderSetting("Top P", options.topP, 0f..1f) { v -> save { if (v == null) it.remove("top_p") else it.put("top_p", v) } }
+            if (shown("frequency_penalty")) SliderSetting("Frequency penalty", options.frequencyPenalty, -2f..2f) { v -> save { if (v == null) it.remove("frequency_penalty") else it.put("frequency_penalty", v) } }
+            if (shown("presence_penalty")) SliderSetting("Presence penalty", options.presencePenalty, -2f..2f) { v -> save { if (v == null) it.remove("presence_penalty") else it.put("presence_penalty", v) } }
+            SettingsField { NumberSetting(stringResource(R.string.e9_settings_max_tokens), options.maxTokens?.toString().orEmpty()) { v -> save { if (v == null) it.remove("max_tokens") else it.put("max_tokens", v) } } }
+            if (shown("seed")) SettingsField { NumberSetting("Seed", options.seed?.toString().orEmpty()) { v -> save { if (v == null) it.remove("seed") else it.put("seed", v) } } }
+            if (shown("stop")) SettingsField {
+                var stop by remember(options.stop) { mutableStateOf(options.stop.joinToString("\n")) }
+                OutlinedTextField(stop, { stop = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_settings_stop_sequences)) }, minLines = 1, trailingIcon = {
+                    if (stop != options.stop.joinToString("\n")) IconButton({ save { o -> val list = stop.lines().filter { l -> l.isNotEmpty() }; if (list.isEmpty()) o.remove("stop") else o.put("stop", JSONArray(list)) } }) { Icon(Icons.Outlined.Check, stringResource(R.string.settings_save)) }
+                })
             }
+            SettingsField { NumberSetting(stringResource(R.string.e9_settings_web_results), settings["webResults"] ?: "5") { v -> vm.set("webResults", (v ?: 5).toString()) } }
         }
+        if (info?.reasoning?.supported == true)
+            SettingsGroup(stringResource(R.string.e9_settings_reasoning_default)) {
+                Column(Modifier.selectableGroup()) {
+                    (listOf("") + (if (info.reasoning.mandatory) emptyList() else listOf("none")) + info.reasoning.efforts).distinct().forEach { e ->
+                        SettingsRadio(dev.flak.ai.ui.chat.effortLabel(e.ifBlank { null }), selected = (settings["reasoning"] ?: "") == e) { vm.set("reasoning", e) }
+                    }
+                }
+            }
     }
-    NumberSetting(stringResource(R.string.e9_settings_web_results), settings["webResults"] ?: "5") { v -> vm.set("webResults", (v ?: 5).toString()) }
 }
 
+/** A parameter with a «default» switch and, when set, a slider: one SettingsKit row. */
 @Composable
 private fun SliderSetting(label: String, value: Double?, range: ClosedFloatingPointRange<Float>, onChange: (Double?) -> Unit) {
     var local by remember(value) { mutableStateOf(value?.toFloat()) }
-    Column(Modifier.listTextInset()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f))
-            Text(local?.let { "%.2f".format(it) } ?: stringResource(R.string.e9_settings_default_value), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            Switch(local != null, { on -> local = if (on) (range.start + range.endInclusive) / 2f else null; onChange(local?.toDouble()) }, Modifier.padding(start = 8.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 4.dp)) {
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+            Text(local?.let { "%.2f".format(it) } ?: stringResource(R.string.e9_settings_default_value), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Switch(local != null, { on -> local = if (on) (range.start + range.endInclusive) / 2f else null; onChange(local?.toDouble()) }, Modifier.padding(start = 12.dp))
         }
         local?.let { v -> Slider(v, { local = it }, valueRange = range, onValueChangeFinished = { onChange(local?.let { Math.round(it * 100) / 100.0 }) }) }
     }
@@ -705,63 +694,65 @@ private fun NumberSetting(label: String, value: String, onChange: (Long?) -> Uni
 }
 
 private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit) {
-    item { ModelSlotRow(vm, ModelSlot.RESEARCH, settings, pickModel) }
-    item { SectionLabel(stringResource(R.string.settings_default)) }
+    item { SettingsGroup { ModelSlotRow(vm, ModelSlot.RESEARCH, settings, pickModel) } }
     item {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val options = listOf("QUICK" to stringResource(R.string.e9_settings_research_quick), "STANDARD" to stringResource(R.string.e9_settings_research_standard), "DEEP" to stringResource(R.string.e9_settings_research_deep))
-            options.forEachIndexed { i, (key, label) ->
-                SegmentedButton((settings["researchDepth"] ?: "STANDARD") == key, { vm.set("researchDepth", key) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) }
+        SettingsGroup(stringResource(R.string.settings_default)) {
+            Column(Modifier.selectableGroup()) {
+                listOf("QUICK" to stringResource(R.string.e9_settings_research_quick), "STANDARD" to stringResource(R.string.e9_settings_research_standard), "DEEP" to stringResource(R.string.e9_settings_research_deep)).forEach { (key, label) ->
+                    SettingsRadio(label, selected = (settings["researchDepth"] ?: "STANDARD") == key) { vm.set("researchDepth", key) }
+                }
+            }
+            SettingsSwitch(stringResource(R.string.e9_settings_research_auto_start), stringResource(R.string.e9_settings_research_auto_start_hint), settings["researchAutoStart"] == "true") { vm.set("researchAutoStart", it.toString()) }
+            SettingsSwitch(stringResource(R.string.e9_settings_research_project_files), stringResource(R.string.e9_settings_research_project_files_hint), settings["researchProjectFiles"] != "false") { vm.set("researchProjectFiles", it.toString()) }
+        }
+    }
+    item {
+        val backend = settings["searchBackend"] ?: dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO
+        val ddgSelected = backend == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO
+        SettingsGroup(
+            stringResource(R.string.e9_settings_search_backend),
+            footer = listOfNotNull(stringResource(R.string.e9_settings_duckduckgo_hint).takeIf { ddgSelected }, stringResource(R.string.e9_settings_native_search_hint)).joinToString("\n\n"),
+        ) {
+            Column(Modifier.selectableGroup()) {
+                listOf(
+                    dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO to "",
+                    "Tavily" to "https://api.tavily.com/search",
+                    "Brave" to "https://api.search.brave.com/res/v1/web/search",
+                    "Serper" to "https://google.serper.dev/search",
+                    "Custom" to "",
+                ).forEach { (name, url) ->
+                    val label = if (name == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) stringResource(R.string.e9_settings_duckduckgo_no_key) else name
+                    SettingsRadio(label, selected = backend == name) {
+                        vm.set("searchBackend", name)
+                        if (url.isNotBlank()) vm.set("searchEndpoint", url)
+                    }
+                }
+            }
+            if (!ddgSelected) {
+                SettingsField { SettingText("Endpoint", "searchEndpoint", settings, vm, "https://api.tavily.com/search", hint = "Custom: POST {query, max_results} → {results:[{title,url,content}]}") }
+                SettingsField { SearchKeyField(vm) }
             }
         }
     }
-    item { SwitchRow(stringResource(R.string.e9_settings_research_auto_start), stringResource(R.string.e9_settings_research_auto_start_hint), settings["researchAutoStart"] == "true") { vm.set("researchAutoStart", it.toString()) } }
-    item { SwitchRow(stringResource(R.string.e9_settings_research_project_files), stringResource(R.string.e9_settings_research_project_files_hint), settings["researchProjectFiles"] != "false") { vm.set("researchProjectFiles", it.toString()) } }
-    item { SectionLabel(stringResource(R.string.e9_settings_search_backend)) }
     item {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO to "",
-                "Tavily" to "https://api.tavily.com/search",
-                "Brave" to "https://api.search.brave.com/res/v1/web/search",
-                "Serper" to "https://google.serper.dev/search",
-                "Custom" to "",
-            ).forEach { (name, url) ->
-                val label = if (name == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) stringResource(R.string.e9_settings_duckduckgo_no_key) else name
-                FilterChip((settings["searchBackend"] ?: dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) == name, {
-                    vm.set("searchBackend", name)
-                    if (url.isNotBlank()) vm.set("searchEndpoint", url)
-                }, { Text(label) })
-            }
+        SettingsGroup(stringResource(R.string.e9_settings_research_params), footer = researchCostEstimate(settings, vm)) {
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_max_steps), "researchSteps", settings, vm, "6", number = true) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_max_sources), "maxSources", settings, vm, "12", number = true) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_parallel), "researchParallelism", settings, vm, "2", number = true) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_budget), "researchBudget", settings, vm, "32000", number = true, hint = stringResource(R.string.e9_settings_research_budget_hint)) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_timeout), "researchTimeout", settings, vm, "15", number = true) }
         }
     }
-    val ddgSelected = (settings["searchBackend"] ?: dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO
-    if (ddgSelected) {
-        item { Hint(stringResource(R.string.e9_settings_duckduckgo_hint)) }
-    } else {
-        item { SettingText("Endpoint", "searchEndpoint", settings, vm, "https://api.tavily.com/search", hint = "Custom: POST {query, max_results} → {results:[{title,url,content}]}") }
-        item { SearchKeyField(vm) }
-    }
-    item { Hint(stringResource(R.string.e9_settings_native_search_hint)) }
-    item { SectionLabel(stringResource(R.string.e9_settings_research_params)) }
-    item { SettingText(stringResource(R.string.e9_settings_research_max_steps), "researchSteps", settings, vm, "6", number = true) }
-    item { SettingText(stringResource(R.string.e9_settings_research_max_sources), "maxSources", settings, vm, "12", number = true) }
-    item { SettingText(stringResource(R.string.e9_settings_research_parallel), "researchParallelism", settings, vm, "2", number = true) }
-    item { SettingText(stringResource(R.string.e9_settings_research_budget), "researchBudget", settings, vm, "32000", number = true, hint = stringResource(R.string.e9_settings_research_budget_hint)) }
-    item { SettingText(stringResource(R.string.e9_settings_research_timeout), "researchTimeout", settings, vm, "15", number = true) }
-    item { ResearchCostEstimate(settings, vm) }
 }
 
 @Composable
-private fun ResearchCostEstimate(settings: Map<String, String>, vm: SettingsViewModel) {
+private fun researchCostEstimate(settings: Map<String, String>, vm: SettingsViewModel): String {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     val info = catalog.find { it.ref == (settings[ModelSlot.RESEARCH.key]?.takeIf { it.isNotBlank() } ?: settings[ModelSlot.TEXT.key]) }?.info
     val budget = settings["researchBudget"]?.toIntOrNull() ?: 32000
     val price = info?.pricing?.let { p -> if (p.prompt != null && p.completion != null) (p.prompt * 0.8 + p.completion * 0.2) * budget else null }
-    Hint(
-        if (price != null) stringResource(R.string.e9_settings_research_cost_estimate, "%.3f".format(price), budget, info?.name.orEmpty())
+    return if (price != null) stringResource(R.string.e9_settings_research_cost_estimate, "%.3f".format(price), budget, info?.name.orEmpty())
         else stringResource(R.string.e9_settings_research_cost_unavailable)
-    )
 }
 
 @Composable
@@ -789,33 +780,33 @@ private fun ProvidersList(vm: SettingsViewModel, edit: (ProviderEntity) -> Unit)
     val providers by vm.providers.collectAsStateWithLifecycle()
     val testing by vm.testing.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Hint(stringResource(R.string.e9_settings_keys_encrypted_hint))
-        if (providers.isEmpty()) EmptyState(stringResource(R.string.e9_settings_no_providers), stringResource(R.string.e9_settings_no_providers_hint))
+    if (providers.isEmpty()) {
+        EmptyState(stringResource(R.string.e9_settings_no_providers), stringResource(R.string.e9_settings_no_providers_hint))
+        SettingsFooter(stringResource(R.string.e9_settings_keys_encrypted_hint))
+        return
+    }
+    SettingsGroup(stringResource(R.string.settings_group_providers), footer = stringResource(R.string.e9_settings_keys_encrypted_hint)) {
         providers.forEach { p ->
             val result = results[p.id]
-            Surface(onClick = { edit(p) }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, style = MaterialTheme.typography.titleMedium)
-                            Text(p.baseUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (p.id in testing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        else OutlinedButton({ vm.test(p) }) { Text(stringResource(R.string.settings_provider_test)) }
-                    }
-                    result?.let { r ->
-                        Spacer(Modifier.height(8.dp))
-                        val ok = r.status == ConnectionStatus.Connected
+            SettingsRow(
+                p.name,
+                p.baseUrl,
+                extra = result?.let { r -> {
+                    val ok = r.status == ConnectionStatus.Connected
+                    Column(Modifier.padding(top = 4.dp)) {
                         Badge(
                             if (ok) stringResource(R.string.e9_settings_connected_models, r.models) else r.status.label,
                             if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
                             if (ok) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                         )
-                        if (!ok && r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                        if (!ok && r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                     }
-                }
-            }
+                } },
+                trailing = {
+                    if (p.id in testing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else TextButton({ vm.test(p) }) { Text(stringResource(R.string.settings_provider_test)) }
+                },
+            ) { edit(p) }
         }
     }
 }
@@ -956,17 +947,19 @@ private fun StorageSection(vm: SettingsViewModel) {
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::backup) }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::restore) }
     fun mb(bytes: Long) = "%.1f MB".format(bytes / 1024.0 / 1024.0)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        stats?.let {
-            Text(stringResource(R.string.e9_settings_storage_database, mb(it.database), it.messages), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.e9_settings_storage_media, mb(it.media)), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.e9_settings_storage_cache, mb(it.cache)), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroup(stringResource(R.string.settings_group_usage)) {
+            stats?.let {
+                SettingsValue(stringResource(R.string.settings_storage_database_label), stringResource(R.string.settings_storage_database_value, mb(it.database), it.messages))
+                SettingsValue(stringResource(R.string.settings_storage_media_label), mb(it.media))
+                SettingsValue(stringResource(R.string.settings_storage_cache_label), mb(it.cache))
+            }
+            SettingsAction(stringResource(R.string.e9_settings_clear_cache), FlakIcons.trash, onClick = vm::clearCache)
         }
-        OutlinedButton(vm::clearCache, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_clear_cache)) }
-        SectionLabel(stringResource(R.string.settings_backup))
-        Button({ backup.launch("FlaK-backup.zip") }, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_export_backup)) }
-        OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.listTextInset()) { Text(stringResource(R.string.e9_settings_import_backup)) }
-        Hint(stringResource(R.string.e9_settings_backup_hint))
+        SettingsGroup(stringResource(R.string.settings_backup), footer = stringResource(R.string.e9_settings_backup_hint)) {
+            SettingsAction(stringResource(R.string.e9_settings_export_backup), FlakIcons.upload) { backup.launch("FlaK-backup.zip") }
+            SettingsAction(stringResource(R.string.e9_settings_import_backup), FlakIcons.download) { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
+        }
     }
 }
 
@@ -974,12 +967,12 @@ private data class CleanupItem(val action: CleanupAction, @androidx.annotation.S
 
 private val cleanupItems =
     listOf(
-        CleanupItem(CleanupAction.CHATS, R.string.e9_settings_cleanup_chats, Icons.Outlined.DeleteSweep),
-        CleanupItem(CleanupAction.PROJECTS, R.string.e9_settings_cleanup_projects, Icons.Outlined.FolderDelete),
-        CleanupItem(CleanupAction.AGENTS, R.string.e9_settings_cleanup_agents, Icons.Outlined.PersonRemove, chatsOption = true),
-        CleanupItem(CleanupAction.CHARACTERS, R.string.e9_settings_cleanup_characters, Icons.Outlined.NoAccounts, chatsOption = true),
-        CleanupItem(CleanupAction.MEMORY, R.string.e9_settings_cleanup_memory, Icons.Outlined.Psychology),
-        CleanupItem(CleanupAction.WEB_LEARNING, R.string.e9_settings_cleanup_web_learning, Icons.Outlined.TravelExplore),
+        CleanupItem(CleanupAction.CHATS, R.string.e9_settings_cleanup_chats, FlakIcons.chat),
+        CleanupItem(CleanupAction.PROJECTS, R.string.e9_settings_cleanup_projects, FlakIcons.projects),
+        CleanupItem(CleanupAction.AGENTS, R.string.e9_settings_cleanup_agents, FlakIcons.agents, chatsOption = true),
+        CleanupItem(CleanupAction.CHARACTERS, R.string.e9_settings_cleanup_characters, FlakIcons.characters, chatsOption = true),
+        CleanupItem(CleanupAction.MEMORY, R.string.e9_settings_cleanup_memory, FlakIcons.memory),
+        CleanupItem(CleanupAction.WEB_LEARNING, R.string.e9_settings_cleanup_web_learning, FlakIcons.web),
     )
 
 @Composable
@@ -1021,16 +1014,13 @@ private fun CleanupSection(vm: SettingsViewModel) {
     val counts by vm.cleanupCounts.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadCleanupCounts() }
     var pending by remember { mutableStateOf<CleanupItem?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Hint(stringResource(R.string.e9_settings_cleanup_hint))
-        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(vertical = 6.dp)) {
-                cleanupItems.forEach { item ->
-                    SettingsTileRow(stringResource(item.titleRes), cleanupSubtitle(item.action, counts), item.icon, MaterialTheme.colorScheme.error, enabled = !busy) { pending = item }
-                }
+    Column {
+        SettingsGroup(footer = stringResource(R.string.e9_settings_cleanup_hint)) {
+            cleanupItems.forEach { item ->
+                SettingsTileRow(stringResource(item.titleRes), cleanupSubtitle(item.action, counts), item.icon, MaterialTheme.colorScheme.error, enabled = !busy) { pending = item }
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     }
     pending?.let { item ->
         var withChats by remember(item) { mutableStateOf(true) }
@@ -1072,19 +1062,21 @@ private fun PrivacySection(vm: SettingsViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val hasDeviceLock = context.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SwitchRow(
-            stringResource(R.string.app_lock_setting),
-            stringResource(if (hasDeviceLock) R.string.app_lock_setting_hint else R.string.app_lock_requires_device_lock),
-            settings["appLockEnabled"] == "true",
-        ) { enabled -> if (!enabled || hasDeviceLock) vm.set("appLockEnabled", enabled.toString()) }
-        Text(stringResource(R.string.e9_settings_privacy_no_tracking), Modifier.listTextInset(), style = MaterialTheme.typography.titleMedium)
-        Hint(stringResource(R.string.e9_settings_privacy_endpoints))
-        providers.forEach { Text("• ${it.name}: ${it.baseUrl}", Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium) }
-        Text(stringResource(R.string.e9_settings_privacy_search, settings["searchEndpoint"] ?: "https://api.tavily.com/search"), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.e9_settings_privacy_sources), Modifier.listTextInset(), style = MaterialTheme.typography.bodyMedium)
-        Hint(stringResource(R.string.e9_settings_privacy_no_moderation))
-        Hint(stringResource(R.string.e9_settings_privacy_no_backup))
+    fun bullet(text: String) = text.removePrefix("• ").substringAfter(": ")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroup(stringResource(R.string.settings_group_protection), footer = stringResource(R.string.e9_settings_privacy_no_backup)) {
+            SettingsSwitch(
+                stringResource(R.string.app_lock_setting),
+                stringResource(if (hasDeviceLock) R.string.app_lock_setting_hint else R.string.app_lock_requires_device_lock),
+                settings["appLockEnabled"] == "true",
+            ) { enabled -> if (!enabled || hasDeviceLock) vm.set("appLockEnabled", enabled.toString()) }
+        }
+        SettingsGroup(stringResource(R.string.settings_group_data_flow), footer = stringResource(R.string.e9_settings_privacy_no_tracking) + " " + stringResource(R.string.e9_settings_privacy_no_moderation)) {
+            SettingsFooter(stringResource(R.string.e9_settings_privacy_endpoints), Modifier.padding(bottom = 4.dp))
+            providers.forEach { SettingsRow(it.name, it.baseUrl, chevron = false) }
+            SettingsRow(stringResource(R.string.settings_privacy_search_label), bullet(stringResource(R.string.e9_settings_privacy_search, settings["searchEndpoint"] ?: "https://api.tavily.com/search")), chevron = false)
+            SettingsRow(stringResource(R.string.settings_privacy_sources_label), bullet(stringResource(R.string.e9_settings_privacy_sources)), chevron = false)
+        }
     }
 }
 
@@ -1095,57 +1087,46 @@ private fun DeveloperSection(vm: SettingsViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.about_diagnostics))
-        DiagnosticsSection(vm)
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        DiagnosticsSection(vm, stringResource(R.string.about_diagnostics))
         if (diagnosticsAllowed) {
             // In-memory switches only (both logs are already process-lifetime, capped, in-memory
             // state that a restart clears regardless) — a quick way to pause collection mid-session
             // without needing a different build.
             var diagnosticsOn by remember { mutableStateOf(dev.flak.ai.domain.background.JobLog.enabled) }
             var inspectorOn by remember { mutableStateOf(vm.client.inspecting) }
-            SwitchRow(stringResource(R.string.about_diagnostics), stringResource(R.string.e9_settings_job_log_hint), diagnosticsOn) {
-                diagnosticsOn = it
-                dev.flak.ai.domain.background.JobLog.enabled = it
-            }
-            SwitchRow("Network Inspector", stringResource(R.string.e9_settings_inspector_hint), inspectorOn) {
-                inspectorOn = it
-                vm.client.inspecting = it
-            }
-        }
-        // A plain Row let a narrow window or a large font scale squeeze "Скинути каталоги" until its
-        // own label wrapped and the button collapsed vertically; FlowRow wraps whole buttons onto a
-        // second line instead, so no single button is ever narrower than its label needs.
-        FlowRow(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(vm.client::clearInspections) { Text(stringResource(R.string.e9_settings_clear_log)) }
-            OutlinedButton(vm::clearCache) { Text(stringResource(R.string.e9_settings_clear_cache)) }
-            OutlinedButton(vm::clearCatalogs) { Text(stringResource(R.string.e9_settings_reset_catalogs)) }
-            if (diagnosticsAllowed)
-                OutlinedButton({
+            SettingsGroup(stringResource(R.string.settings_group_logs)) {
+                SettingsSwitch(stringResource(R.string.about_diagnostics), stringResource(R.string.e9_settings_job_log_hint), diagnosticsOn) {
+                    diagnosticsOn = it
+                    dev.flak.ai.domain.background.JobLog.enabled = it
+                }
+                SettingsSwitch("Network Inspector", stringResource(R.string.e9_settings_inspector_hint), inspectorOn) {
+                    inspectorOn = it
+                    vm.client.inspecting = it
+                }
+                SettingsAction(stringResource(R.string.e9_settings_export_log), FlakIcons.shareGlyph) {
                     scope.launch {
                         val text = devLogExport(vm, inspections)
                         dev.flak.ai.ui.components.shareText(context, text, "flak-log-${System.currentTimeMillis()}.md") { vm.notify(it) }
                     }
-                }) { Text(stringResource(R.string.e9_settings_export_log)) }
-        }
-        if (!diagnosticsAllowed) Hint(stringResource(R.string.e9_settings_inspector_unavailable))
-        else {
-            SectionLabel("Network Inspector")
-            Hint(stringResource(R.string.e9_settings_inspector_recent, inspections.size))
-            inspections.forEach { i ->
-                Surface(onClick = { open = i }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row {
-                            Badge(if (i.status == 0) "ERR" else i.status.toString(), if (i.status in 200..299) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer)
-                            Spacer(Modifier.width(8.dp))
-                            Text("${i.method} · ${i.provider}${if (i.model.isNotBlank()) " · ${i.model}" else ""}", style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(i.endpoint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${stringResource(R.string.e9_settings_ms_format, i.duration)} · ${java.text.DateFormat.getTimeInstance().format(java.util.Date(i.time))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
             }
         }
+        SettingsGroup(stringResource(R.string.settings_group_maintenance), footer = if (!diagnosticsAllowed) stringResource(R.string.e9_settings_inspector_unavailable) else null) {
+            SettingsAction(stringResource(R.string.e9_settings_clear_log), FlakIcons.trash, onClick = vm.client::clearInspections)
+            SettingsAction(stringResource(R.string.e9_settings_clear_cache), FlakIcons.trash, onClick = vm::clearCache)
+            SettingsAction(stringResource(R.string.e9_settings_reset_catalogs), FlakIcons.refreshGlyph, onClick = vm::clearCatalogs)
+        }
+        if (diagnosticsAllowed && inspections.isEmpty()) SettingsFooter(stringResource(R.string.e9_settings_inspector_recent, 0))
+        if (diagnosticsAllowed && inspections.isNotEmpty())
+            SettingsGroup("Network Inspector", footer = stringResource(R.string.e9_settings_inspector_recent, inspections.size)) {
+                inspections.forEach { i ->
+                    SettingsRow(
+                        "${i.method} · ${i.provider}${if (i.model.isNotBlank()) " · ${i.model}" else ""}",
+                        "${i.endpoint}\n${stringResource(R.string.e9_settings_ms_format, i.duration)} · ${java.text.DateFormat.getTimeInstance().format(java.util.Date(i.time))}",
+                        trailing = { Badge(if (i.status == 0) "ERR" else i.status.toString(), if (i.status in 200..299) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer) },
+                    ) { open = i }
+                }
+            }
     }
     open?.let { i ->
         dev.flak.ai.ui.components.FlakBottomSheet({ open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -1198,28 +1179,19 @@ private suspend fun devLogExport(vm: SettingsViewModel, inspections: List<dev.fl
 
 /** A labelled single choice with a short description per option and an info button. */
 @Composable
-private fun ChoiceGroup(title: String, info: String, options: List<Triple<String, String, String>>, selected: String, onSelect: (String) -> Unit) {
-    var explain by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("choice-$title")) {
-        Row(Modifier.padding(start = ListTextInset), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            IconButton({ explain = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.e9_settings_what_is_this, title), Modifier.size(20.dp)) }
-        }
+private fun ChoiceGroup(
+    title: String,
+    info: String?,
+    options: List<Triple<String, String, String>>,
+    selected: String,
+    footer: String? = null,
+    extra: @Composable ColumnScope.() -> Unit = {},
+    onSelect: (String) -> Unit,
+) {
+    SettingsGroup(title, Modifier.testTag("choice-$title"), footer = footer, info = info) {
         Column(Modifier.selectableGroup()) {
-            options.forEach { (key, label, hint) ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = key == selected, onClick = { onSelect(key) }, role = androidx.compose.ui.semantics.Role.RadioButton).padding(horizontal = ListTextInset, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = key == selected, onClick = null)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
-                        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            options.forEach { (key, label, hint) -> SettingsRadio(label, hint.ifBlank { null }, key == selected) { onSelect(key) } }
         }
+        extra()
     }
-    if (explain) AlertDialog(onDismissRequest = { explain = false }, title = { Text(title) }, text = { Text(info) }, confirmButton = { TextButton({ explain = false }) { Text(stringResource(R.string.about_got_it)) } })
 }

@@ -30,6 +30,9 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.flak.ai.R
+import dev.flak.ai.ui.components.SettingsGroup
+import dev.flak.ai.ui.components.SettingsRow
+import androidx.compose.foundation.layout.Arrangement
 import dev.flak.ai.domain.connectors.Connector
 import dev.flak.ai.domain.connectors.ConnectorStatus
 import dev.flak.ai.domain.connectors.ConnectorSnapshot
@@ -72,48 +75,30 @@ fun ConnectorsScreen(
         topBar = { ScreenTopBar(title = stringResource(R.string.connectors_title), onBack = onBack) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
+        // The settings design system (SettingsKit): the same groups, rows and edges as Settings.
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = adaptivePadding(max = 640.dp, top = Tokens.Spacing.sm, bottom = Tokens.Spacing.block),
+            contentPadding = dev.flak.ai.ui.adaptive.adaptivePadding(dev.flak.ai.ui.adaptive.ContentWidth.Form, top = Tokens.Spacing.xs, bottom = Tokens.Spacing.block),
+            verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.sm),
         ) {
             item {
-                Text(
-                    stringResource(R.string.connectors_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Tokens.Spacing.lg, vertical = Tokens.Spacing.md),
-                )
-            }
-            item { Spacer(Modifier.height(Tokens.Spacing.sm)) }
-            item {
-                SectionCard(modifier = Modifier.padding(horizontal = Tokens.Spacing.lg)) {
-                    SectionRow(
-                        icon = Icons.Outlined.AccountCircle,
-                        title = stringResource(R.string.connectors_google_title),
-                        subtitle = googleSubtitle(state.google),
-                        onClick = openGoogle,
-                        showDivider = false,
+                SettingsGroup(footer = stringResource(R.string.connectors_subtitle)) {
+                    SettingsRow(
+                        stringResource(R.string.connectors_google_title),
+                        googleSubtitle(state.google),
+                        icon = dev.flak.ai.ui.components.FlakIcons.person,
                         trailing = { googleStatus(state.google) },
+                        onClick = openGoogle,
                     )
                 }
             }
             item {
-                Spacer(Modifier.height(Tokens.Spacing.lg))
-                Text(
-                    stringResource(R.string.connectors_section_coming_soon),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Tokens.Spacing.lg + Tokens.Spacing.sm),
-                )
-            }
-            item {
-                SectionCard(modifier = Modifier.padding(horizontal = Tokens.Spacing.lg)) {
-                    SectionRow(
-                        icon = Icons.Outlined.AccountCircle,
-                        title = stringResource(R.string.connectors_more_title),
-                        subtitle = stringResource(R.string.connectors_more_subtitle),
+                SettingsGroup(stringResource(R.string.connectors_section_coming_soon)) {
+                    SettingsRow(
+                        stringResource(R.string.connectors_more_title),
+                        stringResource(R.string.connectors_more_subtitle),
+                        icon = dev.flak.ai.ui.components.FlakIcons.connectors,
                         enabled = false,
-                        showDivider = false,
                     )
                 }
             }

@@ -41,6 +41,10 @@ object FlakIcons {
             b.arcToRelative(r, r, 0f, true, true, -2 * r, 0f)
             b.close()
         }
+        /** An open elliptic arc from (x1, y1) to (x2, y2). */
+        fun arc(x1: Float, y1: Float, x2: Float, y2: Float, rx: Float, ry: Float, sweep: Boolean = true) {
+            b.moveTo(x1, y1); b.arcTo(rx, ry, 0f, false, sweep, x2, y2)
+        }
         fun box(x: Float, y: Float, w: Float, h: Float, r: Float = 2f) {
             b.moveTo(x + r, y)
             b.lineTo(x + w - r, y); b.arcToRelative(r, r, 0f, false, true, r, r)
@@ -87,6 +91,32 @@ object FlakIcons {
     val key by lazy { glyph("Key") { circle(8f, 15f, 4f); line(11f, 12f, 20f, 3f); line(17f, 6f, 20f, 9f); line(15f, 8f, 17f, 10f) } }
     val menu by lazy { glyph("Menu") { line(4f, 7f, 20f, 7f); line(4f, 12f, 20f, 12f); line(4f, 17f, 20f, 17f) } }
 
+    // ── FlaK glyphs: settings and its sub-screens (FlaK 4.0) ───────────────
+    val palette by lazy { glyph("Palette") { arc(12f, 21f, 12f, 3f, 9f, 9f); b.arcTo(9f, 9f, 0f, false, true, 21f, 12f); b.quadTo(21f, 15f, 18f, 15f); line(18f, 15f, 16f, 15f); b.quadTo(14f, 15f, 14f, 17f); b.quadTo(14f, 18.5f, 15f, 19.2f); b.quadTo(15.6f, 21f, 12f, 21f); circle(7.5f, 12f, 1.1f); circle(9.5f, 7.5f, 1.1f); circle(14.5f, 7.5f, 1.1f) } }
+    val modules by lazy { glyph("Modules") { box(3.5f, 3.5f, 7f, 7f, 1.6f); box(13.5f, 3.5f, 7f, 7f, 1.6f); box(3.5f, 13.5f, 7f, 7f, 1.6f); line(17f, 14f, 17f, 20f); line(14f, 17f, 20f, 17f) } }
+    val connectors by lazy { glyph("Connectors") { circle(6f, 12f, 2.5f); circle(18f, 6f, 2.5f); circle(18f, 18f, 2.5f); line(8.3f, 11f, 15.7f, 7f); line(8.3f, 13f, 15.7f, 17f) } }
+    val storage by lazy { glyph("Storage") { arc(5f, 6f, 19f, 6f, 7f, 2.6f); arc(19f, 6f, 5f, 6f, 7f, 2.6f); line(5f, 6f, 5f, 18f); line(19f, 6f, 19f, 18f); arc(5f, 12f, 19f, 12f, 7f, 2.6f, sweep = false); arc(5f, 18f, 19f, 18f, 7f, 2.6f, sweep = false) } }
+    val shield by lazy { glyph("Shield") { line(12f, 3f, 19.5f, 6f, 19.5f, 11f); b.quadTo(19.5f, 17.5f, 12f, 21f); b.quadTo(4.5f, 17.5f, 4.5f, 11f); line(4.5f, 11f, 4.5f, 6f, 12f, 3f); line(9f, 12f, 11.2f, 14.2f, 15.2f, 10f) } }
+    val trash by lazy { glyph("Trash") { line(4f, 7f, 20f, 7f); line(9f, 7f, 9f, 4f, 15f, 4f, 15f, 7f); closed(6f, 7f, 7f, 20f, 17f, 20f, 18f, 7f); line(10f, 11f, 10f, 16f); line(14f, 11f, 14f, 16f) } }
+    val flask by lazy { glyph("Flask") { line(9f, 3f, 15f, 3f); closed(10f, 3f, 10f, 9.5f, 4.5f, 19.5f, 19.5f, 19.5f, 14f, 9.5f, 14f, 3f); line(7.2f, 14.5f, 16.8f, 14.5f) } }
+    val phone by lazy { glyph("Phone") { box(6.5f, 2.5f, 11f, 19f, 2.5f); line(10.5f, 18.5f, 13.5f, 18.5f) } }
+    val code by lazy { glyph("Code") { line(8f, 7f, 3f, 12f, 8f, 17f); line(16f, 7f, 21f, 12f, 16f, 17f); line(13.8f, 5f, 10.2f, 19f) } }
+    val about by lazy { glyph("About") { circle(12f, 12f, 9f); line(12f, 11f, 12f, 16.5f); circle(12f, 7.8f, 0.4f) } }
+    val upload by lazy { glyph("Upload") { line(12f, 15f, 12f, 4f); line(7.5f, 8.5f, 12f, 4f, 16.5f, 8.5f); line(4f, 15f, 4f, 19f, 20f, 19f, 20f, 15f) } }
+    val download by lazy { glyph("Download") { line(12f, 4f, 12f, 15f); line(7.5f, 10.5f, 12f, 15f, 16.5f, 10.5f); line(4f, 15f, 4f, 19f, 20f, 19f, 20f, 15f) } }
+    val copyGlyph by lazy { glyph("Copy") { box(8f, 8f, 12f, 12f, 2f); line(16f, 8f, 16f, 5.5f); b.quadTo(16f, 4f, 14.5f, 4f); line(14.5f, 4f, 5.5f, 4f); b.quadTo(4f, 4f, 4f, 5.5f); line(4f, 5.5f, 4f, 14.5f); b.quadTo(4f, 16f, 5.5f, 16f); line(5.5f, 16f, 8f, 16f) } }
+    val refreshGlyph by lazy { glyph("Refresh") { arc(19.5f, 12f, 6.4f, 17.5f, 7.5f, 7.5f); arc(4.5f, 12f, 17.6f, 6.5f, 7.5f, 7.5f); line(17.6f, 3f, 17.6f, 6.5f, 14f, 6.5f); line(6.4f, 21f, 6.4f, 17.5f, 10f, 17.5f) } }
+    val shareGlyph by lazy { glyph("Share") { circle(18f, 5.5f, 2.5f); circle(6f, 12f, 2.5f); circle(18f, 18.5f, 2.5f); line(8.2f, 10.8f, 15.8f, 6.7f); line(8.2f, 13.2f, 15.8f, 17.3f) } }
+    val history by lazy { glyph("History") { circle(12f, 12f, 9f); line(12f, 7f, 12f, 12f, 15.5f, 14f) } }
+    val add by lazy { glyph("Add") { circle(12f, 12f, 9f); line(12f, 8f, 12f, 16f); line(8f, 12f, 16f, 12f) } }
+    val link by lazy { glyph("Link") { line(10f, 14f, 14f, 10f); line(11f, 7f, 13f, 5f); b.quadTo(16f, 2f, 19f, 5f); b.quadTo(22f, 8f, 19f, 11f); line(19f, 11f, 17f, 13f); line(13f, 17f, 11f, 19f); b.quadTo(8f, 22f, 5f, 19f); b.quadTo(2f, 16f, 5f, 13f); line(5f, 13f, 7f, 11f) } }
+    val unlink by lazy { glyph("Unlink") { line(11f, 7f, 13f, 5f); b.quadTo(16f, 2f, 19f, 5f); b.quadTo(22f, 8f, 19f, 11f); line(19f, 11f, 17f, 13f); line(13f, 17f, 11f, 19f); b.quadTo(8f, 22f, 5f, 19f); b.quadTo(2f, 16f, 5f, 13f); line(5f, 13f, 7f, 11f); line(4f, 4f, 20f, 20f) } }
+    val person by lazy { glyph("Person") { circle(12f, 8f, 3.8f); line(5f, 20f); b.quadTo(5f, 13.5f, 12f, 13.5f); b.quadTo(19f, 13.5f, 19f, 20f) } }
+    val document by lazy { glyph("Document") { closed(6f, 3f, 14f, 3f, 18f, 7f, 18f, 21f, 6f, 21f); line(14f, 3f, 14f, 7f, 18f, 7f); line(9f, 12f, 15f, 12f); line(9f, 16f, 15f, 16f) } }
+    val table by lazy { glyph("Table") { box(3.5f, 4.5f, 17f, 15f, 2f); line(3.5f, 9.5f, 20.5f, 9.5f); line(3.5f, 14.5f, 20.5f, 14.5f); line(10f, 9.5f, 10f, 19.5f) } }
+    val folder by lazy { glyph("Folder") { closed(3f, 6f, 3f, 5f, 9f, 5f, 11f, 7f, 21f, 7f, 21f, 19f, 3f, 19f) } }
+    val memory by lazy { glyph("Memory") { arc(12f, 5f, 12f, 19f, 7f, 7f, sweep = false); arc(12f, 5f, 12f, 19f, 7f, 7f); line(12f, 5f, 12f, 19f); line(8f, 10f, 10f, 10f); line(14f, 14f, 16f, 14f) } }
+
     // ── Everything else: Material Outlined only, through the registry ─────
     val back get() = Icons.AutoMirrored.Outlined.ArrowBack
     val close get() = Icons.Outlined.Close
@@ -107,6 +137,11 @@ object FlakIcons {
             "chat" to chat, "newChat" to newChat, "search" to search, "projects" to projects, "characters" to characters,
             "agents" to agents, "settings" to settings, "usage" to usage, "library" to library, "attach" to attach,
             "tools" to tools, "send" to send, "stop" to stop, "pin" to pin, "key" to key, "menu" to menu,
+            "palette" to palette, "modules" to modules, "connectors" to connectors, "storage" to storage, "shield" to shield,
+            "trash" to trash, "flask" to flask, "phone" to phone, "code" to code, "about" to about, "upload" to upload,
+            "download" to download, "copy" to copyGlyph, "refresh" to refreshGlyph, "share" to shareGlyph, "history" to history,
+            "add" to add, "link" to link, "unlink" to unlink, "person" to person, "document" to document, "table" to table,
+            "folder" to folder, "memory" to memory,
         )
     }
 

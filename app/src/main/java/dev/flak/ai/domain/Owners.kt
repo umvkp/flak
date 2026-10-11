@@ -142,6 +142,24 @@ constructor(
         return o.toString(2)
     }
 
+    /**
+     * «Імпорт персонажа» with any file. A FlaK character file (a JSON object) is imported as before; any
+     * other document — the character's instructions as TXT, MD, PDF or DOCX — becomes a new character with
+     * those instructions verbatim, named after the file, with no template rules. A text starting with «[»
+     * («[СИСТЕМНА РОЛЬ: ЮЛЯ…») was read as JSON and failed with «Unterminated array» (Pixel 10, 2026-10-11).
+     */
+    suspend fun importCharacterFile(fileName: String, bytes: ByteArray, parse: (String, ByteArray) -> String): Character {
+        val raw = bytes.decodeToString().trim().removePrefix("\uFEFF")
+        if (raw.startsWith("{") && runCatching { JSONObject(raw) }.isSuccess) return importCharacter(raw)
+        val text = parse(fileName, bytes).trim()
+        require(text.isNotBlank()) { "empty" }
+        val name = fileName.substringBeforeLast('.').replace(Regex("[_\\-]+"), " ").replace(Regex("\\s+"), " ").trim().take(40)
+            .ifBlank { dev.flak.ai.data.AppLanguageSettings.text(context, dev.flak.ai.R.string.char_default_name) }
+        val c = Character(name = name, instructions = text, instructionMode = "simple", profile = dev.flak.ai.domain.character.CharacterProfile().toJson().toString())
+        characters.save(c)
+        return c
+    }
+
     suspend fun importCharacter(json: String, projectId: String? = null): Character {
         val o = JSONObject(json)
         require(o.optString("format") == FORMAT_CHARACTER) { "Це не файл персонажа FlaK" }

@@ -149,7 +149,10 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowS
 fun FlakBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    sheetState: SheetState = rememberModalBottomSheetState(),
+    // Every sheet opens to its content's height at once (capped by the screen): half-open sheets hid
+    // their lower part, «Новий персонаж» its last template and «Створити» (Pixel 10, 2026-10-11), and
+    // about half the sheets already skipped the partial state. One behaviour for all.
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     sheetGesturesEnabled: Boolean = true,
     properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties,
     content: @Composable ColumnScope.() -> Unit,

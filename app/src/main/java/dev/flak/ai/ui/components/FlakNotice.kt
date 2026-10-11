@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import dev.flak.ai.ui.theme.Tokens
 import dev.flak.ai.data.Notices
 import dev.flak.ai.ui.theme.LocalThemeSemanticColors
@@ -107,34 +108,22 @@ fun FlakNotice(
         tonalElevation = 2.dp,
         shadowElevation = 2.dp,
     ) {
-        // One dense row: icon · text · inline action · close. A second row exists only for
-        // diagnostics ("Деталі"), which need the extra height; transient confirmations do not.
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(palette.icon.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    Icon(badgeIcon, null, Modifier.size(14.dp), tint = palette.icon)
-                }
-                Text(notice.text, Modifier.padding(start = 8.dp).weight(1f),
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = palette.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (notice.actionLabel != null && onAction != null && notice.details.isBlank())
-                    Text(notice.actionLabel,
-                        Modifier.clickable(onClick = onAction).padding(horizontal = 6.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelLarge, color = palette.action,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Outlined.Close, stringResource(R.string.image_close), Modifier.size(14.dp), tint = palette.secondary)
-                }
+        // One dense row for every notice: icon · text · inline actions · close. «Деталі» used to take a
+        // second row of 40dp text buttons under the text, and a one-line «Connected · 602 моделей» stood
+        // as tall as a card (Pixel 10, 2026-10-11). The text also opens the details.
+        Row(Modifier.padding(start = 10.dp, end = 4.dp).heightIn(min = 40.dp).testTag("flak-notice"), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(palette.icon.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(badgeIcon, null, Modifier.size(14.dp), tint = palette.icon)
             }
-            if (notice.details.isNotBlank()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { showDetails = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                        Text(stringResource(R.string.chat_details), color = palette.action, maxLines = 1)
-                    }
-                    if (notice.actionLabel != null && onAction != null) TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                        Text(notice.actionLabel, color = palette.action, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+            Text(notice.text,
+                Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp).weight(1f)
+                    .then(if (notice.details.isNotBlank()) Modifier.clickable { showDetails = true } else Modifier),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = palette.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (notice.details.isNotBlank()) NoticeAction(stringResource(R.string.chat_details), palette.action) { showDetails = true }
+            if (notice.actionLabel != null && onAction != null) NoticeAction(notice.actionLabel, palette.action, onAction)
+            if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Outlined.Close, stringResource(R.string.image_close), Modifier.size(14.dp), tint = palette.secondary)
             }
         }
     }
@@ -143,3 +132,10 @@ fun FlakNotice(
             color = MaterialTheme.colorScheme.onSurface) },
         confirmButton = { TextButton(onClick = { showDetails = false }) { Text(stringResource(R.string.chat_close)) } })
 }
+
+/** An inline text action of a notice, in the row with its text. */
+@Composable
+private fun NoticeAction(label: String, color: Color, onClick: () -> Unit) =
+    Text(label,
+        Modifier.clip(RoundedCornerShape(Tokens.Radius.sm)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)

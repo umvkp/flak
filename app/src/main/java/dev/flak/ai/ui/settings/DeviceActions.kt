@@ -1,6 +1,10 @@
 package dev.flak.ai.ui.settings
 
-import dev.flak.ai.ui.components.listTextInset
+import dev.flak.ai.ui.components.SettingsCheck
+import dev.flak.ai.ui.components.SettingsGroup
+import dev.flak.ai.ui.components.SettingsRadio
+import dev.flak.ai.ui.components.SettingsSwitch
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -14,61 +18,42 @@ import dev.flak.ai.domain.android.ActionCatalog
 import dev.flak.ai.domain.android.ActionGroup
 import dev.flak.ai.domain.android.AndroidToolRegistry
 
-/** Checkbox list of device-action groups; used for main chat, each agent and each character. */
+/** Checkbox rows of device-action groups (SettingsKit); used for main chat, each agent and each character. */
 @Composable
 fun ActionGroupsEditor(selected: Set<ActionGroup>, registry: AndroidToolRegistry?, onChange: (Set<ActionGroup>) -> Unit) {
     Column {
         ActionGroup.entries.forEach { g ->
             val actions = ActionCatalog.all.filter { it.group == g }
             val supported = registry?.let { r -> actions.count { r.supported(it) } } ?: actions.size
-            ListItem(
-                headlineContent = { Text(g.label) },
-                supportingContent = {
-                    Text(
-                        actions.joinToString { it.name } + if (supported == 0) " · " + stringResource(R.string.e9_settings_action_unsupported) else if (supported < actions.size) " · " + stringResource(R.string.e9_settings_action_partial) else "",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                },
-                trailingContent = { Checkbox(g in selected, { on -> onChange(if (on) selected + g else selected - g) }, enabled = supported > 0) },
-                modifier = Modifier.clickable(enabled = supported > 0) { onChange(if (g in selected) selected - g else selected + g) },
-            )
+            SettingsCheck(
+                g.label,
+                actions.joinToString { it.name } + if (supported == 0) " · " + stringResource(R.string.e9_settings_action_unsupported) else if (supported < actions.size) " · " + stringResource(R.string.e9_settings_action_partial) else "",
+                g in selected,
+                enabled = supported > 0,
+            ) { on -> onChange(if (on) selected + g else selected - g) }
         }
     }
 }
 
 internal fun LazyListScope.deviceActions(settings: Map<String, String>, vm: SettingsViewModel) {
     item {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.e9_settings_device_actions)) },
-            supportingContent = { Text(stringResource(R.string.e9_settings_device_actions_hint)) },
-            trailingContent = { Switch(settings["androidActions"] != "false", { vm.set("androidActions", it.toString()) }) },
-        )
+        SettingsGroup {
+            SettingsSwitch(stringResource(R.string.e9_settings_device_actions), stringResource(R.string.e9_settings_device_actions_hint), settings["androidActions"] != "false") { vm.set("androidActions", it.toString()) }
+        }
     }
     item {
-        dev.flak.ai.ui.components.SectionLabel(stringResource(R.string.e9_settings_confirmation))
-        Row(Modifier.listTextInset().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val mode = settings["androidConfirm"] ?: "always"
-            FilterChip(mode == "always", { vm.set("androidConfirm", "always") }, { Text(stringResource(R.string.e9_settings_confirm_always)) })
-            FilterChip(mode == "sensitive", { vm.set("androidConfirm", "sensitive") }, { Text(stringResource(R.string.e9_settings_confirm_sensitive)) })
+        val mode = settings["androidConfirm"] ?: "always"
+        SettingsGroup(stringResource(R.string.e9_settings_confirmation), footer = stringResource(R.string.e9_settings_system_permissions_hint)) {
+            Column(Modifier.selectableGroup()) {
+                SettingsRadio(stringResource(R.string.e9_settings_confirm_always), selected = mode == "always") { vm.set("androidConfirm", "always") }
+                SettingsRadio(stringResource(R.string.e9_settings_confirm_sensitive), selected = mode == "sensitive") { vm.set("androidConfirm", "sensitive") }
+            }
         }
-        Text(
-            stringResource(R.string.e9_settings_system_permissions_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.listTextInset(),
-        )
     }
-    item { dev.flak.ai.ui.components.SectionLabel(stringResource(R.string.e9_settings_actions_main_chats)) }
     item {
         val selected = settings["androidTools"]?.let { ActionGroup.parse(it.split(',')) } ?: ActionGroup.MAIN_DEFAULT
-        ActionGroupsEditor(selected, vm.deviceTools) { vm.set("androidTools", it.joinToString(",") { g -> g.name }) }
-    }
-    item {
-        Text(
-            stringResource(R.string.e9_settings_actions_owner_lists_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.listTextInset().padding(vertical = 16.dp),
-        )
+        SettingsGroup(stringResource(R.string.e9_settings_actions_main_chats), footer = stringResource(R.string.e9_settings_actions_owner_lists_hint)) {
+            ActionGroupsEditor(selected, vm.deviceTools) { vm.set("androidTools", it.joinToString(",") { g -> g.name }) }
+        }
     }
 }

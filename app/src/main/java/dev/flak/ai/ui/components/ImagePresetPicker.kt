@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.components
 
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -47,8 +48,26 @@ fun ImagePresetPicker(
     title: String,
     state: ImagePresetState,
     inheritLabel: String?,
+    /** Settings: one SettingsKit group of radio rows, like every other single choice there. */
+    asGroup: Boolean = false,
     onChange: (ImagePresetState) -> Unit,
 ) {
+    if (asGroup) {
+        SettingsGroup(title, Modifier.testTag("image-preset-picker")) {
+            Column(Modifier.selectableGroup()) {
+                if (inheritLabel != null) SettingsRadio(inheritLabel, selected = state.mode == PresetMode.INHERIT) { onChange(ImagePresetState.INHERIT) }
+                SettingsRadio(stringResource(R.string.tools_image_preset_auto), selected = state.mode == PresetMode.AUTO) { onChange(ImagePresetState.AUTO) }
+                SettingsRadio(stringResource(R.string.tools_image_preset_none), selected = state.mode == PresetMode.SYSTEM) { onChange(ImagePresetState.SYSTEM) }
+                ImagePreset.entries.forEach { preset ->
+                    val selected = state.mode == PresetMode.CUSTOM && preset in state.presets
+                    SettingsRadio(imagePresetDisplayName(preset), selected = selected, modifier = Modifier.testTag("image-preset-chip-${preset.name}")) {
+                        if (!selected) onChange(ImagePresetState(PresetMode.CUSTOM, setOf(preset)))
+                    }
+                }
+            }
+        }
+        return
+    }
     Column(Modifier.testTag("image-preset-picker"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

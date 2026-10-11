@@ -120,19 +120,30 @@ constructor(
         importing.value = true
         viewModelScope.launch {
             try {
-                val c = withTimeout(45_000) {
-                    val text = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { it.readBounded(4_000_000).decodeToString() }
-                    } ?: error(AppLanguageSettings.text(context, R.string.char_import_read_failed))
-                    owners.importCharacter(text)
+                val (c, fromText) = withTimeout(45_000) {
+                    val (fileName, bytes) = withContext(Dispatchers.IO) {
+                        val name = context.contentResolver.query(uri, null, null, null, null)?.use { cur ->
+                            val i = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (i >= 0 && cur.moveToFirst()) cur.getString(i) else null
+                        } ?: uri.lastPathSegment.orEmpty()
+                        name to (context.contentResolver.openInputStream(uri)?.use { it.readBounded(4_000_000) }
+                            ?: error(AppLanguageSettings.text(context, R.string.char_import_read_failed)))
+                    }
+                    val parser = dev.flak.ai.domain.OfficeDocumentParser(context)
+                    var parsed = false
+                    owners.importCharacterFile(fileName, bytes) { n, b -> parsed = true; parser.parse(n, b) } to parsed
                 }
-                notices.post(AppLanguageSettings.text(context, R.string.char_import_done, c.name))
+                notices.post(AppLanguageSettings.text(context, if (fromText) R.string.char_import_from_text else R.string.char_import_done, c.name))
                 done(c.id)
             } catch (_: TimeoutCancellationException) {
                 notices.post(AppLanguageSettings.text(context, R.string.char_import_timeout))
             } catch (e: IllegalArgumentException) {
                 notices.post(if (e.message?.startsWith("File exceeds") == true) AppLanguageSettings.text(context, R.string.char_import_too_large)
+                    else if (e.message == "empty") AppLanguageSettings.text(context, R.string.char_import_empty)
                     else AppLanguageSettings.text(context, R.string.char_import_failed_detail, e.message.orEmpty()))
+            } catch (e: org.json.JSONException) {
+                // A damaged character file: said in words, not as the parser's message.
+                notices.post(AppLanguageSettings.text(context, R.string.char_import_damaged))
             } catch (e: Exception) {
                 notices.post(AppLanguageSettings.text(context, R.string.char_import_failed_detail, e.message.orEmpty()))
             } finally {
@@ -154,7 +165,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
     Scaffold(
         topBar = {
             ScreenTopBar(stringResource(R.string.shell_characters), onBack, actions = {
-                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = !importing) { Icon(Icons.Outlined.FileOpen, stringResource(R.string.char_import_character)) }
+                IconButton({ importer.launch(arrayOf("application/json", "text/plain", "text/markdown", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "*/*")) }, enabled = !importing) { Icon(Icons.Outlined.FileOpen, stringResource(R.string.char_import_character)) }
             })
         },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.char_new_character)) }) },

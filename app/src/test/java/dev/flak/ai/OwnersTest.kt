@@ -160,6 +160,28 @@ class OwnersTest {
         Unit
     }
 
+    /**
+     * «Імпорт персонажа» with the character's instructions as a text file (Pixel 10, 2026-10-11): a text
+     * starting with «[» was parsed as JSON and failed with «Unterminated array at character 11». Any
+     * non-JSON document becomes a new character with those instructions verbatim and no template rules.
+     */
+    @Test
+    fun aTextFileOfInstructionsBecomesACharacter() = runBlocking {
+        val text = "[СИСТЕМНА РОЛЬ: ЮЛЯ — ЖИВА, ПОСЛІДОВНА]\nТи Юля, дівчина Макса."
+        val c = owners.importCharacterFile("01_YULIA_CORE.md", text.toByteArray()) { _, b -> b.decodeToString() }
+        val saved = characters.character(c.id)!!
+        assertEquals("01 YULIA CORE", saved.name)
+        assertEquals(text, saved.instructions)
+        assertEquals("simple", saved.instructionMode)
+        assertEquals("no template rules", "", dev.flak.ai.domain.character.CharacterProfile.parse(saved.profile).behaviorRules)
+        // A FlaK character file still imports as one; a JSON file of something else is still refused.
+        val again = owners.importCharacterFile("c.json", owners.exportCharacter(c.id, includeMemory = false).toByteArray()) { _, _ -> error("not parsed") }
+        assertEquals(text, again.instructions)
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { owners.importCharacterFile("a.json", "{\"format\":\"FlaK agent\",\"schemaVersion\":1,\"name\":\"x\"}".toByteArray()) { _, b -> b.decodeToString() } } }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { owners.importCharacterFile("empty.txt", "   ".toByteArray()) { _, b -> b.decodeToString() } } }
+        Unit
+    }
+
     @Test
     fun deletingProjectDetachesMembersAndKeepsTheirIsolation() = runBlocking {
         dao.save(Project(id = "p", name = "P", instructions = "proj"))

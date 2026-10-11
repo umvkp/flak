@@ -1,0 +1,226 @@
+package dev.flak.ai.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.flak.ai.R
+import dev.flak.ai.ui.theme.LocalThemeShapes
+
+/**
+ * The settings design system (FlaK 4.0). Every settings screen and every sub-screen is built from
+ * these pieces only, so a sub-item looks exactly like the settings home it was opened from:
+ *
+ * - [SettingsGroup]: a primary-coloured label, one card (the home's tone and radius) and an optional
+ *   footer under it. Explanations live in the footer, never as loose text between controls.
+ * - Rows: [SettingsRow] (navigation or a value), [SettingsSwitch], [SettingsRadio], [SettingsCheck],
+ *   [SettingsAction] (a command, destructive in error colour), [SettingsValue] (label · value) and
+ *   [SettingsField] (a text field inside the card). One height, one padding, one type scale.
+ *
+ * Before, sub-screens mixed ListItem rows, FilterChips, pill buttons, segmented buttons, two kinds of
+ * group label and free-floating hints at three different left edges (user, 2026-10-11).
+ */
+object SettingsKit {
+    val RowMinHeight = 48.dp
+    /** Outer inset of a row inside its card (the pressed shape) and the inner padding of its content. */
+    val RowOuter = 4.dp
+    val RowInnerH = 14.dp
+    val RowInnerV = 8.dp
+    /** Left edge of group labels and footers: the text edge of the rows inside the card. */
+    val TextEdge = 18.dp
+    val IconSize = 22.dp
+    val LeadingGap = 14.dp
+}
+
+@Composable
+fun SettingsGroup(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    footer: String? = null,
+    info: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var explain by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
+        if (title != null)
+            Row(Modifier.fillMaxWidth().padding(start = SettingsKit.TextEdge, end = 4.dp, top = 8.dp, bottom = 4.dp).heightIn(min = 24.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                if (info != null) IconButton({ explain = true }, Modifier.size(32.dp)) {
+                    Icon(Icons.Outlined.Info, stringResource(R.string.e9_settings_what_is_this, title), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.padding(vertical = 4.dp), content = content)
+        }
+        if (footer != null) SettingsFooter(footer)
+    }
+    if (explain && title != null && info != null)
+        AlertDialog(onDismissRequest = { explain = false }, title = { Text(title) }, text = { Text(info) },
+            confirmButton = { TextButton({ explain = false }) { Text(stringResource(R.string.about_got_it)) } })
+}
+
+/** An explanation under a group, at the rows' text edge. */
+@Composable
+fun SettingsFooter(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, modifier.fillMaxWidth().padding(start = SettingsKit.TextEdge, end = SettingsKit.TextEdge, top = 6.dp),
+        style = MaterialTheme.typography.bodySmall, color = color)
+
+private fun Modifier.rowFrame(shape: Shape, interaction: Modifier): Modifier =
+    fillMaxWidth().padding(horizontal = SettingsKit.RowOuter).clip(shape).then(interaction)
+        .heightIn(min = SettingsKit.RowMinHeight).padding(horizontal = SettingsKit.RowInnerH, vertical = SettingsKit.RowInnerV)
+
+@Composable
+private fun RowScope.RowText(title: String, subtitle: String?, enabled: Boolean, titleColor: Color = MaterialTheme.colorScheme.onSurface) {
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = if (enabled) titleColor else titleColor.copy(alpha = 0.38f))
+        if (!subtitle.isNullOrBlank())
+            Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
+    }
+}
+
+@Composable
+private fun Leading(icon: ImageVector?, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    if (icon == null) return
+    Icon(icon, null, Modifier.size(SettingsKit.IconSize), tint = tint)
+    Spacer(Modifier.width(SettingsKit.LeadingGap))
+}
+
+/**
+ * A row that opens something (chevron) or shows a [value] at the end. [extra] is drawn under the
+ * text (a model id, a status badge).
+ */
+@Composable
+fun SettingsRow(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    value: String? = null,
+    enabled: Boolean = true,
+    chevron: Boolean = true,
+    modifier: Modifier = Modifier,
+    extra: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically) {
+        Leading(icon)
+        Column(Modifier.weight(1f)) {
+            Row { RowText(title, subtitle, enabled) }
+            extra?.invoke()
+        }
+        if (value != null) {
+            Spacer(Modifier.width(12.dp))
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
+        else if (onClick != null && chevron) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun SettingsSwitch(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, icon: ImageVector? = null, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)),
+        verticalAlignment = Alignment.CenterVertically) {
+        Leading(icon)
+        RowText(title, subtitle, enabled)
+        Spacer(Modifier.width(12.dp))
+        Switch(checked, null, enabled = enabled)
+    }
+}
+
+/** One option of a single choice; group several in one [SettingsGroup]. */
+@Composable
+fun SettingsRadio(title: String, subtitle: String? = null, selected: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, null, enabled = enabled, modifier = Modifier.size(SettingsKit.IconSize))
+        Spacer(Modifier.width(SettingsKit.LeadingGap))
+        RowText(title, subtitle, enabled)
+    }
+}
+
+/** One option of a multiple choice. */
+@Composable
+fun SettingsCheck(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)),
+        verticalAlignment = Alignment.CenterVertically) {
+        RowText(title, subtitle, enabled)
+        Spacer(Modifier.width(12.dp))
+        Checkbox(checked, null, enabled = enabled)
+    }
+}
+
+/** A command: primary colour, or error colour when it removes something. */
+@Composable
+fun SettingsAction(title: String, icon: ImageVector? = null, subtitle: String? = null, destructive: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)),
+        verticalAlignment = Alignment.CenterVertically) {
+        Leading(icon, if (enabled) color else color.copy(alpha = 0.38f))
+        RowText(title, subtitle, enabled, color)
+    }
+}
+
+/** A fact: label on the left, value on the right. */
+@Composable
+fun SettingsValue(label: String, value: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 6.dp).heightIn(min = 28.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), textAlign = TextAlign.End)
+    }
+}
+
+/** A text field (or any custom control) inside a group's card, at the rows' edges. */
+@Composable
+fun SettingsField(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    Box(modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + 8.dp, vertical = 6.dp)) { content() }

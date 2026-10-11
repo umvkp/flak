@@ -385,6 +385,9 @@
     <string name="char_deleted_keep_chats">Персонажа видалено; чати збережено як звичайні</string>
     <string name="char_import_read_failed">Не вдалося прочитати файл</string>
     <string name="char_import_done">Персонажа «%1$s» імпортовано</string>
+    <string name="char_import_from_text">Створено персонажа «%1$s» з інструкцій файлу</string>
+    <string name="char_import_empty">Файл порожній</string>
+    <string name="char_import_damaged">Файл персонажа пошкоджено, його не вдається прочитати</string>
     <string name="char_import_timeout">Імпорт триває надто довго. Спробуйте вибрати файл ще раз</string>
     <string name="char_import_too_large">Файл персонажа завеликий</string>
     <string name="char_import_failed_detail">Імпорт не вдався: %1$s</string>
@@ -1264,4 +1267,20 @@
     <string name="exp_proactive_done">Готово</string>
     <string name="exp_proactive_need_one">Виберіть хоча б одного персонажа, щоб увімкнути</string>
     <string name="exp_proactive_no_characters">Спершу створіть персонажа</string>
+    <string name="settings_group_default_models">Моделі за замовчуванням</string>
+    <string name="settings_group_catalog">Каталог моделей</string>
+    <string name="settings_group_replies">Відповіді</string>
+    <string name="settings_group_usage">Зайнято місця</string>
+    <string name="settings_group_logs">Журнали</string>
+    <string name="settings_group_maintenance">Обслуговування</string>
+    <string name="settings_group_protection">Захист</string>
+    <string name="settings_group_data_flow">Куди йдуть дані</string>
+    <string name="settings_group_providers">Під\'єднані провайдери</string>
+    <string name="settings_storage_database_label">База даних</string>
+    <string name="settings_storage_media_label">Медіа</string>
+    <string name="settings_storage_cache_label">Кеш</string>
+    <string name="settings_storage_database_value">%1$s · повідомлень: %2$d</string>
+    <string name="settings_privacy_search_label">Пошук</string>
+    <string name="settings_privacy_sources_label">Сторінки-джерела</string>
+    <string name="connectors_services">Сервіси</string>
 </resources>

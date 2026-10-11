@@ -22,6 +22,16 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import dev.flak.ai.R
+import dev.flak.ai.ui.components.SettingsAction
+import dev.flak.ai.ui.components.SettingsField
+import dev.flak.ai.ui.components.SettingsGroup
+import dev.flak.ai.ui.components.SettingsKit
+import dev.flak.ai.ui.components.SettingsValue
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Refresh
 import dev.flak.ai.domain.ReleaseNote
 import dev.flak.ai.ui.components.FlakMark
 import dev.flak.ai.ui.components.copyToClipboard
@@ -35,49 +45,37 @@ fun AboutSection(vm: SettingsViewModel) {
     val build = vm.appInfo.build
     val current = remember { vm.appInfo.currentNotes }
     var allNotes by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                FlakMark(size = 52.dp)
-                Spacer(Modifier.width(16.dp))
+    val versionCopied = stringResource(R.string.e9_settings_version_copied, build.short)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        SettingsGroup {
+            Row(Modifier.padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlakMark(size = 44.dp)
+                Spacer(Modifier.width(SettingsKit.LeadingGap))
                 Column(Modifier.weight(1f)) {
-                    Text(build.appName, style = MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(R.string.about_version_format, build.version), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("about-version"))
+                    Text(build.appName, style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.about_version_format, build.version), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("about-version"))
                     if (build.status != "STABLE") Text(stringResource(statusLabels[build.status] ?: R.string.about_status_dev), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
-        }
-        val versionCopied = stringResource(R.string.e9_settings_version_copied, build.short)
-        OutlinedButton(
-            {
+            SettingsAction(stringResource(R.string.about_copy_version), dev.flak.ai.ui.components.FlakIcons.copyGlyph) {
                 copyToClipboard(context, build.short, "FlaK version")
                 vm.notify(versionCopied)
-            },
-        ) {
-            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.about_copy_version))
-        }
-        UpdatesCard(vm)
-        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.about_whats_new_format, build.versionName), style = MaterialTheme.typography.titleMedium)
-                if (current != null) ReleaseNoteBody(current) else Text(stringResource(R.string.about_no_release_notes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (vm.appInfo.notes.isNotEmpty()) TextButton({ allNotes = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.about_all_changes)) }
             }
         }
-        Text(
-            stringResource(R.string.e9_settings_about_disclaimer),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        UpdatesCard(vm)
+        SettingsGroup(stringResource(R.string.about_whats_new_format, build.versionName), footer = stringResource(R.string.e9_settings_about_disclaimer)) {
+            Box(Modifier.padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 8.dp)) {
+                if (current != null) ReleaseNoteBody(current) else Text(stringResource(R.string.about_no_release_notes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (vm.appInfo.notes.isNotEmpty()) SettingsAction(stringResource(R.string.about_all_changes), dev.flak.ai.ui.components.FlakIcons.history) { allNotes = true }
+        }
     }
     if (allNotes) AllNotesSheet(vm.appInfo.notes) { allNotes = false }
 }
 
 /** Settings → Діагностика: what a bug report needs, copied in one tap (never keys, prompts or files). */
 @Composable
-fun DiagnosticsSection(vm: SettingsViewModel) {
+fun DiagnosticsSection(vm: SettingsViewModel, title: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf<List<dev.flak.ai.domain.DiagnosticRow>>(emptyList()) }
@@ -87,29 +85,15 @@ fun DiagnosticsSection(vm: SettingsViewModel) {
         vm.diagnostics.refresh().join()
         rows = vm.diagnostics.rows()
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-        Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                rows.forEach { r ->
-                    Row(Modifier.testTag("diag-${r.key}")) {
-                        Text(r.label, Modifier.width(136.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Text(r.value, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
-        val diagnosticsCopied = stringResource(R.string.e9_settings_diagnostics_copied)
-        Button({
+    val diagnosticsCopied = stringResource(R.string.e9_settings_diagnostics_copied)
+    SettingsGroup(title, footer = stringResource(R.string.about_diagnostics_hint)) {
+        rows.forEach { r -> SettingsValue(r.label, r.value, Modifier.testTag("diag-${r.key}")) }
+        SettingsAction(stringResource(R.string.about_copy_diagnostics), dev.flak.ai.ui.components.FlakIcons.copyGlyph) {
             scope.launch {
                 copyToClipboard(context, vm.diagnostics.text(), "FlaK diagnostics")
                 vm.notify(diagnosticsCopied)
             }
-        }) {
-            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.about_copy_diagnostics))
         }
-        Text(stringResource(R.string.about_diagnostics_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -129,37 +113,30 @@ private fun UpdatesCard(vm: SettingsViewModel) {
         if (state?.configured == true) state = vm.updates.checkIfDue()
     }
     val s = state ?: return
-    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.about_updates), style = MaterialTheme.typography.titleMedium)
-            listOf(
-                    stringResource(R.string.e9_settings_update_current) to "${s.current} (${s.currentCode})",
-                    stringResource(R.string.e9_settings_update_latest) to (s.latest?.versionName ?: if (s.configured) "—" else stringResource(R.string.e9_settings_update_source_not_set)),
-                    stringResource(R.string.e9_settings_update_last_check) to (s.checkedAt.takeIf { it > 0 }?.let { java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: stringResource(R.string.e9_settings_update_never_checked)),
-                )
-                .forEach { (k, v) ->
-                    Row {
-                        Text(k, Modifier.width(136.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Text(v, style = MaterialTheme.typography.bodyMedium)
-                    }
+    val inner = Modifier.padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 4.dp)
+    SettingsGroup(stringResource(R.string.about_updates), footer = if (!s.configured) stringResource(R.string.e9_settings_update_source_help) else null) {
+        listOf(
+                stringResource(R.string.e9_settings_update_current) to "${s.current} (${s.currentCode})",
+                stringResource(R.string.e9_settings_update_latest) to (s.latest?.versionName ?: if (s.configured) "—" else stringResource(R.string.e9_settings_update_source_not_set)),
+                stringResource(R.string.e9_settings_update_last_check) to (s.checkedAt.takeIf { it > 0 }?.let { java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: stringResource(R.string.e9_settings_update_never_checked)),
+            )
+            .forEach { (k, v) -> SettingsValue(k, v) }
+        if (s.available) {
+            val latest = s.latest!!
+            Text(stringResource(R.string.about_update_available_format, latest.versionName), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = inner.testTag("update-available"))
+            if (latest.notes.isNotBlank()) SettingsAction(stringResource(R.string.about_whats_new), dev.flak.ai.ui.components.FlakIcons.about) { notes = !notes }
+            if (notes) SelectionContainer(inner) { Text(latest.notes, style = MaterialTheme.typography.bodySmall) }
+            val link = latest.downloadUrl.ifBlank { latest.pageUrl }
+            val openFailed = stringResource(R.string.e9_settings_open_link_failed, link)
+            if (link.isNotBlank())
+                SettingsAction(stringResource(R.string.about_download_update), dev.flak.ai.ui.components.FlakIcons.download) {
+                    // The browser downloads the APK; Android itself asks to confirm the installation.
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { vm.notify(openFailed) }
                 }
-            if (s.available) {
-                val latest = s.latest!!
-                Text(stringResource(R.string.about_update_available_format, latest.versionName), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp).testTag("update-available"))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (latest.notes.isNotBlank()) OutlinedButton({ notes = !notes }) { Text(stringResource(R.string.about_whats_new)) }
-                    val link = latest.downloadUrl.ifBlank { latest.pageUrl }
-                    val openFailed = stringResource(R.string.e9_settings_open_link_failed, link)
-                    if (link.isNotBlank())
-                        Button({
-                            // The browser downloads the APK; Android itself asks to confirm the installation.
-                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                .onFailure { vm.notify(openFailed) }
-                        }) { Text(stringResource(R.string.about_download_update)) }
-                }
-                if (notes) SelectionContainer { Text(latest.notes, style = MaterialTheme.typography.bodySmall) }
-            } else if (s.latest != null && s.error.isBlank()) Text(stringResource(R.string.about_up_to_date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (s.error.isNotBlank()) Text(stringResource(R.string.about_update_check_failed_format, s.error), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        } else if (s.latest != null && s.error.isBlank()) Text(stringResource(R.string.about_up_to_date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = inner)
+        if (s.error.isNotBlank()) Text(stringResource(R.string.about_update_check_failed_format, s.error), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = inner)
+        SettingsField {
             OutlinedTextField(
                 source,
                 { source = it },
@@ -168,32 +145,21 @@ private fun UpdatesCard(vm: SettingsViewModel) {
                 placeholder = { Text(stringResource(R.string.about_update_source_hint)) },
                 singleLine = true,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (source.trim() != s.source)
-                    TextButton({
-                        scope.launch {
-                            vm.updates.setSource(source)
-                            state = vm.updates.state()
-                        }
-                    }) { Text(stringResource(R.string.about_save)) }
-                TextButton(
-                    {
-                        scope.launch {
-                            checking = true
-                            if (source.trim() != s.source) vm.updates.setSource(source)
-                            state = vm.updates.check()
-                            checking = false
-                        }
-                    },
-                    enabled = !checking && source.isNotBlank(),
-                ) { Text(stringResource(if (checking) R.string.e9_settings_update_checking else R.string.e9_settings_update_check_now)) }
+        }
+        if (source.trim() != s.source)
+            SettingsAction(stringResource(R.string.about_save), dev.flak.ai.ui.components.FlakIcons.check) {
+                scope.launch {
+                    vm.updates.setSource(source)
+                    state = vm.updates.state()
+                }
             }
-            if (!s.configured)
-                Text(
-                    stringResource(R.string.e9_settings_update_source_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        SettingsAction(stringResource(if (checking) R.string.e9_settings_update_checking else R.string.e9_settings_update_check_now), dev.flak.ai.ui.components.FlakIcons.refreshGlyph, enabled = !checking && source.isNotBlank()) {
+            scope.launch {
+                checking = true
+                if (source.trim() != s.source) vm.updates.setSource(source)
+                state = vm.updates.check()
+                checking = false
+            }
         }
     }
 }

@@ -17,7 +17,8 @@ class FlakIconsTest {
     }
 
     @Test fun everyFlakGlyphIsOneOutlineFamily() {
-        assertTrue("about 25–30 own glyphs", FlakIcons.glyphs.size in 25..30)
+        // Drawer, composer, Tools and (FlaK 4.0) every settings screen and its sub-screens.
+        assertTrue("about 50–60 own glyphs", FlakIcons.glyphs.size in 50..60)
         FlakIcons.glyphs.forEach { (name, icon) ->
             assertEquals(name, 24f, icon.viewportWidth)
             assertEquals(name, 24f, icon.viewportHeight)

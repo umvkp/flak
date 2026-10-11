@@ -385,6 +385,9 @@
     <string name="char_deleted_keep_chats">Персонаж удалён; чаты сохранены как обычные</string>
     <string name="char_import_read_failed">Не удалось прочитать файл</string>
     <string name="char_import_done">Персонаж «%1$s» импортирован</string>
+    <string name="char_import_from_text">Создан персонаж «%1$s» из инструкций файла</string>
+    <string name="char_import_empty">Файл пустой</string>
+    <string name="char_import_damaged">Файл персонажа повреждён и не читается</string>
     <string name="char_import_timeout">Импорт выполняется слишком долго. Выберите файл ещё раз.</string>
     <string name="char_import_too_large">Файл персонажа слишком большой</string>
     <string name="char_import_failed_detail">Ошибка импорта: %1$s</string>
@@ -1264,4 +1267,20 @@
     <string name="exp_proactive_done">Готово</string>
     <string name="exp_proactive_need_one">Выберите хотя бы одного персонажа, чтобы включить</string>
     <string name="exp_proactive_no_characters">Сначала создайте персонажа</string>
+    <string name="settings_group_default_models">Модели по умолчанию</string>
+    <string name="settings_group_catalog">Каталог моделей</string>
+    <string name="settings_group_replies">Ответы</string>
+    <string name="settings_group_usage">Занято места</string>
+    <string name="settings_group_logs">Журналы</string>
+    <string name="settings_group_maintenance">Обслуживание</string>
+    <string name="settings_group_protection">Защита</string>
+    <string name="settings_group_data_flow">Куда уходят данные</string>
+    <string name="settings_group_providers">Подключённые провайдеры</string>
+    <string name="settings_storage_database_label">База данных</string>
+    <string name="settings_storage_media_label">Медиа</string>
+    <string name="settings_storage_cache_label">Кэш</string>
+    <string name="settings_storage_database_value">%1$s · сообщений: %2$d</string>
+    <string name="settings_privacy_search_label">Поиск</string>
+    <string name="settings_privacy_sources_label">Страницы-источники</string>
+    <string name="connectors_services">Сервисы</string>
 </resources>

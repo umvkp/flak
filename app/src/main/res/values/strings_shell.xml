@@ -381,6 +381,9 @@
     <string name="char_deleted_keep_chats">Character deleted; chats kept as regular chats</string>
     <string name="char_import_read_failed">Could not read the file</string>
     <string name="char_import_done">Character “%1$s” imported</string>
+    <string name="char_import_from_text">Character “%1$s” created from the file\'s instructions</string>
+    <string name="char_import_empty">The file is empty</string>
+    <string name="char_import_damaged">The character file is damaged and cannot be read</string>
     <string name="char_import_timeout">Import is taking too long. Select the file again.</string>
     <string name="char_import_too_large">Character file is too large</string>
     <string name="char_import_failed_detail">Import failed: %1$s</string>
@@ -1258,4 +1261,20 @@
     <string name="exp_proactive_done">Done</string>
     <string name="exp_proactive_need_one">Choose at least one character to turn this on</string>
     <string name="exp_proactive_no_characters">Create a character first</string>
+    <string name="settings_group_default_models">Default models</string>
+    <string name="settings_group_catalog">Model catalog</string>
+    <string name="settings_group_replies">Replies</string>
+    <string name="settings_group_usage">Space used</string>
+    <string name="settings_group_logs">Logs</string>
+    <string name="settings_group_maintenance">Maintenance</string>
+    <string name="settings_group_protection">Protection</string>
+    <string name="settings_group_data_flow">Where data goes</string>
+    <string name="settings_group_providers">Connected providers</string>
+    <string name="settings_storage_database_label">Database</string>
+    <string name="settings_storage_media_label">Media</string>
+    <string name="settings_storage_cache_label">Cache</string>
+    <string name="settings_storage_database_value">%1$s · messages: %2$d</string>
+    <string name="settings_privacy_search_label">Search</string>
+    <string name="settings_privacy_sources_label">Source pages</string>
+    <string name="connectors_services">Services</string>
 </resources>
