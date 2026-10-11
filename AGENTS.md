@@ -26,6 +26,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 ## Changelog
 
 ### Current state (2026-10-11)
+- **4.0.0/91** from `ffe823a`, signed GriM v2 (`ca144524…f8a4`), APK SHA-256 `82c0c25e85f0ff4aa08db65202546d5bc7ce86cac5bc0a8347cd9fa357d7c427`, in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.0/` (+ `mapping.txt`). The user uninstalled rc.18 himself; 4.0.0 is a clean install on Pixel 10 (no data; backups in `release/yulia/backup/` and the phone's `Download/`). Launch checked; the GLM/DeepSeek scenarios are the user's own device test. The Global Menu refactor from the 4.0 request is not in this build.
 - Source after P1–P3: new character chats open without a model (`a5863a0`, `ChatConfig.chooseModel`; chats made before keep resolving through the owner and global defaults). GLM/DeepSeek audit fixes A–C (`docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`). 1518/1518, lint 0, not in any APK.
 - FlaK principle (user, 2026-10-11): user freedom, character freedom, no FlaK-imposed bans or moral guidance, provider limits never shown as the character's convictions, the user's design realised as exactly as providers allow. Priority: profile > custom instructions > memory/stances > history. Find the concrete regression; never add an instruction layer.
 - FlaK's own lines and state never contradict the saved instructions: a backstory there is established history, and the relationship tells the model only the user's label and what the conversation actually moved (`Relationship.describe`; FlaK's starting values and the exchange counter `familiarity` stay out).
