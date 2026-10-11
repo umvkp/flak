@@ -1336,28 +1336,53 @@ constructor(
      * Image mode is only a hint: the same multimodal pipeline as a normal message runs, forced to
      * produce an image. In a character chat that means a photo of the character (identity lock).
      */
-    /** «Запропонувати альтернативу» after a provider refused an image: the text to edit and confirm. */
+    /**
+     * «Запропонувати альтернативу» after a provider refused an image: the text to edit and confirm.
+     * [Manual]: no suggestion could be made (the text model failed, refused or repeated the refused
+     * prompt); the user's request is shown with the provider's reason to edit by hand.
+     */
     sealed interface Alternative {
-        data class Loading(val messageId: String) : Alternative
-        data class Ready(val messageId: String, val text: String) : Alternative
+        val messageId: String
+        data class Loading(override val messageId: String) : Alternative
+        data class Ready(override val messageId: String, val text: String, val rejected: String = "") : Alternative
+        data class Manual(override val messageId: String, val text: String, val reason: String, val rejected: String = "") : Alternative
     }
 
     val alternative = MutableStateFlow<Alternative?>(null)
 
-    /** One text-model request, only on the user's tap; nothing is sent to the image provider. */
+    /**
+     * One text-model request, only on the user's tap; nothing is sent to the image provider. A second tap
+     * while one is loading or shown does nothing (no second paid request).
+     */
     fun suggestAlternative(message: Message) = launch {
-        alternative.value = Alternative.Loading(message.id)
-        val text = try { visual.suggestAlternative(textModel(), message) } finally {
-            if (alternative.value == Alternative.Loading(message.id)) alternative.value = null
+        if (!alternative.compareAndSet(null, Alternative.Loading(message.id))) return@launch
+        val basis = visual.alternativeBasis(message)
+        if (basis == null) {
+            alternative.value = null
+            notices.post(str(R.string.chat_alternative_failed))
+            return@launch
         }
-        if (text != null) alternative.value = Alternative.Ready(message.id, text)
-        else notices.post(str(R.string.chat_alternative_failed))
+        val text = try { visual.suggestAlternative(textModel(), basis) }
+            catch (e: kotlinx.coroutines.CancellationException) { alternative.compareAndSet(Alternative.Loading(message.id), null); throw e }
+            catch (_: Exception) { null }
+        alternative.compareAndSet(Alternative.Loading(message.id),
+            if (text != null) Alternative.Ready(message.id, text, basis.rejectedPrompt) else Alternative.Manual(message.id, basis.request, basis.reason, basis.rejectedPrompt))
     }
 
-    /** The user's confirmed wording becomes a new image request, through the ordinary pipeline. */
+    /**
+     * The user's confirmed wording becomes one new image request, through the ordinary pipeline. Once
+     * per dialog (a double tap sends once), and never the refused prompt or the unedited request again.
+     */
     fun confirmAlternative(text: String) = launch {
-        alternative.value = null
-        if (text.isNotBlank()) sendImage(text.trim(), emptyList())
+        val current = alternative.value ?: return@launch
+        if (current is Alternative.Loading || !alternative.compareAndSet(current, null)) return@launch
+        val unchanged = when (current) {
+            is Alternative.Ready -> dev.flak.ai.domain.visual.AlternativeText.same(text, current.rejected)
+            is Alternative.Manual -> dev.flak.ai.domain.visual.AlternativeText.same(text, current.text) || dev.flak.ai.domain.visual.AlternativeText.same(text, current.rejected)
+            else -> false
+        }
+        if (text.isBlank() || unchanged) { notices.post(str(R.string.chat_alternative_unchanged)); return@launch }
+        sendImage(text.trim(), emptyList())
     }
 
     fun dismissAlternative() { alternative.value = null }

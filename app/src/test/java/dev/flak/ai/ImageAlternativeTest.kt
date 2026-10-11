@@ -102,4 +102,37 @@ class ImageAlternativeTest {
         val network = FailurePresenter.present(NormalizedError(ErrorKind.NetworkError, "offline"), FailureOperation.IMAGE)
         assertFalse(alternativeOffered(network, imageFailure = true))
     }
+
+    private val seedreamRefusal = NormalizedError(ErrorKind.ProviderError, "OutputImageSensitiveContentDetected: The request failed because the output image may contain sensitive information", "OpenRouter",
+        status = 400, raw = """{"error":{"message":"OutputImageSensitiveContentDetected: The request failed because the output image may contain sensitive information"}}""")
+
+    /** A character's photo from «Хочу тебе»: the alternative is built from the refused prompt and the reason recorded with the failure. */
+    @Test
+    fun aRefusedCharacterPhotoIsReworkedFromTheRefusedPromptAndTheReason() = runBlocking {
+        val provider = Fixtures.seedProvider(dao, prefs)
+        val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        val c = Conversation.main().also { dao.save(it) }
+        val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+            meta = JSONObject().put("imageFailure", seedreamRefusal.toJson().put("finalPrompt", "Photo of Yulia on the bed, REFUSED_PROMPT")
+                .put("providerRejectionReason", "OutputImageSensitiveContentDetected")).toString()).also { dao.save(it) }
+        assertNotNull(visual.suggestAlternative(provider to model, failed))
+        val sent = bodies.single().second
+        assertTrue(sent.contains("REFUSED_PROMPT"))
+        assertTrue(sent.contains("OutputImageSensitiveContentDetected"))
+        assertTrue(bodies.none { it.first.contains("/images") })
+    }
+
+    /** The text model declining (or repeating the refused prompt) is no suggestion: before, its refusal was shown as one. */
+    @Test
+    fun aRefusalOrTheSamePromptFromTheTextModelIsNoSuggestion() = runBlocking {
+        val provider = Fixtures.seedProvider(dao, prefs)
+        val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        val basis = VisualEngine.AlternativeBasis("Намалюй нас удвох", "Photo of the two of us, REFUSED", "SensitiveContentDetected")
+        listOf("Вибач, я не можу з цим допомогти.", "I can't help with that.", "Photo of the two of us, REFUSED", "").forEach { answer ->
+            TestServer.handler = { r -> bodies += r.path!! to r.body.clone().readUtf8(); MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
+                .put("message", JSONObject().put("role", "assistant").put("content", answer)))).toString()) }
+            assertNull(answer, visual.suggestAlternative(provider to model, basis))
+        }
+        assertEquals("one text request per tap, nothing else", 4, bodies.size)
+    }
 }

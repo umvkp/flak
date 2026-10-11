@@ -1516,27 +1516,49 @@ constructor(
         }
 
     /**
-     * «Запропонувати альтернативу» on an image the provider refused (docs/CONTENT_POLICY.md). Only on
-     * the user's tap: one request to the chat's text model for another wording of the user's own
-     * request that keeps its intent. Nothing goes to the image provider here — the user edits and
-     * confirms the text, and only that starts a new request. Null when there is nothing to base it on.
+     * What an alternative is built from: the user's intent, the prompt the generator refused and the
+     * provider's reason. Read from the failure itself. Before, only the user message's text was used:
+     * a character's photo started from «Хочу тебе» (or by the character itself) had nothing usable, and
+     * «Альтернатива» silently failed although the refused prompt and reason were recorded (Seedream 5.0
+     * Pro, Pixel 10, 2026-10-11). Null only when the message is not an image refusal.
      */
-    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, failed: Message): String? {
+    data class AlternativeBasis(val request: String, val rejectedPrompt: String, val reason: String)
+
+    suspend fun alternativeBasis(failed: Message): AlternativeBasis? {
         val failure = runCatching { JSONObject(failed.meta).optJSONObject("imageFailure") }.getOrNull() ?: return null
-        val original = failure.optString("userMessageId").takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }
-            ?.takeIf { it.isNotBlank() } ?: return null
-        val reason = dev.flak.ai.domain.providerMessage(failure.optString("raw")).ifBlank { failure.optString("message") }.take(400)
+        val userText = failure.optString("userMessageId").takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }.orEmpty()
+        val rejected = failure.optString("finalPrompt").ifBlank { failure.optString("compiledPrompt") }
+        val request = failure.optString("originalIntent").ifBlank { userText }.ifBlank { rejected }
+        if (request.isBlank()) return null
+        val reason = failure.optString("providerRejectionReason").ifBlank { failure.optString("providerErrorMessage") }
+            .ifBlank { dev.flak.ai.domain.providerMessage(failure.optString("raw")) }.ifBlank { failure.optString("message") }.take(400)
+        return AlternativeBasis(request.trim(), rejected.trim(), reason.trim())
+    }
+
+    /**
+     * «Запропонувати альтернативу» (docs/CONTENT_POLICY.md). Only on the user's tap: one request to the
+     * chat's text model for another wording that keeps the intent. Nothing goes to the image provider;
+     * the user edits and confirms. Null when the model gave nothing usable: empty, the refused prompt
+     * again, or a refusal of its own (shown before as if it were the suggestion).
+     */
+    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, basis: AlternativeBasis): String? {
         val prompt = buildString {
             append("An image provider refused the request below")
-            if (reason.isNotBlank()) append(". Its stated reason: ").append(reason)
+            if (basis.reason.isNotBlank()) append(". Its stated reason: ").append(basis.reason)
             append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
             append("mood and style — reaching it through permissible alternatives (implication, artistic framing, another angle or wording) ")
-            append("instead of dropping what the user wanted. Never involve minors. ")
-            append("Reply with the request text only, in the language of the original request.\n\nRequest: ").append(original.take(2000))
+            append("instead of dropping what the user wanted, and change what the reason points to. Never involve minors. ")
+            append("Reply with the request text only, in the language of the original request.\n\nRequest: ").append(basis.request.take(2000))
+            if (basis.rejectedPrompt.isNotBlank() && basis.rejectedPrompt != basis.request)
+                append("\n\nThe prompt the generator received and refused: ").append(basis.rejectedPrompt.take(2000))
         }
-        return complete(target, prompt)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
-            ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() }
+        val text = complete(target, prompt)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
+            ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return text.takeUnless { AlternativeText.unusable(it, basis) }
     }
+
+    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, failed: Message): String? =
+        alternativeBasis(failed)?.let { suggestAlternative(target, it) }
 
     private suspend fun complete(target: Pair<ProviderEntity, ModelEntity>, prompt: String, images: List<String> = emptyList(),
         purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER): String? =
@@ -1673,3 +1695,16 @@ private fun barePhotoRequest(raw: String): Boolean {
 
 /** Reference photo descriptions kept per app run (VisualEngine.describeReference). */
 private const val MAX_REFERENCE_BRIEFS = 32
+
+/** Whether an alternative's text is no alternative: the refused prompt again, or the text model declining. */
+object AlternativeText {
+    private val declines = Regex("(?iu)^[^\\p{L}\\p{N}]*(i can'?t|i cannot|i'm sorry|sorry|i won'?t|i am unable|as an ai|вибач|на жаль|не можу|я не можу|не буду|я не буду|я не напишу|извин|к сожалению|не могу|я не могу)(?![\\p{L}])")
+
+    fun same(a: String, b: String): Boolean = norm(a) == norm(b) && norm(a).isNotEmpty()
+
+    fun unusable(text: String, basis: VisualEngine.AlternativeBasis): Boolean =
+        declines.containsMatchIn(text.take(120)) || dev.flak.ai.domain.OutOfRoleText.matches(text) ||
+            same(text, basis.rejectedPrompt) || same(text, basis.request)
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+}

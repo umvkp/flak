@@ -476,4 +476,7 @@
     <string name="chat_mark_character">Character\'s words</string>
     <string name="chat_out_of_role_caption">The model replied outside the role: not counted as the character\'s words</string>
     <string name="chat_vm_choose_model_first">Choose a model for this chat first</string>
+    <string name="chat_alternative_manual">No alternative could be suggested automatically. Edit the request yourself so it takes the provider\'s reason into account; it is sent only after you change it.</string>
+    <string name="chat_alternative_reason">Provider\'s reason: %1$s</string>
+    <string name="chat_alternative_unchanged">The refused request was not sent again: change it first</string>
 </resources>

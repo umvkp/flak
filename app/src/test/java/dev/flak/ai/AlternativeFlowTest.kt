@@ -1,0 +1,194 @@
+package dev.flak.ai
+
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ErrorKind
+import dev.flak.ai.domain.ImageService
+import dev.flak.ai.domain.NormalizedError
+import dev.flak.ai.domain.context.ConversationResolver
+import dev.flak.ai.domain.context.ModelResolver
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import dev.flak.ai.ui.chat.ChatViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * «Альтернатива» after Seedream 5.0 Pro refused a photo (Pixel 10, 2026-10-11): tap → suggestion (or an
+ * editable request with the provider's reason) → one confirmed image request. Never the refused prompt
+ * again, never a second paid request from a double tap; history and the original request stay.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class AlternativeFlowTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var session: Session
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var notices: Notices
+    @Inject lateinit var models: ModelRepository
+    @Inject lateinit var images: ImageService
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var resolver: ConversationResolver
+    @Inject lateinit var modelResolver: ModelResolver
+    @Inject lateinit var research: dev.flak.ai.domain.research.ResearchService
+    @Inject lateinit var visual: dev.flak.ai.domain.visual.VisualEngine
+    @Inject lateinit var jobDao: GenerationJobDao
+    @Inject lateinit var deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor
+    @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
+    @Inject lateinit var speech: dev.flak.ai.domain.ChatSpeech
+
+    private val textCalls = java.util.concurrent.atomic.AtomicInteger()
+    private val imageCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile private var suggestion: String? = "Нічний Київ з даху, силует пари, кінематографічне світло"
+    @Volatile private var textDelayMs = 0L
+    @Volatile private var refuseImages = true
+    private val viewModels = mutableListOf<ChatViewModel>()
+    private val posted = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    private val refusal = NormalizedError(ErrorKind.ProviderError, "OutputImageSensitiveContentDetected", "OpenRouter", status = 400,
+        raw = """{"error":{"message":"OutputImageSensitiveContentDetected: The request failed because the output image may contain sensitive information"}}""")
+
+    private fun png(): String {
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        return android.util.Base64.encodeToString(java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
+    @Before fun setUp() {
+        hilt.inject()
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        TestServer.reset()
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                r.path!!.contains("/images") -> {
+                    imageCalls += body
+                    if (refuseImages) MockResponse().setResponseCode(400).setBody(refusal.raw)
+                    else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", png()))).toString())
+                }
+                body.contains("An image provider refused the request below") -> {
+                    textCalls.incrementAndGet()
+                    if (textDelayMs > 0) Thread.sleep(textDelayMs)
+                    suggestion?.let { MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", it)))).toString()) }
+                        ?: MockResponse().setResponseCode(500).setBody("{\"error\":{\"message\":\"upstream\"}}")
+                }
+                r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+    }
+
+    @After fun tearDown() {
+        viewModels.forEach { it.viewModelScope.cancel() }
+        runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { engine.background.first { it == 0 } } }
+        Dispatchers.resetMain()
+    }
+
+    private fun vm() = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
+        .also { viewModels += it; it.viewModelScope.launch { it.state.collect {} }; it.viewModelScope.launch { notices.events.collect { n -> posted += n.text } } }
+
+    /** A chat with one refused photo, as the engine stores it. */
+    private suspend fun refusedChat(): Pair<Conversation, Message> {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        val c = Conversation.main().also { dao.save(it) }
+        val user = Message(conversationId = c.id, role = "user", text = "Намалюй пару на даху вночі", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+        val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+            meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("finalPrompt", "Couple kissing on a Kyiv rooftop at night, REFUSED")).toString()).also { dao.save(it) }
+        session.open(c.id)
+        return c to failed
+    }
+
+    private suspend fun ChatViewModel.waitFor(check: (ChatViewModel.Alternative?) -> Boolean) = withTimeout(10_000) { while (!check(alternative.value)) delay(20) }
+
+    @Test fun aDoubleTapAsksOnceAndConfirmingTwiceSendsOneImageRequest() = runBlocking {
+        val (c, failed) = refusedChat()
+        val vm = vm()
+        textDelayMs = 500
+        vm.suggestAlternative(failed); vm.suggestAlternative(failed)
+        vm.waitFor { it is ChatViewModel.Alternative.Ready }
+        assertEquals("one paid text request", 1, textCalls.get())
+        val ready = vm.alternative.value as ChatViewModel.Alternative.Ready
+        refuseImages = false
+        vm.confirmAlternative(ready.text); vm.confirmAlternative(ready.text)
+        withTimeout(15_000) { while (dao.history(c.id).none { it.role == "assistant" && it.status == "Completed" }) delay(20) }
+        withTimeout(5_000) { while (c.id in engine.active.value) delay(20) }
+        assertEquals("one image request", 1, imageCalls.size)
+        val history = dao.history(c.id)
+        assertTrue("the original request stays", history.any { it.text == "Намалюй пару на даху вночі" })
+        assertTrue("the refused photo stays", history.any { it.id == failed.id && it.status == "Failed" })
+        assertEquals("the new request is the confirmed wording", 1, history.count { it.role == "user" && it.text == ready.text })
+        assertTrue("an image was delivered", JSONArray(history.last { it.role == "assistant" }.images).length() > 0)
+    }
+
+    @Test fun theRefusedPromptOrTheUneditedRequestIsNeverSentAgain() = runBlocking {
+        val (_, failed) = refusedChat()
+        val vm = vm()
+        // The text model fails: the request comes back to edit by hand, with the provider's reason.
+        suggestion = null
+        vm.suggestAlternative(failed)
+        vm.waitFor { it is ChatViewModel.Alternative.Manual }
+        val manual = vm.alternative.value as ChatViewModel.Alternative.Manual
+        assertEquals("Намалюй пару на даху вночі", manual.text)
+        assertTrue(manual.reason.contains("SensitiveContentDetected"))
+        vm.confirmAlternative(manual.text)
+        withTimeout(5_000) { while (posted.isEmpty()) delay(20) }
+        delay(300)
+        assertTrue("nothing went to the image provider", imageCalls.isEmpty())
+        // Asking again and confirming the refused prompt itself: still nothing.
+        suggestion = "Вибач, я не можу з цим допомогти."
+        vm.suggestAlternative(failed)
+        vm.waitFor { it is ChatViewModel.Alternative.Manual }
+        vm.confirmAlternative("Couple kissing on a Kyiv rooftop at night, REFUSED")
+        delay(500)
+        assertTrue(imageCalls.isEmpty())
+    }
+
+    /** Refused again: the new failure offers «Альтернатива» again and nothing is retried on its own. */
+    @Test fun aSecondRefusalIsAFailureWithTheSameOfferAndNoAutomaticRetry() = runBlocking {
+        val (c, failed) = refusedChat()
+        val vm = vm()
+        vm.suggestAlternative(failed)
+        vm.waitFor { it is ChatViewModel.Alternative.Ready }
+        vm.confirmAlternative((vm.alternative.value as ChatViewModel.Alternative.Ready).text)
+        withTimeout(15_000) { while (dao.history(c.id).count { it.role == "assistant" && it.status == "Failed" } < 2) delay(20) }
+        withTimeout(5_000) { while (c.id in engine.active.value) delay(20) }
+        assertEquals("no automatic second paid request", 1, imageCalls.size)
+        val again = dao.history(c.id).last { it.role == "assistant" }
+        val view = dev.flak.ai.domain.FailurePresenter.present(NormalizedError.from(JSONObject(again.meta).getJSONObject("imageFailure"))!!, dev.flak.ai.domain.FailureOperation.IMAGE)
+        assertTrue(dev.flak.ai.ui.chat.alternativeOffered(view, imageFailure = true))
+    }
+}

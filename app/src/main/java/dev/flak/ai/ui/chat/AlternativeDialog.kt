@@ -29,15 +29,24 @@ import dev.flak.ai.R
  */
 @Composable
 fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    val ready = state as? ChatViewModel.Alternative.Ready
-    var text by remember(ready?.messageId, ready?.text) { mutableStateOf(ready?.text.orEmpty()) }
+    val initial = when (state) {
+        is ChatViewModel.Alternative.Ready -> state.text
+        is ChatViewModel.Alternative.Manual -> state.text
+        else -> null
+    }
+    val manual = state as? ChatViewModel.Alternative.Manual
+    val rejected = (state as? ChatViewModel.Alternative.Ready)?.rejected ?: manual?.rejected.orEmpty()
+    var text by remember(state.messageId, initial) { mutableStateOf(initial.orEmpty()) }
+    // The refused prompt (or, when nothing could be suggested, the unedited request) is never sent again.
+    val changed = !dev.flak.ai.domain.visual.AlternativeText.same(text, rejected) &&
+        (manual == null || !dev.flak.ai.domain.visual.AlternativeText.same(text, manual.text))
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("alternative-dialog"),
         title = { Text(stringResource(R.string.chat_alternative_title)) },
-        text = { AlternativeBody(ready?.text, text) { text = it } },
+        text = { AlternativeBody(initial, text, manualReason = manual?.reason) { text = it } },
         confirmButton = {
-            TextButton({ onConfirm(text) }, enabled = ready != null && text.isNotBlank(), modifier = Modifier.testTag("alternative-send")) {
+            TextButton({ onConfirm(text) }, enabled = initial != null && text.isNotBlank() && changed, modifier = Modifier.testTag("alternative-send")) {
                 Text(stringResource(R.string.chat_alternative_send))
             }
         },
@@ -45,9 +54,12 @@ fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> U
     )
 }
 
-/** The dialog's content: progress until the text is ready, then the editable wording. */
+/**
+ * The dialog's content: progress until the text is ready, then the editable wording. [manualReason]
+ * non-null: no suggestion could be made; it says so, with the provider's reason, above the request.
+ */
 @Composable
-fun AlternativeBody(ready: String?, text: String, onText: (String) -> Unit) {
+fun AlternativeBody(ready: String?, text: String, manualReason: String? = null, onText: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (ready == null)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -55,8 +67,13 @@ fun AlternativeBody(ready: String?, text: String, onText: (String) -> Unit) {
                 Text(stringResource(R.string.chat_alternative_loading), style = MaterialTheme.typography.bodyMedium)
             }
         else {
-            Text(stringResource(R.string.chat_alternative_hint), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (manualReason != null) {
+                Text(stringResource(R.string.chat_alternative_manual), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("alternative-manual"))
+                if (manualReason.isNotBlank())
+                    Text(stringResource(R.string.chat_alternative_reason, manualReason), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else
+                Text(stringResource(R.string.chat_alternative_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(text, onText, Modifier.fillMaxWidth().testTag("alternative-text"), minLines = 3, maxLines = 8)
         }
     }
