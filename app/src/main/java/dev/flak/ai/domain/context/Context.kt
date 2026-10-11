@@ -273,7 +273,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // Personality and conversational style come from the saved character
                         // instructions, not a second built-in persona layered above them.
                         if (c.fictionMode == "story") append("\nStory mode: fictional scene events are allowed as part of the story.")
-                        else append("\nDo not invent past events, real-life history, or a real-world meeting or contact that was not established in this conversation, canon or memories.")
+                        // The saved instructions come first: a backstory written there («ви знайомі 5 років») is established.
+                        // Listed without them, a new or cleared chat had no history, and Tanya told Max «ми ще майже одне
+                        // одного не знаємо» (Pixel 10, 2026-10-11, GLM 5.3 Flash).
+                        else append("\nDo not invent past events, real-life history, or a real-world meeting or contact that was not established in your saved instructions, canon, memories or this conversation.")
                         append("\nA photo only ever reaches the user when FlaK's own image tool actually completes; your words alone never send one. If that did not happen in this reply, never say in text that you sent, showed, attached, or are attaching a photo.")
                         // Root cause of a device-observed false claim: text and a tool call can stream
                         // in the same reply, and by the time the tool's real result comes back the
@@ -324,7 +327,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     val focusHere = snapshot.focus.isBlank() || (snapshot.focusChat?.let { it == scope.conversation.id }
                         ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id))
                     append(snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy))
-                    if (c.relationshipEnabled) append("\n").append(Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe())
+                    if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
                         append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
                     }

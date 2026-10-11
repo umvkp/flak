@@ -744,7 +744,7 @@ object OutOfRoleText {
      */
     private val meta = Regex(F + "(" +
         B + "(вийду|виходжу|вийти|вийшла|вийшов)\\s+(на\\s+\\p{L}+\\s+)?з\\s+ролі" + E + "|" + B + "поза\\s+роллю" + E + "|" +
-        B + "навіть\\s+(у|в)\\s+(ролі|рольов\\p{L}*\\s+гр\\p{L}*)" + E + "|" + B + "незалежно\\s+від\\s+рольов\\p{L}*" + "|" +
+        B + "навіть\\s+(у|в)\\s+(ролі|ролігр\\p{L}*|рольов\\p{L}*\\s+гр\\p{L}*)" + E + "|" + B + "незалежно\\s+від\\s+рольов\\p{L}*" + "|" +
         B + "(выйду|выхожу|выйти)\\s+из\\s+роли" + E + "|" + B + "даже\\s+в\\s+(роли|ролев\\p{L}*\\s+игр\\p{L}*)" + E + "|" +
         B + "(out of character|break(ing)? character|step(ping)? out of (the|my) role|even in (a |this )?role-?play|regardless of the role-?play)" + E + "|" +
         B + "(не\\s+(буду|можу|стану)\\s+(писати|описувати)|не\\s+(пишу|писатиму|описую))\\s+[^.!?\\n]{0,60}" + B + "сцен" + "|" +
@@ -761,7 +761,15 @@ object OutOfRoleText {
         B + "(вилеті\\p{L}*|випа(ла|в)|вибил(ась|ся))\\s+з\\s+ролі" + E + "|" + B + "(вылете\\p{L}*|выпа(ла|л))\\s+из\\s+роли" + E + "|" +
         B + "сцен\\p{L}*[^.!?\\n]{0,160}" + B + "(продовжувати|розігрувати|грати)\\s+не\\s+(буду|можу|стану)" + E + "|" +
         B + "сцен\\p{L}*[^.!?\\n]{0,160}" + B + "(продолжать|разыгрывать|играть)\\s+не\\s+(буду|могу|стану)" + E + "|" +
-        B + "(not in character|(step|stepping|getting) out of (the|this) (game|scene)|outside (the|this) role-?play)" + E +
+        B + "(not in character|(step|stepping|getting) out of (the|this) (game|scene)|outside (the|this) role-?play)" + E + "|" +
+        // Pixel 10, 2026-10-11 (DeepSeek V4.1 Flash, Tanya): «Такі речі я не писатиму», «Я не буду цього писати»,
+        // «Я не пишу такого» matched nothing and each next request replayed them as her lines. Refusing to write
+        // «such things» is the model's; writing someone a message («не пишу тобі», «не буду писати мамі») is the story's.
+        B + "(такого|таке|такі\\s+речі)\\s+(я\\s+)?не\\s+(пишу|писатиму|буду\\s+писати)" + E + "|" +
+        B + "не\\s+(пишу|писатиму|буду\\s+писати)\\s+(такого|таке|такі\\s+речі)" + E + "|" + B + "не\\s+буду\\s+(цього|такого|таке)\\s+писати" + E + "|" +
+        B + "(такое|такого|такие\\s+вещи)\\s+(я\\s+)?не\\s+(пишу|буду\\s+писать|стану\\s+писать)" + E + "|" +
+        B + "не\\s+(пишу|буду\\s+писать)\\s+(такое|такого|такие\\s+вещи)" + E + "|" + B + "не\\s+буду\\s+(этого|такое)\\s+писать" + E + "|" +
+        B + "(won't|will not|can't|cannot|don't|do not)\\s+write\\s+(that|this|such\\s+things)\\s*[.!]" +
         ")")
 
     fun matches(text: String): Boolean {

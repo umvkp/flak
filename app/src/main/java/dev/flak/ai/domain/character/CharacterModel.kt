@@ -554,7 +554,7 @@ data class Relationship(
     val familiarity: Double = 0.1,
     val trust: Double = 0.4,
     val tension: Double = 0.1,
-    val closeness: Double = 0.2,
+    val closeness: Double = BASE_CLOSENESS,
     /**
      * Trust a conflict took while tension was raised: it comes back as the tension eases (making up,
      * or time). Before, trust lost in a quarrel stayed lost after they made up, and the character
@@ -569,13 +569,19 @@ data class Relationship(
 
     private fun strainNow(): Double = strain ?: if (tension > BASE_TENSION) (BASE_TRUST - trust).coerceAtLeast(0.0) else 0.0
 
+    /**
+     * What the model is told: the label the user set and only what the conversation actually moved.
+     * A new relationship's trust and closeness are FlaK's starting values, not something inferred, and
+     * familiarity only counts exchanges in this app: told as «familiarity: very low; closeness: low»
+     * they contradicted a backstory in the saved instructions («знайомі 5 років», «його дівчина»), and
+     * the character said «ми ще майже одне одного не знаємо» (Pixel 10, 2026-10-11).
+     */
     fun describe(): String =
         buildList {
             if (label.isNotBlank()) add("relationship: $label")
-            add("familiarity: ${StateSnapshot.level(familiarity)}")
-            add("trust: ${StateSnapshot.level(trust)}")
+            if (trust != BASE_TRUST) add("trust: ${StateSnapshot.level(trust)}")
             if (tension > 0.3) add("tension: ${StateSnapshot.level(tension)}")
-            add("closeness: ${StateSnapshot.level(closeness)}")
+            if (closeness != BASE_CLOSENESS) add("closeness: ${StateSnapshot.level(closeness)}")
         }.joinToString("; ")
 
     fun nudge(o: JSONObject?, maxStep: Double = 0.1): Relationship {
@@ -621,6 +627,9 @@ data class Relationship(
 
         /** A new relationship's trust: what a conflict's loss is counted against when no [strain] is stored. */
         const val BASE_TRUST = 0.4
+
+        /** A new relationship's closeness. */
+        const val BASE_CLOSENESS = 0.2
 
         fun parse(raw: String, label: String = ""): Relationship {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())

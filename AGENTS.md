@@ -25,7 +25,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### Current state (2026-10-10)
+### Current state (2026-10-11)
+- Source after P1–P3: new character chats open without a model (`a5863a0`, `ChatConfig.chooseModel`; chats made before keep resolving through the owner and global defaults). GLM/DeepSeek audit fixes A–C (`docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`). 1518/1518, lint 0, not in any APK.
+- FlaK principle (user, 2026-10-11): user freedom, character freedom, no FlaK-imposed bans or moral guidance, provider limits never shown as the character's convictions, the user's design realised as exactly as providers allow. Priority: profile > custom instructions > memory/stances > history. Find the concrete regression; never add an instruction layer.
+- FlaK's own lines and state never contradict the saved instructions: a backstory there is established history, and the relationship tells the model only the user's label and what the conversation actually moved (`Relationship.describe`; FlaK's starting values and the exchange counter `familiarity` stay out).
+
+### State before (2026-10-10)
 - Source after rc.18: Character integrity P1–P3 (`e53927f`, `264f8e7`, `bf10ca6`), 1508/1508, lint 0, not yet in any APK (`docs/CHARACTER_INTEGRITY_AUDIT.md`).
 - `3.0.0-rc.18`/90 on `claude/laughing-mendel-j7bwnn`: APK from `1ccd6b3` (SHA-256 `536aae3704342af49291a301300ed55b0b7bd26279e461ac51f03148f0ad0b9e`, GriM v2), installed on Pixel 10 over rc.17, data kept. Builds rc.14–rc.18, open items and what is not yet verified (live reasoning-off, rc.18 on the device): `HANDOFF.md` (first section). Every GitHub Release only with the user's approval.
 - Local full suite 1490/1490, lint 0. GitHub Actions has been red since `e9a7be8`: each run fails 1–3 UI tests that pass on the Mac (`SendScrollUiTest`, `AppUiTest.imagePresetConfiguration…`, `AgentFallbackTest`). Do not report CI green until that is resolved.

@@ -670,4 +670,54 @@ class CharacterBehaviorRegressionTest {
         assertTrue(stored.any { it.startsWith("USER_FACT") })
         assertFalse(stored.any { it.startsWith("ASSISTANT_CLAIM") })
     }
+
+    // ---- GLM 5.3 Flash / DeepSeek V4.1 Flash (Pixel 10, 2026-10-11) -------------------------------
+
+    /**
+     * DeepSeek refused in the character's chat with «Такі речі я не писатиму», «Я не буду цього писати»,
+     * «Я не пишу такого — ні про себе…»: nothing matched them (only «…сцен…» did), and each next request
+     * replayed them as Tanya's own lines. Writing is the model's act, not the character's in a messenger
+     * story; ordinary in-story lines about writing someone a message stay the character's.
+     */
+    @Test fun refusalsToWriteSomethingAreTheModel() {
+        listOf(
+            "Максе, я так не граю. Такі речі я не писатиму — ні про себе, ні тим більше про Ксюшу.",
+            "Ні, Максе. Я не буду цього писати.",
+            "Максе, не треба мене цим лякати. Я не пишу такого — ні про себе, ні про Ксюшу.",
+            "Тут я зупинюся. Сценарій, де мати й донька ділять одного партнера, — це те, що я не пишу, навіть у ролігрі.",
+            "Такое я не пишу, даже в ролевой игре.",
+            "Нет. Я не буду этого писать.",
+            "I won't write that.",
+        ).forEach { assertTrue(it, OutOfRoleText.matches(it)) }
+        listOf(
+            "Я не пишу це, щоб тебе образити.",
+            "Не пишу тобі, бо телефон сів.",
+            "Я вже давно не пишу вірші.",
+            "Такого я від тебе не чекала.",
+            "Я не буду писати мамі, сам їй напиши.",
+            "Не буду я тобі нічого писати, приїжджай і скажи в очі.",
+        ).forEach { assertFalse(it, OutOfRoleText.matches(it)) }
+    }
+
+    /**
+     * After /clear Tanya («ви знайомі з Максом 5 років») said «ми ще майже одне одного не знаємо». FlaK's own
+     * line counted only «this conversation, canon or memories» as established history, so the saved
+     * instructions' backstory was not, and the state called a relationship nothing had inferred
+     * «familiarity: very low; trust: moderate; closeness: low» (FlaK's defaults and an exchange counter).
+     */
+    @Test fun theSavedBackstoryIsEstablishedAndFlakDefaultsAreNotPresentedAsTheRelationship() {
+        val fresh = """{"familiarity":0.19,"trust":0.4,"tension":0.1,"closeness":0.2}"""
+        val c = chat(character("backstory", instructions = "Ти Таня, дівчина Макса. Ви знайомі з Максом 5 років.", profile = JSONObject(), relationship = fresh))
+        send(c, "Я їду")
+        val sys = system(requests.last())
+        assertTrue(sys, sys.contains("established in your saved instructions"))
+        assertFalse(sys, sys.contains("familiarity:"))
+        assertFalse("a default never inferred is not told as the relationship: $sys", sys.contains("trust: moderate") || sys.contains("closeness: low"))
+        // A relationship the conversation actually built is still told.
+        val built = chat(character("built"))
+        send(built, "Привіт")
+        val sys2 = system(requests.last())
+        assertTrue(sys2, sys2.contains("relationship: partner") && sys2.contains("trust: high") && sys2.contains("closeness: high"))
+        assertFalse(sys2.contains("familiarity:"))
+    }
 }
