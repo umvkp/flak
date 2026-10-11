@@ -127,6 +127,8 @@ class CharacterStyleTest {
         // Adaptive, never a number: a long reply stays possible when the topic calls for it.
         assertFalse(text, Regex("\\d").containsMatchIn(text))
         assertTrue(text.contains("a longer one only when the topic really calls for it"))
+        // A way of writing the user describes comes first.
+        assertTrue(text.contains("When their instructions describe another way of writing, that comes first."))
         // Only a starting point: a created character carries it in its own, editable profile.
         assertEquals(text, CharacterProfile.parse(Templates.character(realistic, "Нова", null).profile).communicationStyle)
     }

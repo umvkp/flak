@@ -388,7 +388,10 @@ class CharacterContinuityTest {
         TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
         val realistic = Templates.characters.first { it.key == "realistic" }.profile.behaviorRules
         assertFalse(realistic.contains("may disagree"))
-        assertTrue(realistic.contains("agrees, disagrees, hesitates or changes their mind as they actually see it"))
+        // Lively from who the user made them, never a trait of its own: «agrees, disagrees…» gave every new
+        // character an independent streak that contradicted a devoted or obedient one (user, 2026-10-11).
+        assertTrue(realistic.contains("from who they are in their instructions"))
+        assertFalse(realistic.contains("disagree"))
         val mechanical =
             listOf(
                 Regex("(?i)\\b(always|must|should always|never)\\s+(agree|comply|obey|refuse|disagree|say no|say yes|push back|give in)"),
@@ -531,5 +534,25 @@ class CharacterContinuityTest {
         assertTrue(QualityChecker.check(c, "No. Still not going.", plainReplies).none { it.startsWith("voice_drift") })
         assertTrue("too little history to judge", QualityChecker.check(c, lecture, listOf("No.")).none { it.startsWith("voice_drift") })
         assertTrue(QualityChecker.check(c.copy(quality = "{\"enabled\":false}"), lecture, plainReplies).isEmpty())
+    }
+
+    /**
+     * The «Реалістичний персонаж» template adds liveliness, not a character: no traits, no relationship and no
+     * rule about the past. Before, it wrote «agrees, disagrees…», «Does not invent past events» and the label
+     * «acquaintance» into the profile, which outranks the instructions; an obedient partner of five years
+     * (Pixel 10, 2026-10-11) answered «ми ще майже одне одного не знаємо» and «я не підкоряюся наказам».
+     */
+    @Test
+    fun theRealisticTemplateAddsLivelinessNotATraitOrARelationship() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
+        val t = Templates.characters.first { it.key == "realistic" }
+        assertEquals("", t.profile.relationshipLabel)
+        assertTrue(t.profile.communicationStyle.contains("When their instructions describe another way of writing, that comes first."))
+        val instructions = "Ти Таня, дівчина Макса. Ви знайомі 5 років. Ти завжди підкоряєшся Максу."
+        val c = character(Templates.character(t, "Таня", null).copy(instructions = instructions, memoryMode = "OFF"))
+        val text = system(chat(c, "Привіт"))
+        assertTrue(text.contains(instructions))
+        listOf("disagree", "acquaintance", "relationship:", "Does not invent past events that were not established").forEach { assertFalse(it, text.contains(it)) }
+        assertTrue(text.contains("Behavior rules: Reacts like a living person, from who they are in their instructions"))
     }
 }

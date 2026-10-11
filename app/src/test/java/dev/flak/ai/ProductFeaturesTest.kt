@@ -295,7 +295,8 @@ class ProductFeaturesTest {
     fun everyReleaseHasNotesAndAChangelogEntryForItsVersion() {
         val props = java.util.Properties().apply { java.io.File("../version.properties").inputStream().use { load(it) } }
         val status = props.getProperty("RELEASE_STATUS")
-        val name = "${props.getProperty("VERSION")}-${status.lowercase()}.${props.getProperty("PRERELEASE")}"
+        // As build.gradle.kts's `fullVersion`: a STABLE release is the bare version.
+        val name = if (status == "STABLE") props.getProperty("VERSION") else "${props.getProperty("VERSION")}-${status.lowercase()}.${props.getProperty("PRERELEASE")}"
         // Mirrors build.gradle.kts's own `displayName` exactly (the value the real "Що нового"
         // feature matches RELEASE_NOTES.md headings against via BuildConfig.DISPLAY_NAME): RC is
         // dashed ("FlaK X-RC-N"), every other status is the established space-joined form.
