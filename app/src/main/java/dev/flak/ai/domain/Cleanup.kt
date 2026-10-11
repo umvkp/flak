@@ -117,10 +117,13 @@ constructor(
             val db = database.openHelper.writableDatabase
             listOf("MemoryRecord", "CharacterState", "OpenLoop", "CharacterPhoto", "VisualState", "VisualSnapshot").forEach { db.execSQL("DELETE FROM `$it`") }
             db.execSQL("UPDATE Project SET memory=''")
-            // Only the extraction bookkeeping; per-chat memory settings chosen by the user stay.
-            dao.conversations().first().filter { it.memoryConfig.contains("lastExtraction") }.forEach { c ->
-                val config = runCatching { org.json.JSONObject(c.memoryConfig) }.getOrNull() ?: return@forEach
-                config.remove("lastExtraction")
+            // Only the extraction bookkeeping; per-chat memory settings chosen by the user stay. Everything the
+            // chats hold so far counts as processed: removing the cursor made the next extraction read the
+            // surviving chats' lines as new and write back the memory, state and positions just cleared.
+            val at = System.currentTimeMillis()
+            dao.conversations().first().forEach { c ->
+                val config = runCatching { org.json.JSONObject(c.memoryConfig.ifBlank { "{}" }) }.getOrNull() ?: return@forEach
+                config.put("lastExtraction", at)
                 dao.memoryConfig(c.id, config.toString())
             }
         }

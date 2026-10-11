@@ -160,8 +160,12 @@ class CleanupTest {
         assertEquals(4, dao.history("main").size + dao.history("pc").size + dao.history("ac").size + dao.history("cc").size)
         assertEquals("sk-secret", credentials.get("or"))
         assertEquals("or|m", values["textModel"])
-        // The user's per-chat memory choice stays; only extraction bookkeeping is reset.
-        assertEquals("{\"mode\":\"OFF\"}", dao.conversation("cc")!!.memoryConfig)
+        // The user's per-chat memory choice stays; the extraction cursor moves to the clear: what the chat held
+        // before it is context for the next extraction, never material again (it was removed, and the next
+        // extraction wrote the cleared memory and state back from the surviving chat).
+        val config = org.json.JSONObject(dao.conversation("cc")!!.memoryConfig)
+        assertEquals("OFF", config.getString("mode"))
+        assertTrue(config.getLong("lastExtraction") > 5)
     }
 
     @Test

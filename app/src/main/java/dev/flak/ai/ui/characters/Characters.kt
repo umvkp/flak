@@ -480,9 +480,9 @@ constructor(
             notices.post(if (merged == 0) AppLanguageSettings.text(context, R.string.e9_character_consolidate_none) else AppLanguageSettings.text(context, R.string.e9_character_consolidate_done, merged))
         }
 
-    fun clearMemory() = viewModelScope.launch { memory.deleteOwner("CHARACTER", id); notices.post(AppLanguageSettings.text(context, R.string.e9_character_memory_cleared)) }
+    fun clearMemory() = viewModelScope.launch { continuity.clearMemory("CHARACTER", id); notices.post(AppLanguageSettings.text(context, R.string.e9_character_memory_cleared)) }
 
-    fun resetState() = viewModelScope.launch { characters.resetState(id); notices.post(AppLanguageSettings.text(context, R.string.e9_character_state_reset)) }
+    fun resetState() = viewModelScope.launch { continuity.resetState(id); notices.post(AppLanguageSettings.text(context, R.string.e9_character_state_reset)) }
 
     fun clearStances() = viewModelScope.launch {
         val n = continuity.clearStances(id)

@@ -605,6 +605,10 @@ interface LumaDao {
     @Query("SELECT (SELECT rowid FROM Message WHERE id=:messageId AND conversationId=:conversationId) > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:conversationId AND role='context_reset'), 0)")
     suspend fun deliveredAfterContextReset(conversationId: String, messageId: String): Boolean
 
+    /** When the chat's last `/clear` was made; null: never. */
+    @Query("SELECT MAX(created) FROM Message WHERE conversationId=:id AND role='context_reset'")
+    suspend fun lastContextResetAt(id: String): Long?
+
     /** Replies since the last `/clear`, up to [through], whose meta names [key] (a pre-filter; the caller reads the value). */
     @Query("SELECT * FROM Message WHERE conversationId=:id AND role='assistant' AND created <= :through AND meta LIKE '%' || :key || '%' AND Message.rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0)")
     suspend fun repliesWithMeta(id: String, through: Long, key: String): List<Message>

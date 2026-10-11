@@ -118,6 +118,8 @@ data class ContextRequest(
     val retrieval: String = query,
     /** Time of the oldest message this request sends verbatim (0: unknown): what the history already says. */
     val historySince: Long = 0,
+    /** When this chat's last `/clear` was made (0: never): what this chat held before it is not its context. */
+    val clearedAt: Long = 0,
 )
 
 private val followUpCue = Regex("(?iu)(?<![\\p{L}])(так само|те саме|ще раз|ще одн\\p{L}*|про це|про нього|про неї|про них|а потім|а чому|чому так|а далі|і що|як і раніше|the same|same way|again|one more|about (it|that|this)|and then|why so)(?![\\p{L}])")
@@ -311,15 +313,17 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             val sinceLast = request.now - (state?.lastInteractionAt ?: request.now)
             val snapshot = state.snapshot().decay(sinceLast, profile.baselineEnergy, profile.baselineMood)
             val positions = snapshot.stances.takeIf { it.isNotEmpty() }?.let { all ->
-                StanceBook.carried(StanceBook.visible(all, scope.conversation.id, request.now, characters.stanceOrigins(c.id, all)), request.historySince)
+                val origin = characters.stanceOrigins(c.id, all)
+                StanceBook.carried(StanceBook.sinceClear(StanceBook.visible(all, scope.conversation.id, request.now, origin), scope.conversation.id, request.clearedAt, origin), request.historySince)
             }.orEmpty()
             val stateText =
                 buildString {
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.")
                     // The scene's focus only in its own chat; one stored before focusChat existed belongs to the
                     // chat of the character's latest reply, as an unplaced stance does.
-                    val focusHere = snapshot.focus.isBlank() || (snapshot.focusChat?.let { it == scope.conversation.id }
-                        ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id))
+                    // A `/clear` after it ended that scene here too (focusAt 0: written before it was kept).
+                    val focusHere = snapshot.focus.isBlank() || ((snapshot.focusChat?.let { it == scope.conversation.id }
+                        ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id)) && (request.clearedAt <= 0 || snapshot.focusAt > request.clearedAt))
                     snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy, profile.baselineMood).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
@@ -1189,7 +1193,8 @@ constructor(
         val older = turns.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
         val olderMessages = history.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
         val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)),
-            historySince = olderMessages.firstOrNull()?.created ?: history[currentIndex].created)
+            historySince = olderMessages.firstOrNull()?.created ?: history[currentIndex].created,
+            clearedAt = dao.lastContextResetAt(c.id) ?: 0)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val parts = providers.flatMap { provider ->
             val started = System.nanoTime()

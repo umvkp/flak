@@ -543,6 +543,51 @@ constructor(
     private val extractionLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     /**
+     * How many times the user cleared an owner's memory or state («Очистити пам'ять», «Скинути стан»). An
+     * extraction that began before a clear writes nothing after it: it read a state and an exchange the user
+     * has just cleared. Only the global clear did this before (forgetInFlight); these two left a running
+     * extraction to write the old state and facts back (2026-10-11 audit).
+     */
+    private val ownerClears = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun clearsOf(ownerType: String, ownerId: String) = ownerClears["$ownerType/$ownerId"] ?: 0L
+
+    /**
+     * Everything the owner's chats hold up to now is processed for extraction: their lines stay readable as
+     * context ([already processed]) and give no fact, state, position or topic again. Without it the next
+     * extraction read the lines written before a clear as new and wrote back what the user had cleared.
+     */
+    private suspend fun markProcessed(ownerType: String, ownerId: String, at: Long) {
+        dao.ownerConversations(ownerType, ownerId).forEach { c ->
+            val config = runCatching { JSONObject(c.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            if (config.optLong("lastExtraction") < at) dao.memoryConfig(c.id, config.put("lastExtraction", at).apply { remove(EXTRACTION_FAILURES) }.toString())
+        }
+    }
+
+    /** «Очистити пам'ять» of a character or an agent: its memory records, and nothing learned again from before. */
+    suspend fun clearMemory(ownerType: String, ownerId: String) {
+        ownerClears.merge("$ownerType/$ownerId", 1L, Long::plus)
+        val at = System.currentTimeMillis()
+        database.withTransaction {
+            memory.deleteOwner(ownerType, ownerId)
+            markProcessed(ownerType, ownerId, at)
+        }
+    }
+
+    /**
+     * «Скинути стан»: mood, relationship, positions, scene and the last-contact times go back to the start;
+     * memory, open topics, profile and chats stay. Nothing written before it gives them again.
+     */
+    suspend fun resetState(characterId: String) {
+        ownerClears.merge("CHARACTER/$characterId", 1L, Long::plus)
+        val at = System.currentTimeMillis()
+        database.withTransaction {
+            characters.resetState(characterId)
+            markProcessed("CHARACTER", characterId, at)
+        }
+    }
+
+    /**
      * One extraction per owner at a time. Each answer starts its own; overlapping runs read the same
      * memories before their provider calls and saved the same fact, topic and state change twice.
      */
@@ -572,6 +617,7 @@ constructor(
     ): Int {
         // The exchange only: tool rows (one per tool call) pushed the user's turn out of a window of 10.
         val startedAt = generation.current()
+        val clearsAtStart = clearsOf(ownerType, ownerId)
         val history = dao.recentHistory(conversation.id, 40).filter { it.role == "user" || it.role == "assistant" }.takeLast(10)
         val recent = history.filterIndexed { index, message ->
             if (message.text.isBlank()) false
@@ -626,7 +672,9 @@ constructor(
         // neither confirmed nor resolved here, and taken again here it becomes the character's own.
         val allStances = if (withState && ownerType == "CHARACTER") characters.state(ownerId).snapshot().stances else emptyList()
         val origin: (Stance) -> String? = if (allStances.isEmpty()) { _ -> null } else characters.stanceOrigins(ownerId, allStances)
-        val stances = StanceBook.visible(allStances, conversation.id, System.currentTimeMillis(), origin)
+        // Nor this chat's own positions from before its `/clear`: the chat starts anew there (StanceBook.sinceClear).
+        val stances = StanceBook.sinceClear(StanceBook.visible(allStances, conversation.id, System.currentTimeMillis(), origin),
+            conversation.id, dao.lastContextResetAt(conversation.id) ?: 0, origin)
         // Replies written while a cleared position was still in the character's context echo it.
         // Pixel 10, 2026-10-07: right after "Очистити позиції" the next extraction re-derived the
         // cleared unease, reworded, from such a reply still in its window. They stay readable as
@@ -747,8 +795,11 @@ constructor(
         // stored as a fact for agents and ordinary chats and came back in every later run as known.
         val savedCharacter = if (ownerType == "CHARACTER") characters.character(ownerId) else null
         val names = listOf(ownerName) + savedCharacter?.let { MemoryGrounding.knownNames(it.instructions + "\n" + it.canon) }.orEmpty()
+        // Lines already processed are context, not material, also for facts: a quote from one (a line read by an
+        // earlier run, or written before a clear) gave the cleared fact back.
+        val material = recent.filterNot(::processed)
         val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate ->
-            val source = CharacterMemoryAuthority.source(candidate, recent) ?: return@filter false
+            val source = CharacterMemoryAuthority.source(candidate, material) ?: return@filter false
             // A long note authorised by a few quoted words (18 words on «Згоден)») is the model's prose, not a fact the user gave.
             !(MemoryGrounding.thinQuote(candidate.sourceQuote) && MemoryGrounding.isReading(candidate.content, source.text, names))
         }
@@ -756,9 +807,9 @@ constructor(
         // resolved/open loops and state delta as one durable transition.
         database.withTransaction {
             // Memory was cleared, or the chat deleted, while the provider call ran: what it read is gone.
-            if (!stillCurrent(startedAt, conversation.id)) return@withTransaction
+            if (!stillCurrent(startedAt, conversation.id) || clearsOf(ownerType, ownerId) != clearsAtStart) return@withTransaction
             accepted.forEach {
-                val source = CharacterMemoryAuthority.source(it, recent)
+                val source = CharacterMemoryAuthority.source(it, material)
                 // A reading of the user's words (motives, tone, what they «really» meant) is not what they said.
                 val certainty = if (it.certainty == "CONFIRMED" && MemoryGrounding.isReading(it.content, source?.text, names)) "INFERENCE" else it.certainty
                 memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
@@ -787,7 +838,7 @@ constructor(
                     val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList() else parsed.stances
                     val delta = StateDelta.parse(parsed.state)
                     // A new focus is this chat's scene, kept with it (StateSnapshot.focusChat).
-                    val snap = state.snapshot().nudge(delta).let { if (delta.focus != null) it.copy(focusChat = conversation.id) else it }
+                    val snap = state.snapshot().nudge(delta).let { if (delta.focus != null) it.copy(focusChat = conversation.id, focusAt = now) else it }
                         .let { it.copy(stances = StanceBook.merge(it.stances, incoming, now, conversation.id, origin)) }
                     val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
                     characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))

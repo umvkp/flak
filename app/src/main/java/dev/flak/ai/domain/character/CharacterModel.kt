@@ -166,6 +166,8 @@ data class StateSnapshot(
      * («пестити його язиком») started a new chat too, even with memory off (Pixel 10, 2026-10-11).
      */
     val focusChat: String? = null,
+    /** When [focus] was written (0: before it was kept). A chat's `/clear` after it ends that scene. */
+    val focusAt: Long = 0,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -180,6 +182,7 @@ data class StateSnapshot(
             .apply { if (stances.isNotEmpty()) put("stances", JSONArray(stances.map { it.toJson() })) }
             .apply { if (stancesClearedAt > 0) put("stancesClearedAt", stancesClearedAt) }
             .apply { focusChat?.let { put("focusChat", it) } }
+            .apply { if (focusAt > 0) put("focusAt", focusAt) }
 
     /**
      * The state as the model reads it: the mood, and only what stands out from the character's usual
@@ -264,6 +267,7 @@ data class StateSnapshot(
                 StanceBook.parse(o.optJSONArray("stances")),
                 o.optLong("stancesClearedAt", 0),
                 o.optString("focusChat").takeIf { o.has("focusChat") },
+                o.optLong("focusAt", 0),
             )
         }
     }
@@ -501,6 +505,17 @@ object StanceBook {
                 else -> origin(s).let { it == null || it == conversationId }
             }
         }
+
+    /**
+     * Without this chat's own positions taken before its last `/clear` ([clearedAt]; 0: never cleared): after
+     * the divider the chat starts as a new one, which does not see them either. Positions held in every chat
+     * ([Stance.standing]) and those of other chats are not this chat's context and stay as they are. Before,
+     * the quarrel's positions of the same chat came back right after `/clear` («я вже відповідала сьогодні»,
+     * Yulia, Pixel 10, 2026-10-11).
+     */
+    fun sinceClear(stances: List<Stance>, conversationId: String, clearedAt: Long, origin: (Stance) -> String? = { null }): List<Stance> =
+        if (clearedAt <= 0) stances
+        else stances.filterNot { !it.standing && (it.conversationId ?: origin(it)) == conversationId && it.updated < clearedAt }
 
     /**
      * The positions a request carries: lasting kinds only, and only those taken before the oldest message

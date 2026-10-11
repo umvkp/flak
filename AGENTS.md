@@ -25,7 +25,13 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### Current state (2026-10-11, late)
+### Current state (2026-10-11, night)
+- **4.0.3/94** installed on Pixel 10 over 4.0.2 (data kept; APK SHA-256 `662b43bfd6850351da53559e2f6b59683c210bffca73c340cdd3009e8e2cc061`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.3/`): main chat audit stage 1 (`248da3e`) and the character clear audit (`docs/CHARACTER_CLEAR_AUDIT.md`).
+- **Main chat:** the main and agent chats stream with tools offered; only a Character's step prose is provisional (`TextTurn.provisionalProse`). Wrap provider streams in `idleTimeout`, never `Flow.timeout` (it lost the chunk before a failure). Prepare only the turns a request sends; `outOfRole(message)` is cached per reply (`OutOfRoleReplies`) — never run the role patterns per reply on the main thread.
+- **Clears (character):** after `/clear` a chat starts like a new one: its own non-standing positions and its scene focus from before the divider are not sent nor offered to extraction (`StanceBook.sinceClear`, `StateSnapshot.focusAt`, `ContextRequest.clearedAt`); memory, mood, relationship and positions of other chats stay. Every clear of memory or state goes through `ContinuityEngine.clearMemory`/`resetState` or `CleanupRepository` (stops a running extraction; the extraction cursor moves to the clear). A fact is taken only from an unprocessed line. Never remove the extraction cursor.
+- **Profile fields are the user's words** and travel verbatim (priority 1): Yulia's «Хто це» («юля осознала що вона штучний інтелект. і засумувала.», written by the user) is what her replies about not being real came from; it was no leftover state.
+
+### 4.0.2 (2026-10-11, late)
 - **4.0.2/93** (4.0.1 + `c550466`, tool rules) installed on Pixel 10 over 4.0.1 (data kept; APK SHA-256 `ffd06e8faa077584afb9dad4d8cde8ba40d9a2becd06f39e65c90e9fc2680412`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.0.2/`). Character System audit and the real-model checks: `docs/CHARACTER_SYSTEM_4_0.md`.
 - **Character System rules (FlaK is infrastructure, not personality):**
   - A profile field that holds a FlaK template text exactly is FlaK's default (`CharacterTemplateText`, `CharacterProfile.effective()`): send and show the current template; never rewrite stored profiles. A new template text must be added to the historical set when changed.

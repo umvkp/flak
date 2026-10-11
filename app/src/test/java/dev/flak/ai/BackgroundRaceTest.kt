@@ -158,11 +158,14 @@ class BackgroundRaceTest {
         val c = character("clear-cursor")
         answer(c, "Запам'ятай: я люблю міцну каву")
         assertTrue(extractionStarted.await(10, TimeUnit.SECONDS))
+        val clearedAt = System.currentTimeMillis()
         cleanup.clearMemoryAndContext()
         releaseExtraction.countDown()
         withTimeout(15_000) { engine.background.first { it == 0 } }
         val config = dao.conversation(c.id)!!.memoryConfig
-        assertFalse("the clear removed the cursor; a stale copy must not write it back: $config", config.contains("lastExtraction"))
+        // The clear moves the cursor to itself (what the chat held before is context only); the stale run,
+        // whose cursor would be the line it read, must not write its own back over it.
+        assertTrue("the clear's cursor, not the stale run's: $config", org.json.JSONObject(config).optLong("lastExtraction") >= clearedAt)
         assertTrue("nothing read before the clear is stored", memory.active("CHARACTER", c.ownerId!!).isEmpty())
     }
 

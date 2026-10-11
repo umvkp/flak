@@ -254,15 +254,18 @@ class CharacterContinuityTest {
         TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
         val c = character(Character(id = "nia", name = "Nia", memoryMode = "OFF"))
         val now = System.currentTimeMillis()
+        // Taken in earlier replies, before this conversation's first message (a position taken in the same
+        // millisecond as the message counts as part of its history, and the full suite caught that once).
+        val earlier = now - 60_000
         val snapshot =
             StateSnapshot(
                 mood = "calm",
                 stances =
                     listOf(
-                        stance(StanceKind.PREFERENCE, "live jazz", "loves live jazz"),
-                        stance(StanceKind.PREFERENCE, "crowded places", "dislikes crowded places"),
-                        stance(StanceKind.OPINION, "the new library building", "thinks it looks cold and ugly"),
-                        stance(StanceKind.BOUNDARY, "lending money", "does not lend money to friends"),
+                        stance(StanceKind.PREFERENCE, "live jazz", "loves live jazz", updated = earlier),
+                        stance(StanceKind.PREFERENCE, "crowded places", "dislikes crowded places", updated = earlier),
+                        stance(StanceKind.OPINION, "the new library building", "thinks it looks cold and ugly", updated = earlier),
+                        stance(StanceKind.BOUNDARY, "lending money", "does not lend money to friends", updated = earlier),
                     ),
             )
         runBlocking { characters.save(CharacterState(characterId = "nia", state = snapshot.toJson().toString(), lastInteractionAt = now)) }
