@@ -578,6 +578,19 @@ fun assistantToolTurn(dialect: Dialect, text: String, calls: List<ToolCall>, opa
                 }
             }
 
+/**
+ * [messages] without the reasoning a model returned with its earlier steps (OpenRouter `reasoning_details`): it
+ * belongs to that model, and a fallback model continuing the run gets the steps' text, calls and results only.
+ */
+fun withoutReasoning(messages: JSONArray): JSONArray = JSONArray().apply {
+    for (i in 0 until messages.length()) {
+        val m = messages.opt(i)
+        if (m is JSONObject && m.optString("role") == "assistant" && (m.has("reasoning_details") || m.has("reasoning")))
+            put(JSONObject(m.toString()).apply { remove("reasoning_details"); remove("reasoning") })
+        else put(m)
+    }
+}
+
 /** Tool results in the dialect's wire format. OpenAI: one message each; Anthropic: one user turn. */
 fun toolResultTurns(dialect: Dialect, results: List<Pair<ToolCall, String>>): List<JSONObject> =
     if (dialect == Dialect.ANTHROPIC)

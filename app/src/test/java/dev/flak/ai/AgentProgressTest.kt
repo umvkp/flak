@@ -25,10 +25,17 @@ class AgentProgressTest {
         assertTrue(AgentProgress.planResult(tooMany).startsWith("Tool failed"))
     }
 
-    @Test fun onlyARunStoppedAtTheLimitIsContinued() {
+    @Test fun onlyAnUnfinishedRunWithWorkIsContinued() {
         val steps = listOf(AgentRunStep(runId = "r", type = "TOOL", name = "calculator", status = "DONE", input = """{"expression":"2+2"}""", output = "4"))
         assertNull(AgentProgress.continuation(run("COMPLETED"), steps))
-        assertNull(AgentProgress.continuation(run("FAILED"), steps))
+        assertNull(AgentProgress.continuation(run("RUNNING"), steps))
+        // A provider failure or a Stop mid-run: its work is carried, and the user's new message decides.
+        for (status in listOf("FAILED", "CANCELLED")) {
+            val note = AgentProgress.continuation(run(status), steps)!!
+            assertTrue(note, note.contains("If the user's latest message continues that task") && note.contains("calculator"))
+        }
+        assertTrue(AgentProgress.continuation(run("FAILED"), steps)!!.contains("provider or network error"))
+        assertNull("nothing was done", AgentProgress.continuation(run("FAILED"), listOf(AgentRunStep(runId = "r", type = "MODEL", name = "m", status = "FAILED"))))
         assertNull(AgentProgress.continuation(null, steps))
         assertNull("nothing was done", AgentProgress.continuation(run("STEP_LIMIT"), listOf(AgentRunStep(runId = "r", type = "MODEL", name = "m", status = "DONE"))))
         assertNotNull(AgentProgress.continuation(run("STEP_LIMIT"), steps))

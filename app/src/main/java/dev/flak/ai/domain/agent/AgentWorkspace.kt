@@ -316,7 +316,7 @@ class AgentWorkspace @Inject constructor(
                 val open = plan?.filter { it.status != "done" }.orEmpty()
                 when {
                     open.isNotEmpty() -> open.forEach { append("- ").append(it.title).append('\n') }
-                    last?.run?.status in setOf("STEP_LIMIT", "INTERRUPTED") -> append("- ").append(t(R.string.ws_next_continue)).append('\n')
+                    last?.run?.status in AgentProgress.CONTINUED -> append("- ").append(t(R.string.ws_next_continue)).append('\n')
                     finalAnswer != null -> append("- ").append(t(R.string.ws_next_done)).append('\n')
                     else -> append("- ").append(t(R.string.ws_next_give_task)).append('\n')
                 }

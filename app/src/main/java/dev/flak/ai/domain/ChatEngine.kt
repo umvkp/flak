@@ -1363,7 +1363,7 @@ constructor(
                 meta = meta.toString()) to run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         }
         val completed = answer.copy(status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
-            diagnostics = if (done) "" else "Configured agent step limit ($maxSteps) reached. Continue to start another run.", meta = meta.toString())
+            diagnostics = if (done) "" else ui(dev.flak.ai.R.string.agent_step_limit_reached, maxSteps), meta = meta.toString())
         val voiced = if (done && scope is ConversationScope.CharacterChat)
             voiceTurn.render(scope.character, lastUser, completed, jobId, provider, model) else completed
         return voiced to run?.copy(status = if (done) "COMPLETED" else "STEP_LIMIT", usage = usage.toString(), cost = cost, model = model.id)
@@ -1685,10 +1685,14 @@ constructor(
         // Notes for this turn only, kept in the turns themselves so a fallback model rebuilding the
         // request from them gets the same notes.
         val rawNotes = buildList {
-            // The previous run stopped at the step limit: its plan and tool steps, so this run continues
-            // the task (history carries no tool results). Not on Retry, which redoes that answer.
-            // A run before the chat's last `/clear` is not carried on: nothing before the divider is sent again.
-            if (agent != null && !regenerate) runs.latest(conversationId)?.takeIf { it.agentId == agent.id && dao.followsLastClear(conversationId, it.messageId) > 0 }?.let { last ->
+            // The previous run ended unfinished (step limit, app closed, provider failure, Stop): its plan and tool
+            // steps, so this run continues the task (history carries no tool results). Retry redoes that answer
+            // from scratch, except after a failure: the failed run answered the same user turn, and what it already
+            // found is not paid for again. A run before the chat's last `/clear` is not carried on.
+            if (agent != null) runs.latest(conversationId)?.takeIf { last ->
+                last.agentId == agent.id && if (!regenerate) dao.followsLastClear(conversationId, last.messageId) > 0
+                    else last.status == "FAILED" && r.lastUser != null && last.started >= r.lastUser.created
+            }?.let { last ->
                 dev.flak.ai.domain.agent.AgentProgress.continuation(last, runs.steps(last.id))?.let { note ->
                     add(note)
                     meta.put("continuesRun", last.id)
@@ -1769,17 +1773,7 @@ constructor(
                     ?: if (scopeNow is ConversationScope.CharacterChat) settings.reasoningFor(scopeNow.character) else settings.options.reasoningEffort,
                 structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { info.capabilities.structuredOutput } ?: settings.options.structuredSchema,
             )
-        // Device actions: only groups allowed for this owner and supported by this device.
-        val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow) else emptyList()
-        // Deep Research tools only for agents that have them enabled.
-        val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
-        // Delegation only for an agent that enabled it, while this run may still delegate.
-        val delegationSpecs = if (agent != null && info.capabilities.tools && settings.delegationDepth < dev.flak.ai.domain.agent.AgentDelegation.MAX_DEPTH &&
-            agent.tools.split(',').any { it.trim() == dev.flak.ai.domain.agent.AgentDelegation.TOOL })
-            dao.agents().first().filter { it.id != agent.id && it.id !in settings.delegationChain }.takeIf { it.isNotEmpty() }
-                ?.let { listOf(dev.flak.ai.domain.agent.AgentDelegation.spec(it)) }.orEmpty()
-        else emptyList()
-        val tools = if (!toolsAllowed) emptyList() else selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs + delegationSpecs
+        val tools = offeredTools(scopeNow, agent, info, selection, toolsAllowed)
         // Tool definitions travel with every step of this reply: their share of the input sits beside the context's.
         dev.flak.ai.domain.context.InputBreakdown.toolTokens(tools).takeIf { it > 0 }
             ?.let { meta.optJSONObject("context")?.optJSONObject("input")?.put(dev.flak.ai.domain.context.InputBreakdown.TOOLS, it) }
@@ -1796,6 +1790,26 @@ constructor(
             if (x.done) break
         }
         finishTextTurn(x)
+    }
+
+    /**
+     * Every tool a request of this turn offers a model with [info]: the selection, device actions, Deep Research
+     * and delegation. One list for the first model and its fallback: the fallback got only the selection, and an
+     * agent's research, delegation and device tools were gone for the rest of the run.
+     */
+    private suspend fun Turn.offeredTools(scopeNow: ConversationScope, agent: Agent?, info: ModelInfo, selection: ToolRegistry.Selection, toolsAllowed: Boolean): List<ToolSpec> {
+        if (!toolsAllowed) return emptyList()
+        // Device actions: only groups allowed for this owner and supported by this device.
+        val deviceTools = if (info.capabilities.tools) androidTools.specs(scopeNow) else emptyList()
+        // Deep Research tools only for agents that have them enabled.
+        val researchSpecs = if (agent != null && info.capabilities.tools) researchTools.specs(agent.tools.split(',').map { it.trim() }) else emptyList()
+        // Delegation only for an agent that enabled it, while this run may still delegate.
+        val delegationSpecs = if (agent != null && info.capabilities.tools && settings.delegationDepth < dev.flak.ai.domain.agent.AgentDelegation.MAX_DEPTH &&
+            agent.tools.split(',').any { it.trim() == dev.flak.ai.domain.agent.AgentDelegation.TOOL })
+            dao.agents().first().filter { it.id != agent.id && it.id !in settings.delegationChain }.takeIf { it.isNotEmpty() }
+                ?.let { listOf(dev.flak.ai.domain.agent.AgentDelegation.spec(it)) }.orEmpty()
+        else emptyList()
+        return selection.tools + deviceTools.filter { d -> selection.tools.none { it.name == d.name } } + researchSpecs + delegationSpecs
     }
 
     /**
@@ -1910,22 +1924,37 @@ constructor(
                     n.kind in setOf(ErrorKind.NetworkError, ErrorKind.Timeout)
                 val eligible = safeTransportFallback || n.kind in setOf(ErrorKind.ServerError, ErrorKind.RateLimited)
                 val ref = agent?.fallbackModel.orEmpty().split('|', limit = 2)
-                // Only while nothing of this model's answer arrived: with tools offered, prose waits in
-                // [text], not [raw], and reasoning in [opaque]; the fallback's answer was appended to them.
-                if (!eligible || fallbackUsed || step != 0 || raw.isNotEmpty() || text.isNotEmpty() || opaque.isNotEmpty() || calls.isNotEmpty() || ref.size != 2) throw failure
+                // Only while nothing of this step's answer arrived: with tools offered, prose waits in [text], not
+                // [raw], and reasoning in [opaque]; the fallback's answer was appended to them. At the first step
+                // nothing of the reply at all.
+                if (!eligible || fallbackUsed || (step == 0 && raw.isNotEmpty()) || text.isNotEmpty() || opaque.isNotEmpty() || calls.isNotEmpty() || ref.size != 2) throw failure
                 val nextProvider = dao.provider(ref[0]) ?: throw failure
                 val nextModel = dao.catalog(ref[0]).find { it.id == ref[1] } ?: throw failure
+                val nextInfo = ModelInfo.parse(nextModel.raw, nextModel.image)
+                val nextDialect = dialect(nextProvider)
+                // A later step of a run: the request already holds the run's tool calls and results in this wire
+                // format, so the fallback continues it when it speaks the same format and calls tools (Anthropic
+                // signs its thinking per model: not continued there). A 502 at step 12 of a long run ended it, though
+                // a fallback was set, and the eleven steps before were lost.
+                if (step > 0 && (nextDialect != dialect || dialect == Dialect.ANTHROPIC || !nextInfo.capabilities.tools)) throw failure
                 fallbackUsed = true
                 activeProvider = nextProvider
                 activeModel = nextModel
-                activeInfo = ModelInfo.parse(nextModel.raw, nextModel.image)
-                dialect = dialect(nextProvider)
-                messages = turnsJson(cacheLayout(assembled.turns, dialect), dialect == Dialect.ANTHROPIC)
+                activeInfo = nextInfo
+                // The first model's reasoning of the earlier steps belongs to it alone.
+                messages = if (step == 0) turnsJson(cacheLayout(assembled.turns, nextDialect), nextDialect == Dialect.ANTHROPIC) else withoutReasoning(messages)
+                dialect = nextDialect
                 selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable, videoAvailable)
-                tools = if (toolsAllowed) selection.tools else emptyList()
+                tools = offeredTools(route.scopeNow, agent, activeInfo, selection, toolsAllowed)
+                // What the request asks of the model follows the model that now answers.
+                options = options.copy(
+                    webAsTool = options.webSearch && (route.scopeNow is ConversationScope.CharacterChat || agent != null) && activeInfo.capabilities.tools && toolsAllowed,
+                    structuredSchema = agentConfig.optJSONObject("outputSchema")?.takeIf { activeInfo.capabilities.structuredOutput } ?: settings.options.structuredSchema,
+                )
                 answer = answer.copy(model = nextModel.id, provider = nextProvider.name)
                 dao.save(Message(conversationId = conversationId, role = "tool", text = toolRecord("fallback", "${nextProvider.name} / ${nextModel.id}", n.kind.title, "done")))
-                emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, info = activeInfo)).idleTimeout(streamIdleTimeout))
+                dev.flak.ai.domain.background.JobLog.event("MODEL_FALLBACK", jobId, "step=${step + 1} model=${nextModel.id} kind=${n.kind.name}")
+                emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, options = options, info = activeInfo)).idleTimeout(streamIdleTimeout))
             }
             .collect { event ->
                 when (event) {
@@ -2332,7 +2361,9 @@ constructor(
         // A provider-marked refusal or safety cut is the model stepping out of the role. It stays in
         // the history as an ordinary assistant message, but it is never the character's position,
         // state or relationship (ContinuityEngine.extract skips it) nor summarized as its words.
-        if (scopeNow is ConversationScope.CharacterChat && finishReason in OUT_OF_ROLE_FINISHES) meta.put(OUT_OF_ROLE_META, finishReason)
+        // An agent's too: the provider's refusal is that model's response, not a rule of the agent (AGENT_OUT_OF_ROLE_NOTE).
+        // Only plain-prose refusals were recognised in an agent chat; a marked one was replayed as the agent's own line.
+        if ((scopeNow is ConversationScope.CharacterChat || scopeNow is ConversationScope.AgentChat) && finishReason in OUT_OF_ROLE_FINISHES) meta.put(OUT_OF_ROLE_META, finishReason)
         // A refusal in plain prose (no provider marker) on a turn with no extraction stayed in the
         // history as the character's own line: the next neutral turn read it and the model kept
         // refusing (Pixel 10, Ember-1, 2026-10-09). An unmistakable one is marked at once.

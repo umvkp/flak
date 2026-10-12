@@ -1176,7 +1176,10 @@ constructor(
                         // is not replayed as the character's previous line: replayed, the model read its
                         // own assistant-voice refusal as the character's words and kept the role broken.
                         // Nothing here asks for what was refused; the provider's policy is untouched.
-                        else if (dev.flak.ai.domain.outOfRole(m)) HiddenBlocks.runtime(when {
+                        // Only where the reply speaks for someone (a character, an agent): in the main and project chats a
+                        // refusal is the assistant's own reply, and the character's note in its place said «not the
+                        // character's words … part of the story» about a chat with no character.
+                        else if (dev.flak.ai.domain.outOfRole(m) && (scope is ConversationScope.CharacterChat || scope is ConversationScope.AgentChat)) HiddenBlocks.runtime(when {
                             scope is ConversationScope.AgentChat -> AGENT_OUT_OF_ROLE_NOTE
                             dev.flak.ai.domain.judgedOutOfRoleOnly(m.meta) -> OUT_OF_ROLE_JUDGED_NOTE
                             else -> OUT_OF_ROLE_NOTE
