@@ -74,6 +74,9 @@ object SettingsKit {
     val LeadingGap = 14.dp
 }
 
+/** The card colour of [SettingsGroup]: the settings home's tone, or one tone higher inside a sheet of that tone. */
+val LocalSettingsCardColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+
 @Composable
 fun SettingsGroup(
     title: String? = null,
@@ -92,7 +95,7 @@ fun SettingsGroup(
                     Icon(Icons.Outlined.Info, stringResource(R.string.e9_settings_what_is_this, title), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(LocalThemeShapes.current.card), color = LocalSettingsCardColor.current ?: MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(vertical = 4.dp), content = content)
         }
         if (footer != null) SettingsFooter(footer)
@@ -227,3 +230,38 @@ fun SettingsValue(label: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 fun SettingsField(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     Box(modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + 8.dp, vertical = 6.dp)) { content() }
+
+/** A group's label alone, for a list whose items are cards of their own (memory records, runs). */
+@Composable
+fun SettingsLabel(title: String, modifier: Modifier = Modifier) =
+    Text(title, modifier.fillMaxWidth().padding(start = SettingsKit.TextEdge, end = SettingsKit.TextEdge, top = 8.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+/** Plain text inside a group's card at the rows' text edge: a note, an empty list, a warning. */
+@Composable
+fun SettingsNote(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 8.dp),
+        style = MaterialTheme.typography.bodyMedium, color = color)
+
+/** A value on a slider: the title and the current value on one line, the slider under them. */
+@Composable
+fun SettingsSlider(
+    title: String,
+    value: Float,
+    valueText: String,
+    range: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    steps: Int = 0,
+    enabled: Boolean = true,
+    onChangeFinished: (() -> Unit)? = null,
+    onChange: (Float) -> Unit,
+) {
+    Column(modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
+            Text(valueText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Slider(value, onChange, Modifier.fillMaxWidth(), enabled = enabled, valueRange = range, steps = steps, onValueChangeFinished = onChangeFinished)
+    }
+}

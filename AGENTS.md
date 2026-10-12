@@ -25,6 +25,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Global menu stage 2b (2026-10-12, source only)
+- Character profile tabs, the project screen, agent runs and the chat settings sheet are built from `SettingsKit` only: single choices as `SettingsRadio`, commands as `SettingsAction`, hints as group footers; `SettingsLabel` heads a list of separate cards (memory records, runs), `SettingsNote` is text inside a card, `SettingsSlider` a value on a slider. Inside `FlakBottomSheet` the group cards take `LocalSettingsCardColor` (one tone above the sheet); never draw settings cards in the sheet's own colour.
+
 ### Localization audit (2026-10-12, source only)
 - uk/ru/en audit: `docs/LOCALIZATION_AUDIT_4_0.md`. Text the user sees outside Compose (notifications, errors, statuses, exported files) goes through `UiText.of(context)` / `AppLanguageSettings.text`, never a literal; an enum shown in the UI gets a `labelRes()`/`titleRes()` mapper in `ui/components/VisualLabels.kt` and keeps its stored or model-facing `label`.
 - `LocalizationResourcesTest` guards key and placeholder parity, plural forms, mixed letters, the Ukrainian `’`, dead keys and Cyrillic literals in `ui/`. Delete a key in all three languages when its last use goes.

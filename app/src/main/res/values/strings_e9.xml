@@ -365,17 +365,6 @@
     <string name="e9_character_as_canon">As canon</string>
     <string name="e9_character_state_hint">State changes gradually through conversation events and returns to baseline over time. It is separate from canon and memory.</string>
     <string name="e9_character_current_state">Current state</string>
-    <string name="e9_character_state_mood">mood: %1$s</string>
-    <string name="e9_character_state_energy">energy: %1$s</string>
-    <string name="e9_character_state_stress">stress: %1$s</string>
-    <string name="e9_character_state_irritation">irritation: %1$s</string>
-    <string name="e9_character_state_enthusiasm">enthusiasm: %1$s</string>
-    <string name="e9_character_state_openness">openness: %1$s</string>
-    <string name="e9_character_state_focus">focus: %1$s</string>
-    <string name="e9_character_rel_familiarity">familiarity: %1$s</string>
-    <string name="e9_character_rel_trust">trust: %1$s</string>
-    <string name="e9_character_rel_tension">tension: %1$s</string>
-    <string name="e9_character_rel_closeness">closeness: %1$s</string>
     <string name="e9_character_scene">Scene</string>
     <string name="e9_character_not_defined">Not defined</string>
     <string name="e9_character_time">Time</string>

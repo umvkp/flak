@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -577,50 +578,47 @@ private fun VoiceTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
     val voice = selected?.second?.firstOrNull { it.id == voiceId }
     var picking by remember { mutableStateOf(false) }
     fun setConfig(key: String, value: String) = update(c.copy(voiceConfig = JSONObject(c.voiceConfig).put(key, value).toString()))
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { SectionLabel(stringResource(R.string.char_voice_label), Modifier.padding(0.dp)) }
-        item { Text(stringResource(R.string.char_voice_description), Modifier.listTextInset(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!moduleEnabled) item { Text(stringResource(R.string.char_audio_module_disabled), Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { ListItem(headlineContent = { Text(stringResource(R.string.char_enable_voice_messages)) },
-            trailingContent = { Switch(global, vm::setVoiceGlobal) }) }
-        item { ListItem(headlineContent = { Text(stringResource(R.string.char_voice_for_character)) },
-            trailingContent = { Switch(c.voiceEnabled, { update(c.copy(voiceEnabled = it)) }) }) }
-        item { ListItem(headlineContent = { Text(stringResource(R.string.char_decide_voice_autonomously)) },
-            supportingContent = { Text(stringResource(R.string.char_direct_voice_request_hint)) },
-            trailingContent = { Switch(c.autonomousVoice, { update(c.copy(autonomousVoice = it)) }) }) }
-        // One row names the voice in use (voice · language · model · provider) and opens the voice list.
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            dev.flak.ai.ui.components.FlakSheetRow(
-                voice?.label ?: stringResource(R.string.voice_picker_choose),
-                onClick = { picking = true },
-                subtitle = selected?.let { (entry, _) -> listOfNotNull(entry.displayName, entry.providerName).joinToString(" · ") },
-                modifier = Modifier.testTag("character-voice-picker"),
-            )
+            val description = stringResource(R.string.char_voice_description)
+            val moduleOff = stringResource(R.string.char_audio_module_disabled)
+            SettingsGroup(stringResource(R.string.char_voice_label), footer = if (moduleEnabled) description else "$description\n$moduleOff") {
+                SettingsSwitch(stringResource(R.string.char_enable_voice_messages), null, global, onChange = vm::setVoiceGlobal)
+                SettingsSwitch(stringResource(R.string.char_voice_for_character), null, c.voiceEnabled) { update(c.copy(voiceEnabled = it)) }
+                SettingsSwitch(stringResource(R.string.char_decide_voice_autonomously), stringResource(R.string.char_direct_voice_request_hint), c.autonomousVoice) { update(c.copy(autonomousVoice = it)) }
+            }
         }
-        item { OutlinedButton(vm::refreshVoiceCatalog, Modifier.listTextInset(), enabled = !refreshing) {
-            Text(stringResource(if (refreshing) R.string.e9_character_refreshing_catalog else R.string.e9_character_refresh_voice_models))
-        } }
-        if (candidates.isEmpty()) item { Text(stringResource(R.string.char_no_voice_models), Modifier.listTextInset(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        // A saved voice the catalog no longer has is said, never replaced by another one.
-        if (modelRef != null && voice == null) item { Text(stringResource(R.string.char_select_available_voice), Modifier.listTextInset().testTag("character-voice-unavailable"),
-            color = MaterialTheme.colorScheme.error) }
-        if (selected != null) {
+        // One row names the voice in use (voice · model · provider) and opens the voice list.
+        item {
+            SettingsGroup(footer = if (candidates.isEmpty()) stringResource(R.string.char_no_voice_models) else null) {
+                SettingsRow(
+                    voice?.label ?: stringResource(R.string.voice_picker_choose),
+                    selected?.let { (entry, _) -> listOfNotNull(entry.displayName, entry.providerName).joinToString(" · ") },
+                    icon = FlakIcons.audio,
+                    modifier = Modifier.testTag("character-voice-picker"),
+                ) { picking = true }
+                // A saved voice the catalog no longer has is said, never replaced by another one.
+                if (modelRef != null && voice == null)
+                    SettingsNote(stringResource(R.string.char_select_available_voice), Modifier.testTag("character-voice-unavailable"), MaterialTheme.colorScheme.error)
+                SettingsAction(stringResource(if (refreshing) R.string.e9_character_refreshing_catalog else R.string.e9_character_refresh_voice_models), FlakIcons.refreshGlyph, enabled = !refreshing, onClick = vm::refreshVoiceCatalog)
+            }
+        }
+        if (selected != null) item {
             val info = selected.first.info
             val supportsInstructions = "instructions" in info.capabilities.parameters
-            item { OutlinedTextField(config.optString("profile"), { setConfig("profile", it) },
-                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_profile)) },
-                supportingText = { Text(stringResource(if (supportsInstructions) R.string.e9_character_voice_profile_hint
-                    else R.string.e9_character_voice_profile_unsupported)) }) }
-            item { OutlinedTextField(config.optString("instructions"), { setConfig("instructions", it) },
-                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_instructions)) }, enabled = supportsInstructions,
-                supportingText = { Text(stringResource(R.string.char_voice_instructions_hint)) }) }
-            if ("speed" in info.capabilities.parameters) item {
-                val speed = config.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f)
-                Text(stringResource(R.string.char_speed_format, speed), Modifier.listTextInset())
-                Slider(speed, { setConfig("speed", "%.2f".format(java.util.Locale.US, it)) }, Modifier.listTextInset(), valueRange = 0.5f..2f)
+            SettingsGroup {
+                SettingsField {
+                    OutlinedTextField(config.optString("profile"), { setConfig("profile", it) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_profile)) },
+                        supportingText = { Text(stringResource(if (supportsInstructions) R.string.e9_character_voice_profile_hint else R.string.e9_character_voice_profile_unsupported)) })
+                }
+                SettingsField {
+                    OutlinedTextField(config.optString("instructions"), { setConfig("instructions", it) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_voice_instructions)) },
+                        enabled = supportsInstructions, supportingText = { Text(stringResource(R.string.char_voice_instructions_hint)) })
+                }
+                if ("speed" in info.capabilities.parameters) {
+                    val speed = config.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f)
+                    SettingsSlider(stringResource(R.string.char_speed_format, speed), speed, "", 0.5f..2f) { setConfig("speed", "%.2f".format(java.util.Locale.US, it)) }
+                }
             }
         }
     }
@@ -778,13 +776,6 @@ internal fun LearnedKnowledgeRow(knowledge: List<CharacterKnowledge>, onDelete: 
         confirmButton = { TextButton({ onClear(); confirmClear = false; open = false }) { Text(stringResource(R.string.char_learning_clear_confirm)) } },
         dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(android.R.string.cancel)) } },
     )
-}
-
-@Composable
-private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).listTextInset(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (v, l) -> FilterChip(selected == v, { onSelect(v) }, { Text(l) }) }
-    }
 }
 
 @Composable
@@ -971,41 +962,39 @@ private fun InstructionsTab(c: Character, vm: CharacterDetailViewModel, update: 
     val conflicts = remember(c) { CharacterInstructions.conflicts(c) }
     val references by vm.references.collectAsStateWithLifecycle()
     val documentCount = remember(references) { references.count { it.isDocument } }
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val advanced = c.instructionMode == "advanced"
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text(
-                stringResource(R.string.e9_character_instructions_hint),
-                Modifier.listTextInset(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        item {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(c.instructionMode != "advanced", { update(c.copy(instructionMode = "simple")) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.e9_character_mode_simple)) }
-                SegmentedButton(c.instructionMode == "advanced", { update(c.copy(instructionMode = "advanced")) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text(stringResource(R.string.e9_character_mode_advanced)) }
+            SettingsGroup(stringResource(R.string.char_instructions_mode), footer = stringResource(R.string.e9_character_instructions_hint)) {
+                Column(Modifier.selectableGroup()) {
+                    SettingsRadio(stringResource(R.string.e9_character_mode_simple), selected = !advanced) { update(c.copy(instructionMode = "simple")) }
+                    SettingsRadio(stringResource(R.string.e9_character_mode_advanced), selected = advanced) { update(c.copy(instructionMode = "advanced")) }
+                }
             }
         }
         if (conflicts.isNotEmpty())
             item {
-                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.e9_character_possible_conflicts), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
-                        conflicts.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer) }
-                    }
+                SettingsGroup(stringResource(R.string.e9_character_possible_conflicts)) {
+                    conflicts.take(5).forEach { SettingsNote(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
-        if (c.instructionMode == "advanced")
-            items(CharacterInstructions.sectionOrder, key = { it.first }) { (key, title) ->
-                Field(title, sections[key].orEmpty(), 2) { text ->
-                    val next = JSONObject(c.instructionSections.ifBlank { "{}" })
-                    if (text.isBlank()) next.remove(key) else next.put(key, text)
-                    update(c.copy(instructionSections = next.toString()))
+        if (advanced)
+            item {
+                SettingsGroup(stringResource(R.string.char_instruction_sections)) {
+                    CharacterInstructions.sectionOrder.forEach { (key, title) ->
+                        SettingsField {
+                            Field(characterSectionTitle(key, title), sections[key].orEmpty(), 2) { text ->
+                                val next = JSONObject(c.instructionSections.ifBlank { "{}" })
+                                if (text.isBlank()) next.remove(key) else next.put(key, text)
+                                update(c.copy(instructionSections = next.toString()))
+                            }
+                        }
+                    }
                 }
             }
         item {
             // "Імпортувати текст" pastes a file's TEXT into this field (edited like anything typed
-            // here — one more thing to keep in sync by hand). "Додати файл" is a DIFFERENT action: the
+            // here — one more thing to keep in sync by hand). "Додати файли" is a DIFFERENT action: the
             // file itself becomes a persistent, per-character attachment (CharacterReferenceStore,
             // the same mechanism appearance/photo references already use) that survives on its own,
             // reaches the model through the normal file/context pipeline (role-budgeted, never pasted
@@ -1014,37 +1003,50 @@ private fun InstructionsTab(c: Character, vm: CharacterDetailViewModel, update: 
             val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
                 uris.forEach { vm.addReference(it, emptyList()) }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Field(stringResource(if (c.instructionMode == "advanced") R.string.e9_character_additional_instructions else R.string.e9_character_custom_instructions), c.instructions, 8) { update(c.copy(instructions = it)) }
-                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton({ attachLauncher.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.e9_character_add_files)) }
-                    TextButton(importFile) { Text(stringResource(R.string.e9_character_import_text)) }
-                }
-                if (documentCount > 0)
-                    Text(
-                        stringResource(R.string.e9_character_attached_files, documentCount),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.End),
-                    )
+            val footer = listOfNotNull(
+                documentCount.takeIf { it > 0 }?.let { stringResource(R.string.e9_character_attached_files, it) },
+                stringResource(R.string.e9_character_last_change, DateFormat.getDateTimeInstance().format(Date(c.instructionsUpdated)), c.instructionVersion),
+            ).joinToString("\n")
+            SettingsGroup(footer = footer) {
+                SettingsField { Field(stringResource(if (advanced) R.string.e9_character_additional_instructions else R.string.e9_character_custom_instructions), c.instructions, 8) { update(c.copy(instructions = it)) } }
+                SettingsAction(stringResource(R.string.e9_character_add_files), FlakIcons.attach) { attachLauncher.launch(arrayOf("*/*")) }
+                SettingsAction(stringResource(R.string.e9_character_import_text), FlakIcons.upload, onClick = importFile)
             }
         }
-        item { Text(stringResource(R.string.e9_character_last_change, DateFormat.getDateTimeInstance().format(Date(c.instructionsUpdated)), c.instructionVersion), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+}
+
+/** The UI name of an instruction section; the English title stays the section's heading in the model's context. */
+@Composable
+private fun characterSectionTitle(key: String, fallback: String): String = when (key) {
+    "CORE_IDENTITY" -> stringResource(R.string.char_sec_core_identity)
+    "PERSONALITY" -> stringResource(R.string.char_personality)
+    "BEHAVIOR" -> stringResource(R.string.char_sec_behavior)
+    "COMMUNICATION_STYLE" -> stringResource(R.string.e9_character_communication_style)
+    "VALUES" -> stringResource(R.string.e9_character_values)
+    "PREFERENCES" -> stringResource(R.string.char_sec_preferences)
+    "DISLIKES" -> stringResource(R.string.e9_character_dislikes)
+    "BOUNDARIES" -> stringResource(R.string.e9_character_boundaries)
+    "INITIATIVE" -> stringResource(R.string.e9_character_initiative)
+    "RELATIONSHIP_BEHAVIOR" -> stringResource(R.string.char_sec_relationship)
+    "MEMORY_BEHAVIOR" -> stringResource(R.string.agent_sec_memory_behavior)
+    "TEMPORAL_CONTINUITY" -> stringResource(R.string.char_sec_time)
+    "PHOTO_BEHAVIOR" -> stringResource(R.string.char_sec_photo)
+    "VISUAL_IDENTITY" -> stringResource(R.string.e9_character_tab_appearance)
+    "IMAGE_STYLE" -> stringResource(R.string.char_sec_image_style)
+    "IMAGE_RULES" -> stringResource(R.string.char_sec_image_rules)
+    "ADDITIONAL" -> stringResource(R.string.char_sec_additional)
+    else -> fallback
 }
 
 @Composable
 private fun CanonTab(c: Character, update: (Character) -> Unit) {
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text(
-                stringResource(R.string.e9_character_canon_hint),
-                Modifier.listTextInset(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            SettingsGroup(footer = stringResource(R.string.e9_character_canon_hint)) {
+                SettingsField { Field(stringResource(R.string.e9_character_canon), c.canon, 12) { update(c.copy(canon = it)) } }
+            }
         }
-        item { Field(stringResource(R.string.e9_character_canon), c.canon, 12) { update(c.copy(canon = it)) } }
     }
 }
 
@@ -1060,39 +1062,47 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
     var adding by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     val shown = remember(memories, query) { if (query.isBlank()) memories else memories.filter { it.content.contains(query, true) } }
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val mode = MemoryMode.of(c.memoryMode)
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Chips(listOf("AUTOMATIC" to stringResource(R.string.char_auto), "MANUAL" to stringResource(R.string.e9_character_memory_manual_only), "OFF" to stringResource(R.string.char_disabled)), c.memoryMode) { update(c.copy(memoryMode = it)) }
             // "Across this Character's chats" (section 26): this memory is scoped to the Character
             // itself (characterId), so ON already means shared across ALL of this persona's own
             // chats — never any other persona's — and OFF only stops that sharing; the persona's own
             // canon/profile/instructions stay available regardless (a separate, non-memory context part).
-            Text(
-                when (MemoryMode.of(c.memoryMode)) {
-                    MemoryMode.AUTOMATIC -> stringResource(R.string.e9_character_memory_auto_hint)
-                    MemoryMode.MANUAL -> stringResource(R.string.e9_character_memory_manual_hint)
-                    MemoryMode.OFF -> stringResource(R.string.e9_character_memory_off_hint)
-                },
-                Modifier.listTextInset().padding(top = 6.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.e9_character_memory_search)) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = CircleShape)
-        }
-        item {
-            Row(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ adding = true }) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.settings_add)) }
-                if (memories.count { it.status == "ACTIVE" } > 1) TextButton({ vm.consolidate() }) { Text(stringResource(R.string.e9_character_merge_similar)) }
-                if (memories.isNotEmpty()) TextButton({ clearing = true }) { Text(stringResource(R.string.char_clear_all)) }
+            SettingsGroup(
+                stringResource(R.string.chat_settings_memory),
+                footer = stringResource(
+                    when (mode) {
+                        MemoryMode.AUTOMATIC -> R.string.e9_character_memory_auto_hint
+                        MemoryMode.MANUAL -> R.string.e9_character_memory_manual_hint
+                        MemoryMode.OFF -> R.string.e9_character_memory_off_hint
+                    }
+                ),
+            ) {
+                Column(Modifier.selectableGroup()) {
+                    listOf(MemoryMode.AUTOMATIC to R.string.char_auto, MemoryMode.MANUAL to R.string.e9_character_memory_manual_only, MemoryMode.OFF to R.string.char_disabled).forEach { (m, label) ->
+                        SettingsRadio(stringResource(label), selected = mode == m) { update(c.copy(memoryMode = m.name)) }
+                    }
+                }
             }
         }
-        if (shown.isEmpty()) item { Text(stringResource(if (memories.isEmpty()) R.string.e9_character_memory_empty else R.string.search_empty_title), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            SettingsGroup {
+                SettingsField {
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.e9_character_memory_search)) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = CircleShape)
+                }
+                SettingsAction(stringResource(R.string.settings_add), FlakIcons.add) { adding = true }
+                if (memories.count { it.status == "ACTIVE" } > 1) SettingsAction(stringResource(R.string.e9_character_merge_similar), FlakIcons.memory) { vm.consolidate() }
+                if (memories.isNotEmpty()) SettingsAction(stringResource(R.string.char_clear_all), FlakIcons.trash, destructive = true) { clearing = true }
+            }
+        }
+        item { SettingsLabel(stringResource(R.string.char_memory_records)) }
+        if (shown.isEmpty()) item { SettingsGroup { SettingsNote(stringResource(if (memories.isEmpty()) R.string.e9_character_memory_empty else R.string.search_empty_title)) } }
         items(shown, key = { it.id }) { m ->
             val disabled = m.status != "ACTIVE"
-            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
-                Column(Modifier.padding(start = 14.dp, top = 10.dp, end = 4.dp, bottom = 4.dp)) {
+            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
+                Column(Modifier.padding(start = SettingsKit.TextEdge, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
                     Text(m.content, style = MaterialTheme.typography.bodyMedium, color = if (disabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1128,21 +1138,25 @@ private fun MemoryEditor(existing: MemoryRecord?, dismiss: () -> Unit, save: (St
     var type by remember { mutableStateOf(existing?.type ?: "USER_DEFINED") }
     var certainty by remember { mutableStateOf(existing?.certainty ?: "USER_DEFINED") }
     var importance by remember { mutableIntStateOf(existing?.importance ?: 4) }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(stringResource(if (existing == null) R.string.e9_character_new_record else R.string.e9_character_memory_record)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(content, { content = it }, Modifier.fillMaxWidth(), minLines = 3)
-                Chips(memoryTypes.map { (key, label) -> key to stringResource(label) }, type) { type = it }
-                Chips(certainties.map { (key, label) -> key to stringResource(label) }, certainty) { certainty = it }
-                Text(stringResource(R.string.e9_character_importance, importance))
-                Slider(importance.toFloat(), { importance = it.toInt() }, valueRange = 1f..5f, steps = 3)
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("memory-editor")) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(if (existing == null) R.string.e9_character_new_record else R.string.e9_character_memory_record), Modifier.padding(start = SettingsKit.TextEdge), style = MaterialTheme.typography.titleLarge)
+            SettingsGroup { SettingsField { OutlinedTextField(content, { content = it }, Modifier.fillMaxWidth(), minLines = 3) } }
+            SettingsGroup(stringResource(R.string.char_memory_type)) {
+                Column(Modifier.selectableGroup()) { memoryTypes.forEach { (key, label) -> SettingsRadio(stringResource(label), selected = type == key) { type = key } } }
             }
-        },
-        confirmButton = { TextButton({ save(content.trim(), type, certainty, importance) }, enabled = content.isNotBlank()) { Text(stringResource(R.string.char_save)) } },
-        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.char_cancel)) } },
-    )
+            SettingsGroup(stringResource(R.string.char_memory_certainty)) {
+                Column(Modifier.selectableGroup()) { certainties.forEach { (key, label) -> SettingsRadio(stringResource(label), selected = certainty == key) { certainty = key } } }
+            }
+            SettingsGroup {
+                SettingsSlider(stringResource(R.string.e9_character_importance, importance), importance.toFloat(), "★".repeat(importance), 1f..5f, steps = 3) { importance = it.toInt() }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(dismiss) { Text(stringResource(R.string.char_cancel)) }
+                TextButton({ save(content.trim(), type, certainty, importance) }, enabled = content.isNotBlank()) { Text(stringResource(R.string.char_save)) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1163,110 +1177,113 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
     }
     val types = arrayOf("image/png", "image/jpeg", "image/webp", "text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")
     val photos = refs.filter { !it.isDocument }
-    val noTagsLabel = stringResource(R.string.chat_no_tags)
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { SectionLabel(stringResource(R.string.e9_character_refs_and_files), Modifier.padding(0.dp)) }
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text(modifier = Modifier.listTextInset(), text = stringResource(R.string.e9_character_refs_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        items(refs, key = { it.id }) { r ->
-            var menu by remember { mutableStateOf(false) }
-            var preview by remember(r.path) { mutableStateOf("") }
-            if (r.isDocument) LaunchedEffect(r.path) { preview = vm.preview(r) }
-            val index = photos.indexOfFirst { it.id == r.id }
-            val useFileLabel = stringResource(R.string.e9_character_use_file, r.name)
-            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("character-reference")) {
-                Row(Modifier.padding(10.dp).alpha(if (r.enabled) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
-                    if (r.isDocument)
-                        Box(Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                            Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                        }
-                    else AsyncImage(File(r.path), stringResource(R.string.e9_character_reference_cd, r.tagList.map { stringResource(it.labelRes()) }.joinToString()), contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(r.name.ifBlank { File(r.path).name }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            listOfNotNull(dev.flak.ai.domain.character.CharacterReferenceStore.typeLabel(r), r.size.takeIf { it > 0 }?.let { dev.flak.ai.ui.chat.formatSizeLocalized(it) }, if (r.isDocument) stringResource(ContextFileRole.of(r.docRole).labelRes()) else null).joinToString(" · "),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (!r.isDocument) {
-                            Text(
-                                r.tagList.map { stringResource(it.labelRes()) }.joinToString(" · ").ifBlank { noTagsLabel } +
-                                    (if (!r.enabled) " · " + stringResource(R.string.e9_character_disabled_lower) else if (!r.inDefaultSet) " · " + stringResource(R.string.e9_character_not_in_default_set) else ""),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (r.tagList.any { it.identity }) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("reference-tags"),
-                            )
-                            if (r.notes.isNotBlank()) Text(r.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        } else if (!r.enabled) {
-                            Text(stringResource(R.string.e9_character_disabled_lower), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            SettingsGroup(stringResource(R.string.e9_character_refs_and_files), footer = stringResource(R.string.e9_character_refs_hint)) {
+                refs.forEach { r ->
+                    androidx.compose.runtime.key(r.id) {
+                        ReferenceRow(r, vm, index = photos.indexOfFirst { it.id == r.id }, last = photos.lastIndex,
+                            edit = { editing = r }, replace = { replacing = r; runCatching { filePicker.launch(types) } })
                     }
-                    Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = useFileLabel })
-                    Box {
-                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.e9_character_file_actions, r.name)) }
-                        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                            if (!r.isDocument) {
-                                DropdownMenuItem({ Text(stringResource(R.string.e9_character_tags_notes)) }, { menu = false; editing = r }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
-                                if (index > 0) DropdownMenuItem({ Text(stringResource(R.string.e9_character_move_up)) }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
-                                if (index in 0 until photos.lastIndex) DropdownMenuItem({ Text(stringResource(R.string.e9_character_move_down)) }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
-                                HorizontalDivider()
-                            } else {
-                                Text(stringResource(R.string.e9_character_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                                ContextFileRole.entries.forEach { role ->
-                                    DropdownMenuItem({ Text(stringResource(role.labelRes())) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
-                                }
-                                HorizontalDivider()
-                            }
-                            DropdownMenuItem({ Text(stringResource(R.string.e9_character_replace)) }, { menu = false; replacing = r; runCatching { filePicker.launch(types) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
-                            dev.flak.ai.ui.components.FlakMenuDivider()
-                            DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
-                        }
+                }
+                SettingsAction(stringResource(R.string.e9_character_add_photos), FlakIcons.gallery) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                SettingsAction(stringResource(R.string.e9_character_add_files), FlakIcons.files) { replacing = null; runCatching { filePicker.launch(types) } }
+            }
+        }
+        item { SettingsGroup(stringResource(R.string.e9_character_new_photo_tags)) { TagChecks(newTags) { newTags = it } } }
+        item {
+            SettingsGroup(stringResource(R.string.e9_character_appearance_desc)) {
+                SettingsField { Field(stringResource(R.string.e9_character_face), v.face, 2) { visual(v.copy(face = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_body), v.body) { visual(v.copy(body = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_hair), v.hair) { visual(v.copy(hair = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_eyes), v.eyes) { visual(v.copy(eyes = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_skin), v.skin) { visual(v.copy(skin = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_features), v.features, 2) { visual(v.copy(features = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_usual_outfit), v.defaultAppearance, 2) { visual(v.copy(defaultAppearance = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_visual_canon), v.visualCanon, 2) { visual(v.copy(visualCanon = it)) } }
+            }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.e9_character_photo_style)) {
+                Column(Modifier.selectableGroup()) {
+                    listOf("RAW_PHONE" to R.string.e9_character_style_phone, "NATURAL" to R.string.e9_character_style_natural, "EDITORIAL" to R.string.e9_character_style_editorial,
+                        "CINEMATIC" to R.string.e9_character_style_cinematic, "ILLUSTRATION" to R.string.e9_character_style_illustration).forEach { (key, label) ->
+                        SettingsRadio(stringResource(label), selected = v.preferredStyle == key) { visual(v.copy(preferredStyle = key)) }
                     }
                 }
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.e9_character_add_photos))
-                }
-                OutlinedButton({ replacing = null; runCatching { filePicker.launch(types) } }) {
-                    Icon(Icons.Outlined.NoteAdd, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.e9_character_add_files))
-                }
-            }
-        }
-        item { Text(stringResource(R.string.e9_character_new_photo_tags), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { TagChips(newTags) { newTags = it } }
-        item { SectionLabel(stringResource(R.string.e9_character_appearance_desc), Modifier.padding(0.dp)) }
-        item { Field(stringResource(R.string.e9_character_face), v.face, 2) { visual(v.copy(face = it)) } }
-        item { Field(stringResource(R.string.e9_character_body), v.body) { visual(v.copy(body = it)) } }
-        item { Field(stringResource(R.string.e9_character_hair), v.hair) { visual(v.copy(hair = it)) } }
-        item { Field(stringResource(R.string.e9_character_eyes), v.eyes) { visual(v.copy(eyes = it)) } }
-        item { Field(stringResource(R.string.e9_character_skin), v.skin) { visual(v.copy(skin = it)) } }
-        item { Field(stringResource(R.string.e9_character_features), v.features, 2) { visual(v.copy(features = it)) } }
-        item { Field(stringResource(R.string.e9_character_usual_outfit), v.defaultAppearance, 2) { visual(v.copy(defaultAppearance = it)) } }
-        item { Field(stringResource(R.string.e9_character_visual_canon), v.visualCanon, 2) { visual(v.copy(visualCanon = it)) } }
-        item { SectionLabel(stringResource(R.string.e9_character_photo_style), Modifier.padding(0.dp)) }
-        item { Chips(listOf("RAW_PHONE" to stringResource(R.string.e9_character_style_phone), "NATURAL" to stringResource(R.string.e9_character_style_natural), "EDITORIAL" to stringResource(R.string.e9_character_style_editorial), "CINEMATIC" to stringResource(R.string.e9_character_style_cinematic), "ILLUSTRATION" to stringResource(R.string.e9_character_style_illustration)), v.preferredStyle) { visual(v.copy(preferredStyle = it)) } }
     }
     editing?.let { r -> ReferenceEditor(r, dismiss = { editing = null }) { tags, notes, inDefault -> vm.editReference(r, tags, notes, inDefault); editing = null } }
 }
 
-/** Several tags per photo (e.g. Обличчя + Волосся). */
-@OptIn(ExperimentalLayoutApi::class)
+/** One reference photo or file inside the group's card: thumbnail, what it is, use switch, actions. */
 @Composable
-private fun TagChips(selected: List<ReferenceTag>, onChange: (List<ReferenceTag>) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReferenceTag.entries.forEach { t ->
-            FilterChip(t in selected, { onChange(if (t in selected) selected - t else selected + t) }, { Text(stringResource(t.labelRes())) }, modifier = Modifier.testTag("tag-${t.name}"))
+private fun ReferenceRow(r: CharacterReference, vm: CharacterDetailViewModel, index: Int, last: Int, edit: () -> Unit, replace: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var preview by remember(r.path) { mutableStateOf("") }
+    if (r.isDocument) LaunchedEffect(r.path) { preview = vm.preview(r) }
+    val useFileLabel = stringResource(R.string.e9_character_use_file, r.name)
+    val noTagsLabel = stringResource(R.string.chat_no_tags)
+    val thumb = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)
+    Row(Modifier.fillMaxWidth().padding(start = SettingsKit.RowOuter + SettingsKit.RowInnerH, end = SettingsKit.RowOuter, top = 6.dp, bottom = 6.dp).alpha(if (r.enabled) 1f else 0.55f).testTag("character-reference"),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (r.isDocument)
+            Box(Modifier.size(56.dp).clip(thumb).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(if (r.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        else AsyncImage(File(r.path), stringResource(R.string.e9_character_reference_cd, r.tagList.map { stringResource(it.labelRes()) }.joinToString()), contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(thumb))
+        Spacer(Modifier.width(SettingsKit.LeadingGap))
+        Column(Modifier.weight(1f)) {
+            Text(r.name.ifBlank { File(r.path).name }, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(dev.flak.ai.domain.character.CharacterReferenceStore.typeLabel(r), r.size.takeIf { it > 0 }?.let { dev.flak.ai.ui.chat.formatSizeLocalized(it) }, if (r.isDocument) stringResource(ContextFileRole.of(r.docRole).labelRes()) else null).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!r.isDocument) {
+                Text(
+                    r.tagList.map { stringResource(it.labelRes()) }.joinToString(" · ").ifBlank { noTagsLabel } +
+                        (if (!r.enabled) " · " + stringResource(R.string.e9_character_disabled_lower) else if (!r.inDefaultSet) " · " + stringResource(R.string.e9_character_not_in_default_set) else ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (r.tagList.any { it.identity }) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("reference-tags"),
+                )
+                if (r.notes.isNotBlank()) Text(r.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (!r.enabled) {
+                Text(stringResource(R.string.e9_character_disabled_lower), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        Switch(r.enabled, { vm.setReferenceEnabled(r, it) }, Modifier.semantics { contentDescription = useFileLabel })
+        Box {
+            IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.e9_character_file_actions, r.name)) }
+            dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
+                if (!r.isDocument) {
+                    DropdownMenuItem({ Text(stringResource(R.string.e9_character_tags_notes)) }, { menu = false; edit() }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
+                    if (index > 0) DropdownMenuItem({ Text(stringResource(R.string.e9_character_move_up)) }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
+                    if (index in 0 until last) DropdownMenuItem({ Text(stringResource(R.string.e9_character_move_down)) }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
+                    HorizontalDivider()
+                } else {
+                    Text(stringResource(R.string.e9_character_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                    ContextFileRole.entries.forEach { role ->
+                        DropdownMenuItem({ Text(stringResource(role.labelRes())) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+                    }
+                    HorizontalDivider()
+                }
+                DropdownMenuItem({ Text(stringResource(R.string.e9_character_replace)) }, { menu = false; replace() }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                dev.flak.ai.ui.components.FlakMenuDivider()
+                DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+            }
+        }
+    }
+}
+
+/** Several tags per photo (e.g. Обличчя + Волосся), one check row each. */
+@Composable
+private fun TagChecks(selected: List<ReferenceTag>, onChange: (List<ReferenceTag>) -> Unit) {
+    ReferenceTag.entries.forEach { t ->
+        SettingsCheck(stringResource(t.labelRes()), checked = t in selected, modifier = Modifier.testTag("tag-${t.name}")) { on -> onChange(if (on) selected + t else selected - t) }
     }
 }
 
@@ -1276,14 +1293,12 @@ private fun ReferenceEditor(r: CharacterReference, dismiss: () -> Unit, save: (L
     var notes by remember(r.id) { mutableStateOf(r.notes) }
     var inDefault by remember(r.id) { mutableStateOf(r.inDefaultSet) }
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("reference-editor")) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.e9_character_reference), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.e9_character_what_photo_shows), style = MaterialTheme.typography.labelLarge)
-            TagChips(tags) { tags = it }
-            OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_character_notes_optional)) }, minLines = 2)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable { inDefault = !inDefault }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(inDefault, { inDefault = it })
-                Text(stringResource(R.string.e9_character_in_default_set), style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.e9_character_reference), Modifier.padding(start = SettingsKit.TextEdge), style = MaterialTheme.typography.titleLarge)
+            SettingsGroup(stringResource(R.string.e9_character_what_photo_shows)) { TagChecks(tags) { tags = it } }
+            SettingsGroup {
+                SettingsField { OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_character_notes_optional)) }, minLines = 2) }
+                SettingsCheck(stringResource(R.string.e9_character_in_default_set), checked = inDefault) { inDefault = it }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(dismiss) { Text(stringResource(R.string.char_cancel)) }
@@ -1298,51 +1313,66 @@ private fun PhotoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
     val photos by vm.photos.collectAsStateWithLifecycle()
     val cfg = remember(c.photoConfig) { runCatching { JSONObject(c.photoConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject()) }
     fun config(key: String, value: Any) = update(c.copy(photoConfig = JSONObject(cfg.toString()).put(key, value).toString()))
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val autonomy = PhotoAutonomy.of(c.photoAutonomy)
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text(modifier = Modifier.listTextInset(), text = stringResource(R.string.e9_character_photo_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val policy = PhotoPolicy.of(c)
+            val summary = stringResource(R.string.e9_character_photo_policy, policy.minIntervalMinutes, policy.maxPerConversation,
+                stringResource(if (policy.allowSpontaneous) R.string.e9_character_photo_can_initiate else R.string.e9_character_photo_request_only))
+            SettingsGroup(stringResource(R.string.char_photo_initiative), footer = summary + "\n" + stringResource(R.string.e9_character_photo_hint)) {
+                Column(Modifier.selectableGroup()) {
+                    listOf(PhotoAutonomy.OFF to R.string.e9_character_photo_on_request, PhotoAutonomy.RARE to R.string.e9_character_photo_rare, PhotoAutonomy.NATURAL to R.string.e9_character_photo_natural,
+                        PhotoAutonomy.FREQUENT to R.string.e9_character_photo_frequent, PhotoAutonomy.CUSTOM to R.string.e9_character_photo_custom).forEach { (a, label) ->
+                        SettingsRadio(stringResource(label), selected = autonomy == a) { update(c.copy(photoAutonomy = a.name)) }
+                    }
+                }
+            }
         }
-        item {
-            Chips(listOf("OFF" to stringResource(R.string.e9_character_photo_on_request), "RARE" to stringResource(R.string.e9_character_photo_rare), "NATURAL" to stringResource(R.string.e9_character_photo_natural), "FREQUENT" to stringResource(R.string.e9_character_photo_frequent), "CUSTOM" to stringResource(R.string.e9_character_photo_custom)), c.photoAutonomy) { update(c.copy(photoAutonomy = it)) }
-        }
-        val policy = PhotoPolicy.of(c)
-        item { Text(modifier = Modifier.listTextInset(), text = stringResource(R.string.e9_character_photo_policy, policy.minIntervalMinutes, policy.maxPerConversation, stringResource(if (policy.allowSpontaneous) R.string.e9_character_photo_can_initiate else R.string.e9_character_photo_request_only)), style = MaterialTheme.typography.bodySmall) }
-        if (PhotoAutonomy.of(c.photoAutonomy) == PhotoAutonomy.CUSTOM) {
+        if (autonomy == PhotoAutonomy.CUSTOM)
             item {
-                Column(Modifier.listTextInset()) {
-                    Text(stringResource(R.string.e9_character_min_interval, cfg.optInt("minimumPhotoInterval", 30)))
-                    Slider(cfg.optInt("minimumPhotoInterval", 30).toFloat(), { config("minimumPhotoInterval", it.toInt()) }, valueRange = 0f..240f)
-                    Text(stringResource(R.string.e9_character_max_per_chat, cfg.optInt("maximumPhotosPerConversation", 5)))
-                    Slider(cfg.optInt("maximumPhotosPerConversation", 5).toFloat(), { config("maximumPhotosPerConversation", it.toInt()) }, valueRange = 1f..50f)
+                SettingsGroup(stringResource(R.string.char_photo_limits)) {
+                    val interval = cfg.optInt("minimumPhotoInterval", 30)
+                    val perChat = cfg.optInt("maximumPhotosPerConversation", 5)
+                    SettingsSlider(stringResource(R.string.e9_character_min_interval, interval), interval.toFloat(), "", 0f..240f) { config("minimumPhotoInterval", it.toInt()) }
+                    SettingsSlider(stringResource(R.string.e9_character_max_per_chat, perChat), perChat.toFloat(), "", 1f..50f) { config("maximumPhotosPerConversation", it.toInt()) }
+                    listOf("allowSpontaneousPhotos" to R.string.char_video_autonomous, "requireExplicitUserRequest" to R.string.e9_character_photo_explicit_only, "allowSelfies" to R.string.e9_character_photo_selfies,
+                        "allowFullBodyPhotos" to R.string.e9_character_photo_full_body, "allowEnvironmentPhotos" to R.string.e9_character_photo_environment, "allowOutfitPhotos" to R.string.e9_character_photo_outfit).forEach { (k, l) ->
+                        SettingsSwitch(stringResource(l), null, cfg.optBoolean(k, k != "requireExplicitUserRequest")) { config(k, it) }
+                    }
                 }
             }
-            listOf("allowSpontaneousPhotos" to R.string.char_video_autonomous, "requireExplicitUserRequest" to R.string.e9_character_photo_explicit_only, "allowSelfies" to R.string.e9_character_photo_selfies, "allowFullBodyPhotos" to R.string.e9_character_photo_full_body, "allowEnvironmentPhotos" to R.string.e9_character_photo_environment, "allowOutfitPhotos" to R.string.e9_character_photo_outfit).forEach { (k, l) ->
-                item {
-                    FlakSwitchRow(stringResource(l), null, cfg.optBoolean(k, k != "requireExplicitUserRequest")) { config(k, it) }
-                }
-            }
-        }
-        item { SectionLabel(stringResource(R.string.e9_character_quality), Modifier.padding(0.dp)) }
         item {
-            FlakSwitchRow(stringResource(R.string.e9_character_natural_photos), stringResource(R.string.e9_character_natural_photos_hint), c.naturalPhoto) { update(c.copy(naturalPhoto = it)) }
-        }
-        item { Chips(listOf("FAST" to stringResource(R.string.e9_character_quality_fast), "BALANCED" to stringResource(R.string.e9_character_quality_balanced), "HIGH" to stringResource(R.string.e9_character_high), "MAX" to stringResource(R.string.e9_character_quality_max)), c.photoQuality) { update(c.copy(photoQuality = it)) } }
-        item { SectionLabel(stringResource(R.string.e9_character_photo_history), Modifier.padding(0.dp)) }
-        if (photos.isEmpty()) item { Text(stringResource(R.string.e9_character_no_photos), Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(photos, key = { it.imageId }) { ph ->
-            var path by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(ph.imageId) { vm.imagePath(ph) { path = it } }
-            Row(Modifier.listTextInset(), verticalAlignment = Alignment.CenterVertically) {
-                path?.let { AsyncImage(File(it), ph.scene, contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail))) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("${ph.photoType} · ${stringResource(if (ph.initiatedBy == "character") R.string.e9_character_initiated_by_character else R.string.e9_character_on_request)}", style = MaterialTheme.typography.labelLarge)
-                    Text(listOf(ph.scene, ph.outfit, ph.location).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ph.created)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup(stringResource(R.string.e9_character_quality)) {
+                SettingsSwitch(stringResource(R.string.e9_character_natural_photos), stringResource(R.string.e9_character_natural_photos_hint), c.naturalPhoto) { update(c.copy(naturalPhoto = it)) }
+                Column(Modifier.selectableGroup()) {
+                    listOf("FAST" to R.string.e9_character_quality_fast, "BALANCED" to R.string.e9_character_quality_balanced, "HIGH" to R.string.e9_character_high, "MAX" to R.string.e9_character_quality_max).forEach { (key, label) ->
+                        SettingsRadio(stringResource(label), selected = c.photoQuality == key) { update(c.copy(photoQuality = key)) }
+                    }
                 }
-                TextButton({ vm.markAsCanon(ph) }) { Text(stringResource(R.string.e9_character_as_canon)) }
             }
         }
+        item {
+            SettingsGroup(stringResource(R.string.e9_character_photo_history)) {
+                if (photos.isEmpty()) SettingsNote(stringResource(R.string.e9_character_no_photos))
+                photos.forEach { ph -> androidx.compose.runtime.key(ph.imageId) { PhotoHistoryRow(ph, vm) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoHistoryRow(ph: CharacterPhoto, vm: CharacterDetailViewModel) {
+    var path by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ph.imageId) { vm.imagePath(ph) { path = it } }
+    Row(Modifier.fillMaxWidth().padding(start = SettingsKit.RowOuter + SettingsKit.RowInnerH, end = SettingsKit.RowOuter, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        path?.let { AsyncImage(File(it), ph.scene, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail))) }
+        Spacer(Modifier.width(SettingsKit.LeadingGap))
+        Column(Modifier.weight(1f)) {
+            Text("${ph.photoType} · ${stringResource(if (ph.initiatedBy == "character") R.string.e9_character_initiated_by_character else R.string.e9_character_on_request)}", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+            Text(listOf(ph.scene, ph.outfit, ph.location).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ph.created)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton({ vm.markAsCanon(ph) }) { Text(stringResource(R.string.e9_character_as_canon)) }
     }
 }
 
@@ -1358,50 +1388,65 @@ private fun VideoTab(c: Character, vm: CharacterDetailViewModel, update: (Charac
     val durations = options("supported_durations").mapNotNull { it.toIntOrNull() }.filter { it > 0 }.distinct().sorted()
     val resolutions = options("supported_resolutions")
     val ratios = options("supported_aspect_ratios")
-    var modelMenu by remember { mutableStateOf(false) }
     val auto = stringResource(R.string.char_video_auto)
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text(stringResource(R.string.char_video_description), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!moduleEnabled) item { Text(stringResource(R.string.char_video_module_disabled), Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_enabled)) },
-            trailingContent = { Switch(settings.enabled, { set(settings.copy(enabled = it)) }) }) }
-        item { SectionLabel(stringResource(R.string.char_video_model), Modifier.padding(0.dp)) }
+    val onRequestOnly = CharacterMediaGuard.onRequestOnly(c)
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Box(Modifier.listTextInset()) {
-                OutlinedButton({ modelMenu = true }, Modifier.fillMaxWidth()) {
-                    Text(selected?.displayName ?: stringResource(R.string.char_video_model_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val description = stringResource(R.string.char_video_description)
+            val moduleOff = stringResource(R.string.char_video_module_disabled)
+            SettingsGroup(footer = if (moduleEnabled) description else "$description\n$moduleOff") {
+                SettingsSwitch(stringResource(R.string.char_video_enabled), null, settings.enabled) { set(settings.copy(enabled = it)) }
+            }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.char_video_model), footer = when {
+                available.isEmpty() -> stringResource(R.string.char_video_no_models)
+                selected == null -> stringResource(R.string.char_video_model_pick_hint)
+                else -> null
+            }) {
+                Column(Modifier.selectableGroup()) {
+                    SettingsRadio(stringResource(R.string.char_video_model_default), selected = c.videoModel.isBlank()) { update(c.copy(videoModel = "")) }
+                    available.forEach { e -> SettingsRadio(e.displayName, e.providerName, selected = c.videoModel == e.ref) { update(c.copy(videoModel = e.ref)) } }
                 }
-                dev.flak.ai.ui.components.FlakDropdownMenu(modelMenu, { modelMenu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.char_video_model_default)) }, { modelMenu = false; update(c.copy(videoModel = "")) })
-                    available.forEach { e ->
-                        DropdownMenuItem({ Text("${e.displayName} · ${e.providerName}") }, { modelMenu = false; update(c.copy(videoModel = e.ref)) })
+            }
+        }
+        if (durations.isNotEmpty())
+            item {
+                SettingsGroup(stringResource(R.string.char_video_duration)) {
+                    val current = settings.defaultDuration?.takeIf { it in durations }
+                    Column(Modifier.selectableGroup()) {
+                        SettingsRadio(stringResource(R.string.char_video_duration_shortest), selected = current == null) { set(settings.copy(defaultDuration = null)) }
+                        durations.forEach { d -> SettingsRadio(stringResource(R.string.char_video_seconds, d), selected = current == d) { set(settings.copy(defaultDuration = d)) } }
                     }
                 }
             }
-        }
-        if (available.isEmpty()) item { Text(stringResource(R.string.char_video_no_models), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        else if (selected == null) item { Text(stringResource(R.string.char_video_model_pick_hint), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (durations.isNotEmpty()) {
-            item { SectionLabel(stringResource(R.string.char_video_duration), Modifier.padding(0.dp)) }
+        if (resolutions.isNotEmpty())
             item {
-                Chips(listOf("" to stringResource(R.string.char_video_duration_shortest)) + durations.map { it.toString() to stringResource(R.string.char_video_seconds, it) },
-                    settings.defaultDuration?.takeIf { it in durations }?.toString().orEmpty()) { v -> set(settings.copy(defaultDuration = v.toIntOrNull())) }
+                SettingsGroup(stringResource(R.string.char_video_resolution)) {
+                    val current = settings.resolution?.takeIf { it in resolutions }
+                    Column(Modifier.selectableGroup()) {
+                        SettingsRadio(auto, selected = current == null) { set(settings.copy(resolution = null)) }
+                        resolutions.forEach { r -> SettingsRadio(r, selected = current == r) { set(settings.copy(resolution = r)) } }
+                    }
+                }
+            }
+        if (ratios.isNotEmpty())
+            item {
+                SettingsGroup(stringResource(R.string.char_video_aspect)) {
+                    val current = settings.aspectRatio?.takeIf { it in ratios }
+                    Column(Modifier.selectableGroup()) {
+                        SettingsRadio(auto, selected = current == null) { set(settings.copy(aspectRatio = null)) }
+                        ratios.forEach { r -> SettingsRadio(r, selected = current == r) { set(settings.copy(aspectRatio = r)) } }
+                    }
+                }
+            }
+        item {
+            SettingsGroup {
+                SettingsSwitch(stringResource(R.string.char_video_use_references), stringResource(R.string.char_video_use_references_hint), settings.useReferences) { set(settings.copy(useReferences = it)) }
+                SettingsSwitch(stringResource(R.string.char_video_autonomous), stringResource(if (onRequestOnly) R.string.char_video_autonomous_on_request else R.string.char_video_autonomous_hint),
+                    settings.autonomous && !onRequestOnly, enabled = settings.enabled && !onRequestOnly) { set(settings.copy(autonomous = it)) }
             }
         }
-        if (resolutions.isNotEmpty()) {
-            item { SectionLabel(stringResource(R.string.char_video_resolution), Modifier.padding(0.dp)) }
-            item { Chips(listOf("" to auto) + resolutions.map { it to it }, settings.resolution?.takeIf { it in resolutions }.orEmpty()) { v -> set(settings.copy(resolution = v.ifBlank { null })) } }
-        }
-        if (ratios.isNotEmpty()) {
-            item { SectionLabel(stringResource(R.string.char_video_aspect), Modifier.padding(0.dp)) }
-            item { Chips(listOf("" to auto) + ratios.map { it to it }, settings.aspectRatio?.takeIf { it in ratios }.orEmpty()) { v -> set(settings.copy(aspectRatio = v.ifBlank { null })) } }
-        }
-        item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_use_references)) },
-            supportingContent = { Text(stringResource(R.string.char_video_use_references_hint)) },
-            trailingContent = { Switch(settings.useReferences, { set(settings.copy(useReferences = it)) }) }) }
-        item { ListItem(headlineContent = { Text(stringResource(R.string.char_video_autonomous)) },
-            supportingContent = { Text(stringResource(if (CharacterMediaGuard.onRequestOnly(c)) R.string.char_video_autonomous_on_request else R.string.char_video_autonomous_hint)) },
-            trailingContent = { Switch(settings.autonomous && !CharacterMediaGuard.onRequestOnly(c), { set(settings.copy(autonomous = it)) }, enabled = settings.enabled && !CharacterMediaGuard.onRequestOnly(c)) }) }
     }
 }
 
@@ -1416,74 +1461,80 @@ private fun StateTab(vm: CharacterDetailViewModel) {
     val snapshot = state.snapshot()
     val relationship = Relationship.parse(state?.relationship ?: "{}")
     val scene = VisualScene.parse(state?.visualScene ?: "{}")
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text(stringResource(R.string.e9_character_state_hint), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup(stringResource(R.string.e9_character_current_state), footer = stringResource(R.string.e9_character_state_hint)) {
+                SettingsValue(stringResource(R.string.char_state_mood), moodUa(snapshot.mood))
+                SettingsValue(stringResource(R.string.char_state_energy), levelUa(snapshot.energy))
+                SettingsValue(stringResource(R.string.char_state_stress), levelUa(snapshot.stress))
+                if (snapshot.irritation > 0.35) SettingsValue(stringResource(R.string.char_state_irritation), levelUa(snapshot.irritation))
+                SettingsValue(stringResource(R.string.char_state_enthusiasm), levelUa(snapshot.enthusiasm))
+                SettingsValue(stringResource(R.string.char_state_openness), levelUa(snapshot.openness))
+                if (snapshot.focus.isNotBlank()) SettingsValue(stringResource(R.string.char_state_focus), snapshot.focus)
+            }
         }
         item {
-            InfoCard(
-                stringResource(R.string.e9_character_current_state),
-                listOfNotNull(
-                    stringResource(R.string.e9_character_state_mood, moodUa(snapshot.mood)),
-                    stringResource(R.string.e9_character_state_energy, levelUa(snapshot.energy)),
-                    stringResource(R.string.e9_character_state_stress, levelUa(snapshot.stress)),
-                    stringResource(R.string.e9_character_state_irritation, levelUa(snapshot.irritation)).takeIf { snapshot.irritation > 0.35 },
-                    stringResource(R.string.e9_character_state_enthusiasm, levelUa(snapshot.enthusiasm)),
-                    stringResource(R.string.e9_character_state_openness, levelUa(snapshot.openness)),
-                    snapshot.focus.takeIf { it.isNotBlank() }?.let { stringResource(R.string.e9_character_state_focus, it) },
-                ).joinToString(" · "),
-            )
+            SettingsGroup(stringResource(R.string.e9_character_relationships)) {
+                if (relationship.label.isNotBlank()) SettingsValue(stringResource(R.string.char_rel_kind), relationship.label)
+                SettingsValue(stringResource(R.string.char_rel_familiarity), levelUa(relationship.familiarity))
+                SettingsValue(stringResource(R.string.char_rel_trust), levelUa(relationship.trust))
+                if (relationship.tension > 0.3) SettingsValue(stringResource(R.string.char_rel_tension), levelUa(relationship.tension))
+                SettingsValue(stringResource(R.string.char_rel_closeness), levelUa(relationship.closeness))
+            }
         }
         item {
-            InfoCard(
-                stringResource(R.string.e9_character_relationships),
-                listOfNotNull(
-                    relationship.label.takeIf { it.isNotBlank() },
-                    stringResource(R.string.e9_character_rel_familiarity, levelUa(relationship.familiarity)),
-                    stringResource(R.string.e9_character_rel_trust, levelUa(relationship.trust)),
-                    stringResource(R.string.e9_character_rel_tension, levelUa(relationship.tension)).takeIf { relationship.tension > 0.3 },
-                    stringResource(R.string.e9_character_rel_closeness, levelUa(relationship.closeness)),
-                ).joinToString(" · "),
-            )
+            SettingsGroup(stringResource(R.string.e9_character_scene)) {
+                if (scene.location.isBlank() && scene.clothing.isBlank() && scene.action.isBlank()) SettingsNote(stringResource(R.string.e9_character_not_defined))
+                if (scene.location.isNotBlank()) SettingsValue(stringResource(R.string.char_scene_place), scene.location)
+                if (scene.clothing.isNotBlank()) SettingsValue(stringResource(R.string.char_scene_clothes), scene.clothing)
+                if (scene.action.isNotBlank()) SettingsValue(stringResource(R.string.char_scene_action), scene.action)
+            }
         }
-        item { InfoCard(stringResource(R.string.e9_character_scene), listOf(scene.location, scene.clothing, scene.action).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { stringResource(R.string.e9_character_not_defined) }) }
         item {
             val s = state
-            InfoCard(
-                stringResource(R.string.e9_character_time),
-                if (s == null || s.lastInteractionAt == 0L) stringResource(R.string.e9_character_never_talked)
-                else stringResource(R.string.e9_character_last_interaction, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastInteractionAt))) + "\n" + android.text.format.DateUtils.getRelativeTimeSpanString(s.lastInteractionAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS),
-            )
+            SettingsGroup(stringResource(R.string.e9_character_time)) {
+                SettingsNote(
+                    if (s == null || s.lastInteractionAt == 0L) stringResource(R.string.e9_character_never_talked)
+                    else stringResource(R.string.e9_character_last_interaction, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastInteractionAt))) + "\n" +
+                        android.text.format.DateUtils.getRelativeTimeSpanString(s.lastInteractionAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         // The positions that travel in the character's requests ("Where … stands now"); faded ones are not shown.
-        val stances = StanceBook.current(snapshot.stances, System.currentTimeMillis())
-        item { SectionLabel(stringResource(R.string.e9_character_stances), Modifier.padding(0.dp)) }
-        if (stances.isEmpty()) item { Text(stringResource(R.string.e9_character_no_current_stances), Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(stances, key = { "stance-" + it.kind + it.topic }) { s ->
-            ListItem(
-                headlineContent = { Text("${s.topic}: ${s.position}") },
-                supportingContent = { Text(stanceKindUa(s.kind) + (if (s.updated > 0) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.updated)) else "")) },
-            )
-        }
-        if (stances.isNotEmpty() || snapshot.stances.isNotEmpty())
-            item { OutlinedButton({ clearingStances = true }, Modifier.listTextInset()) { Text(stringResource(R.string.e9_character_clear_stances)) } }
-        item { SectionLabel(stringResource(R.string.e9_character_open_topics), Modifier.padding(0.dp)) }
-        if (loops.isEmpty()) item { Text(stringResource(R.string.e9_character_no_open_topics), Modifier.listTextInset(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(loops, key = { it.id }) { l ->
-            ListItem(
-                headlineContent = { Text(l.summary) },
-                supportingContent = { Text("${l.type} · ${stringResource(if (l.status == "OPEN") R.string.e9_character_loop_open else if (l.status == "RESOLVED") R.string.e9_character_loop_resolved else R.string.e9_character_loop_abandoned)}") },
-                trailingContent = {
-                    if (l.status == "OPEN") TextButton({ vm.setLoop(l, "RESOLVED") }) { Text(stringResource(R.string.char_finish)) } else TextButton({ vm.setLoop(l, "OPEN") }) { Text(stringResource(R.string.char_open)) }
-                },
-            )
+        item {
+            val stances = StanceBook.current(snapshot.stances, System.currentTimeMillis())
+            SettingsGroup(stringResource(R.string.e9_character_stances)) {
+                if (stances.isEmpty()) SettingsNote(stringResource(R.string.e9_character_no_current_stances))
+                stances.forEach { s ->
+                    SettingsRow("${s.topic}: ${s.position}", stanceKindUa(s.kind) + (if (s.updated > 0) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.updated)) else ""), chevron = false)
+                }
+                if (stances.isNotEmpty() || snapshot.stances.isNotEmpty())
+                    SettingsAction(stringResource(R.string.e9_character_clear_stances), FlakIcons.trash, destructive = true) { clearingStances = true }
+            }
         }
         item {
-            Row(Modifier.listTextInset(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ resetting = true }) { Text(stringResource(R.string.e9_character_reset_state)) }
-                TextButton({ raw = !raw }) { Text(stringResource(if (raw) R.string.e9_character_hide_inspector else R.string.e9_character_inspector_json)) }
+            SettingsGroup(stringResource(R.string.e9_character_open_topics)) {
+                if (loops.isEmpty()) SettingsNote(stringResource(R.string.e9_character_no_open_topics))
+                loops.forEach { l ->
+                    SettingsRow(
+                        l.summary,
+                        "${l.type} · ${stringResource(if (l.status == "OPEN") R.string.e9_character_loop_open else if (l.status == "RESOLVED") R.string.e9_character_loop_resolved else R.string.e9_character_loop_abandoned)}",
+                        chevron = false,
+                        trailing = {
+                            if (l.status == "OPEN") TextButton({ vm.setLoop(l, "RESOLVED") }) { Text(stringResource(R.string.char_finish)) }
+                            else TextButton({ vm.setLoop(l, "OPEN") }) { Text(stringResource(R.string.char_open)) }
+                        },
+                    )
+                }
             }
-            TextButton({ vm.preview { preview = it } }) { Text(stringResource(R.string.e9_character_view_context)) }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.char_state_tools)) {
+                SettingsAction(stringResource(R.string.e9_character_view_context), FlakIcons.document) { vm.preview { preview = it } }
+                SettingsAction(stringResource(if (raw) R.string.e9_character_hide_inspector else R.string.e9_character_inspector_json), FlakIcons.code) { raw = !raw }
+                SettingsAction(stringResource(R.string.e9_character_reset_state), FlakIcons.refreshGlyph, destructive = true) { resetting = true }
+            }
         }
         preview?.let { text -> item { SelectionContainerText(text) } }
         if (raw)
@@ -1552,35 +1603,19 @@ private fun SelectionContainerText(text: String) {
 }
 
 @Composable
-private fun InfoCard(title: String, body: String) {
-    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(4.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
 private fun ChatsTab(vm: CharacterDetailViewModel, openChat: (Conversation) -> Unit, newChat: () -> Unit) {
     val chats by vm.chats.collectAsStateWithLifecycle()
-    val newChatWithCharacterLabel = stringResource(R.string.chat_new_chat_with_character)
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { FilledTonalButton(newChat) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text(newChatWithCharacterLabel) } }
-        if (chats.isEmpty()) item { Text(stringResource(R.string.e9_character_no_chats), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(chats, key = { it.id }) { c ->
-            ListItem(
-                headlineContent = { Text(shownChatTitle(c.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(c.updated))) },
-                leadingContent = { Icon(if (c.pinned) Icons.Filled.PushPin else Icons.Outlined.ChatBubbleOutline, null) },
-                modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable { openChat(c) },
-            )
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { SettingsGroup { SettingsAction(stringResource(R.string.chat_new_chat_with_character), FlakIcons.newChat, onClick = newChat) } }
+        item {
+            SettingsGroup(stringResource(R.string.project_chats)) {
+                if (chats.isEmpty()) SettingsNote(stringResource(R.string.e9_character_no_chats))
+                chats.forEach { c ->
+                    SettingsRow(shownChatTitle(c.title), DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(c.updated)),
+                        icon = if (c.pinned) FlakIcons.pin else FlakIcons.chat, chevron = false) { openChat(c) }
+                }
+            }
         }
     }
 }
 
-@Composable
-private fun PickRow(label: String, value: String, onClick: () -> Unit) {
-    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(value) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick))
-}

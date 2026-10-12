@@ -2,17 +2,15 @@
 
 package dev.flak.ai.ui.chat
 
-import dev.flak.ai.ui.components.titleRes
-import dev.flak.ai.ui.components.labelRes
+import dev.flak.ai.ui.components.*
 import kotlinx.coroutines.launch
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,21 +45,22 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
     val global by vm.globalDefaults.collectAsStateWithLifecycle()
     fun update(transform: (ChatConfig) -> ChatConfig) = vm.updateConfig(transform)
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = sheetState, modifier = Modifier.testTag("chat-settings")) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(stringResource(R.string.chat_settings), style = MaterialTheme.typography.titleLarge)
-            Text(
-                stringResource(
-                    if (config.inheritsEverything && state.conversation?.modelOverride.isNullOrBlank()) R.string.chat_settings_inherits
-                    else R.string.chat_settings_custom
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(vm::useGlobalDefaults, enabled = !config.copy(references = null).inheritsEverything || !state.conversation?.modelOverride.isNullOrBlank()) { Text(stringResource(R.string.chat_settings_use_global)) }
-
-            ModelLink(stringResource(R.string.chat_model), state.model, stringResource(R.string.chat_pick_model), "chat-settings-model-picker") { openPicker("text") }
-            if (state.ownerType == ConversationType.CHARACTER) SettingInfo(stringResource(R.string.chat_character), state.agentName.orEmpty(), stringResource(R.string.chat_settings_character_hint))
-            if (state.ownerType == ConversationType.AGENT) SettingInfo(stringResource(R.string.chat_agent), state.agentName.orEmpty(), stringResource(R.string.chat_settings_agent_hint))
+        // SettingsKit, like every settings sub-screen: one group per setting, the first option of a
+        // choice follows the global setting, single choices as radio rows (the chips wrapped unevenly).
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.chat_settings), Modifier.padding(start = SettingsKit.TextEdge), style = MaterialTheme.typography.titleLarge)
+            SettingsGroup(footer = stringResource(
+                if (config.inheritsEverything && state.conversation?.modelOverride.isNullOrBlank()) R.string.chat_settings_inherits
+                else R.string.chat_settings_custom
+            )) {
+                SettingsAction(stringResource(R.string.chat_settings_use_global), FlakIcons.refreshGlyph,
+                    enabled = !config.copy(references = null).inheritsEverything || !state.conversation?.modelOverride.isNullOrBlank(), onClick = vm::useGlobalDefaults)
+            }
+            SettingsGroup {
+                ModelLink(stringResource(R.string.chat_model), state.model, stringResource(R.string.chat_pick_model), "chat-settings-model-picker") { openPicker("text") }
+                if (state.ownerType == ConversationType.CHARACTER) SettingInfo(stringResource(R.string.chat_character), state.agentName.orEmpty(), stringResource(R.string.chat_settings_character_hint))
+                if (state.ownerType == ConversationType.AGENT) SettingInfo(stringResource(R.string.chat_agent), state.agentName.orEmpty(), stringResource(R.string.chat_settings_agent_hint))
+            }
 
             val on = stringResource(R.string.chat_settings_on)
             val off = stringResource(R.string.chat_settings_off)
@@ -87,7 +87,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             Temperature(config.temperature, global.temperature, state.textDialect, info, state.model?.entity?.id.orEmpty()) { v -> update { it.copy(temperature = v) } }
             Instructions(config.system.orEmpty()) { v -> update { it.copy(system = v.takeIf { t -> t.isNotBlank() }) } }
 
-            Text(stringResource(R.string.chat_mode_image), style = MaterialTheme.typography.titleMedium)
+            SettingsLabel(stringResource(R.string.chat_mode_image))
             dev.flak.ai.ui.components.ImagePresetPicker(
                 stringResource(R.string.image_preset_chat_title),
                 dev.flak.ai.domain.visual.ImagePresetState.parse(config.imagePreset),
@@ -107,7 +107,7 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
                 config.imageRoutingMode ?: if (config.imageModel != null) ImageRoutingMode.SEPARATE_GENERATOR.name else null,
             ) { v -> vm.chooseImageRoutingMode(v?.let(ImageRoutingMode::valueOf)) }
             if (state.imageRoutingMode != ImageRoutingMode.NONE)
-                ModelLink(stringResource(R.string.chat_settings_image_generator), state.imageModel, stringResource(R.string.chat_pick_image_model)) { openPicker("photo") }
+                SettingsGroup { ModelLink(stringResource(R.string.chat_settings_image_generator), state.imageModel, stringResource(R.string.chat_pick_image_model)) { openPicker("photo") } }
             Choice(stringResource(R.string.chat_settings_fidelity), stringResource(R.string.chat_settings_global_value, stringResource(FidelityMode.of(global.fidelity).titleRes())), FidelityMode.entries.map { it.name to stringResource(it.titleRes()) }, config.fidelity) { v -> update { it.copy(fidelity = v) } }
             if (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.AGENT)
                 Choice(stringResource(R.string.chat_settings_memory), stringResource(R.string.chat_settings_global_value, on), listOf("true" to stringResource(R.string.chat_settings_memory_use), "false" to stringResource(R.string.chat_settings_memory_skip)), config.memory?.toString()) { v -> update { it.copy(memory = v?.toBooleanStrict()) } }
@@ -134,33 +134,27 @@ internal fun chatEffortLabel(v: String?): String =
 @Composable
 private fun ModelLink(title: String, entry: dev.flak.ai.data.CatalogEntry?, empty: String, tag: String = "chat-settings-image-picker", onClick: () -> Unit) {
     val identity = entry?.let { dev.flak.ai.ui.models.ModelIdentity.of(it) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable(onClick = onClick).padding(vertical = 6.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(identity?.let { "${it.title} · ${it.provider}" } ?: empty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (identity?.hasDisplayName == true) dev.flak.ai.ui.models.ModelIdText(identity.id, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(Icons.Outlined.ChevronRight, null)
-    }
+    SettingsRow(
+        title,
+        identity?.let { "${it.title} · ${it.provider}" } ?: empty,
+        icon = FlakIcons.model,
+        modifier = Modifier.testTag(tag),
+        extra = if (identity?.hasDisplayName == true) ({ dev.flak.ai.ui.models.ModelIdText(identity.id, color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+        onClick = onClick,
+    )
 }
 
 @Composable
-private fun SettingInfo(title: String, value: String, hint: String) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+private fun SettingInfo(title: String, value: String, hint: String) =
+    SettingsRow(title, value, chevron = false, extra = { Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) })
 
-/** A row of choices where the first one is "follow the global setting" (null). */
+/** A single choice where the first option is "follow the global setting" (null). */
 @Composable
 private fun Choice(title: String, globalLabel: String, options: List<Pair<String, String>>, selected: String?, onSelect: (String?) -> Unit) {
-    Column(Modifier.testTag("chat-choice-$title"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected == null, { onSelect(null) }, { Text(globalLabel) })
-            options.forEach { (value, label) -> FilterChip(selected == value, { onSelect(value) }, { Text(label) }) }
+    SettingsGroup(title, Modifier.testTag("chat-choice-$title")) {
+        Column(Modifier.selectableGroup()) {
+            SettingsRadio(globalLabel, selected = selected == null) { onSelect(null) }
+            options.forEach { (value, label) -> SettingsRadio(label, selected = selected == value) { onSelect(value) } }
         }
     }
 }
@@ -169,20 +163,18 @@ private fun Choice(title: String, globalLabel: String, options: List<Pair<String
 private fun Temperature(value: Double?, global: Double?, dialect: dev.flak.ai.domain.Dialect?, info: dev.flak.ai.domain.ModelInfo?, model: String, onChange: (Double?) -> Unit) {
     var local by remember(value) { mutableFloatStateOf((value ?: global ?: 1.0).toFloat()) }
     val supported = dialect == null || dev.flak.ai.domain.TemperatureRule.supported(dialect, info, model)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("chat-temperature")) {
-        Text(stringResource(R.string.chat_settings_temperature), style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(value == null, { onChange(null) }, { Text(stringResource(R.string.chat_settings_global_value, global?.let { "%.1f".format(it) } ?: stringResource(R.string.chat_settings_effort_model_default))) })
-            FilterChip(value != null, { onChange(value ?: global ?: 1.0) }, { Text(if (value != null) "%.1f".format(value) else stringResource(R.string.chat_settings_custom_value)) })
+    SettingsGroup(stringResource(R.string.chat_settings_temperature), Modifier.testTag("chat-temperature")) {
+        Column(Modifier.selectableGroup()) {
+            SettingsRadio(stringResource(R.string.chat_settings_global_value, global?.let { "%.1f".format(it) } ?: stringResource(R.string.chat_settings_effort_model_default)), selected = value == null) { onChange(null) }
+            SettingsRadio(stringResource(R.string.chat_settings_custom_value), selected = value != null) { onChange(value ?: global ?: 1.0) }
         }
-        if (value != null) Slider(local, { local = temperatureStep(it).toFloat() }, Modifier.testTag("chat-temperature-slider"), valueRange = 0f..2f, steps = 19,
-            onValueChangeFinished = { onChange(temperatureStep(local)) })
+        if (value != null)
+            SettingsSlider(stringResource(R.string.chat_settings_temperature), local, "%.1f".format(local), 0f..2f, Modifier.testTag("chat-temperature-slider"), steps = 19,
+                onChangeFinished = { onChange(temperatureStep(local)) }) { local = temperatureStep(it).toFloat() }
         // The value is kept for this chat either way; only the request leaves out what the model rejects.
         when {
-            !supported -> Text(stringResource(R.string.chat_settings_temperature_unsupported), Modifier.testTag("chat-temperature-unsupported"),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            dialect == dev.flak.ai.domain.Dialect.ANTHROPIC -> Text(stringResource(R.string.chat_settings_temperature_anthropic), Modifier.testTag("chat-temperature-anthropic"),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            !supported -> SettingsNote(stringResource(R.string.chat_settings_temperature_unsupported), Modifier.testTag("chat-temperature-unsupported"))
+            dialect == dev.flak.ai.domain.Dialect.ANTHROPIC -> SettingsNote(stringResource(R.string.chat_settings_temperature_anthropic), Modifier.testTag("chat-temperature-anthropic"))
         }
     }
 }
@@ -194,17 +186,12 @@ internal fun temperatureStep(value: Float): Double = Math.round(value * 10.0) / 
 private fun Instructions(value: String, onSave: (String) -> Unit) {
     var text by remember(value) { mutableStateOf(value) }
     val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { text = it }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(
-            text,
-            { text = it },
-            Modifier.fillMaxWidth().testTag("chat-instructions"),
-            label = { Text(stringResource(R.string.chat_settings_instructions)) },
-            supportingText = { Text(stringResource(R.string.chat_settings_instructions_hint)) },
-            minLines = 2,
-            trailingIcon = { if (text != value) TextButton({ onSave(text) }) { Text(stringResource(R.string.chat_save)) } },
-        )
-        TextButton(importFile, Modifier.align(Alignment.End)) { Text(stringResource(R.string.chat_settings_import_file)) }
+    SettingsGroup(stringResource(R.string.chat_settings_instructions), footer = stringResource(R.string.chat_settings_instructions_hint)) {
+        SettingsField {
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().testTag("chat-instructions"), label = { Text(stringResource(R.string.chat_settings_instructions)) }, minLines = 2)
+        }
+        SettingsAction(stringResource(R.string.chat_save), FlakIcons.check, enabled = text != value) { onSave(text) }
+        SettingsAction(stringResource(R.string.chat_settings_import_file), FlakIcons.upload, onClick = importFile)
     }
 }
 
@@ -215,19 +202,12 @@ private fun Instructions(value: String, onSave: (String) -> Unit) {
 @Composable
 private fun ReferencePicker(all: List<CharacterReference>, selected: List<String>?, onChange: (List<String>?) -> Unit) {
     val effective = selected ?: all.filter { it.inDefaultSet }.map { it.id }
-    Column(Modifier.testTag("reference-picker"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.chat_settings_references), style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (selected == null) stringResource(R.string.chat_settings_references_default) else stringResource(R.string.chat_settings_references_selected, effective.size),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (all.isEmpty()) Text(stringResource(R.string.chat_settings_references_empty), style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton({ onChange(all.map { it.id }) }, enabled = all.isNotEmpty()) { Text(stringResource(R.string.chat_select_all)) }
-            TextButton({ onChange(emptyList()) }, enabled = all.isNotEmpty()) { Text(stringResource(R.string.chat_clear)) }
-            TextButton({ onChange(null) }, enabled = selected != null) { Text(stringResource(R.string.chat_settings_as_character)) }
-        }
+    SettingsGroup(
+        stringResource(R.string.chat_settings_references),
+        Modifier.testTag("reference-picker"),
+        footer = if (selected == null) stringResource(R.string.chat_settings_references_default) else stringResource(R.string.chat_settings_references_selected, effective.size),
+    ) {
+        if (all.isEmpty()) SettingsNote(stringResource(R.string.chat_settings_references_empty))
         val counters = mutableMapOf<dev.flak.ai.data.ReferenceTag, Int>()
         all.forEach { r ->
             val primary = r.tagList.firstOrNull() ?: dev.flak.ai.data.ReferenceTag.OTHER
@@ -235,14 +215,15 @@ private fun ReferencePicker(all: List<CharacterReference>, selected: List<String
             counters[primary] = n
             val checked = r.id in effective
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip)).clickable { onChange(if (checked) effective - r.id else effective + r.id) }.padding(vertical = 4.dp).testTag("ref-${r.id}"),
+                Modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row))
+                    .toggleable(checked, role = Role.Checkbox) { on -> onChange(if (on) effective + r.id else effective - r.id) }
+                    .padding(horizontal = SettingsKit.RowInnerH, vertical = 6.dp).testTag("ref-${r.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked, { onChange(if (it) effective + r.id else effective - r.id) })
-                coil.compose.AsyncImage(r.path, null, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                Spacer(Modifier.width(10.dp))
+                coil.compose.AsyncImage(r.path, null, Modifier.size(44.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)), contentScale = ContentScale.Crop)
+                Spacer(Modifier.width(SettingsKit.LeadingGap))
                 Column(Modifier.weight(1f)) {
-                    Text("${stringResource(primary.labelRes())} #$n", style = MaterialTheme.typography.bodyMedium)
+                    Text("${stringResource(primary.labelRes())} #$n", style = MaterialTheme.typography.bodyLarge)
                     Text(
                         (r.tagList.map { stringResource(it.labelRes()) }.joinToString(" · ").ifBlank { stringResource(R.string.chat_no_tags) }) + " · " + r.name.ifBlank { stringResource(R.string.chat_photo_fallback) },
                         style = MaterialTheme.typography.bodySmall,
@@ -251,7 +232,11 @@ private fun ReferencePicker(all: List<CharacterReference>, selected: List<String
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Checkbox(checked, null)
             }
         }
+        SettingsAction(stringResource(R.string.chat_select_all), FlakIcons.check, enabled = all.isNotEmpty()) { onChange(all.map { it.id }) }
+        SettingsAction(stringResource(R.string.chat_clear), FlakIcons.close, enabled = all.isNotEmpty()) { onChange(emptyList()) }
+        SettingsAction(stringResource(R.string.chat_settings_as_character), FlakIcons.person, enabled = selected != null) { onChange(null) }
     }
 }

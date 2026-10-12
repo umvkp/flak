@@ -2,6 +2,8 @@
 
 package dev.flak.ai.ui.agents
 
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -113,23 +115,15 @@ fun AgentRunsRoute(onBack: () -> Unit, openChat: (String) -> Unit, vm: AgentRuns
     val active by vm.active.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     Scaffold(topBar = { ScreenTopBar(stringResource(R.string.agent_runs_title), onBack, subtitle = agent?.name) }) { padding ->
-        LazyColumn(Modifier.padding(padding).testTag("agent-runs"), contentPadding = adaptivePadding(ContentWidth.Form, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { SectionLabel(stringResource(R.string.agent_tasks_section)) }
-            if (schedules.isEmpty()) item {
-                Text(stringResource(R.string.agent_tasks_empty), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(schedules, key = { "s:" + it.id }) { s -> ScheduleRow(s, onOpen = { s.conversationId.takeIf { it.isNotBlank() }?.let(openChat) }) { vm.removeSchedule(s.id) } }
+        LazyColumn(Modifier.padding(padding).testTag("agent-runs"), contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                OutlinedButton({ adding = true }, Modifier.listTextInset().testTag("agent-task-add")) {
-                    Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.agent_task_add))
+                SettingsGroup(stringResource(R.string.agent_tasks_section), footer = if (schedules.isEmpty()) stringResource(R.string.agent_tasks_empty) else null) {
+                    schedules.forEach { s -> androidx.compose.runtime.key(s.id) { ScheduleRow(s, onOpen = { s.conversationId.takeIf { it.isNotBlank() }?.let(openChat) }) { vm.removeSchedule(s.id) } } }
+                    SettingsAction(stringResource(R.string.agent_task_add), FlakIcons.add, modifier = Modifier.testTag("agent-task-add")) { adding = true }
                 }
             }
-            item { SectionLabel(stringResource(R.string.agent_runs_section)) }
-            if (runs.isEmpty()) item {
-                Text(stringResource(R.string.agent_runs_empty), Modifier.listTextInset(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            item { SettingsLabel(stringResource(R.string.agent_runs_section)) }
+            if (runs.isEmpty()) item { SettingsGroup { SettingsNote(stringResource(R.string.agent_runs_empty)) } }
             items(runs, key = { "r:" + it.first.id }) { (run, steps) ->
                 RunCard(AgentRunStats.of(run, steps), steps, origins[run.conversationId], running = run.status == "RUNNING" && run.conversationId in active,
                     detail = { vm.detail(run) }, stop = { vm.stop(run.conversationId) }, open = { openChat(run.conversationId) })
@@ -151,14 +145,23 @@ private fun repeatLabel(r: TaskRepeat) = stringResource(when (r) {
 @Composable
 private fun ScheduleRow(s: AgentSchedule, onOpen: () -> Unit, delete: () -> Unit) {
     val next = s.next()
-    ListItem(
-        headlineContent = { Text(s.instruction, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Text(listOf(repeatLabel(s.repeat), next?.let { stringResource(R.string.agent_task_next, dateTime(it)) } ?: stringResource(R.string.agent_task_done)).joinToString(" · "))
-        },
-        trailingContent = { IconButton(delete, Modifier.testTag("agent-task-delete-${s.id}")) { Icon(Icons.Outlined.Delete, stringResource(R.string.agent_task_delete)) } },
-        modifier = Modifier.testTag("agent-task-${s.id}").let { if (s.conversationId.isNotBlank()) it.clickable(onClick = onOpen) else it },
+    SettingsRow(
+        s.instruction.take(200),
+        listOf(repeatLabel(s.repeat), next?.let { stringResource(R.string.agent_task_next, dateTime(it)) } ?: stringResource(R.string.agent_task_done)).joinToString(" · "),
+        icon = FlakIcons.history,
+        modifier = Modifier.testTag("agent-task-${s.id}"),
+        trailing = { IconButton(delete, Modifier.testTag("agent-task-delete-${s.id}")) { Icon(FlakIcons.trash, stringResource(R.string.agent_task_delete)) } },
+        onClick = if (s.conversationId.isNotBlank()) onOpen else null,
     )
+}
+
+/** A step's state in the run card ("DONE" → «виконано»); unknown states stay as reported. */
+@Composable
+private fun stepStatus(status: String): String = when (status) {
+    "DONE" -> stringResource(R.string.agent_step_done)
+    "FAILED" -> stringResource(R.string.agent_step_failed)
+    "RUNNING" -> stringResource(R.string.agent_step_running)
+    else -> status.lowercase()
 }
 
 @Composable
@@ -191,7 +194,7 @@ internal fun RunCard(stats: AgentRunStats, steps: List<AgentRunStep>, origin: Ru
     val run = stats.run
     Surface(onClick = { expanded = !expanded }, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card),
         color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("agent-run-${run.id}")) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(start = SettingsKit.TextEdge, end = SettingsKit.TextEdge, top = 14.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusPill(statusLabel(run.status), statusState(run.status))
                 origin?.let { Badge(stringResource(if (it == RunOrigin.SCHEDULED) R.string.agent_run_scheduled else R.string.agent_run_delegated)) }
@@ -219,7 +222,7 @@ internal fun RunCard(stats: AgentRunStats, steps: List<AgentRunStep>, origin: Ru
                 if (work.isNotEmpty()) {
                     Text(stringResource(R.string.agent_run_steps_title), style = MaterialTheme.typography.labelMedium)
                     work.forEach { s ->
-                        Text("• ${s.name} — ${s.status.lowercase()}" + s.output.takeIf { s.status == "FAILED" && it.isNotBlank() }?.let { ": ${it.take(160)}" }.orEmpty(),
+                        Text("• ${toolBadge(s.name)} — ${stepStatus(s.status)}" + s.output.takeIf { s.status == "FAILED" && it.isNotBlank() }?.let { ": ${it.take(160)}" }.orEmpty(),
                             style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -251,18 +254,21 @@ private fun ScheduleSheet(dismiss: () -> Unit, save: (String, Long, TaskRepeat) 
         set(Calendar.HOUR_OF_DAY, time.hour); set(Calendar.MINUTE, time.minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
     FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.agent_task_add), style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().testTag("agent-task-text"), label = { Text(stringResource(R.string.agent_task_instruction)) }, minLines = 3)
-            Text(stringResource(R.string.agent_task_unattended_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton({ pickingDate = true }, Modifier.fillMaxWidth()) {
-                Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(day)))
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.agent_task_add), Modifier.padding(start = SettingsKit.TextEdge), style = MaterialTheme.typography.titleLarge)
+            SettingsGroup(footer = stringResource(R.string.agent_task_unattended_hint)) {
+                SettingsField { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().testTag("agent-task-text"), label = { Text(stringResource(R.string.agent_task_instruction)) }, minLines = 3) }
             }
-            TimeInput(time)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TaskRepeat.entries.forEach { r -> FilterChip(repeat == r, { repeat = r }, { Text(repeatLabel(r)) }, Modifier.testTag("agent-task-repeat-${r.name}")) }
+            SettingsGroup(stringResource(R.string.agent_task_when)) {
+                SettingsRow(stringResource(R.string.agent_task_date), value = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(day)), icon = FlakIcons.history) { pickingDate = true }
+                SettingsField { TimeInput(time) }
             }
-            if (invalid) Text(stringResource(R.string.agent_task_past), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            SettingsGroup(stringResource(R.string.agent_task_repeat)) {
+                Column(Modifier.selectableGroup()) {
+                    TaskRepeat.entries.forEach { r -> SettingsRadio(repeatLabel(r), selected = repeat == r, modifier = Modifier.testTag("agent-task-repeat-${r.name}")) { repeat = r } }
+                }
+            }
+            if (invalid) SettingsFooter(stringResource(R.string.agent_task_past), color = MaterialTheme.colorScheme.error)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(dismiss) { Text(stringResource(R.string.common_cancel)) }
                 Button({ if (save(text, at(), repeat)) dismiss() else invalid = true }, enabled = text.isNotBlank(), modifier = Modifier.testTag("agent-task-save")) {

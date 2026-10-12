@@ -171,8 +171,10 @@ fun FlakBottomSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,
         contentWindowInsets = { WindowInsets.systemBars.only(WindowInsetsSides.Bottom) },
-        content = content,
-    )
+    ) {
+        // The sheet is the settings card tone itself: its groups sit one tone higher so their cards show.
+        androidx.compose.runtime.CompositionLocalProvider(LocalSettingsCardColor provides MaterialTheme.colorScheme.surfaceContainerHigh) { content() }
+    }
 }
 
 @Composable

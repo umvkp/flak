@@ -215,22 +215,28 @@ fun ProjectEditorSheet(project: Project?, dismiss: () -> Unit, save: (String, St
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
         // Scrollable above the keyboard so Save is always reachable.
-        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (project == null) stringResource(R.string.project_new_project) else stringResource(R.string.projects_title_one), style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_name)) }, singleLine = true)
-            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_description)) }, minLines = 2)
-            Text(stringResource(R.string.project_icon), style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                projectIcons.forEach { e ->
-                    FilterChip(icon == e, { icon = e }, label = { Text(e.ifBlank { "Aa" }) })
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (project == null) stringResource(R.string.project_new_project) else stringResource(R.string.projects_title_one), Modifier.padding(start = SettingsKit.TextEdge), style = MaterialTheme.typography.titleLarge)
+            SettingsGroup {
+                SettingsField { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_name)) }, singleLine = true) }
+                SettingsField { OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_description)) }, minLines = 2) }
+            }
+            SettingsGroup(stringResource(R.string.project_icon)) {
+                SettingsField {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        projectIcons.forEach { e -> FilterChip(icon == e, { icon = e }, label = { Text(e.ifBlank { "Aa" }) }) }
+                    }
                 }
             }
-            Text(stringResource(R.string.project_color), style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                projectColors.forEach { c ->
-                    Box(
-                        Modifier.size(32.dp).clip(CircleShape).background(Color(c.toInt())).clickable(onClickLabel = stringResource(R.string.project_color)) { color = c }.border(if (color == c) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                    )
+            SettingsGroup(stringResource(R.string.project_color)) {
+                SettingsField {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        projectColors.forEach { c ->
+                            Box(
+                                Modifier.size(32.dp).clip(CircleShape).background(Color(c.toInt())).clickable(onClickLabel = stringResource(R.string.project_color)) { color = c }.border(if (color == c) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                            )
+                        }
+                    }
                 }
             }
             Button({
@@ -305,54 +311,49 @@ fun ProjectDetailRoute(
             HorizontalPager(pager, Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
                 when (page) {
                     0 -> Overview(p, chats.size, files, agents.size, research.size) { scope.launch { pager.animateScrollToPage(it) } }
-                    1 -> ListOrEmpty(chats.isEmpty(), stringResource(R.string.projects_no_chats), stringResource(R.string.projects_no_chats_body)) {
-                        items(chats, key = { it.id }) { c ->
-                            ListItem(
-                                headlineContent = { Text(shownChatTitle(c.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.updated)), style = MaterialTheme.typography.labelSmall) },
-                                leadingContent = { Icon(if (c.pinned) Icons.Filled.PushPin else Icons.Outlined.ChatBubbleOutline, null) },
-                                modifier = Modifier.clickable { openChat(c) },
-                            )
-                        }
-                    }
-                    2 ->
-                        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) {
-                                    Icon(Icons.Outlined.UploadFile, null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.projects_add_files))
+                    1 -> ProjectPage {
+                        item {
+                            SettingsGroup {
+                                if (chats.isEmpty()) SettingsNote(stringResource(R.string.projects_no_chats) + "\n" + stringResource(R.string.projects_no_chats_body))
+                                chats.forEach { c ->
+                                    SettingsRow(shownChatTitle(c.title), java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.updated)),
+                                        icon = if (c.pinned) FlakIcons.pin else FlakIcons.chat, chevron = false) { openChat(c) }
                                 }
-                                if (ingesting > 0) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                                Text(
-                                    stringResource(R.string.projects_files_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 8.dp),
-                                )
                             }
-                            items(files, key = { it.source }) { f -> FileRow(f) { vm.deleteFile(f) } }
                         }
-                    3 -> ListOrEmpty(agents.isEmpty(), stringResource(R.string.projects_no_agents), stringResource(R.string.projects_no_agents_body)) {
-                        items(agents, key = { it.id }) { a ->
-                            ListItem(
-                                headlineContent = { Text(a.name) },
-                                supportingContent = { Text(a.description.ifBlank { a.instruction }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                leadingContent = { Text(a.avatar.ifBlank { "🤖" }, style = MaterialTheme.typography.titleLarge) },
-                                trailingContent = { TextButton({ newChat(p.id, a.id) }) { Text(stringResource(R.string.project_start)) } },
-                                modifier = Modifier.clickable { navigate("agent/${a.id}") },
-                            )
-                        }
-                        item { TextButton({ navigate("agent/new?project=${p.id}") }, Modifier.padding(16.dp)) { Text(stringResource(R.string.projects_create_agent)) } }
                     }
-                    4 -> ListOrEmpty(research.isEmpty(), stringResource(R.string.projects_no_research), stringResource(R.string.projects_no_research_body)) {
-                        items(research, key = { it.id }) { r ->
-                            ListItem(
-                                headlineContent = { Text(r.question, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = { Text(r.state) },
-                                leadingContent = { Icon(Icons.Outlined.TravelExplore, null) },
-                                modifier = Modifier.clickable { navigate("research/${r.id}") },
-                            )
+                    2 -> ProjectPage {
+                        item {
+                            SettingsGroup(footer = stringResource(R.string.projects_files_hint)) {
+                                SettingsAction(stringResource(R.string.projects_add_files), FlakIcons.upload) { picker.launch(arrayOf("*/*")) }
+                                if (ingesting > 0) SettingsField { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                            }
+                        }
+                        if (files.isNotEmpty()) item { SettingsGroup(stringResource(R.string.project_files)) { files.forEach { f -> androidx.compose.runtime.key(f.source) { FileRow(f) { vm.deleteFile(f) } } } } }
+                    }
+                    3 -> ProjectPage {
+                        item {
+                            SettingsGroup(footer = if (agents.isEmpty()) stringResource(R.string.projects_no_agents_body) else null) {
+                                if (agents.isEmpty()) SettingsNote(stringResource(R.string.projects_no_agents))
+                                agents.forEach { a ->
+                                    SettingsRow(
+                                        listOf(a.avatar.ifBlank { "🤖" }, a.name).joinToString(" "),
+                                        a.description.ifBlank { a.instruction }.take(160),
+                                        trailing = { TextButton({ newChat(p.id, a.id) }) { Text(stringResource(R.string.project_start)) } },
+                                    ) { navigate("agent/${a.id}") }
+                                }
+                                SettingsAction(stringResource(R.string.projects_create_agent), FlakIcons.add) { navigate("agent/new?project=${p.id}") }
+                            }
+                        }
+                    }
+                    4 -> ProjectPage {
+                        item {
+                            SettingsGroup(footer = if (research.isEmpty()) stringResource(R.string.projects_no_research_body) else null) {
+                                if (research.isEmpty()) SettingsNote(stringResource(R.string.projects_no_research))
+                                research.forEach { r ->
+                                    SettingsRow(r.question, dev.flak.ai.ui.research.statusLabel(r.state), icon = FlakIcons.research) { navigate("research/${r.id}") }
+                                }
+                            }
                         }
                     }
                     else -> ProjectSettings(p, vm, navigate)
@@ -367,52 +368,34 @@ fun ProjectDetailRoute(
         }
 }
 
+/** One tab of the project screen: settings groups in a list, room left for the floating button. */
 @Composable
-private fun ListOrEmpty(empty: Boolean, title: String, text: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    if (empty) EmptyState(title, text)
-    else LazyColumn(contentPadding = adaptivePadding(ContentWidth.Form, top = 0.dp, bottom = 96.dp, minSide = 0.dp), content = content)
-}
+private fun ProjectPage(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) =
+    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
 private fun Overview(p: Project, chats: Int, files: List<ProjectFile>, agents: Int, research: Int, go: (Int) -> Unit) {
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (p.description.isNotBlank()) item { Text(p.description, style = MaterialTheme.typography.bodyLarge) }
+    ProjectPage {
+        if (p.description.isNotBlank()) item { SettingsGroup { SettingsNote(p.description, color = MaterialTheme.colorScheme.onSurface) } }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat(stringResource(R.string.project_chats), chats.toString(), Modifier.weight(1f)) { go(1) }
-                Stat(stringResource(R.string.project_files), files.size.toString(), Modifier.weight(1f)) { go(2) }
-                Stat(stringResource(R.string.project_agents), agents.toString(), Modifier.weight(1f)) { go(3) }
-                Stat(stringResource(R.string.projects_reports), research.toString(), Modifier.weight(1f)) { go(4) }
+            SettingsGroup {
+                SettingsRow(stringResource(R.string.project_chats), icon = FlakIcons.chat, value = chats.toString()) { go(1) }
+                SettingsRow(stringResource(R.string.project_files), icon = FlakIcons.files, value = files.size.toString()) { go(2) }
+                SettingsRow(stringResource(R.string.project_agents), icon = FlakIcons.agents, value = agents.toString()) { go(3) }
+                SettingsRow(stringResource(R.string.projects_reports), icon = FlakIcons.research, value = research.toString()) { go(4) }
             }
         }
         item {
-            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth(), onClick = { go(5) }) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(stringResource(R.string.projects_instructions), style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    Text(p.instructions.ifBlank { stringResource(R.string.projects_instructions_empty) }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                }
+            SettingsGroup(stringResource(R.string.projects_instructions)) {
+                SettingsRow(p.instructions.ifBlank { stringResource(R.string.projects_instructions_empty) }.take(400)) { go(5) }
             }
         }
         if (p.memoryEnabled)
             item {
-                Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(stringResource(R.string.projects_memory), style = MaterialTheme.typography.titleSmall)
-                        Text(p.memory.ifBlank { stringResource(R.string.projects_memory_empty) }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6)
-                    }
+                SettingsGroup(stringResource(R.string.projects_memory)) {
+                    SettingsNote(p.memory.ifBlank { stringResource(R.string.projects_memory_empty) }.take(600))
                 }
             }
-    }
-}
-
-@Composable
-private fun Stat(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.row), color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
-        Column(Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
     }
 }
 
@@ -420,13 +403,12 @@ private fun Stat(label: String, value: String, modifier: Modifier, onClick: () -
 private fun FileRow(f: ProjectFile, onDelete: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
-    ListItem(
-        headlineContent = { Text(f.source, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(stringResource(R.string.projects_file_stats, f.chunks, formatTokens(f.characters)) + if (f.embedded > 0) " · embeddings ${f.embedded}/${f.chunks}" else "") },
-        leadingContent = { Icon(Icons.Outlined.Description, null) },
-        trailingContent = { IconButton({ confirm = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.projects_delete_file)) } },
-        modifier = Modifier.clickable { preview = true },
-    )
+    SettingsRow(
+        f.source,
+        stringResource(R.string.projects_file_stats, f.chunks, formatTokens(f.characters)) + if (f.embedded > 0) " · " + stringResource(R.string.projects_file_embedded, f.embedded, f.chunks) else "",
+        icon = FlakIcons.document,
+        trailing = { IconButton({ confirm = true }) { Icon(FlakIcons.trash, stringResource(R.string.projects_delete_file)) } },
+    ) { preview = true }
     if (confirm) ConfirmDialog(stringResource(R.string.projects_delete_file_title, f.source), stringResource(R.string.projects_delete_file_body), dismiss = { confirm = false }, onConfirm = onDelete)
     if (preview)
         dev.flak.ai.ui.components.FlakBottomSheet({ preview = false }) {
@@ -445,28 +427,30 @@ private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (S
     var instructions by remember(p.id) { mutableStateOf(p.instructions) }
     var memory by remember(p.id) { mutableStateOf(p.memory) }
     var pickerFor by remember { mutableStateOf<ModelSlot?>(null) }
-    LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    ProjectPage {
         item {
             val importFile = dev.flak.ai.ui.components.rememberInstructionFileImporter { instructions = it }
-            OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.projects_instructions)) }, minLines = 4)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(importFile) { Text(stringResource(R.string.agent_ed_import)) }
-                TextButton({ vm.update { it.copy(instructions = instructions) } }, enabled = instructions != p.instructions) { Text(stringResource(R.string.projects_save_instructions)) }
+            SettingsGroup(stringResource(R.string.projects_instructions)) {
+                SettingsField { OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.projects_instructions)) }, minLines = 4) }
+                SettingsAction(stringResource(R.string.agent_ed_import), FlakIcons.upload, onClick = importFile)
+                SettingsAction(stringResource(R.string.projects_save_instructions), FlakIcons.check, enabled = instructions != p.instructions) { vm.update { it.copy(instructions = instructions) } }
             }
         }
-        item { SectionLabel(stringResource(R.string.projects_models)) }
-        item { ModelRefRow(stringResource(R.string.projects_text_model), p.textModel) { pickerFor = ModelSlot.TEXT } }
-        item { ModelRefRow(stringResource(R.string.projects_image_model), p.imageModel) { pickerFor = ModelSlot.IMAGE } }
-        item { ModelRefRow(stringResource(R.string.projects_research_model), p.researchModel) { pickerFor = ModelSlot.RESEARCH } }
         item {
-            SectionLabel(stringResource(R.string.projects_memory_section))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.projects_memory_in_context), Modifier.weight(1f))
-                Switch(p.memoryEnabled, { on -> vm.update { it.copy(memoryEnabled = on) } })
+            val global = stringResource(R.string.projects_global_choice)
+            SettingsGroup(stringResource(R.string.projects_models)) {
+                SettingsRow(stringResource(R.string.projects_text_model), dev.flak.ai.ui.models.modelRefLabel(p.textModel, global)) { pickerFor = ModelSlot.TEXT }
+                SettingsRow(stringResource(R.string.projects_image_model), dev.flak.ai.ui.models.modelRefLabel(p.imageModel, global)) { pickerFor = ModelSlot.IMAGE }
+                SettingsRow(stringResource(R.string.projects_research_model), dev.flak.ai.ui.models.modelRefLabel(p.researchModel, global)) { pickerFor = ModelSlot.RESEARCH }
             }
-            if (p.memoryEnabled) {
-                OutlinedTextField(memory, { memory = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.projects_memory_field)) }, minLines = 3)
-                TextButton({ vm.update { it.copy(memory = memory) } }, enabled = memory != p.memory) { Text(stringResource(R.string.projects_save_memory)) }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.projects_memory_section)) {
+                SettingsSwitch(stringResource(R.string.projects_memory_in_context), null, p.memoryEnabled) { on -> vm.update { it.copy(memoryEnabled = on) } }
+                if (p.memoryEnabled) {
+                    SettingsField { OutlinedTextField(memory, { memory = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.projects_memory_field)) }, minLines = 3) }
+                    SettingsAction(stringResource(R.string.projects_save_memory), FlakIcons.check, enabled = memory != p.memory) { vm.update { it.copy(memory = memory) } }
+                }
             }
         }
     }
@@ -482,14 +466,4 @@ private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (S
             }
         }, onManageProviders = { navigate("settings/providers") }) { pickerFor = null }
     }
-}
-
-@Composable
-private fun ModelRefRow(label: String, ref: String, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(label) },
-        supportingContent = { Text(dev.flak.ai.ui.models.modelRefLabel(ref, stringResource(R.string.projects_global_choice))) },
-        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
-        modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).clickable(onClick = onClick),
-    )
 }
