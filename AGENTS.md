@@ -25,7 +25,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### Current state (2026-10-12)
+### Current state (2026-10-12, later)
+- **4.1.1/96** installed on Pixel 10 over 4.1.0 (data kept; APK SHA-256 `43cb9a094ff250d6f6cf5419bd1b5b73a2983865b2ba6f6526ef60e47cbe88c4`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.1.1/`); GitHub Release only for `v4.1.0`. Live-model checks done with the user's permission (Ksyusha-test, Yulia, OSINT agent); results in the audit documents. The effective-context preview assembles an ordinary turn (`previewOptions`); DuckDuckGo's anomaly page is `Blocked`, never a parse error.
+- To type Unicode on the phone, `adb input text` fails: a throwaway UiAutomator `setText` instrumentation works; uninstall it afterwards.
+
+### Earlier state (2026-10-12)
 - **4.1.0/95** installed on Pixel 10 over 4.0.3 (data kept; APK SHA-256 `b887e9faf205409ad6e363f3719e33e4748b827743a9a7f4071e780901cec4ff`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.1.0/`). Contains the localization audit, global menu stage 2b, the Character System additions fix, the Memory tab badges and the Agent System model switching. Live-model behaviour is not device-verified (paid requests need the user's permission). Queue: `HANDOFF.md` (first section).
 
 ### Agent System and Memory tab (2026-10-12)
