@@ -232,4 +232,42 @@ class CharacterImmersionContextTest {
         assertTrue(withPhoto.contains("A photo only ever reaches the user"))
         assertTrue(withPhoto.contains("Never narrate your own reasoning"))
     }
+
+    /**
+     * P1-2: when the chat has a working image or video model, the system prompt tells the model
+     * the truth about its own media capability. Without it, the model fills the gap with a made-up
+     * "I have no camera" answer when the user asks a general question (Pixel 10, 2026-10-12: Юлія,
+     * MiniMax M3 — "Ти маєш доступ до камери" → "в мене нема доступу до камери"). The negative
+     * line ("Right now you cannot send photos…") stays only when the chat actually cannot send
+     * media; the positive line is the new default when it can.
+     */
+    @Test
+    fun mediaCapabilityLineTellsTheTruthWhenTheChatHasAWorkingImageOrVideoModel() = runBlocking {
+        val c = Character(id = "cam", name = "Юля")
+        characters.save(c)
+        val conv = Conversation.character(c).also { dao.save(it) }
+        dao.save(Message(conversationId = conv.id, role = "user", text = "Ти маєш доступ до камери?"))
+        val both = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = true, videoAvailable = true, toolsAvailable = false)).system
+        assertTrue("positive line present when both are available", both.contains("Your photos or videos capability in this chat is set by FlaK"))
+        assertTrue("truth about chat infrastructure, not a behavior rule", both.contains("the tool is what delivers the media, not your words"))
+        assertFalse("the negative line must not also appear", both.contains("Right now you cannot send photos or videos"))
+        val photoOnly = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = true, videoAvailable = false, toolsAvailable = false)).system
+        assertTrue(photoOnly.contains("Your photos capability in this chat is set by FlaK"))
+        assertFalse(photoOnly.contains("or videos capability"))
+        val videoOnly = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = false, videoAvailable = true, toolsAvailable = false)).system
+        assertTrue(videoOnly.contains("Your videos capability in this chat is set by FlaK"))
+        assertFalse(videoOnly.contains("or photos capability"))
+    }
+
+    /** P1-2 negative path: with no image or video model, only the negative line is present. */
+    @Test
+    fun mediaCapabilityNegativeLineStillHoldsWhenNoImageOrVideoModel() = runBlocking {
+        val c = Character(id = "nocam", name = "Mira")
+        characters.save(c)
+        val conv = Conversation.character(c).also { dao.save(it) }
+        dao.save(Message(conversationId = conv.id, role = "user", text = "привіт"))
+        val none = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = false, videoAvailable = false, toolsAvailable = false)).system
+        assertTrue(none.contains("Right now you cannot send photos or videos."))
+        assertFalse("the positive line is for when the chat CAN send media", none.contains("Your photos or videos capability in this chat is set by FlaK"))
+    }
 }

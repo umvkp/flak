@@ -1299,9 +1299,22 @@ constructor(
             }
         }
         // Minimal capability only (can / cannot send media now); routing and blocking stay in code.
-        if (scope is ConversationScope.CharacterChat && (!o.photoAvailable || !o.videoAvailable)) {
-            val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
-            parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media.", 0, required = true, title = "Media capability", perTurn = false)
+        if (scope is ConversationScope.CharacterChat) {
+            if (!o.photoAvailable && !o.videoAvailable) {
+                val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
+                parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media.", 0, required = true, title = "Media capability", perTurn = false)
+            } else if (o.photoAvailable || o.videoAvailable) {
+                // Positive capability line when the chat has an image or video model. The tool is not
+                // always offered this turn (the user did not ask for media, or the character has photo
+                // OFF), so the model otherwise has no fact about its own media capability and fills
+                // the gap with "I have no camera" (Pixel 10, 2026-10-12: Юля, MiniMax M3). Truth
+                // about the chat, not a behavior rule for the character: how the character acts
+                // around media still comes from the saved instructions.
+                val media = listOfNotNull("photos".takeIf { o.photoAvailable }, "videos".takeIf { o.videoAvailable }).joinToString(" or ")
+                parts += ContextPart(PartKind.CHARACTER_STATE,
+                    "Your $media capability in this chat is set by FlaK from this character's settings. When the user asks for one, the action runs through FlaK's own tool and the result arrives as a separate message; you do not need to claim or invent a device-side cause either way — the tool is what delivers the media, not your words.",
+                    0, required = true, title = "Media capability", perTurn = false)
+            }
         }
         // Tool rules travel with the tools they are about (infrastructure, not the character).
         if (scope is ConversationScope.CharacterChat) {

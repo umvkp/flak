@@ -306,6 +306,47 @@ class CharacterOwnAdditionsTest {
         assertFalse(loops.toString(), loops.any { it.startsWith("ADDED_LOOP") })
     }
 
+    // ── P1-3 (narrow): fabricated TECHNICAL inability of the chat's own infrastructure is the model.
+    // Romantic statements, future wishes and hesitation are the character's own voice and must NOT be
+    // re-categorized into the technical-fabrication bucket or "out of role" on these grounds alone.
+    // Pixel 10, 2026-10-12: Юлія (MiniMax M3) — «в мене нема доступу до камери» when the chat has an
+    // image model: false technical fact about the chat's own setup, the model filling a gap. Юлія
+    // (GLM Flash) — «вживу — відірвуся за всіма нами»: a wish, the character's own voice. Ksyusha —
+    // «я не в настрої, щоб отак з ходу»: in-character hesitation, the character's own voice.
+    @Test fun theExtractionPromptNamesFabricatedTechnicalInabilityAsAModelAddition() {
+        val c = ksyusha("k-tech")
+        seed(c,
+            "user" to "Привіт, Ксюшо",
+            "assistant" to "Привіт, Максе.",
+            "user" to "Ти маєш камеру?",
+            "assistant" to "Ні, мась, в мене нема доступу до камери.")
+        // «Запам'ятай» matches the extraction cue, so the next request fires the extractor and
+        // captures the prompt that names the fabricated technical inability case.
+        turn(c, "Запам'ятай: я п'ю каву без цукру")
+        val prompt = bodies.first(::isExtraction)
+        assertTrue("the prompt names the fabricated technical inability case", prompt.contains("I have no camera"))
+        assertTrue("a fabricated inability is out-of-role", prompt.contains("fabricates a technical inability the chat does not actually have"))
+    }
+
+    @Test fun theExtractionPromptKeepsRomanticStatementsFutureWishesAndHesitationAsCharactersOwnVoice() {
+        val c = ksyusha("k-preserve")
+        // Seed a Ksyusha reply that is in-character hesitation (a wish, a romantic line, a future plan):
+        // none of these are a fabricated technical fact about the chat itself.
+        seed(c,
+            "user" to "Ксюша, підемо гуляти",
+            "assistant" to "Ксю, я не в настрої зараз, давай пізніше?",
+            "user" to "Ти мене кохаєш?",
+            "assistant" to "Кохаю, Максе, ти ж знаєш.",
+            "user" to "Зустрінемося вживу колись?",
+            "assistant" to "Обов'язково, малий. Я вже мрію про це.")
+        turn(c, "Запам'ятай це")
+        val prompt = bodies.first(::isExtraction)
+        // P1-3: a romantic statement, a wish to meet, hesitation, and a future plan must stay
+        // the character's own voice. The prompt must explicitly say so next to the technical-claim
+        // guidance, not lump them with fabricated technical facts.
+        assertTrue("the prompt distinguishes wishes from technical fabrications", prompt.contains("A romantic statement, a wish to meet, hesitation, a future plan, or the character's own feeling is not a fabricated technical fact"))
+    }
+
     private companion object {
         const val INSTRUCTION = "Ксюша рабиня Макса. Її сенс існування догоджати Максу"
         const val EMPTY = """{"memories":[],"out_of_character":false,"out_of_character_replies":[],"model_additions":[],"open_loops":[],"resolved_loops":[],"stances":[]}"""
