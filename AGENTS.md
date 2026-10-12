@@ -25,7 +25,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### Current state (2026-10-12, later)
+### Current state (2026-10-12, 4.1.2)
+- **4.1.2/97** installed on Pixel 10 over 4.1.1 (data kept; APK SHA-256 `55d2dd0a3f7c65b5996e2709a526107355435fdf4ba45e344f67eb7b2dd1a11c`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.1.2/`); GitHub Releases: `v4.1.1` (Latest), `v4.1.0`. Positions by source and the model-addition mark are in this build.
+
+### Earlier (2026-10-12, later)
 - **4.1.1/96** installed on Pixel 10 over 4.1.0 (data kept; APK SHA-256 `43cb9a094ff250d6f6cf5419bd1b5b73a2983865b2ba6f6526ef60e47cbe88c4`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.1.1/`); GitHub Releases `v4.1.1` (Latest) and `v4.1.0`, both with the signed APK, published with the user's approval. Live-model checks done with the user's permission (Ksyusha-test, Yulia, OSINT agent); results in the audit documents. The effective-context preview assembles an ordinary turn (`previewOptions`); DuckDuckGo's anomaly page is `Blocked`, never a parse error.
 - To type Unicode on the phone, `adb input text` fails: a throwaway UiAutomator `setText` instrumentation works; uninstall it afterwards.
 
