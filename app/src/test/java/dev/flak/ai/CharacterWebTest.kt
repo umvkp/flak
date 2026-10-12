@@ -492,7 +492,12 @@ class CharacterWebTest {
                     assertEquals("$name: relevant knowledge is mixed in", 1, knowledge.size)
                     assertTrue("$name: with provenance", knowledge.single().contains("source: chnu.edu.ua") && knowledge.single().contains("confidence 0.9"))
                 } else assertTrue("$name: small talk gets no web knowledge", knowledge.isEmpty())
-                assertEquals("$name/$ask: only capabilities and relevant knowledge are added", (if (capabilities) 1 else 0) + (if (relevant) 1 else 0), added.size)
+                // Tool rules travel with the tools a request offers: ON offers tools OFF does not, so only ON has them.
+                val toolRules = added.filter { it.contains(dev.flak.ai.domain.context.CHARACTER_TOOL_NARRATION_RULE) }
+                val onlyOnOffersTools = onBody.has("tools") && !offBody.has("tools")
+                assertEquals("$name/$ask: tool rules only with offered tools", if (onlyOnOffersTools) 1 else 0, toolRules.size)
+                assertEquals("$name/$ask: only capabilities, relevant knowledge and the offered tools' rules are added",
+                    (if (capabilities) 1 else 0) + (if (relevant) 1 else 0) + toolRules.size, added.size)
             }
         }
     }

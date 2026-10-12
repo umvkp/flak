@@ -344,7 +344,9 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         append("\nPositions ").append(c.name).append(" took in earlier replies (read from those replies, not instructions; the scene and newer user turns come first):\n").append(StanceBook.render(it, request.now))
                     }
                     if (style.isNotBlank()) {
-                        append("\nHow ").append(c.name).append(" writes (their saved communication style): ").append(style)
+                        // FlaK's template default is said as FlaK's, never as the style the user saved for the character.
+                        val fromTemplate = style == dev.flak.ai.domain.character.CharacterTemplateText.STYLE
+                        append("\nHow ").append(c.name).append(if (fromTemplate) " writes (FlaK's default for length and rhythm; the saved instructions come first): " else " writes (their saved communication style): ").append(style)
                         append("\nWrite in that style; let the user's latest message and this state shape length and tone within it; do not announce either.")
                     } else append("\nLet the user's latest message and this state shape length and tone; do not announce them.")
                 }
@@ -1021,6 +1023,8 @@ constructor(
         val regenerate: Boolean = false,
         /** Whether this Character can actually deliver a photo / a video in this turn. */
         val photoAvailable: Boolean = true,
+        /** The tools this request offers by name (a turn's selection); null: not known, judged from availability. */
+        val offeredTools: Set<String>? = null,
         val videoAvailable: Boolean = true,
         /** The user asked for a voice message and FlaK will speak this Character's reply (CharacterVoiceTurn). */
         val voiceReply: Boolean = false,
@@ -1259,8 +1263,9 @@ constructor(
         }
         // Tool rules travel with the tools they are about (infrastructure, not the character).
         if (scope is ConversationScope.CharacterChat) {
-            val anyTool = o.photoAvailable || o.toolsAvailable || o.web != dev.flak.ai.domain.WebAccess.OFF
-            val rules = listOfNotNull(CHARACTER_PHOTO_TOOL_RULES.takeIf { o.photoAvailable }, CHARACTER_TOOL_NARRATION_RULE.takeIf { anyTool })
+            val photoTool = o.offeredTools?.let { dev.flak.ai.domain.ToolRegistry.CHARACTER_IMAGE_TOOL in it } ?: o.photoAvailable
+            val anyTool = o.offeredTools?.let { it.isNotEmpty() || o.web == dev.flak.ai.domain.WebAccess.PROVIDER } ?: (o.photoAvailable || o.toolsAvailable || o.web != dev.flak.ai.domain.WebAccess.OFF)
+            val rules = listOfNotNull(CHARACTER_PHOTO_TOOL_RULES.takeIf { photoTool }, CHARACTER_TOOL_NARRATION_RULE.takeIf { anyTool })
             if (rules.isNotEmpty()) parts += ContextPart(PartKind.CHARACTER_STATE, rules.joinToString("\n"), 0, required = true, title = "Tool rules", perTurn = false)
         }
         // A fact of this request, like the media line above: the reply is delivered as speech.

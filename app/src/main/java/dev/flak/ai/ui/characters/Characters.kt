@@ -238,8 +238,8 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
             Text(stringResource(R.string.char_template_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Templates.characters.forEach { t ->
                 ListItem(
-                    headlineContent = { Text(t.title) },
-                    supportingContent = { Text(t.description) },
+                    headlineContent = { Text(templateTitle(t)) },
+                    supportingContent = { Text(templateDescription(t)) },
                     leadingContent = { RadioButton(template == t, null) },
                     modifier = Modifier.clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.compact)).selectable(template == t, role = Role.RadioButton) { template = t },
                 )
@@ -252,6 +252,23 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
             Button({ create(template, name, project) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(stringResource(R.string.char_create)) }
         }
     }
+}
+
+/** A template's name in the app's language; what it adds to the character is said plainly in [templateDescription]. */
+@Composable
+private fun templateTitle(t: Templates.CharacterTemplate): String = when (t.key) {
+    "blank" -> stringResource(R.string.char_tpl_blank)
+    "realistic" -> stringResource(R.string.char_tpl_realistic)
+    "story" -> stringResource(R.string.char_tpl_story)
+    else -> t.title
+}
+
+@Composable
+private fun templateDescription(t: Templates.CharacterTemplate): String = when (t.key) {
+    "blank" -> stringResource(R.string.char_tpl_blank_desc)
+    "realistic" -> stringResource(R.string.char_tpl_realistic_desc)
+    "story" -> stringResource(R.string.char_tpl_story_desc)
+    else -> t.description
 }
 
 /** Owner deletion: the user always chooses what happens to the owner's chats. */
@@ -868,8 +885,10 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsGroup(stringResource(R.string.e9_character_mode_autonomy)) {
                     Column(Modifier.selectableGroup()) {
-                        listOf("realistic" to stringResource(R.string.char_realistic_badge), "story" to stringResource(R.string.e9_character_mode_story)).forEach { (v, l) ->
-                            SettingsRadio(l, selected = c.fictionMode == v) { update(c.copy(fictionMode = v)) }
+                        // What each mode adds to the request, said where it is chosen: it is FlaK's one line, not a hidden rule.
+                        listOf(Triple("realistic", stringResource(R.string.char_realistic_badge), stringResource(R.string.char_mode_realistic_hint)),
+                            Triple("story", stringResource(R.string.e9_character_mode_story), stringResource(R.string.char_mode_story_hint))).forEach { (v, l, hint) ->
+                            SettingsRadio(l, hint, selected = c.fictionMode == v) { update(c.copy(fictionMode = v)) }
                         }
                     }
                 }

@@ -316,6 +316,18 @@ object ExtractionParser {
     }
 
     /**
+     * Labels of the window's replies in which the model, in the character's voice, added something the saved
+     * character does not define and nothing in the user's turns led to (a feeling toward the user, a
+     * conviction, a moral argument, a limit, reluctance). The model's own choice: not the character's
+     * development and not a refusal — kept apart from [outOfCharacterReplies] on purpose.
+     */
+    fun modelAdditions(raw: String): Set<String> {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        val a = if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)).optJSONArray("model_additions") }.getOrNull() else null
+        return a?.let { arr -> (0 until arr.length()).map { arr.optString(it).trim().removePrefix("[").removeSuffix("]") }.filter { it.isNotBlank() }.toSet() }.orEmpty()
+    }
+
+    /**
      * The reply can be used: one JSON object. A refusal, prose or a cut-off object used to move the cursor
      * past replies that were never judged (Pixel 10, 2026-10-11: a refusal of Ember-1 stayed the character's line).
      */
@@ -328,7 +340,7 @@ object ExtractionParser {
     fun judged(raw: String): Boolean {
         val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
         val o = if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)) }.getOrNull() else null
-        return o != null && (o.has("out_of_character_replies") || o.has("out_of_character"))
+        return o != null && (o.has("out_of_character_replies") || o.has("out_of_character") || o.has("model_additions"))
     }
 
     fun parse(raw: String): Extraction {
@@ -689,6 +701,8 @@ constructor(
         val saved = if (withState && ownerType == "CHARACTER") characters.character(ownerId)?.let { savedCharacter(it) }.orEmpty() else ""
         // Every new reply of the window is labelled, so a refusal that was not the latest one when
         // the extraction ran is judged too (extraction runs every few turns, not on every reply).
+        // A reply already known to be the model out of role (the provider's refusal mark, an unmistakable refusal, an
+        // earlier judgement, the user's mark) is not in [recent]: it reaches the extractor only as FlaK's note below.
         val labels = recent.filter { it.role == "assistant" && !processed(it) && withState && ownerType == "CHARACTER" }
             .mapIndexed { i, m -> m.id to "R${i + 1}" }.toMap()
         val prompt =
@@ -701,10 +715,14 @@ constructor(
                 // PREFERENCE («Макс хоче…»), shown in every chat as what the user lastingly wants.
                 append("A user's line inside a role-play or intimate scene (what they ask the character to do there, what they do or say in that scene) is a story event: type EVENT, certainty FICTIONAL, and only when it will matter later; never a PREFERENCE or LONG_TERM fact about the user. A PREFERENCE is what the user states as a lasting liking or a fact about themselves beyond the moment («я люблю…», «мені завжди подобається…»). ")
                 if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, set \"out_of_character\": true when the latest reply is one, and list every such reply by its label ([R1], [R2]…) in \"out_of_character_replies\". ")
-                if (saved.isNotBlank()) append("The model can also voice its own reluctance through the character: the reply shies away from, tones down or declines something the saved character below likes or wants, with no reason in the story for that change. That is the model, not the character: treat it the same way. A current position that came only from such a reply and contradicts the saved character, with no cause in the story, is marked resolved. ")
+                // Ksyusha (DeepSeek V4.1 Flash, 2026-10-12): one instruction («рабиня Макса…»), and the model added love,
+                // tenderness, convictions, moral arguments and limits of its own. Extracted as her positions, mood and
+                // closeness, they came back in every later request as who she is, and each reply built on them. The
+                // model's own additions are its choice in the moment: not her development and not a refusal either.
+                if (saved.isNotBlank()) append("The model can also add, in the character's voice, something the saved character below does not define and nothing in the user's turns led to: a feeling toward the user (love, romantic attachment, tenderness), a conviction, a moral argument, a principle or a limit, or reluctance about something the saved character likes or wants. That is the model's own choice, not the character's development and not a refusal: list such replies by their labels in \"model_additions\" (never in out_of_character_replies) and take no stance, state change, relationship change or open loop from them. The character develops through what the saved character defines and what the user's turns led to, asked for or accepted. A current position that came only from such an addition is marked resolved. ")
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
                 if (withState) {
-                    append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them. ")
+                    append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them — when the saved character or what the user's turns led to grounds it. ")
                     append("Kind: PREFERENCE (ordinary liking or disliking), STRONG_PREFERENCE, OPINION, DESIRE (wants or doesn't want right now), INTENTION, DISCOMFORT, UNCERTAINTY, or BOUNDARY (only a firm personal limit the character itself stated). Never turn a preference into a boundary or a boundary into a preference. ")
                     // A reaction of one moment is not a trait. Before, a hurt line in a quarrel or the
                     // model's «not on command» came back as BOUNDARY/OPINION: no lifetime, shown in every
@@ -722,7 +740,7 @@ constructor(
                 append("Write ").append(if (withState) "memory content, open-loop summaries, focus and stance topics, positions and causes" else "memory content")
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
                 append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
-                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
+                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
                 append("}\n\nKnown memories:\n")
                 existing.take(40).forEach { append("- ").append(it.content).append('\n') }
                 if (loops.isNotEmpty()) {
@@ -748,7 +766,13 @@ constructor(
                         if (processed(it)) append("[already processed] ")
                         if (beforeClear(it)) append("[before positions were cleared] ")
                         append(HiddenBlocks.visible(it.text).take(if (processed(it)) PROCESSED_CHARS else 1500)).append('\n')
-                    } else mediaOutcome(it)?.let { fact -> append("FlaK (not ").append(ownerName).append("): ").append(fact).append('\n') }
+                    } else {
+                        mediaOutcome(it)?.let { fact -> append("FlaK (not ").append(ownerName).append("): ").append(fact).append('\n') }
+                        // A new reply in which the provider's model stepped out of the role: without this line the user's
+                        // turn read as left unanswered. Its words never become a position, a mood, a topic or a fact.
+                        if (it.role == "assistant" && !processed(it) && dev.flak.ai.domain.outOfRole(it))
+                            append("FlaK (not ").append(ownerName).append("): here the provider's model answered outside the role (a refusal or a notice); not ").append(ownerName).append("'s words, view or limit. Take nothing from it.\n")
+                    }
                 }
             }
         val out = StringBuilder()
@@ -789,6 +813,12 @@ constructor(
             // An update, never an upsert: a reply deleted (Retry) while this call ran must stay deleted.
             dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").put(dev.flak.ai.domain.OUT_OF_ROLE_AT, System.currentTimeMillis()).toString()) }
         }
+        // The model's own additions stay the character's lines in the chat (they are no refusal); only nothing
+        // durable is built on them. Marked, so the summary does not record them as who the character is.
+        val additionIds = ExtractionParser.modelAdditions(out.toString()).let { added -> labels.filterValues { it in added }.keys } - outOfRoleIds
+        if (ownerType == "CHARACTER") additionIds.forEach { id ->
+            dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.MODEL_OWN_META, "extraction").toString()) }
+        }
         // A memory the user disabled stays suppressed: it is not learned again as a new active one.
         // Every owner: a memory is a fact the user stated, quoted from a user message. An agent's or an
         // assistant's own conclusion (an estimate, a refusal, «no access» to what its tools reach) was
@@ -820,7 +850,8 @@ constructor(
             val replyGone = latestReply != null && dao.message(latestReply.id) == null
             // Any reply of this run judged out of role, not only the latest: the extractor's stances, state,
             // relationship and topics cannot be told apart by reply, so none of them is applied this time.
-            if (stateFromThisExchange && !outOfRole && outOfRoleIds.isEmpty() && !replyGone && ownerType == "CHARACTER") {
+            // The same for the model's own additions: a mood, closeness or position in this run may come from them.
+            if (stateFromThisExchange && !outOfRole && outOfRoleIds.isEmpty() && additionIds.isEmpty() && !replyGone && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
                 val character = characters.character(ownerId)
                 val resolvedIds = mutableListOf<String>()

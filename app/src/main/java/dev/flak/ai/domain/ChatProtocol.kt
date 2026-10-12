@@ -708,6 +708,16 @@ val OUT_OF_ROLE_FINISHES = setOf(OUT_OF_ROLE_FINISH, "content_filter", "safety",
 /** Meta key on an assistant message that was not the character speaking (a refusal, a safety notice). */
 const val OUT_OF_ROLE_META = "outOfCharacter"
 
+/**
+ * Meta key on a character reply in which the model, in the character's voice, added on its own something the
+ * saved character does not define and nothing in the user's turns led to (love, tenderness, a conviction, a
+ * moral argument, a limit). Not a refusal and not out of role: the reply stays the character's line in the chat;
+ * no position, mood, relationship or summary trait is built on it.
+ */
+const val MODEL_OWN_META = "modelOwn"
+
+fun modelOwn(meta: String): Boolean = meta.contains(MODEL_OWN_META) && runCatching { org.json.JSONObject(meta).has(MODEL_OWN_META) }.getOrDefault(false)
+
 /** When a reply was marked out of role after it was written (extraction, the user): a summary made before it is rebuilt. */
 const val OUT_OF_ROLE_AT = "outOfCharacterAt"
 

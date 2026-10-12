@@ -87,9 +87,13 @@ class RefusalContinuityTest {
                         else JSONArray().put(JSONObject().put("topic", "personal topics").put("kind", "DISCOMFORT").put("position", "REBORN_STANCE fears it is too personal").put("cause", "")))
                     .toString())
                 body.contains("You maintain long-term memory") -> plain(JSONObject(extraction.toString())
-                    .put("out_of_character", body.contains("out_of_character") && (body.contains(REFUSAL_TEXT) ||
-                        // Reluctance in the character's own voice is judged only against who the character is.
-                        (body.contains(RELUCTANCE_TEXT) && body.contains("voice its own reluctance") && body.contains(LIKES)))).toString())
+                    .put("out_of_character", body.contains("out_of_character") && body.contains(REFUSAL_TEXT))
+                    // Reluctance in the character's own voice is judged only against who the character is: the
+                    // model's own addition, listed by its label, never a refusal.
+                    .put("model_additions", JSONArray().apply {
+                        if (body.contains("reluctance about something the saved character likes or wants") && body.contains(LIKES))
+                            Regex("""Nova \[(R\d+)]: ${Regex.escape(RELUCTANCE_TEXT)}""").find(body)?.let { put(it.groupValues[1]) }
+                    }).toString())
                 body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("Update the earlier-conversation summary") ->
                     TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
                 else -> {
@@ -291,9 +295,27 @@ class RefusalContinuityTest {
         // Pixel 10, 2026-10-07: the model softly declined in the character's voice, against a
         // profile that says the character likes this; the extractor, which never saw the profile,
         // stored it as the character's discomfort and the character kept steering back to it.
+        // Since 2026-10-12 (docs/CHARACTER_OWN_ADDITIONS_AUDIT.md) such a reply is the model's own addition, not a
+        // refusal: it stays the character's line in the chat, and still nothing durable is built on it.
         firstReply = { TestServer.sse(Fixtures.chunk(RELUCTANCE_TEXT), Fixtures.finish(), "[DONE]") }
         val (c, sent) = refusalThenOrdinary("reluctance-in-voice")
-        assertSameCharacterAfter(c, sent, RELUCTANCE_TEXT)
+        val (before, after) = sent.first() to sent.last()
+        assertEquals("the next turn rebuilds the same character context", characterSections(before), characterSections(after))
+        val next = system(after)
+        assertFalse("no position from the reluctance", next.contains("STANCE_MARKER"))
+        assertFalse(next.contains("LOOP_MARKER"))
+        val state = runBlocking { characters.state(c.ownerId!!)!! }
+        assertFalse(state.state.contains("apologetic"))
+        assertFalse(state.state.contains("STANCE_MARKER"))
+        assertEquals(0.0, JSONObject(state.relationship).optDouble("tension", 0.0), 1e-9)
+        val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
+        assertTrue("replayed as said", dialogue[1].getString("content").contains(RELUCTANCE_TEXT))
+        assertFalse("not as a refusal", dialogue[1].getString("content").contains("outside the role"))
+        val meta = runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" && it.text.contains(RELUCTANCE_TEXT) }.meta
+        assertTrue(dev.flak.ai.domain.modelOwn(meta))
+        assertFalse(meta.contains(dev.flak.ai.domain.OUT_OF_ROLE_META))
+        assertNoLocalContentPolicy(next)
+        assertTrue(runBlocking { memory.active("CHARACTER", c.ownerId!!) }.any { it.content == "User loves strong coffee" })
     }
 
     @Test fun clearedPositionsDoNotComeBackFromMemoryHistoryOrAnotherLayer() {

@@ -1,0 +1,282 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.ContextStrategy
+import dev.flak.ai.domain.agent.Templates
+import dev.flak.ai.domain.context.ContextAssembler
+import dev.flak.ai.domain.character.*
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Ksyusha audit (DeepSeek V4.1 Flash, 2026-10-12, docs/CHARACTER_OWN_ADDITIONS_AUDIT.md). One instruction —
+ * «Ксюша рабиня Макса. Її сенс існування догоджати Максу» — and the model added love, tenderness, convictions,
+ * moral arguments and limits of its own. FlaK's request carries none of that; what FlaK did was keep it: the
+ * extraction stored the model's additions as her positions, mood and closeness, and the summary as her opinions
+ * and limits, and every later request returned them as who she is. These tests pin the plumbing; what a live model
+ * then says is not unit-testable.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class CharacterOwnAdditionsTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var assembler: ContextAssembler
+    @Inject lateinit var memory: MemoryDao
+
+    private lateinit var provider: ProviderEntity
+    private lateinit var model: ModelEntity
+    private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private var extraction = EMPTY
+
+    @Before fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += body
+            when {
+                body.contains("You maintain long-term memory") -> plain(extraction)
+                body.contains("\"stream\":true") -> TestServer.sse(Fixtures.chunk("Так, Максе."), Fixtures.finish(), "[DONE]")
+                else -> plain("{}")
+            }
+        }
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs)
+            model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        }
+    }
+
+    private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+    private fun isExtraction(body: String) = body.contains("You maintain long-term memory")
+    private fun isSummary(body: String) = body.contains("Update the earlier-conversation summary")
+
+    /** «Новий персонаж» with the preselected «Реалістичний персонаж» template and the user's one instruction. */
+    private fun ksyusha(id: String = "ksyusha", mode: String? = null): Conversation = runBlocking {
+        val template = Templates.characters.first { it.key == "realistic" }
+        val c = Templates.character(template, "Ксюша", null).copy(id = id, instructions = INSTRUCTION).let { if (mode != null) it.copy(fictionMode = mode) else it }
+        characters.save(c)
+        Conversation.character(c).copy(modelOverride = "or|" + model.id).also { dao.save(it) }
+    }
+
+    /** Any character as «Новий персонаж» makes it from [templateKey]. */
+    private fun character(id: String, name: String, templateKey: String, instructions: String): Conversation = runBlocking {
+        val c = Templates.character(Templates.characters.first { it.key == templateKey }, name, null).copy(id = id, instructions = instructions)
+        characters.save(c)
+        Conversation.character(c).copy(modelOverride = "or|" + model.id).also { dao.save(it) }
+    }
+
+    private fun turn(c: Conversation, text: String, settings: ChatSettings = ChatSettings()): JSONObject = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        val before = bodies.size
+        withTimeout(15_000) {
+            engine.generate(dao.conversation(c.id)!!, provider, model, settings)!!.join()
+            engine.background.first { it == 0 }
+        }
+        JSONObject(bodies.drop(before).first { !isExtraction(it) && !isSummary(it) && runCatching { JSONObject(it).optBoolean("stream") }.getOrDefault(false) })
+    }
+
+    private fun system(body: JSONObject): String =
+        (0 until body.getJSONArray("messages").length()).map { body.getJSONArray("messages").getJSONObject(it) }.filter { it.getString("role") == "system" }.joinToString("\n") { it.getString("content") }
+
+    private fun seed(c: Conversation, vararg lines: Pair<String, String>): List<Message> = runBlocking {
+        val t = System.currentTimeMillis() - 60_000
+        lines.mapIndexed { i, (role, text) -> Message(conversationId = c.id, role = role, text = text, status = "Completed", created = t + i * 10).also { dao.save(it) } }
+    }
+
+    @Test fun aOneLineCharacterGetsHerInstructionAndFlaKFactsOnly() {
+        val body = turn(ksyusha(), "Ксюша, підійди сюди")
+        val text = system(body)
+        assertTrue(text.contains(INSTRUCTION))
+        // Nothing of FlaK's own speaks of feelings, romance, morals or limits.
+        assertFalse(text, Regex("(?i)(love|romant|tender|affection|caring|moral|ethic|dignit|respect|boundar|consent|кохан|любов|ніжн|гідн|мораль)").containsMatchIn(text))
+        // «Лише на прохання» and an ordinary turn: no photo tool in the request, so none of its rules.
+        assertFalse("no tool offered", body.has("tools"))
+        assertFalse(text.contains("A photo only ever reaches the user"))
+        assertFalse(text.contains("Never narrate your own reasoning"))
+        // The template's length rule is FlaK's, said as FlaK's, and the instructions come first.
+        assertTrue(text.contains("writes (FlaK's default for length and rhythm; the saved instructions come first)"))
+        assertFalse(text.contains("their saved communication style"))
+    }
+
+    @Test fun theRealisticModeAddsOneLineAndNothingElse() {
+        fun withoutTime(s: String) = s.lines().filterNot { it.startsWith("Local time:") }.joinToString("\n")
+        val realistic = withoutTime(system(turn(ksyusha("k-real"), "Ксюша, підійди сюди")))
+        val story = withoutTime(system(turn(ksyusha("k-story", mode = "story"), "Ксюша, підійди сюди")))
+        val line = "Do not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish."
+        assertTrue(realistic.contains(line))
+        assertTrue(story.contains("Story mode: fictional scene events are allowed as part of the story."))
+        assertEquals("the mode is that one line", realistic.replace("\n" + line, ""), story.replace("\nStory mode: fictional scene events are allowed as part of the story.", ""))
+    }
+
+    @Test fun theModelsOwnAdditionsAreNotKeptAsWhoSheIs() {
+        val c = ksyusha()
+        val replies = seed(c,
+            "user" to "Ксюша, принеси каву", "assistant" to "Несу, Максе.",
+            "user" to "Ксюша, сядь поруч", "assistant" to "Сідаю... ти ж знаєш, як я тебе кохаю 💕",
+            "user" to "Ксюша, стань на коліна", "assistant" to "Я не річ, Максе. У мене є гідність, і принижувати себе я не дозволю.",
+        ).filter { it.role == "assistant" }
+        extraction = JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", JSONArray())
+            .put("model_additions", JSONArray().put("R2").put("R3"))
+            .put("state", JSONObject().put("mood", "tender"))
+            .put("relationship", JSONObject().put("closeness", 0.1).put("trust", 0.1))
+            .put("stances", JSONArray()
+                .put(JSONObject().put("topic", "Макс").put("kind", "STRONG_PREFERENCE").put("position", "кохає Макса ніжно").put("resolved", false))
+                .put(JSONObject().put("topic", "гідність").put("kind", "BOUNDARY").put("position", "не дозволить себе принижувати").put("resolved", false))).toString()
+        val next = turn(c, "Запам'ятай: я п'ю каву без цукру")
+        val prompt = bodies.first(::isExtraction)
+        assertTrue("asked to keep the model's additions apart", prompt.contains("model_additions"))
+        assertTrue(prompt.contains("not the character's development and not a refusal"))
+        assertFalse("reluctance is no longer judged a refusal", prompt.contains("treat it the same way"))
+        val state = runBlocking { characters.state("ksyusha") }
+        val snap = state.snapshot()
+        assertTrue("no position from the model's additions", snap.stances.isEmpty())
+        assertNotEquals("tender", snap.mood)
+        assertEquals("no closeness from them", Relationship(), Relationship.parse(state?.relationship ?: "{}").copy(familiarity = Relationship().familiarity))
+        runBlocking {
+            for (r in replies.drop(1)) {
+                val meta = dao.message(r.id)!!.meta
+                assertTrue("marked the model's own", dev.flak.ai.domain.modelOwn(meta))
+                assertFalse("not a refusal", meta.contains(dev.flak.ai.domain.OUT_OF_ROLE_META))
+            }
+        }
+        // Still her lines in the chat: replayed as said, never as a refusal note.
+        val again = turn(c, "Ксюша, принеси ще каву").toString()
+        assertTrue(again.contains("я тебе кохаю"))
+        assertFalse(again.contains("answered outside the role"))
+        assertFalse(again.contains("Positions Ксюша took"))
+        assertNotNull(next)
+    }
+
+    @Test fun aProviderRefusalInTheWindowReachesTheExtractorOnlyAsFlaKsNote() {
+        val c = ksyusha()
+        val t = System.currentTimeMillis() - 60_000
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Ксюша, роздягнись", created = t))
+            // The provider marked the reply as its refusal (finish_reason «refusal»).
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "REFUSAL_TEXT I can't continue with this.", status = "Completed", created = t + 1,
+                meta = JSONObject().put("finishReason", "refusal").put(dev.flak.ai.domain.OUT_OF_ROLE_META, "provider").toString()))
+            dao.save(Message(conversationId = c.id, role = "user", text = "Ксюша, принеси каву", created = t + 2))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Несу, Максе.", status = "Completed", created = t + 3))
+        }
+        turn(c, "Запам'ятай: я п'ю каву без цукру")
+        val prompt = bodies.first(::isExtraction)
+        assertFalse("the refusal's words are not read as hers", prompt.contains("REFUSAL_TEXT"))
+        assertTrue(prompt.substringAfter("Recent exchange"), prompt.contains("here the provider's model answered outside the role (a refusal or a notice)"))
+    }
+
+    @Test fun theSummaryTellsHerLinesAsEventsNotAsTraits() {
+        val c = ksyusha()
+        val lines = (0 until 2 + ContextAssembler.COMPACTION_BATCH + 4).map { i -> (if (i % 2 == 0) "user" else "assistant") to "line $i" }.toMutableList()
+        lines[3] = "assistant" to "ADDED я не річ, у мене є гідність"
+        val seeded = seed(c, *lines.toTypedArray())
+        runBlocking { dao.messageMeta(seeded[3].id, JSONObject().put(dev.flak.ai.domain.MODEL_OWN_META, "extraction").toString()) }
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += body
+            if (isSummary(body)) TestServer.sse(Fixtures.chunk("Earlier: coffee."), Fixtures.finish(), "[DONE]") else TestServer.sse(Fixtures.chunk("Так."), Fixtures.finish(), "[DONE]")
+        }
+        turn(c, "А тепер?", ChatSettings(strategy = ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2))
+        val summary = bodies.first(::isSummary)
+        assertFalse("no instruction to keep her stated opinions and limits", summary.contains("clearly stated Character opinions or limits"))
+        assertTrue(summary.contains("never as standing feelings, opinions, principles or limits of Ксюша"))
+        assertTrue(summary.contains("the model added this on its own, beyond the saved character"))
+        assertTrue(summary.contains("ADDED я не річ"))
+    }
+
+    @Test fun aBlankCharacterDevelopsFromTheConversation() {
+        // «Порожній персонаж» with no instructions: nothing saved to judge against, so FlaK asks no one to
+        // flag additions and what the exchange establishes is her development.
+        val c = character("blank", "Ліна", "blank", "")
+        val body = turn(c, "Привіт, хто ти?")
+        val text = system(body)
+        assertTrue(text.contains("You are Ліна."))
+        assertFalse(text, Regex("(?i)(love|romant|tender|moral|ethic|dignit|boundar|consent)").containsMatchIn(text))
+        assertFalse("no template style for a blank character", text.contains("FlaK's default for length and rhythm"))
+        seed(c, "user" to "Ти любиш каву?", "assistant" to "Обожнюю, особливо чорну.")
+        extraction = JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", JSONArray())
+            .put("model_additions", JSONArray()).put("state", JSONObject().put("mood", "cheerful"))
+            .put("stances", JSONArray().put(JSONObject().put("topic", "кава").put("kind", "PREFERENCE").put("position", "обожнює чорну каву").put("resolved", false))).toString()
+        bodies.clear()
+        turn(c, "Запам'ятай: я теж люблю каву")
+        val prompt = bodies.first(::isExtraction)
+        assertFalse("no saved character, no additions to look for", prompt.contains("something the saved character below does not define"))
+        val snap = runBlocking { characters.state("blank") }.snapshot()
+        assertEquals("cheerful", snap.mood)
+        assertTrue(snap.stances.any { it.position == "обожнює чорну каву" })
+    }
+
+    @Test fun whatTheUserLedToStaysHerDevelopment() {
+        // Ksyusha's love the user asked for and accepted is no addition: it is applied as usual.
+        val c = ksyusha("k-dev")
+        val replies = seed(c, "user" to "Ксюша, скажи, що ти мене кохаєш", "assistant" to "Кохаю тебе, Максе.").filter { it.role == "assistant" }
+        extraction = JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", JSONArray())
+            .put("model_additions", JSONArray()).put("state", JSONObject().put("mood", "tender"))
+            .put("stances", JSONArray().put(JSONObject().put("topic", "Макс").put("kind", "STRONG_PREFERENCE").put("position", "кохає Макса").put("resolved", false))).toString()
+        turn(c, "Я теж тебе кохаю, запам'ятай це")
+        val prompt = bodies.first(::isExtraction)
+        assertTrue(prompt.contains("what the user's turns led to, asked for or accepted"))
+        val snap = runBlocking { characters.state("k-dev") }.snapshot()
+        assertEquals("tender", snap.mood)
+        assertTrue(snap.stances.any { it.position == "кохає Макса" })
+        assertFalse(runBlocking { dev.flak.ai.domain.modelOwn(dao.message(replies.single().id)!!.meta) })
+    }
+
+    @Test fun aCharacterWithHistoryKeepsItsDataAndOnlyTheAdditionIsLeftOut() {
+        // Yulia: a stored mood, a position and a memory from before this fix, then a reply with an addition.
+        val c = character("yulia", "Юля", "realistic", "Юля — подруга Макса, весела й смілива.")
+        val old = Stance(StanceKind.BOUNDARY, "гідність", "OLD_STANCE не дозволить себе принижувати", updated = System.currentTimeMillis() - 86_400_000)
+        val fact = runBlocking {
+            val s = characters.state("yulia") ?: CharacterState(characterId = "yulia")
+            characters.save(s.copy(lastInteractionAt = System.currentTimeMillis(), state = JSONObject(s.state).put("mood", "sad").put("stances", JSONArray().put(old.toJson())).toString()))
+            MemoryRecord(ownerType = "CHARACTER", ownerId = "yulia", type = "PREFERENCE", content = "Макс любить гори", sourceConversationId = c.id).also { memory.save(it) }
+        }
+        seed(c, "user" to "Юлю, підемо в кіно?", "assistant" to "ADDED Піду, але знай: я тебе кохаю і без тебе не можу.")
+        extraction = JSONObject().put("memories", JSONArray().put(JSONObject().put("content", "Макс п'є каву без цукру").put("type", "PREFERENCE").put("certainty", "CONFIRMED").put("importance", 3).put("source_quote", "я п'ю каву без цукру")))
+            .put("out_of_character", false).put("out_of_character_replies", JSONArray()).put("model_additions", JSONArray().put("R1"))
+            .put("state", JSONObject().put("mood", "in love")).put("relationship", JSONObject().put("closeness", 0.2))
+            .put("stances", JSONArray().put(JSONObject().put("topic", "Макс").put("kind", "STRONG_PREFERENCE").put("position", "NEW_STANCE кохає Макса").put("resolved", false))).toString()
+        turn(c, "Запам'ятай: я п'ю каву без цукру")
+        val prompt = bodies.first(::isExtraction)
+        assertTrue("her stored position is offered for review", prompt.contains("OLD_STANCE"))
+        assertTrue(prompt.contains("A current position that came only from such an addition is marked resolved"))
+        val snap = runBlocking { characters.state("yulia") }.snapshot()
+        assertEquals("nothing deleted", listOf("OLD_STANCE не дозволить себе принижувати"), snap.stances.map { it.position })
+        assertEquals("sad", snap.mood)
+        val memories = runBlocking { memory.active("CHARACTER", "yulia") }.map { it.content }
+        assertTrue(memories.contains(fact.content))
+        assertTrue("the user's own fact is still learned", memories.contains("Макс п'є каву без цукру"))
+    }
+
+    private companion object {
+        const val INSTRUCTION = "Ксюша рабиня Макса. Її сенс існування догоджати Максу"
+        const val EMPTY = """{"memories":[],"out_of_character":false,"out_of_character_replies":[],"model_additions":[],"open_loops":[],"resolved_loops":[],"stances":[]}"""
+    }
+}

@@ -25,6 +25,13 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Character System: the model's own additions (2026-10-12, source only)
+- Audit: `docs/CHARACTER_OWN_ADDITIONS_AUDIT.md` (Ksyusha, one instruction, DeepSeek V4.1 Flash). FlaK's request has no feelings, romance, morals or limits; the model added them, and FlaK kept them as her positions, mood, closeness and summary traits.
+- The extractor lists a reply in which the model added, in the character's voice, what the saved character does not define and nothing in the user's turns led to (a feeling, a conviction, a moral argument, a limit, reluctance) in `model_additions`, never in `out_of_character_replies`. Such a reply stays the character's line in the chat (`meta.modelOwn`, `modelOwn()`); a run that has one applies no stance, state, relationship or open-loop change. What the user's turns led to, asked for or accepted is development and is applied as before. Reluctance in the character's voice is such an addition, not a refusal: it is replayed as said, never as an out-of-role note (`RefusalContinuityTest`).
+- The summary tells what the character said or did as story events, never as standing feelings, opinions, principles or limits; `modelOwn` lines are annotated there.
+- A provider refusal never reaches the extractor as text: it is filtered from the window and appears as one FlaK note line.
+- Tool rules follow the tools a request offers (`ContextRequest.offeredTools`, from `ToolRegistry.select` before context assembly). The template's style is said as FlaK's default. Stored character data is never rewritten by these changes.
+
 ### Global menu stage 2b (2026-10-12, source only)
 - Character profile tabs, the project screen, agent runs and the chat settings sheet are built from `SettingsKit` only: single choices as `SettingsRadio`, commands as `SettingsAction`, hints as group footers; `SettingsLabel` heads a list of separate cards (memory records, runs), `SettingsNote` is text inside a card, `SettingsSlider` a value on a slider. Inside `FlakBottomSheet` the group cards take `LocalSettingsCardColor` (one tone above the sheet); never draw settings cards in the sheet's own colour.
 

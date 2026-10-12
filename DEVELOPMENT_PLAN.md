@@ -2,6 +2,8 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
+Source after 4.0.3 (2026-10-12, no APK, not on Pixel 10): localization audit (`docs/LOCALIZATION_AUDIT_4_0.md`), global menu stage 2b (`SettingsKit`), and the model's own additions in a character (`docs/CHARACTER_OWN_ADDITIONS_AUDIT.md`): what a model adds on its own in the character's voice stays a line in the chat but never becomes a stance, mood, closeness or summary trait; what the user led to is development as before. Blocks 4 and 11 stay IN PROGRESS until the device check.
+
 Current state (2026-10-11): **4.0.3**/94 STABLE on Pixel 10 (GriM v2, SHA-256 `662b43bfd6850351da53559e2f6b59683c210bffca73c340cdd3009e8e2cc061`, installed over 4.0.2 with data kept): main chat audit stage 1 (`248da3e`) and the character clear audit (`docs/CHARACTER_CLEAR_AUDIT.md`). Last GitHub Release: `v4.0.0` (`ffe823a`).
 - Character integrity P1–P3 and the GLM/DeepSeek fixes: `docs/CHARACTER_INTEGRITY_AUDIT.md`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`. New character chats open without a model. The realistic template adds liveliness only.
 - Product principle (user, 2026-10-11): user and character freedom, no FlaK-imposed bans or moral guidance, provider limits never shown as the character's convictions; priority profile > instructions > memory/stances > history.
