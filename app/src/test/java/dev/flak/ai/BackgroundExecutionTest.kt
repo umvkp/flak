@@ -804,7 +804,10 @@ class BackgroundExecutionTest {
     }
 
     @Test
-    fun serviceHoldsAnOngoingNotificationWithCancelAndStopsWhenIdle() {
+    fun serviceHoldsAQuietOngoingNotificationWithCancelAndStopsWhenIdle() {
+        // The ongoing notification is a system requirement, not a status surface: brand title,
+        // empty body, CATEGORY_SERVICE, one shared "Скасувати" action. No progress bar, no
+        // "Генерую зображення…" / "OpenRouter · gpt-image-2.5-flare" leak.
         val service = Robolectric.buildService(GenerationService::class.java).create().get()
         runtime.begin(RunningJob("j1", "conv-1", GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
         service.onStartCommand(Intent(app, GenerationService::class.java), 0, 1)
@@ -812,8 +815,10 @@ class BackgroundExecutionTest {
         val shadow = shadowOf(service)
         val ongoing = shadow.lastForegroundNotification
         assertNotNull(ongoing)
-        assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.notif_generating_image), ongoing.extras.getString("android.title"))
-        assertEquals("OpenRouter · gpt-image-2.5-flare", ongoing.extras.getString("android.text"))
+        assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.app_name), ongoing.extras.getString("android.title"))
+        val text = ongoing.extras.getString("android.text")
+        assertTrue("Ongoing notification has no body text (was: '$text')", text.isNullOrEmpty())
+        assertEquals(androidx.core.app.NotificationCompat.CATEGORY_SERVICE, ongoing.category)
         assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.common_cancel), ongoing.actions.single().title)
         assertEquals(Notifications.TASKS, ongoing.channelId)
         runtime.end("j1")
@@ -887,20 +892,26 @@ class BackgroundExecutionTest {
     }
 
     @Test
-    fun twoActiveJobsDropToOneThenZeroAndTheOngoingNotificationCountStaysAccurateAtEveryStep() {
+    fun twoActiveJobsDropToOneThenZeroAndTheOngoingNotificationStaysAccurateAtEveryStep() {
+        // The ongoing notification is a system requirement, not a status surface. It does not carry
+        // a per-job text; it disappears the moment the last job leaves _running, and reappears the
+        // moment a new one starts. The contract the user sees: no "Генерую…" / "Завдань: 2" banner
+        // while a job runs; one result notification when the chat completes, only if the user is off it.
         val c1 = chat()
         val c2 = chat()
         runtime.begin(RunningJob("j1", c1.id, GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
         runtime.begin(RunningJob("j2", c2.id, GenerationJob.KIND_IMAGE, "OpenRouter", "openai/gpt-image-2.5-flare"))
         val shadow = shadowOf(startedService())
         assertEquals(2, runtime.running.value.size)
-        assertEquals(dev.flak.ai.data.AppLanguageSettings.text(app, R.string.notif_tasks_count, 2), shadow.lastForegroundNotification.extras.getString("android.text"))
+        // Service notification, not a progress / status surface.
+        assertEquals(androidx.core.app.NotificationCompat.CATEGORY_SERVICE, shadow.lastForegroundNotification.category)
 
-        // 2 -> 1: the notification must immediately reflect the real remaining count, not "Завдань: 2".
+        // 2 -> 1: the service must stay foreground while a job is still running; never freeze a
+        // stale count, never escalate to a status banner.
         runBlocking { runtime.finished(GenerationJob(id = "j1", conversationId = c1.id, kind = GenerationJob.KIND_IMAGE, state = "COMPLETED")) }
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(setOf("j2"), runtime.running.value.keys)
-        assertFalse("must never freeze at the old 2-job text once only one job remains", shadow.lastForegroundNotification.extras.getString("android.text") == dev.flak.ai.data.AppLanguageSettings.text(app, R.string.notif_tasks_count, 2))
+        assertEquals(androidx.core.app.NotificationCompat.CATEGORY_SERVICE, shadow.lastForegroundNotification.category)
         assertFalse(shadow.isForegroundStopped)
 
         // 1 -> 0: the ongoing notification and the foreground service must both end.

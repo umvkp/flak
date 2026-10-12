@@ -363,10 +363,6 @@
     <string name="notif_channel_tasks_desc">Replies and images being generated while FlaK is in the background</string>
     <string name="notif_channel_results">Finished results</string>
     <string name="notif_channel_results_desc">An image or reply is ready while FlaK is in the background</string>
-    <string name="notif_generating_image">FlaK — Generating an image…</string>
-    <string name="notif_generating_reply">FlaK — Generating a reply…</string>
-    <string name="notif_finishing">Finishing…</string>
-    <string name="notif_tasks_count">Tasks: %1$d</string>
     <string name="notif_research_ready">Research ready</string>
     <string name="err_kind_network">No connection to the provider</string>
     <string name="err_kind_timeout">Request timed out</string>

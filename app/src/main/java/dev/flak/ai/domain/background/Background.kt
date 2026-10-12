@@ -317,34 +317,36 @@ object Notifications {
             Intent(context, GenerationActionReceiver::class.java).setAction(action).putExtra(EXTRA_CONVERSATION, conversationId).putExtra(EXTRA_JOB, jobId),
             (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE) or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    fun ongoing(context: Context, jobs: Collection<RunningJob>, deferForVisibleChat: Boolean = false): Notification {
+    /**
+     * The mandatory foreground-service notification (Android 8+ requires a visible one within ~5 s of
+     * [ContextCompat.startForegroundService]). It must not look like progress, so the user does not
+     * see a sticky "Generating a reply…" / "Connecting…" banner during connecting, waiting, streaming
+     * or tool calls (Pixel 10, 2026-10-12). Only the icon, a generic title, no body, no progress bar
+     * and a single "Скасувати" action that still cancels every job the service represents. Result
+     * notifications — the only thing that may mention the reply — are posted by
+     * [dev.flak.ai.domain.background.GenerationRuntime.finished] when the job actually completes and
+     * the user is not already on this chat.
+     */
+    fun ongoing(context: Context, jobs: Collection<RunningJob>): Notification {
         channels(context)
         val first = jobs.firstOrNull()
-        val image = jobs.any { it.kind == GenerationJob.KIND_IMAGE }
         fun t(id: Int, vararg a: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *a)
-        val title = t(if (image) R.string.notif_generating_image else R.string.notif_generating_reply)
-        val text =
-            when {
-                first == null -> t(R.string.notif_finishing)
-                jobs.size > 1 -> t(R.string.notif_tasks_count, jobs.size)
-                else -> first.status.ifBlank { listOf(first.provider, first.model.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" · ") }
-            }
         return NotificationCompat.Builder(context, TASKS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle(title)
-            .setContentText(text)
+            // The app name is enough; the user does not need a status string on a service notification.
+            .setContentTitle(t(R.string.app_name))
+            // No body, no progress: a service notification is a system requirement, not a status surface.
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setProgress(0, 0, true)
-            // Default behaviour: Android shows a dataSync service notification only after ~10 s, so
-            // quick answers in the foreground never flash a system notification; long ones do.
-            .setForegroundServiceBehavior(if (deferForVisibleChat) NotificationCompat.FOREGROUND_SERVICE_DEFERRED else NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .apply {
                 if (first != null) {
                     setContentIntent(openChat(context, first.conversationId, "", first.conversationId.hashCode()))
+                    // "Скасувати" cancels every job the service currently represents (not just one), so the
+                    // in-app STOP and the notification's action share a single, atomic cancel command.
                     addAction(0, t(R.string.common_cancel), cancelIntent(context, jobs.map { it.conversationId }.distinct()))
                 }
             }
@@ -610,9 +612,7 @@ class GenerationService : Service() {
 
     private fun promote(jobs: Collection<RunningJob>) {
         try {
-            val visibility = deps.visibility()
-            val defer = visibility.visible.value && jobs.isNotEmpty() && jobs.all { it.conversationId == visibility.visibleChat.value }
-            val notification = Notifications.ongoing(this, jobs, defer)
+            val notification = Notifications.ongoing(this, jobs)
             ServiceCompat.startForeground(this, Notifications.ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             foreground = true
             if (jobs.isNotEmpty() && wakeLock?.isHeld != true) {

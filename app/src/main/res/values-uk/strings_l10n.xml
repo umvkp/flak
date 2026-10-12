@@ -363,10 +363,6 @@
     <string name="notif_channel_tasks_desc">Генерація відповідей і зображень, поки FlaK згорнуто</string>
     <string name="notif_channel_results">Готові результати</string>
     <string name="notif_channel_results_desc">Зображення чи відповідь готові, коли FlaK у фоні</string>
-    <string name="notif_generating_image">FlaK — Генерую зображення…</string>
-    <string name="notif_generating_reply">FlaK — Генерую відповідь…</string>
-    <string name="notif_finishing">Завершую…</string>
-    <string name="notif_tasks_count">Завдань: %1$d</string>
     <string name="notif_research_ready">Дослідження готове</string>
     <string name="err_kind_network">Немає з’єднання з провайдером</string>
     <string name="err_kind_timeout">Час очікування вичерпано</string>
