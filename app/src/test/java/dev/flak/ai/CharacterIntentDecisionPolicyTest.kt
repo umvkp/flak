@@ -8,7 +8,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CharacterIntentDecisionPolicyTest {
-    private val context = RouterContext(ConversationType.CHARACTER, visualTopic = true, hasActiveImage = true, activeImageIsCharacter = true)
+    /** Right after a photo of the character. */
+    private val context = RouterContext(ConversationType.CHARACTER, visualTopic = true, hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true)
     private fun needs(text: String, ctx: RouterContext = context): Boolean =
         CharacterIntentDecisionPolicy.needsModel(MultimodalIntentRouter.route(text, ctx), ctx, text, false, false)
 
@@ -33,16 +34,20 @@ class CharacterIntentDecisionPolicyTest {
     /**
      * Cost: a photo delivered once kept [RouterContext.hasActiveImage] true for the chat's whole life,
      * so every short line of a long companion chat bought a paid action decision. A short fragment is
-     * a possible photo correction only while an image is among the recent turns.
+     * a possible photo correction only right after the photo; once the character answered in words, it
+     * answers that line (semantic audit, 2026-10-12: up to 16 messages after a photo bought decisions).
      */
     @Test fun shortConversationWithoutARecentImageBuysNoDecision() {
-        val old = context.copy(imageInRecentTurns = false, lastTurnWasImage = false)
+        val old = context.copy(lastTurnWasImage = false, visualTopic = false)
         for (line in listOf("Добраніч, Юлю", "Сумую", "Цілую тебе", "Обіймаю", "Я втомився")) assertFalse(line, needs(line, old))
         val none = RouterContext(ConversationType.CHARACTER)
         assertFalse(needs("Добраніч, Юлю", none))
         // Right after a photo the same short fragment may correct it.
-        assertTrue(needs("Ближче і в профіль", context.copy(imageInRecentTurns = true)))
-        assertTrue(needs("Сумую", context.copy(imageInRecentTurns = true)))
+        assertTrue(needs("Ближче і в профіль", context))
+        assertTrue(needs("Сумую", context))
+        // A photo a few turns back, the character has answered since: the fragment answers that line.
+        val since = context.copy(lastTurnWasImage = false)
+        for (line in listOf("Увімкни в мене камеру", "Ти маєш доступ до камери", "А зараз?", "Встав свої трусики мені в рот")) assertFalse(line, needs(line, since))
         // A request to see the character never depends on an earlier photo.
         for (line in listOf("Хочу тебе побачити", "Покажись", "Як ти виглядаєш?", "А фото?")) assertTrue(line, needs(line, none))
     }

@@ -245,10 +245,28 @@ object Fixtures {
             else -> null
         }
         val lastProse = prompt.substringBefore("Return JSON only").lineSequence().lastOrNull { it.startsWith("Character prose: ") && it.removePrefix("Character prose: ").isNotBlank() }?.removePrefix("Character prose: ").orEmpty()
+        // The decision says who the image would show (depicts): the stand-in reads it off the route it took.
+        val depicts = when {
+            offerResponse != null || acceptedPending || route.intent.isCharacter -> "CHARACTER"
+            route.intent.isImage -> "OTHER"
+            else -> "NONE"
+        }
         return JSONObject()
             .put("action", offerResponse ?: if (acceptedPending) "RETRY_PENDING" else action)
+            .put("depicts", depicts)
             .put("scene_continuation", dev.flak.ai.domain.visual.SceneMode.continues(userText, route.intent))
             .put("current_state_quote", if (lastProse.isNotBlank() && prompt.contains("Що ти зараз робиш?")) lastProse else "")
+    }
+
+    /**
+     * A scripted action decision in the current schema: an image action also says who it shows (`depicts`). Scripts
+     * written before the field existed answered with the action alone; a model reading the schema names the subject.
+     */
+    fun withSubject(decision: JSONObject): JSONObject = decision.apply {
+        if (!has("depicts")) when (optString("action")) {
+            "GENERATE_NEW", "EDIT_EXISTING" -> put("depicts", "CHARACTER")
+            "GENERATE_GENERIC", "EDIT_GENERIC" -> put("depicts", "OTHER")
+        }
     }
 
     fun resource(name: String): String =

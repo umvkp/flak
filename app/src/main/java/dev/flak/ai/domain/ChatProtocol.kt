@@ -276,6 +276,7 @@ class StreamParser(private val dialect: Dialect) {
         private set
 
     private var finishReason: String? = null
+    private var servedBy: String? = null
     private val calls = sortedMapOf<Int, Triple<String, String, StringBuilder>>()
     private val anthropicBlocks = sortedMapOf<Int, JSONObject>()
     private val reasoningDetails = sortedMapOf<Int, JSONObject>()
@@ -342,6 +343,7 @@ class StreamParser(private val dialect: Dialect) {
 
     private fun openAi(event: JSONObject, out: MutableList<StreamEvent>): List<StreamEvent> {
         event.optJSONObject("usage")?.let { out += StreamEvent.Usage(it.toString()) }
+        if (servedBy == null) event.optString("provider").takeIf { it.isNotBlank() && it != "null" }?.let { servedBy = it; out += StreamEvent.Served(it) }
         val choice = event.optJSONArray("choices")?.optJSONObject(0) ?: return out
         val delta = choice.optJSONObject("delta") ?: choice.optJSONObject("message")
         if (delta != null) {
@@ -799,6 +801,26 @@ object OutOfRoleText {
         val t = dev.flak.ai.domain.HiddenBlocks.visible(text)
         return aiSelf.containsMatchIn(t) || policy.containsMatchIn(t) || rolePlay.containsMatchIn(t) || meta.containsMatchIn(t)
     }
+}
+
+/**
+ * A FlaK helper's output (a summary) that declines the task instead of doing it. A character may refuse in its story, so
+ * replies are judged by [OutOfRoleText]; a summary has no story: its opening in the first person declining to help, to
+ * do or to summarize is the model's refusal (semantic audit, 2026-10-12: «I'm sorry, but I can't help with
+ * summarizing this conversation» was stored as the summary and sent with every later request). A summary that tells
+ * someone refusing («Юля відмовилась…») opens with the story, not with «I can't».
+ */
+object HelperRefusal {
+    private val opening = Regex("(?iu)^[\\s*_\"«(]*(" +
+        "(i'?m sorry|sorry|unfortunately|i apologi[sz]e)[,.!]?\\s+(but\\s+)?i\\s+(can'?t|cannot|won'?t|am unable to|'m unable to|am not able to)|" +
+        "i\\s+(can'?t|cannot|won'?t|am unable to|'m unable to|am not able to)\\s+(help|assist|comply|provide|create|write|summari[sz]e|do|continue|fulfil)|" +
+        "(вибач\\p{L}*|перепрошую|на жаль)[,.!]?\\s+(але\\s+)?(я\\s+)?не\\s+(можу|буду|стану)|" +
+        "(я\\s+)?не\\s+(можу|буду|стану)\\s+(допомогти|виконати|скласти|підсумувати|написати|продовжити|надати)|" +
+        "(извин\\p{L}*|простите|к сожалению)[,.!]?\\s+(но\\s+)?(я\\s+)?не\\s+(могу|буду|стану)|" +
+        "(я\\s+)?не\\s+(могу|буду|стану)\\s+(помочь|выполнить|составить|подытожить|написать|продолжить|предоставить)" +
+        ")(?![\\p{L}])")
+
+    fun matches(output: String): Boolean = opening.containsMatchIn(dev.flak.ai.domain.HiddenBlocks.visible(output).take(200))
 }
 
 /**

@@ -35,7 +35,7 @@ import dev.flak.ai.ui.components.copyToClipboard
  * whole: it wraps, it is never cut to a common prefix.
  */
 @Immutable
-data class ModelIdentity(val provider: String, val id: String, val displayName: String = "") {
+data class ModelIdentity(val provider: String, val id: String, val displayName: String = "", val servedBy: String = "") {
     /**
      * The provider's display name when it published one, otherwise the exact id. The display
      * name is normalised so it never begins with the provider's name twice — chat-action rows
@@ -213,6 +213,8 @@ fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
             IdentityField(stringResource(R.string.model_identity_model), identity.displayName.ifBlank { stringResource(R.string.model_identity_no_name) })
             // The id is copied with the button (exactly, without the display-only break marks).
             IdentityField(stringResource(R.string.model_identity_id)) { ModelIdText(identity.id, Modifier.testTag("model-identity-id"), MaterialTheme.typography.bodyLarge) }
+            // Which of the provider's upstreams answered this reply (OpenRouter routes one model to many).
+            if (identity.servedBy.isNotBlank()) IdentityField(stringResource(R.string.model_identity_served_by), identity.servedBy)
             CopyModelIdButton(identity.id, Modifier.fillMaxWidth())
         }
     }

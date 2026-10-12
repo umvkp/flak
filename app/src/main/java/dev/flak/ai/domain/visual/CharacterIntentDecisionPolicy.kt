@@ -74,9 +74,12 @@ object CharacterIntentDecisionPolicy {
         if (visualRequestCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true
         val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
         // Right after an image, a short fragment can be a pose/crop/wardrobe correction even without
-        // image keywords. Keep the semantic route for these ambiguous follow-ups. Without an image in
-        // the recent turns there is nothing such a fragment could correct: it is conversation.
-        if (!context.imageInRecentTurns) return false
+        // image keywords. Keep the semantic route for these ambiguous follow-ups. Once the character has
+        // answered in words since the photo, the fragment answers that latest line, not the photo
+        // («Увімкни в мене камеру», «А зараз?», «Ти маєш доступ до камери» bought a paid decision for up to
+        // 16 messages after one photo, and the decision read the photo into them). The character's model
+        // reads it with the whole conversation and has the photo tool (semantic audit, 2026-10-12).
+        if (!context.lastTurnWasImage) return false
         if (continuationCue.containsMatchIn(text)) return true
         if (words <= 6 && text.trim().lastOrNull() !in listOf('.', '?', '!') && !greeting.containsMatchIn(text)) return true
         return words <= 3 && !greeting.containsMatchIn(text)

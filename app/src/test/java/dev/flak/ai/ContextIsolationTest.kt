@@ -250,7 +250,8 @@ class ContextIsolationTest {
             characters.save(character)
             dao.save(c)
             memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = character.id, content = "An earlier call was discussed", importance = 5))
-            characters.save(OpenLoop(characterId = character.id, conversationId = c.id, summary = "Discuss a call"))
+            // From an earlier part of the chat: a topic opened within the turns a request sends verbatim is there in their own words.
+            characters.save(OpenLoop(characterId = character.id, conversationId = c.id, summary = "Discuss a call", created = System.currentTimeMillis() - 60_000, lastMentioned = System.currentTimeMillis() - 60_000))
             dao.save(Message(conversationId = c.id, role = "user", text = "Я не можу телефонувати. Більше не пропонуй дзвінки."))
             dao.save(Message(conversationId = c.id, role = "assistant", text = "Окей. Більше не згадую."))
             repeat(4) { n ->

@@ -132,6 +132,7 @@
     <string name="model_add_favorite">До обраних</string>
     <string name="model_identity_title">Деталі моделі</string>
     <string name="model_identity_provider">Провайдер</string>
+    <string name="model_identity_served_by">Відповів провайдер</string>
     <string name="model_identity_model">Модель</string>
     <string name="model_identity_no_name">Провайдер не публікує назву</string>
     <string name="model_identity_id">ID моделі</string>

@@ -128,6 +128,7 @@
     <string name="model_add_favorite">Add to favorites</string>
     <string name="model_identity_title">Model details</string>
     <string name="model_identity_provider">Provider</string>
+    <string name="model_identity_served_by">Answered by</string>
     <string name="model_identity_model">Model</string>
     <string name="model_identity_no_name">Provider doesn’t publish a name</string>
     <string name="model_identity_id">Model ID</string>

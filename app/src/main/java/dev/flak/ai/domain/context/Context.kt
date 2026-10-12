@@ -122,6 +122,14 @@ data class ContextRequest(
     val clearedAt: Long = 0,
 )
 
+/**
+ * A reading of the conversation written at [at] (a scene focus, an open topic, the user's world) is older than the history
+ * [request] sends verbatim; 0 (written before its time was kept) counts as older. The one rule for every derived reading,
+ * as for positions ([dev.flak.ai.domain.character.StanceBook.carried]) and memories ([withoutEchoedMemories]): what the
+ * history says in the participants' own words is never said again in another interpreter's words.
+ */
+fun olderThanHistory(at: Long, request: ContextRequest): Boolean = request.historySince <= 0 || at < request.historySince
+
 private val followUpCue = Regex("(?iu)(?<![\\p{L}])(так само|те саме|ще раз|ще одн\\p{L}*|про це|про нього|про неї|про них|а потім|а чому|чому так|а далі|і що|як і раніше|the same|same way|again|one more|about (it|that|this)|and then|why so)(?![\\p{L}])")
 private const val FOLLOW_UP_MAX_TERMS = 3
 private const val OPEN_LOOP_MIN_SHARED_TERMS = 2
@@ -322,8 +330,14 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     // The scene's focus only in its own chat; one stored before focusChat existed belongs to the
                     // chat of the character's latest reply, as an unplaced stance does.
                     // A `/clear` after it ended that scene here too (focusAt 0: written before it was kept).
+                    // The verbatim history is the one source of the current scene: a focus read from turns this request
+                    // sends anyway said the scene twice, in the extractor's words. Read with the roles reversed («увімкни в
+                    // мене камеру» → «Юля вмикає свою камеру») or before the user's correction, it stood as current state
+                    // above the user's own words until the next extraction (semantic audit, 2026-10-12). It travels once its
+                    // turns have left the history, as positions do (StanceBook.carried).
                     val focusHere = snapshot.focus.isBlank() || ((snapshot.focusChat?.let { it == scope.conversation.id }
-                        ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id)) && (request.clearedAt <= 0 || snapshot.focusAt > request.clearedAt))
+                        ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id)) && (request.clearedAt <= 0 || snapshot.focusAt > request.clearedAt) &&
+                        olderThanHistory(snapshot.focusAt, request))
                     snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy, profile.baselineMood).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
@@ -367,10 +381,14 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     count = retrieved.size,
                 )
             )
+            // The action decision's reading of where the user and the character are, from one user line. While that line is
+            // in the history the model reads the user's own words («Ти в мене вдома»); the reading ("whose home") was a second
+            // interpreter's, sent as superseding the dialogue. After the line has left the history it keeps the place known,
+            // below every newer turn.
             val world = CharacterWorld.parse(visual.state(scope.conversation.id)?.world)
-            if (!world.isEmpty) add(ContextPart(
+            if (!world.isEmpty && olderThanHistory(world.updated, request)) add(ContextPart(
                 PartKind.SHARED_WORLD,
-                "Current physical world explicitly established by the user in this conversation: user location=${world.userLocation.ifBlank { "unknown" }}; character location=${world.characterLocation.ifBlank { "unknown" }}; shared location=${world.sharedLocation.ifBlank { "unknown" }}. Source: user message ${world.sourceMessageId}. This supersedes conflicting older dialogue or summary. Do not infer additional physical facts from photo metadata or Character prose.",
+                "Physical world the user established earlier in this conversation (read from their message, before the turns below): user location=${world.userLocation.ifBlank { "unknown" }}; character location=${world.characterLocation.ifBlank { "unknown" }}; shared location=${world.sharedLocation.ifBlank { "unknown" }}. Newer turns of the conversation come first. Do not infer additional physical facts from photo metadata or Character prose.",
                 1, required = true, title = "Current user-established world",
             ))
             // Open loops are model-inferred reminders, not user instructions. Injecting every
@@ -381,8 +399,11 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             // matched an old "did you eat today?" question on "сьогодні" alone, and the character
             // asked it again. A loop comes back when the turn shares at least two words with it, or
             // half of a short loop ("Discuss a call" ← "What about the call?").
+            // A topic opened or mentioned within the history this request sends is there in the user's and the character's
+            // own words; as a topic it came back on the very turn that corrected it.
             val queryTerms = MemoryRanker.tokens(request.query)
             val loops = if (queryTerms.isEmpty()) emptyList() else characters.openLoops(c.id, dev.flak.ai.domain.character.OPEN_LOOP_WINDOW)
+                .filter { loop -> olderThanHistory(maxOf(loop.created, loop.lastMentioned), request) }
                 .filter { loop ->
                     val topicTerms = MemoryRanker.tokens(loop.summary)
                     val shared = topicTerms.count { topic -> queryTerms.any { query -> topic.startsWith(query.take(5)) || query.startsWith(topic.take(5)) } }
@@ -418,6 +439,11 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             }
         }
     }
+}
+
+/** The user's words a memory came from, on one line, cut as a reading's quote is. */
+private fun quoteOf(source: String): String = source.trim().replace('\n', ' ').let {
+    if (it.length > dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS) it.take(dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS).trimEnd() + "…" else it
 }
 
 class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, private val prefs: Preferences, private val dao: dev.flak.ai.data.LumaDao) : ContextProvider {
@@ -463,8 +489,10 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // A fact is also found by the user's own words it came from. Extraction often writes facts in
         // English while the conversation is Ukrainian, and «хобі» never met "hobby", so such a memory
         // never reached a request (LongDialogBacktest).
-        val sources = active.mapNotNull { it.sourceMessageId?.takeIf { id -> !id.startsWith("consolidated:") } }.distinct()
-            .chunked(500).flatMap { dao.messagesById(it) }.associate { it.id to it.text }
+        val sourceMessages = active.mapNotNull { it.sourceMessageId?.takeIf { id -> !id.startsWith("consolidated:") } }.distinct()
+            .chunked(500).flatMap { dao.messagesById(it) }
+        val sources = sourceMessages.associate { it.id to it.text }
+        val userSources = sourceMessages.filter { it.role == "user" }.map { it.id }.toSet()
         // A record's words once, not once per query term.
         fun relevant(record: dev.flak.ai.data.MemoryRecord): Boolean {
             val own = MemoryRanker.relevanceTokens(record.content)
@@ -494,11 +522,16 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             // Its message was deleted: what a CONFIRMED note rests on can no longer be checked.
             val sourceGone = !userDefined && m.certainty == "CONFIRMED" && m.sourceMessageId?.let { id -> !id.startsWith("consolidated:") && sources[id] == null } == true
             val tag = when {
-                reading -> " (FlaK's reading of the user's words «" + source.orEmpty().trim().replace('\n', ' ').let { if (it.length > dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS) it.take(dev.flak.ai.domain.character.MemoryGrounding.QUOTE_CHARS).trimEnd() + "…" else it } + "»; not established)" +
+                reading -> " (FlaK's reading of the user's words «" + quoteOf(source.orEmpty()) + "»; not established)" +
                     // The reading label kept a story event from saying so.
                     if (m.certainty == "FICTIONAL") " (fictional/story event)" else ""
                 sourceGone -> " (its source message was deleted; not verified)"
-                else -> when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" }
+                else -> when (m.certainty) { "INFERENCE" -> " (inference, unconfirmed)"; "FICTIONAL" -> " (fictional/story event)"; "TEMPORARY" -> " (temporary)"; else -> "" } +
+                    // Who did what to whom is in the user's own line, said to the character («встав свої… мені»); the note
+                    // retells it from outside, and a retelling with the roles reversed became the fact once the line had
+                    // left the history (semantic audit, 2026-10-12). An event between them travels with the user's words.
+                    (source?.takeIf { !userDefined && m.sourceMessageId in userSources && (m.type == "EVENT" || m.type == "RELATIONSHIP" || m.certainty == "FICTIONAL") && it.isNotBlank() }
+                        ?.let { " (the user's words: «" + quoteOf(it) + "»)" } ?: "")
             } + if (m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id && !m.pinned) " (another chat)" else ""
             MemoryLine(m.id, m.sourceMessageId, "- [${memoryDate.format(java.time.Instant.ofEpochMilli(m.updated))}] ${m.content}$tag",
                 keep = m.pinned || m.type == "USER_DEFINED" || m.certainty == "USER_DEFINED")

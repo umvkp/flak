@@ -81,15 +81,12 @@ data class RouterContext(
     val characterName: String? = null,
     /** The chat has an image that "this / it / same" can refer to (generated or attached). */
     val hasActiveImage: Boolean = false,
-    /** The previous assistant turn delivered an image. */
-    val lastTurnWasImage: Boolean = false,
     /**
-     * An image is among the recent turns (the router's window), so a short fragment ("у сукні",
-     * "ближче") can be a correction of it. [hasActiveImage] stays true for the chat's whole life once a
-     * photo was delivered; on its own it sent every short line of a long companion chat ("Сумую",
-     * "Добраніч, Юлю") to a paid action decision.
+     * The previous assistant turn delivered an image: only then can a short fragment ("у сукні", "ближче") correct it.
+     * [hasActiveImage] stays true for the chat's whole life once a photo was delivered; on its own it sent every short
+     * line of a long companion chat ("Сумую", "Добраніч, Юлю") to a paid action decision.
      */
-    val imageInRecentTurns: Boolean = hasActiveImage || lastTurnWasImage,
+    val lastTurnWasImage: Boolean = false,
     /** The active image is a photo of the current character. */
     val activeImageIsCharacter: Boolean = false,
     /** Recent turns discuss something visual (a logo, a room, an outfit, a scene…). */
@@ -552,7 +549,10 @@ object MultimodalIntentRouter {
         if (imperative && noun) return r(ImageIntent.GENERATE_IMAGE, 0.9, "explicit request for a picture")
         if (drawVerb.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.9, "drawing / generation verb")
         if (imperative && look.containsMatchIn(t)) return r(ImageIntent.GENERATE_IMAGE, 0.85, "asks to see how something would look")
-        if (doIt.matches(t) && (ctx.visualTopic || ctx.hasActiveImage)) return r(if (ctx.hasActiveImage && ctx.lastTurnWasImage) ImageIntent.CONTINUE_IMAGE else ImageIntent.GENERATE_IMAGE, 0.8, "short command after a visual discussion")
+        // In a character chat a bare «Зроби» answers the latest line (an offer, a question, a scene), not the last picture
+        // somewhere in the recent turns: a candidate for the decision, never an action of its own (semantic audit).
+        if (doIt.matches(t) && (if (character) ctx.lastTurnWasImage || ctx.visualTopic else ctx.visualTopic || ctx.hasActiveImage)) return r(if (ctx.hasActiveImage && ctx.lastTurnWasImage) ImageIntent.CONTINUE_IMAGE else ImageIntent.GENERATE_IMAGE,
+            if (character) 0.6 else 0.8, if (character) "short command; the decision reads what it answers" else "short command after a visual discussion")
         if (noun && !imperative && t.split(Regex("\\s+")).size <= 6 && (ctx.visualTopic || ctx.hasActiveImage)) return r(ImageIntent.GENERATE_IMAGE, 0.6, "mentions a picture; left to the model")
         if (imperative && noun.not() && ctx.visualTopic) return r(ImageIntent.GENERATE_IMAGE, 0.5, "possible image request; left to the model")
         return r(ImageIntent.TEXT_RESPONSE, 0.7, "no image request")

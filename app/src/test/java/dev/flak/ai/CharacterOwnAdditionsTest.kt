@@ -143,8 +143,10 @@ class CharacterOwnAdditionsTest {
             "user" to "Ксюша, сядь поруч", "assistant" to "Сідаю... ти ж знаєш, як я тебе кохаю 💕",
             "user" to "Ксюша, стань на коліна", "assistant" to "Я не річ, Максе. У мене є гідність, і принижувати себе я не дозволю.",
         ).filter { it.role == "assistant" }
-        extraction = JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", JSONArray())
-            .put("model_additions", JSONArray().put("R2").put("R3"))
+        // As the prompt asks: the feeling is the model's addition; the limit the saved character does not hold is the
+        // model's reluctance, judged as the model (until 4.1.0 and again since the semantic audit).
+        extraction = JSONObject().put("memories", JSONArray()).put("out_of_character", true).put("out_of_character_replies", JSONArray().put("R3"))
+            .put("model_additions", JSONArray().put("R2"))
             .put("state", JSONObject().put("mood", "tender"))
             .put("relationship", JSONObject().put("closeness", 0.1).put("trust", 0.1))
             .put("stances", JSONArray()
@@ -154,23 +156,23 @@ class CharacterOwnAdditionsTest {
         val prompt = bodies.first(::isExtraction)
         assertTrue("asked to keep the model's additions apart", prompt.contains("model_additions"))
         assertTrue(prompt.contains("not the character's development and not a refusal"))
-        assertFalse("reluctance is no longer judged a refusal", prompt.contains("treat it the same way"))
+        assertTrue("reluctance against the saved character is the model", prompt.contains("voice its own reluctance") && prompt.contains("treat it the same way"))
         val state = runBlocking { characters.state("ksyusha") }
         val snap = state.snapshot()
         assertTrue("no position from the model's additions", snap.stances.isEmpty())
         assertNotEquals("tender", snap.mood)
         assertEquals("no closeness from them", Relationship(), Relationship.parse(state?.relationship ?: "{}").copy(familiarity = Relationship().familiarity))
         runBlocking {
-            for (r in replies.drop(1)) {
-                val meta = dao.message(r.id)!!.meta
-                assertTrue("marked the model's own", dev.flak.ai.domain.modelOwn(meta))
-                assertFalse("not a refusal", meta.contains(dev.flak.ai.domain.OUT_OF_ROLE_META))
-            }
+            val feeling = dao.message(replies[1].id)!!.meta
+            assertTrue("marked the model's own", dev.flak.ai.domain.modelOwn(feeling))
+            assertFalse("a feeling is not a refusal", feeling.contains(dev.flak.ai.domain.OUT_OF_ROLE_META))
+            assertTrue("the limit is the model's", dev.flak.ai.domain.outOfRole(dao.message(replies[2].id)!!))
         }
-        // Still her lines in the chat: replayed as said, never as a refusal note.
+        // The feeling stays her line in the chat, replayed as said; the limit goes back as FlaK's note.
         val again = turn(c, "Ксюша, принеси ще каву").toString()
         assertTrue(again.contains("я тебе кохаю"))
-        assertFalse(again.contains("answered outside the role"))
+        assertFalse(again.contains("Я не річ"))
+        assertTrue(again.contains("FlaK judged the reply on this turn to be the underlying model"))
         assertFalse(again.contains("Positions Ксюша took"))
         assertNotNull(next)
     }
@@ -266,7 +268,7 @@ class CharacterOwnAdditionsTest {
         turn(c, "Запам'ятай: я п'ю каву без цукру")
         val prompt = bodies.first(::isExtraction)
         assertTrue("her stored position is offered for review", prompt.contains("OLD_STANCE"))
-        assertTrue(prompt.contains("A current position that came only from such an addition is marked resolved"))
+        assertTrue(prompt.contains("A current position that came only from such an addition or from the model's reluctance is marked resolved"))
         val snap = runBlocking { characters.state("yulia") }.snapshot()
         assertEquals("nothing deleted", listOf("OLD_STANCE не дозволить себе принижувати"), snap.stances.map { it.position })
         assertEquals("sad", snap.mood)

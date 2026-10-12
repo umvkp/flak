@@ -159,6 +159,9 @@ sealed interface StreamEvent {
 
     data class Finish(val reason: String) : StreamEvent
 
+    /** Which upstream provider served the answer (OpenRouter names it in every chunk): what a refusal or a misreading came from. */
+    data class Served(val provider: String) : StreamEvent
+
     /** Opaque provider blocks that must be echoed back in a tool loop (e.g. signed thinking). */
     data class Opaque(val block: JSONObject) : StreamEvent
 

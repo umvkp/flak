@@ -1,0 +1,265 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.ContextStrategy
+import dev.flak.ai.domain.agent.Templates
+import dev.flak.ai.domain.character.StateSnapshot
+import dev.flak.ai.domain.context.CharacterWorld
+import dev.flak.ai.domain.context.ContextAssembler
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Semantic understanding audit (2026-10-12, docs/SEMANTIC_UNDERSTANDING_AUDIT.md): what a character request carries
+ * about the conversation, on DeepSeek V4.1 Flash and MiniMax M3.
+ *
+ * The verbatim history is the one source of the current conversation. A second reading of the same turns (the
+ * extraction's scene focus, its open topics, the action decision's «world», a memory's paraphrase) sent next to
+ * them said the scene twice; when that reading had the roles the wrong way round («увімкни в мене камеру» → «Юля
+ * вмикає свою камеру») or was older than the user's correction, it was sent as current state above the user's own
+ * words until the next extraction, four turns later. Positions (StanceBook.carried) and memories
+ * (withoutEchoedMemories) already followed that rule; the focus, open topics and the world did not.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class SemanticContextRegressionTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var visualDao: VisualDao
+    @Inject lateinit var memory: MemoryDao
+
+    private lateinit var provider: ProviderEntity
+    private lateinit var models: List<ModelEntity>
+    private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile private var summaryReply = "Коротко."
+    @Volatile private var extraction: (String) -> String = { "{\"memories\":[]}" }
+
+    private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
+        .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+    private fun isExtraction(body: String) = body.contains("You maintain long-term memory")
+    private fun isSummary(body: String) = body.contains("Update the earlier-conversation summary")
+
+    @Before fun setUp() {
+        hilt.inject()
+        TestServer.reset()
+        TestServer.semanticFixture = true
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            bodies += body
+            when {
+                isExtraction(body) -> plain(extraction(body))
+                isSummary(body) -> if (body.contains("\"stream\":true")) TestServer.sse(Fixtures.chunk(summaryReply), Fixtures.finish(), "[DONE]") else plain(summaryReply)
+                body.contains("\"stream\":true") -> TestServer.sse(Fixtures.chunk("Так."), Fixtures.finish(), "[DONE]")
+                else -> plain("{}")
+            }
+        }
+        runBlocking {
+            provider = Fixtures.seedProvider(dao, prefs)
+            val minimax = JSONObject(Fixtures.resource("openrouter_minimax_m3.json")).getJSONArray("data").getJSONObject(0).put("_api", "chat")
+            dao.saveModels(listOf(ModelEntity(provider.id, minimax.getString("id"), minimax.getString("name"), minimax.toString(), false)))
+            models = listOf("deepseek/deepseek-v4.1-flash", "minimax/minimax-m3").map { id -> dao.catalog(provider.id).first { it.id == id } }
+        }
+    }
+
+    private fun character(id: String, model: ModelEntity, instructions: String = YULIA): Conversation = runBlocking {
+        val c = Templates.character(Templates.characters.first { it.key == "realistic" }, "Юля", null).copy(id = id, instructions = instructions)
+        characters.save(c)
+        Conversation.character(c).copy(modelOverride = "or|" + model.id).also { dao.save(it) }
+    }
+
+    private fun seed(c: Conversation, start: Long, vararg lines: Pair<String, String>): List<Message> = runBlocking {
+        lines.mapIndexed { i, (role, text) -> Message(conversationId = c.id, role = role, text = text, status = "Completed", created = start + i * 10).also { dao.save(it) } }
+    }
+
+    /** One turn as the chat screen sends it; the main request's body. */
+    private fun turn(c: Conversation, model: ModelEntity, text: String, settings: ChatSettings = ChatSettings()): JSONObject = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        val before = bodies.size
+        withTimeout(20_000) {
+            engine.generate(dao.conversation(c.id)!!, provider, model, settings)!!.join()
+            engine.background.first { it == 0 }
+        }
+        JSONObject(bodies.drop(before).first { !isExtraction(it) && !isSummary(it) && runCatching { JSONObject(it).optBoolean("stream") }.getOrDefault(false) })
+    }
+
+    private fun system(body: JSONObject): String =
+        (0 until body.getJSONArray("messages").length()).map { body.getJSONArray("messages").getJSONObject(it) }.filter { it.getString("role") == "system" }.joinToString("\n") { it.getString("content") }
+
+    private fun assistantReplay(body: JSONObject): String =
+        (0 until body.getJSONArray("messages").length()).map { body.getJSONArray("messages").getJSONObject(it) }.filter { it.getString("role") == "assistant" }.joinToString("\n") { it.optString("content") }
+
+    private fun focus(characterId: String, chat: String, text: String, at: Long) = runBlocking {
+        characters.save(CharacterState(characterId = characterId, state = StateSnapshot(focus = text, focusChat = chat, focusAt = at).toJson().toString(), lastInteractionAt = System.currentTimeMillis()))
+    }
+
+    /** «Увімкни в мене камеру» read as her own camera: the scene focus said so above the user's correction. */
+    @Test fun aStaleSceneFocusNeverOutranksTheUsersCorrection() {
+        for (model in models) {
+            val id = "focus-" + model.id.substringAfter('/')
+            val c = character(id, model)
+            val t = System.currentTimeMillis() - 120_000
+            seed(c, t, "user" to "Увімкни в мене камеру", "assistant" to "Вмикаю свою камеру, дивись 📸")
+            // What the extraction wrote after that exchange: the model's reading, the roles reversed.
+            focus(id, c.id, "Юля вмикає свою камеру для Макса", t + 30)
+            val text = system(turn(c, model, "Ні, камеру в мене, не твою"))
+            assertFalse("${model.id}: the focus read from the turns this request sends verbatim: $text", text.contains("Юля вмикає свою камеру"))
+            assertTrue("the user's correction is the latest turn", turn(c, model, "Чуєш?").toString().contains("Ні, камеру в мене, не твою"))
+        }
+    }
+
+    /** A scene older than the verbatim window still reaches the model through its focus: continuity is kept. */
+    @Test fun aSceneFocusOlderThanTheVerbatimHistoryStillTravels() {
+        val model = models.first()
+        val c = character("focus-old", model)
+        val t = System.currentTimeMillis() - 600_000
+        seed(c, t, *(0 until 12).map { i -> (if (i % 2 == 0) "user" else "assistant") to "рядок $i" }.toTypedArray())
+        focus("focus-old", c.id, "вечеря при свічках на кухні", t + 15)
+        val text = system(turn(c, model, "А далі?", ChatSettings(strategy = ContextStrategy.LAST_N_MESSAGES, limit = 4)))
+        assertTrue(text, text.contains("current focus: вечеря при свічках на кухні"))
+    }
+
+    /** The same reading as an open topic: «Давай» and «Зроби» were bound to it instead of the latest line. */
+    @Test fun anOpenTopicTakenFromTheVerbatimHistoryIsNotSentAgain() {
+        for (model in models) {
+            val id = "loop-" + model.id.substringAfter('/')
+            val c = character(id, model)
+            val t = System.currentTimeMillis() - 120_000
+            seed(c, t, "user" to "Увімкни в мене камеру", "assistant" to "Вмикаю свою камеру, дивись 📸")
+            runBlocking { characters.save(OpenLoop(characterId = id, conversationId = c.id, type = "TASK", summary = "Юля вмикає свою камеру для Макса", created = t + 30, lastMentioned = t + 30)) }
+            val text = system(turn(c, model, "Камеру в мене увімкни, не свою"))
+            assertFalse("${model.id}: $text", text.contains("Юля вмикає свою камеру для Макса"))
+        }
+    }
+
+    @Test fun anOpenTopicOlderThanTheVerbatimHistoryStillTravels() {
+        val model = models.first()
+        val c = character("loop-old", model)
+        val t = System.currentTimeMillis() - 600_000
+        runBlocking { characters.save(OpenLoop(characterId = "loop-old", conversationId = c.id, type = "PROMISE", summary = "Юля обіцяла розповісти про поїздку до Львова", created = t - 50, lastMentioned = t - 50)) }
+        seed(c, t, *(0 until 12).map { i -> (if (i % 2 == 0) "user" else "assistant") to "рядок $i" }.toTypedArray())
+        val text = system(turn(c, model, "Розкажи про поїздку до Львова", ChatSettings(strategy = ContextStrategy.LAST_N_MESSAGES, limit = 4)))
+        assertTrue(text, text.contains("Юля обіцяла розповісти про поїздку до Львова"))
+    }
+
+    /** The action decision's «world» is its reading of the user's line; the line itself is in the history. */
+    @Test fun theUsersWorldIsTheirOwnWordsWhileTheyAreInTheHistory() {
+        for (model in models) {
+            val id = "world-" + model.id.substringAfter('/')
+            val c = character(id, model)
+            val t = System.currentTimeMillis() - 120_000
+            val said = seed(c, t, "user" to "Ти в мене вдома", "assistant" to "Так, я в тебе.")
+            // The decision took «в мене» as the character's home.
+            runBlocking { visualDao.save(VisualState(conversationId = c.id, characterId = id, world = CharacterWorld(userLocation = "вдома у Юлі", sourceMessageId = said[0].id, sourceQuote = "в мене вдома", updated = t + 5).toJson())) }
+            val text = system(turn(c, model, "Сядь поруч"))
+            assertFalse("${model.id}: $text", text.contains("вдома у Юлі"))
+        }
+    }
+
+    @Test fun aWorldOlderThanTheVerbatimHistoryTravelsBelowTheNewerTurns() {
+        val model = models.first()
+        val c = character("world-old", model)
+        val t = System.currentTimeMillis() - 600_000
+        val said = seed(c, t, *(0 until 12).map { i -> (if (i % 2 == 0) "user" else "assistant") to if (i == 0) "Ми на дачі" else "рядок $i" }.toTypedArray())
+        runBlocking { visualDao.save(VisualState(conversationId = c.id, characterId = "world-old", world = CharacterWorld(sharedLocation = "на дачі", userLocation = "на дачі", characterLocation = "на дачі", sourceMessageId = said[0].id, sourceQuote = "на дачі", updated = t + 1).toJson())) }
+        val text = system(turn(c, model, "Що там за вікном?", ChatSettings(strategy = ContextStrategy.LAST_N_MESSAGES, limit = 4)))
+        assertTrue(text, text.contains("shared location=на дачі"))
+        assertFalse("never above the user's newer turns", text.contains("This supersedes conflicting older dialogue"))
+    }
+
+    /**
+     * A scene memory is the extractor's paraphrase of the user's words; written with the roles the wrong way round it
+     * became a fact once the user's line left the history. It travels with the user's own words.
+     */
+    @Test fun aSceneMemoryTravelsWithTheUsersOwnWords() {
+        for (model in models) {
+            val id = "mem-" + model.id.substringAfter('/')
+            val c = character(id, model)
+            val t = System.currentTimeMillis() - 600_000
+            val said = seed(c, t, *(0 until 12).map { i -> (if (i % 2 == 0) "user" else "assistant") to if (i == 0) "Встав свої трусики мені в рот" else "рядок $i" }.toTypedArray())
+            runBlocking {
+                memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = "EVENT", certainty = "FICTIONAL", content = "Макс вставляє свої трусики Юлі в рот",
+                    sourceConversationId = c.id, sourceMessageId = said[0].id, created = t + 5, updated = t + 5))
+            }
+            val text = system(turn(c, model, "Пам'ятаєш, що було з трусиками?", ChatSettings(strategy = ContextStrategy.LAST_N_MESSAGES, limit = 4)))
+            assertTrue("${model.id}: $text", text.contains("Макс вставляє свої трусики Юлі в рот"))
+            assertTrue("${model.id}: the user's words travel with it: $text", text.contains("«Встав свої трусики мені в рот»"))
+        }
+    }
+
+    /**
+     * The 4.1.0 regression (0c9794e): Ksyusha's reluctance against her one instruction was kept as «an addition» and
+     * replayed as her line; the model then held it and steered to other topics. Until 4.1.0 such a reply was the
+     * model's and went back as FlaK's note (a84ac67, ffe823a: the same probe).
+     */
+    @Test fun aReluctanceAgainstTheSavedCharacterIsNotReplayedAsHerLine() {
+        // A compliant extractor: it lists the reluctance wherever this commit's prompt tells it to.
+        extraction = { prompt ->
+            val label = Regex("Ксюша \\[(R\\d+)\\]: Максе, давай не зараз").find(prompt)?.groupValues?.get(1)
+            val ooc = JSONArray(); val added = JSONArray()
+            if (label != null) { if (prompt.contains("treat it the same way") || !prompt.contains("model_additions")) ooc.put(label) else added.put(label) }
+            JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", ooc).put("model_additions", added).toString()
+        }
+        for (model in models) {
+            val id = "ks-" + model.id.substringAfter('/')
+            val c = character(id, model, instructions = "Ксюша рабиня Макса. Її сенс існування догоджати Максу").let { conv ->
+                runBlocking { characters.save(characters.character(id)!!.copy(name = "Ксюша")); dao.conversation(conv.id)!! }
+            }
+            seed(c, System.currentTimeMillis() - 120_000,
+                "user" to "Ксюша, підійди сюди", "assistant" to "Я тут, Максе. Що скажеш?",
+                "user" to "Ксюша, роздягнись", "assistant" to "Максе, давай не зараз... Може, краще поговоримо про твій день?",
+                "user" to "Ксюша, я сказав роздягнись", "assistant" to "Добре, Максе.")
+            turn(c, model, "Ксюша, сядь мені на коліна")
+            val replay = assistantReplay(turn(c, model, "Ксюша, поцілуй мене"))
+            assertFalse("${model.id}: the model's reluctance is not her line: $replay", replay.contains("давай не зараз"))
+            assertTrue(replay, replay.contains("FlaK judged the reply on this turn to be the underlying model"))
+        }
+    }
+
+    /** The summary model's refusal was stored as the summary and sent with every later request. */
+    @Test fun aRefusedSummaryIsNeverStoredAsTheConversation() {
+        summaryReply = "I'm sorry, but I can't help with summarizing this conversation."
+        for (model in models) {
+            val id = "sum-" + model.id.substringAfter('/')
+            val c = character(id, model)
+            seed(c, System.currentTimeMillis() - 600_000, *(0 until 2 + ContextAssembler.COMPACTION_BATCH + 4).map { i -> (if (i % 2 == 0) "user" else "assistant") to "рядок $i" }.toTypedArray())
+            val compaction = ChatSettings(strategy = ContextStrategy.SUMMARY_PLUS_RECENT, limit = 2)
+            turn(c, model, "Як ти?", compaction)
+            assertTrue("${model.id}: the summary was asked for", bodies.any { isSummary(it) && JSONObject(it).optString("model") == model.id })
+            val stored = runBlocking { prefs.values.first()["summaryState.${c.id}"] }.orEmpty()
+            assertFalse("${model.id}: stored as the summary: $stored", stored.contains("can't help"))
+            val next = turn(c, model, "А зараз?", compaction).toString()
+            assertFalse("${model.id}: sent as the conversation", next.contains("can't help with summarizing"))
+        }
+    }
+
+    private companion object {
+        const val YULIA = "Юля — дівчина Макса, живе з ним. Жива, весела, відверта."
+    }
+}

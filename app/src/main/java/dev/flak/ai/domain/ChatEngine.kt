@@ -2020,6 +2020,8 @@ constructor(
                     }
                     // A refusal stays the recorded reason even when a plain "stop" follows it.
                     is StreamEvent.Finish -> if (finishReason !in OUT_OF_ROLE_FINISHES) finishReason = event.reason
+                    // The upstream that answered: a refusal or a misreading of one provider's build is told apart from the model's.
+                    is StreamEvent.Served -> meta.put("servedBy", event.provider)
                     is StreamEvent.Opaque -> opaque += event.block
                     StreamEvent.Done -> Unit
                 }
@@ -2619,6 +2621,8 @@ constructor(
         val oldestOverflow = window.getOrNull(recentCount + ContextAssembler.COMPACTION_BATCH) ?: return current
         if (oldestOverflow.seq <= (state?.cursor ?: 0)) return current
         val cutoff = window[recentCount].seq
+        // The model refused this batch: asked again only after another batch of turns.
+        refusedSummaries[conversation.id]?.let { refused -> if (dao.summaryCoveredCount(conversation.id, cutoff) - dao.summaryCoveredCount(conversation.id, refused) < ContextAssembler.COMPACTION_BATCH) return current }
         // A summary is supporting context. It must never add a second paid request to the
         // answer's critical path; the unsummarized turns travel verbatim meanwhile.
         if (!summarizing.add(conversation.id)) return current
@@ -2684,9 +2688,18 @@ constructor(
                         append("\n\nNEW TURNS:\n").append(source)
                     }
                     val out = StringBuilder()
+                    var finish: String? = null
                     client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", request)), provider.protocol == "ANTHROPIC")))
-                        .collect { if (it is StreamEvent.Text) out.append(it.value) }
+                        .collect { if (it is StreamEvent.Text) out.append(it.value) else if (it is StreamEvent.Finish && finish !in OUT_OF_ROLE_FINISHES) finish = it.reason }
                     if (out.isBlank()) break
+                    // A refusal of the summary model is not the conversation: stored, it was sent with every later request as
+                    // what had happened. Nothing is written; the turns keep travelling verbatim and this batch is not asked
+                    // again until the chat has moved on by another batch.
+                    if (finish in OUT_OF_ROLE_FINISHES || HelperRefusal.matches(out.toString()) || OutOfRoleText.matches(out.toString().take(400))) {
+                        refusedSummaries[conversation.id] = cutoff
+                        dev.flak.ai.domain.background.JobLog.warn("BACKGROUND_SUMMARY_REFUSED", "conversation=${conversation.id} finish=$finish")
+                        break
+                    }
                     // Memory and context were cleared, or the chat deleted, while this ran.
                     if (!continuity.stillCurrent(startedAt, conversation.id)) break
                     // One DataStore write binds the revised summary to exactly the last turn
@@ -2738,6 +2751,8 @@ constructor(
 
     /** Conversations whose summary is being refreshed in the background (one refresh at a time). */
     private val summarizing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Chat → the cutoff of the batch the summary model refused (for this app run). */
+    private val refusedSummaries = java.util.concurrent.ConcurrentHashMap<String, Long>()
 }
 
 /**

@@ -122,7 +122,7 @@ class ImageRoutingTest {
             when {
                 r.path!!.contains("/images") -> imageAnswer(body) ?: MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> sceneBrief(body)
-                body.contains("CHARACTER_TURN_DECISION") -> plain(decisionAnswer(body).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.withSubject(JSONObject(decisionAnswer(body).toString())).toString())
                 body.contains("REFERENCE_BRIEF") -> plain("{}")
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
                 r.path!!.endsWith("/chat/completions") -> chatAnswer()
@@ -616,7 +616,7 @@ class ImageRoutingTest {
                     .put("location", "home kitchen")
                     .put("clothing", if (body.contains("біл")) "a white tank top" else "a red dress")
                     .toString())
-                body.contains("CHARACTER_TURN_DECISION") -> plain(decisionAnswer(body).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.withSubject(JSONObject(decisionAnswer(body).toString())).toString())
                 body.contains("REFERENCE_BRIEF") -> plain("{}")
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
                 else -> TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")

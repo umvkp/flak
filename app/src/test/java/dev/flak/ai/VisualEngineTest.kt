@@ -101,7 +101,7 @@ class VisualEngineTest {
                 body.contains("\"modalities\"") && body.contains("\"image\"") -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("images", JSONArray().put(JSONObject().put("image_url", JSONObject().put("url", "data:image/png;base64,$b64"))))))).toString())
                 body.contains("CHARACTER_TURN_DECISION") -> {
                     val default = Fixtures.characterDecision(body)
-                    plain((worldDecision ?: if (body.contains("Successful active Character photo: true")) continuationDecision ?: default else default).toString())
+                    plain(Fixtures.withSubject(JSONObject((worldDecision ?: if (body.contains("Successful active Character photo: true")) continuationDecision ?: default else default).toString())).toString())
                 }
                 body.contains("CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION") -> plain(uploadDecision.toString())
                 body.contains("RUNTIME_TRUTH_CHECK") -> plain(JSONObject().put("unsupported_runtime_claim", runtimeClaim).toString())
@@ -398,8 +398,11 @@ class VisualEngineTest {
         assertFalse(world.toJson().contains("outside apartment"))
         dao.modelOverride(chat.id, "or|anthropic/claude-opus-5.5")
         val assembled = assembler.assemble(chat.id, ContextAssembler.Options(model = model.id, vision = false))
-        assertTrue(assembled.system.contains("inside apartment"))
+        // The text model reads the user's own lines, newest last; the decision's reading of them is not sent again while
+        // they are in the history (semantic audit, 2026-10-12). The image path keeps the newest place (below).
         assertFalse(assembled.system.contains("outside apartment"))
+        assertFalse(assembled.system.contains("inside apartment"))
+        assertTrue(assembled.turns.last { it.role == "user" && it.text.startsWith("Я") }.text.contains("Я в хаті вже"))
         worldDecision = null
         sceneBrief = JSONObject().put("location", "apartment").put("activity", "casual moment")
         send(chat, "зроби фото")

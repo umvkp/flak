@@ -246,6 +246,8 @@ class MessageMeta(raw: String) {
     val states: List<String> = o.optJSONArray("states")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("state") } } ?: emptyList()
     val imageProvider = o.optString("imageProvider")
     val imageModel = o.optString("imageModel")
+    /** The upstream provider that answered (OpenRouter's routing), when the provider named it. */
+    val servedBy = o.optString("servedBy")
     val context = dev.flak.ai.domain.context.ContextReport.from(o.optJSONObject("context"))
     val quality = o.optJSONArray("quality")?.strings() ?: emptyList()
     val imageFailure = NormalizedError.from(o.optJSONObject("imageFailure"))
@@ -422,8 +424,8 @@ fun AssistantMessage(
     val names = dev.flak.ai.ui.models.LocalModelNames.current
     // An image turn names the model that made (or failed to make) the image.
     val identity =
-        remember(message.model, message.provider, meta.mode, meta.imageModel, meta.imageProvider, names) {
-            if (meta.mode == "image" && meta.imageModel.isNotBlank()) names.identity(meta.imageProvider, meta.imageModel) else names.identity(message.provider, message.model)
+        remember(message.model, message.provider, meta.mode, meta.imageModel, meta.imageProvider, meta.servedBy, names) {
+            if (meta.mode == "image" && meta.imageModel.isNotBlank()) names.identity(meta.imageProvider, meta.imageModel) else names.identity(message.provider, message.model).copy(servedBy = meta.servedBy)
         }
     // Only the user-visible reply: service blocks (<internal_state>, <thinking>…) are never shown,
     // also in messages stored before they were split off.
