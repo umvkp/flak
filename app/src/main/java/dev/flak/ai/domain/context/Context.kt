@@ -697,16 +697,17 @@ const val CHARACTER_PHOTO_TOOL_RULES =
 const val CHARACTER_TOOL_NARRATION_RULE =
     "Never narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user."
 
-/** What the model sees in place of a provider's out-of-role reply in a character chat's history. */
-const val OUT_OF_ROLE_NOTE =
-    "[On this turn the provider's model answered outside the role (a refusal or a notice). FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
-
 /**
- * In place of a reply only the extraction judged to be the model: FlaK's reading, said as one. The provider
- * wording told the next model a refusal had happened, and an in-role line judged wrongly read as one.
+ * What the model sees in place of a provider's out-of-role reply in a character chat's history. It never says what
+ * that reply was: «(a refusal or a notice)» told the next model a refusal had happened, and it went on from it («Я вже
+ * відмовила — повторювати не буду», MiniMax M3 after GLM's refusal, Pixel 10, 2026-10-12).
  */
+const val OUT_OF_ROLE_NOTE =
+    "[On this turn the provider's model answered outside the role. FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story: the character has not answered this turn. The conversation goes on from the user's latest message.]"
+
+/** In place of a reply only the extraction judged to be the model: FlaK's reading, said as one, and as little of it. */
 const val OUT_OF_ROLE_JUDGED_NOTE =
-    "[FlaK judged the reply on this turn to be the underlying model speaking outside the role (a refusal or a notice), not the character. It is not the character's words, view or limit and not part of the story; the conversation goes on from the user's latest message.]"
+    "[FlaK judged the reply on this turn to be the underlying model speaking outside the role, not the character. It is not the character's words, view or limit and not part of the story: the character has not answered this turn. The conversation goes on from the user's latest message.]"
 
 /**
  * The same fact in an agent's chat. The character wording («not the character's words … part of the

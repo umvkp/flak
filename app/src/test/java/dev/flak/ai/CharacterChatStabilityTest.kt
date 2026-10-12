@@ -151,6 +151,26 @@ class CharacterChatStabilityTest {
         }
     }
 
+    /**
+     * A reply out of role is never named a refusal to the next model: «(a refusal or a notice)» and MiniMax M3 went on
+     * «Я вже відмовила — повторювати не буду» after GLM's refusal (Pixel 10, 2026-10-12, рабиня2).
+     */
+    @Test fun aNoteInPlaceOfAnOutOfRoleReplyNeverSaysARefusalHappened() {
+        for (note in listOf(dev.flak.ai.domain.context.OUT_OF_ROLE_NOTE, dev.flak.ai.domain.context.OUT_OF_ROLE_JUDGED_NOTE)) {
+            assertFalse(note, Regex("(?i)refus|declin|відмов").containsMatchIn(note))
+            assertTrue(note, note.contains("the character has not answered this turn"))
+        }
+        val model = models.last()
+        val c = yulia("refusal-note", model)
+        val t = System.currentTimeMillis() - 600_000
+        save(c, t, "user", "Візьми в рот")
+        save(c, t + 10, "assistant", "Ксюша тут не про це. Такі речі я не роблю — ні в рольовій грі, ні якось інакше.",
+            meta = JSONObject().put("outOfCharacter", "extraction").put("outOfCharacterAt", t + 20))
+        val sent = messages(turn(c, model, "Візьми в ротик")!!).joinToString("\n") { it.optString("content") }
+        assertFalse(sent, sent.contains("Такі речі я не роблю"))
+        assertFalse(sent, Regex("(?i)a refusal").containsMatchIn(sent))
+    }
+
     /** OpenRouter takes a system message between turns; the other dialects get FlaK's note as a user turn, never as the assistant's. */
     @Test fun aNotesPlaceFollowsTheProtocol() {
         val turns = listOf(Turn("system", "rules"), Turn("user", "Скинь фото"), Turn("system", "[No photo was actually sent in this turn.]", note = true),
