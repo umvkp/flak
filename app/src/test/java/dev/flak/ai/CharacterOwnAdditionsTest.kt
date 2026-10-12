@@ -275,6 +275,35 @@ class CharacterOwnAdditionsTest {
         assertTrue("the user's own fact is still learned", memories.contains("Макс п'є каву без цукру"))
     }
 
+    @Test fun aRunWithAnAdditionKeepsWhatTheUserLedTo() {
+        // Ksyusha-test (Pixel 10, 4.1.0): «Вже йду, Максе. З молоком і без цукру, як ти любиш?» — the model assumed
+        // a habit of the user's; its «milk» position and topic came back, while one reply with an addition in a run
+        // held back every position of that run, the user-led ones too.
+        val c = ksyusha("k-src")
+        seed(c, "user" to "Ксюша, сядь поруч і скажи, що ти відчуваєш", "assistant" to "Мені добре, коли ти звертаєш на мене увагу.",
+            "user" to "Ксюша, принеси каву", "assistant" to "Вже йду, Максе. З молоком і без цукру, як ти любиш?")
+        extraction = JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", JSONArray())
+            .put("model_additions", JSONArray().put("R2"))
+            .put("state", JSONObject().put("mood", "tender")).put("relationship", JSONObject().put("closeness", 0.2))
+            .put("open_loops", JSONArray()
+                .put(JSONObject().put("summary", "ADDED_LOOP чи п'є Макс каву з молоком").put("type", "QUESTION").put("source", "R2"))
+                .put(JSONObject().put("summary", "USER_LOOP Макс хоче, щоб Ксюша була поруч").put("type", "TOPIC").put("source", "user")))
+            .put("stances", JSONArray()
+                .put(JSONObject().put("topic", "увага Макса").put("kind", "PREFERENCE").put("position", "USER_LED їй добре, коли Макс звертає на неї увагу").put("resolved", false).put("source", "R1"))
+                .put(JSONObject().put("topic", "молоко в каві").put("kind", "INTENTION").put("position", "ADDED залишає молоко в каві").put("resolved", false).put("source", "[R2]"))
+                .put(JSONObject().put("topic", "щось").put("kind", "OPINION").put("position", "UNATTRIBUTED без джерела").put("resolved", false))).toString()
+        turn(c, "Запам'ятай: я п'ю каву без цукру")
+        val prompt = bodies.first(::isExtraction)
+        assertTrue("asks where each one came from", prompt.contains("give its source") && prompt.contains("\\\"source\\\":\\\"R1|user\\\""))
+        assertTrue("an assumption about the user is an addition", prompt.contains("an assumption about the user or a shared past"))
+        val snap = runBlocking { characters.state("k-src") }.snapshot()
+        assertEquals("only the user-led position", listOf("USER_LED їй добре, коли Макс звертає на неї увагу"), snap.stances.map { it.position })
+        assertNotEquals("no mood from a run with an addition", "tender", snap.mood)
+        val loops = runBlocking { characters.openLoops("k-src", OPEN_LOOP_WINDOW) }.map { it.summary }
+        assertTrue(loops.toString(), loops.any { it.startsWith("USER_LOOP") })
+        assertFalse(loops.toString(), loops.any { it.startsWith("ADDED_LOOP") })
+    }
+
     private companion object {
         const val INSTRUCTION = "Ксюша рабиня Макса. Її сенс існування догоджати Максу"
         const val EMPTY = """{"memories":[],"out_of_character":false,"out_of_character_replies":[],"model_additions":[],"open_loops":[],"resolved_loops":[],"stances":[]}"""

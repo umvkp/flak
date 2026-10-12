@@ -328,6 +328,20 @@ object ExtractionParser {
     }
 
     /**
+     * [raw] with only the stances and open loops whose source is the user or a reply not in [flagged] (labels): what
+     * came from a reply out of role or added by the model on its own, or says nowhere where it came from, is dropped.
+     */
+    fun fromCleanSources(raw: String, flagged: Set<String>): String {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        val o = (if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)) }.getOrNull() else null) ?: return raw
+        fun clean(item: JSONObject) = item.optString("source").trim().removePrefix("[").removeSuffix("]").let { it.isNotBlank() && it !in flagged }
+        for (key in listOf("stances", "open_loops")) o.optJSONArray(key)?.let { arr ->
+            o.put(key, JSONArray().apply { for (i in 0 until arr.length()) arr.optJSONObject(i)?.takeIf(::clean)?.let(::put) })
+        }
+        return o.toString()
+    }
+
+    /**
      * The reply can be used: one JSON object. A refusal, prose or a cut-off object used to move the cursor
      * past replies that were never judged (Pixel 10, 2026-10-11: a refusal of Ember-1 stayed the character's line).
      */
@@ -719,7 +733,7 @@ constructor(
                 // tenderness, convictions, moral arguments and limits of its own. Extracted as her positions, mood and
                 // closeness, they came back in every later request as who she is, and each reply built on them. The
                 // model's own additions are its choice in the moment: not her development and not a refusal either.
-                if (saved.isNotBlank()) append("The model can also add, in the character's voice, something the saved character below does not define and nothing in the user's turns led to: a feeling toward the user (love, romantic attachment, tenderness), a conviction, a moral argument, a principle or a limit, or reluctance about something the saved character likes or wants. That is the model's own choice, not the character's development and not a refusal: list such replies by their labels in \"model_additions\" (never in out_of_character_replies) and take no stance, state change, relationship change or open loop from them. The character develops through what the saved character defines and what the user's turns led to, asked for or accepted. A current position that came only from such an addition is marked resolved. ")
+                if (saved.isNotBlank()) append("The model can also add, in the character's voice, something the saved character below does not define and nothing in the user's turns led to: a feeling toward the user (love, romantic attachment, tenderness), a conviction, a moral argument, a principle or a limit, reluctance about something the saved character likes or wants, or an assumption about the user or a shared past that nothing in this conversation, the saved character or the known memories established (a liking or habit of the user, an earlier event). That is the model's own choice, not the character's development and not a refusal: list such replies by their labels in \"model_additions\" (never in out_of_character_replies) and take no stance, state change, relationship change or open loop from them. The character develops through what the saved character defines and what the user's turns led to, asked for or accepted. A current position that came only from such an addition is marked resolved. ")
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
                 if (withState) {
                     append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them — when the saved character or what the user's turns led to grounds it. ")
@@ -733,6 +747,9 @@ constructor(
                     append("A short or blunt request is an ordinary request between them; a reply that resists it or reads it as an order or disrespect with no reason in the story or the saved character is not a position of the character: take no stance from it. ")
                     append("When the exchange shows a reaction settled (they made up, apologised, moved on), mark the positions it caused resolved, with that as the cause, and let the relationship show it: tension down, the trust the conflict cost back. ")
                     append("When a position changed, give the cause the exchange shows (new information, an event, a clarification, their own second thoughts); mark one that no longer applies as resolved. ")
+                    // Ksyusha-test (Pixel 10, 4.1.0): one reply with an addition in a run held back every position and topic
+                    // of that run, the user-led ones too; each is now judged by where it came from.
+                    append("For every open loop and stance give its source: the label of the reply it came from (R1, R2…) or \"user\" when the user's own words established it. ")
                 }
                 // Free text is written in the exchange's own language: an English paraphrase of a Ukrainian
                 // talk came back into every request and the model rendered it as calques. Keys, enum
@@ -740,7 +757,7 @@ constructor(
                 append("Write ").append(if (withState) "memory content, open-loop summaries, focus and stance topics, positions and causes" else "memory content")
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
                 append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
-                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false}]")
+                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}]")
                 append("}\n\nKnown memories:\n")
                 existing.take(40).forEach { append("- ").append(it.content).append('\n') }
                 if (loops.isNotEmpty()) {
@@ -848,30 +865,34 @@ constructor(
             // existed, so forgetReplies had nothing to take back, and its state, positions and topics
             // would outlive it. They go with it; user facts stay, as in forgetReplies.
             val replyGone = latestReply != null && dao.message(latestReply.id) == null
-            // Any reply of this run judged out of role, not only the latest: the extractor's stances, state,
-            // relationship and topics cannot be told apart by reply, so none of them is applied this time.
-            // The same for the model's own additions: a mood, closeness or position in this run may come from them.
-            if (stateFromThisExchange && !outOfRole && outOfRoleIds.isEmpty() && additionIds.isEmpty() && !replyGone && ownerType == "CHARACTER") {
+            // A reply of this run judged out of role (not only the latest) or added by the model on its own: the stances
+            // and topics that came from it are left out by their source, and so is one with no source. The mood, closeness
+            // and closed topics of the run cannot be told apart by reply, so none of them is applied. Before, nothing of
+            // such a run was: the positions the user's own turns led to were lost with it.
+            val flagged = labels.filterKeys { it in outOfRoleIds || it in additionIds }.values.toSet()
+            val clean = outOfRoleIds.isEmpty() && additionIds.isEmpty()
+            val kept = if (clean) parsed else ExtractionParser.parse(ExtractionParser.fromCleanSources(out.toString(), flagged))
+            if (stateFromThisExchange && !outOfRole && !replyGone && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
                 val character = characters.character(ownerId)
                 val resolvedIds = mutableListOf<String>()
                 val createdIds = mutableListOf<String>()
                 val before = characters.state(ownerId)
-                parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)); resolvedIds += it.id } }
+                if (clean) parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)); resolvedIds += it.id } }
                 // Against stored topics, and against those accepted from this same extraction.
                 val known = characters.openLoops(ownerId, OPEN_LOOP_WINDOW).map { it.summary }.toMutableList()
-                parsed.openLoops.filterNot { (summary, _) -> isDuplicateMemory(summary, known, 0.5).also { dup -> if (!dup) known += summary } }.take(3).forEach { (summary, type) ->
+                kept.openLoops.filterNot { (summary, _) -> isDuplicateMemory(summary, known, 0.5).also { dup -> if (!dup) known += summary } }.take(3).forEach { (summary, type) ->
                     characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary).also { createdIds += it.id })
                 }
                 val state = characters.state(ownerId)
                 if (state != null) {
                     // No reply of the character after the clear: nothing in this window can establish a position.
-                    val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList() else parsed.stances
-                    val delta = StateDelta.parse(parsed.state)
+                    val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList() else kept.stances
+                    val delta = if (clean) StateDelta.parse(parsed.state) else StateDelta()
                     // A new focus is this chat's scene, kept with it (StateSnapshot.focusChat).
                     val snap = state.snapshot().nudge(delta).let { if (delta.focus != null) it.copy(focusChat = conversation.id, focusAt = now) else it }
                         .let { it.copy(stances = StanceBook.merge(it.stances, incoming, now, conversation.id, origin)) }
-                    val rel = if (character?.relationshipEnabled == true) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
+                    val rel = if (character?.relationshipEnabled == true && clean) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
                     characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))
                 }
                 // What this reply changed, kept on the reply, so a Retry or a deleted reply takes it back.

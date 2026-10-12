@@ -1029,6 +1029,17 @@ constructor(
         if (model) dao.conversation(fresh.conversationId)?.characterId?.let { continuity.forgetReplies(it, listOf(fresh)) }
     }
 
+    /**
+     * The user's call on a reply FlaK held to be the model's own addition: it is the character's development. The
+     * mark goes, and a summary that told it as an addition is rebuilt (the same moment key as a role mark).
+     */
+    fun keepAsDevelopment(message: Message) = launch {
+        val fresh = dao.message(message.id) ?: return@launch
+        val meta = runCatching { JSONObject(fresh.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        meta.remove(dev.flak.ai.domain.MODEL_OWN_META)
+        dao.messageMeta(fresh.id, meta.put(dev.flak.ai.domain.OUT_OF_ROLE_AT, System.currentTimeMillis()).toString())
+    }
+
     private var tts: android.speech.tts.TextToSpeech? = null
     private val _readingMessageId = MutableStateFlow<String?>(null)
 

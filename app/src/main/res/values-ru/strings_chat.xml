@@ -473,6 +473,8 @@
     <string name="chat_mark_model">Модель вышла из роли</string>
     <string name="chat_mark_character">Это слова персонажа</string>
     <string name="chat_out_of_role_caption">Модель ответила вне роли: не считается словами персонажа</string>
+    <string name="chat_model_own_caption">Модель добавила это от себя: не становится чертой персонажа</string>
+    <string name="chat_mark_development">Это развитие персонажа</string>
     <string name="chat_vm_choose_model_first">Сначала выберите модель для этого чата</string>
     <string name="chat_alternative_manual">Автоматически предложить альтернативу не удалось. Отредактируйте запрос с учётом причины отказа провайдера; он отправится только после изменений.</string>
     <string name="chat_alternative_reason">Причина отказа: %1$s</string>

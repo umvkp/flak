@@ -161,6 +161,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     val feedbackAction = remember(vm) { { message: Message, value: String -> vm.feedback(message, value); Unit } }
     val readAloudAction = remember(vm) { { message: Message, text: String -> vm.readAloud(message, text); Unit } }
     val roleMarkAction = remember(vm) { { message: Message, model: Boolean -> vm.markRole(message, model); Unit } }
+    val developmentAction = remember(vm) { { message: Message -> vm.keepAsDevelopment(message); Unit } }
     CompositionLocalProvider(
         LocalRememberMessage provides rememberAction,
         LocalTurnUsage provides vm::turnUsage,
@@ -173,6 +174,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         dev.flak.ai.ui.models.LocalModelNames provides modelNames,
         LocalMessageFeedback provides feedbackAction,
         LocalRoleMark provides roleMarkAction.takeIf { state.ownerType == ConversationType.CHARACTER },
+        LocalModelOwnMark provides developmentAction.takeIf { state.ownerType == ConversationType.CHARACTER },
         LocalReadAloud provides readAloudAction,
         LocalReadingMessageId provides readingMessageId,
         LocalVoiceJobs provides voiceJobs,

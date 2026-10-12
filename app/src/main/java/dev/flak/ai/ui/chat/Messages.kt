@@ -181,6 +181,9 @@ val LocalMessageFeedback = staticCompositionLocalOf<((Message, String) -> Unit)?
 /** Character chats only: mark a reply as the model outside the role (true) or as the character's words (false). */
 val LocalRoleMark = staticCompositionLocalOf<((Message, Boolean) -> Unit)?> { null }
 
+/** In a character chat: the user keeps a reply FlaK held to be the model's own addition as the character's development. */
+val LocalModelOwnMark = staticCompositionLocalOf<((Message) -> Unit)?> { null }
+
 /** Read Aloud (section 47): toggles reading (message, its visible text); only one message reads at a time. */
 val LocalReadAloud = staticCompositionLocalOf<((Message, String) -> Unit)?> { null }
 
@@ -681,6 +684,12 @@ fun AssistantMessage(
         if (markedModel)
             Text(stringResource(R.string.chat_out_of_role_caption), Modifier.padding(top = 4.dp).testTag("out-of-role-caption"),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // What the model added on its own (docs/CHARACTER_OWN_ADDITIONS_AUDIT.md) is said too: it stays the character's line,
+        // but FlaK keeps nothing durable from it, and the user can take it as the character's development.
+        val markedOwn = LocalModelOwnMark.current != null && !active && !markedModel && remember(message.meta) { dev.flak.ai.domain.modelOwn(message.meta) }
+        if (markedOwn)
+            Text(stringResource(R.string.chat_model_own_caption), Modifier.padding(top = 4.dp).testTag("model-own-caption"),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (shown.isNotBlank() || images.isNotEmpty() || video.isNotBlank() || active)
             Row(
                 Modifier
@@ -743,6 +752,9 @@ fun AssistantMessage(
                              val byModel = dev.flak.ai.domain.outOfRole(message)
                              dev.flak.ai.ui.components.FlakMenuItem(stringResource(if (byModel) R.string.chat_mark_character else R.string.chat_mark_model),
                                  { menu = false; mark(message, !byModel) }, if (byModel) Icons.Outlined.Face else Icons.Outlined.TheaterComedy)
+                         }
+                         if (!imageResult && markedOwn) LocalModelOwnMark.current?.let { keep ->
+                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_mark_development), { menu = false; keep(message) }, Icons.Outlined.Face)
                          }
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_answer_details), { menu = false; info = true }, Icons.Outlined.Info)
                         dev.flak.ai.ui.components.FlakMenuDivider()

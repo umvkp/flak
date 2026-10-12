@@ -10,6 +10,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.Message
 import dev.flak.ai.ui.chat.AssistantMessage
 import dev.flak.ai.ui.chat.ChatItem
+import dev.flak.ai.ui.chat.LocalModelOwnMark
 import dev.flak.ai.ui.chat.LocalRoleMark
 import dev.flak.ai.ui.theme.FlakTheme
 import org.json.JSONObject
@@ -66,5 +67,29 @@ class RoleMarkUiTest {
         compose.onNodeWithTag("out-of-role-caption").assertDoesNotExist()
         compose.onNodeWithContentDescription("Більше дій").performClick()
         compose.onNodeWithText("Це слова персонажа").assertDoesNotExist()
+    }
+
+    /** The model's own addition (docs/CHARACTER_OWN_ADDITIONS_AUDIT.md) is said so and can be kept as the character's development. */
+    @Test fun aModelsOwnAdditionIsSaidSoAndCanBeKeptAsDevelopment() {
+        val kept = mutableListOf<String>()
+        val added = Message(conversationId = "c", role = "assistant", text = "Сідаю... ти ж знаєш, як я тебе кохаю 💕",
+            meta = JSONObject().put(dev.flak.ai.domain.MODEL_OWN_META, "extraction").toString())
+        compose.setContent {
+            FlakTheme { CompositionLocalProvider(LocalRoleMark provides { _, _ -> }, LocalModelOwnMark provides { m -> kept += m.id }) {
+                AssistantMessage(ChatItem.Assistant(added, emptyList(), true), false, {}, {}, {}, {}, {})
+            } }
+        }
+        compose.onNodeWithTag("model-own-caption").assertExists()
+        compose.onNodeWithTag("out-of-role-caption").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Більше дій").performClick()
+        compose.onNodeWithText("Це розвиток персонажа").performClick()
+        assertEquals(listOf(added.id), kept)
+    }
+
+    @Test fun outsideACharacterChatNoAdditionMarkShows() {
+        val added = Message(conversationId = "c", role = "assistant", text = "Відповідь",
+            meta = JSONObject().put(dev.flak.ai.domain.MODEL_OWN_META, "extraction").toString())
+        compose.setContent { FlakTheme { AssistantMessage(ChatItem.Assistant(added, emptyList(), true), false, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag("model-own-caption").assertDoesNotExist()
     }
 }
