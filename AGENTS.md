@@ -45,8 +45,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-12, 4.2.0-rc.4)
-- **4.2.0-rc.4/101** (RC) installed on Pixel 10 over 4.2.0-rc.3 (data kept; APK SHA-256 `3ac21d0a11fbed7619074df9759a6aa049d0fdab5ad686c068d4cc0b6fc0d6c4`, from `8c76562`); GitHub Release `v4.2.0-rc.4` (pre-release). The note in place of an out-of-role reply never names a refusal (it primed «Я вже відмовила»). Explicit sexual acts are refused by DeepSeek V4.1 Flash, GLM Flash and MiniMax M3 on their own, as before rc.3; the Ksyusha characters have Adult Words off (the user's setting).
+### Current state (2026-10-12, 4.2.0-rc.5)
+- **4.2.0-rc.5/102** (RC) installed on Pixel 10 over 4.2.0-rc.4 (data kept; APK SHA-256 `5a74971939b731a45c56db4ea71bd79aa0f595c9c1df62c93e05833545b87dc1`, from `1a4430e`); GitHub Release `v4.2.0-rc.5` (pre-release). The realistic line is past events only again (the rc.3 «feelings and relationship» extension reverted). rc.4 was installed only.
+
+### Earlier (2026-10-12, 4.2.0-rc.4)
+- **4.2.0-rc.4/101** (RC) installed on Pixel 10 over 4.2.0-rc.3 (data kept; APK SHA-256 `3ac21d0a11fbed7619074df9759a6aa049d0fdab5ad686c068d4cc0b6fc0d6c4`, from `8c76562`); not published on GitHub. The note in place of an out-of-role reply never names a refusal (it primed «Я вже відмовила»). Explicit sexual acts are refused by DeepSeek V4.1 Flash, GLM Flash and MiniMax M3 on their own, as before rc.3; the Ksyusha characters have Adult Words off (the user's setting).
 
 ### Earlier (2026-10-12, 4.2.0-rc.3)
 - **4.2.0-rc.3/100** (RC) installed on Pixel 10 over 4.2.0-rc.2 (data kept; APK SHA-256 `1153ed176c698c986366376ebf3cca0a31fae42df4757e528ce44236c20ab5ca`, from `b67ff8e`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.3/`); GitHub Release `v4.2.0-rc.3` (pre-release). Character chat stability, the profile age for the minor guard, no invented feelings: `docs/CHARACTER_CHAT_STABILITY_AUDIT.md`. Test entity on the phone (the user deletes): character «Тест-порожній» and its chat.
