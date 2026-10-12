@@ -45,6 +45,8 @@ private val LightColors =
         onSecondaryContainer = Color(0xFF05201C),
         tertiary = Color(0xFF45617A),
         tertiaryContainer = Color(0xFFCCE5FF),
+        // Its pair: left to the Material default, the text on a tertiary container was off-palette.
+        onTertiaryContainer = Color(0xFF001D32),
         background = Color(0xFFF7FBF9),
         onBackground = Color(0xFF171D1C),
         surface = Color(0xFFF7FBF9),
@@ -75,6 +77,7 @@ private val DarkColors =
         onSecondaryContainer = Color(0xFFCCE8E2),
         tertiary = Color(0xFFADCAE6),
         tertiaryContainer = Color(0xFF2D4961),
+        onTertiaryContainer = Color(0xFFCCE5FF),
         background = Color(0xFF0E1514),
         onBackground = Color(0xFFDEE4E1),
         surface = Color(0xFF0E1514),
@@ -304,8 +307,24 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
 private fun String.asThemeColor(): Color = Color((substring(1).toLong(16) or 0xFF000000L).toInt())
 private fun readableOn(background: Color): Color = if (background.luminance() > 0.179f) Color.Black else Color.White
 
-private fun importedColors(base: ColorScheme, theme: ThemeSpec): ColorScheme {
+/** WCAG contrast ratio of two opaque colours (1..21). */
+fun contrastRatio(a: Color, b: Color): Float {
+    val (hi, lo) = a.luminance().let { la -> b.luminance().let { lb -> if (la >= lb) la to lb else lb to la } }
+    return (hi + 0.05f) / (lo + 0.05f)
+}
+
+/** Text that stays readable on [background]: the theme's own pair [preferred] while it reads (4.5:1), else black or white. */
+fun readableContent(preferred: Color, background: Color): Color =
+    if (contrastRatio(preferred, background) >= MIN_TEXT_CONTRAST) preferred else readableOn(background)
+
+const val MIN_TEXT_CONTRAST = 4.5f
+
+internal fun importedColors(base: ColorScheme, theme: ThemeSpec): ColorScheme {
     fun get(name: String, fallback: Color) = theme.colors[name]?.asThemeColor() ?: fallback
+    // A pack that sets a container but not its text colour: the base scheme's text belongs to the base's container
+    // (light text of a dark base on the pack's light container was unreadable), so the text follows the pack's container.
+    fun on(name: String, container: String, fallback: Color) =
+        get(name, theme.colors[container]?.asThemeColor()?.let(::readableOn) ?: fallback)
     val primary = get("primary", base.primary)
     val secondary = get("secondary", base.secondary)
     val surface = get("surface", base.surface)
@@ -321,16 +340,16 @@ private fun importedColors(base: ColorScheme, theme: ThemeSpec): ColorScheme {
         surfaceContainer = get("surfaceContainer", get("surfaceVariant", base.surfaceContainer)),
         surfaceContainerHigh = elevated, surfaceContainerHighest = get("surfaceHighest", elevated),
         primary = primary, onPrimary = get("onPrimary", readableOn(primary)),
-        primaryContainer = get("primaryContainer", base.primaryContainer), onPrimaryContainer = get("onPrimaryContainer", base.onPrimaryContainer),
+        primaryContainer = get("primaryContainer", base.primaryContainer), onPrimaryContainer = on("onPrimaryContainer", "primaryContainer", base.onPrimaryContainer),
         secondary = secondary, onSecondary = get("onSecondary", readableOn(secondary)),
-        secondaryContainer = get("secondaryContainer", base.secondaryContainer), onSecondaryContainer = get("onSecondaryContainer", base.onSecondaryContainer),
+        secondaryContainer = get("secondaryContainer", base.secondaryContainer), onSecondaryContainer = on("onSecondaryContainer", "secondaryContainer", base.onSecondaryContainer),
         tertiary = get("tertiary", base.tertiary),
         onTertiary = get("onTertiary", base.onTertiary), tertiaryContainer = get("tertiaryContainer", base.tertiaryContainer),
-        onTertiaryContainer = get("onTertiaryContainer", base.onTertiaryContainer),
+        onTertiaryContainer = on("onTertiaryContainer", "tertiaryContainer", base.onTertiaryContainer),
         outline = get("border", base.outline), outlineVariant = get("borderSubtle", base.outlineVariant),
         onSurfaceVariant = get("textSecondary", base.onSurfaceVariant),
         error = error, onError = get("onError", if (error == base.error) base.onError else readableOn(error)), errorContainer = get("errorContainer", base.errorContainer),
-        onErrorContainer = get("onErrorContainer", base.onErrorContainer),
+        onErrorContainer = on("onErrorContainer", "errorContainer", base.onErrorContainer),
     )
 }
 

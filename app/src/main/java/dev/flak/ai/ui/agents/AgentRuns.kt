@@ -210,7 +210,7 @@ internal fun RunCard(stats: AgentRunStats, steps: List<AgentRunStep>, origin: Ru
             }
             Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (stats.tools.isNotEmpty())
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                BadgeRow {
                     stats.tools.forEach { Badge(if (it == AgentDelegation.TOOL) stringResource(R.string.agent_run_delegation) else toolBadge(it)) }
                 }
             if (expanded) {

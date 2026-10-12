@@ -275,7 +275,7 @@ private fun ResearchBody(r: Research, vm: ResearchViewModel, openReport: (String
                 }
                 if (p.ambiguities.isNotEmpty()) Text(stringResource(R.string.research_clarify, p.ambiguities.joinToString("; ")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BadgeRow {
                 Badge(depthLabel(config.depth))
                 if (config.useWeb) Badge(stringResource(R.string.rs_web))
                 if (config.useProjectFiles) Badge(stringResource(R.string.rs_project_files))
@@ -651,15 +651,15 @@ private fun SourceRow(s: ResearchSource, vm: ResearchViewModel, onCite: () -> Un
         supportingContent = {
             Column {
                 Text(s.domain, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                BadgeRow(Modifier.padding(top = 4.dp)) {
                     Badge(typeLabel(s.sourceType) ?: s.sourceType)
                     date(s.publishedAt)?.let { Badge(it) }
                     when (s.status) {
                         SourceStatus.READ.name -> Unit
-                        SourceStatus.DUPLICATE.name -> Badge(stringResource(R.string.rs_badge_duplicate), MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
-                        SourceStatus.BLOCKED.name -> Badge(stringResource(R.string.rs_badge_blocked), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                        SourceStatus.FAILED.name -> Badge(stringResource(R.string.rs_badge_failed), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                        SourceStatus.EXCLUDED.name -> Badge(stringResource(R.string.rs_badge_excluded), MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
+                        SourceStatus.DUPLICATE.name -> Badge(stringResource(R.string.rs_badge_duplicate), BadgeTone.MUTED)
+                        SourceStatus.BLOCKED.name -> Badge(stringResource(R.string.rs_badge_blocked), BadgeTone.ERROR)
+                        SourceStatus.FAILED.name -> Badge(stringResource(R.string.rs_badge_failed), BadgeTone.ERROR)
+                        SourceStatus.EXCLUDED.name -> Badge(stringResource(R.string.rs_badge_excluded), BadgeTone.MUTED)
                         else -> Badge(stringResource(R.string.rs_badge_queued))
                     }
                     if (s.origin == "USER_PROVIDED") Badge(stringResource(R.string.rs_badge_yours))
@@ -722,7 +722,7 @@ private fun ProcessPane(r: Research, vm: ResearchViewModel) {
         item { SectionLabel(stringResource(R.string.rs_claims, claims.size), Modifier.padding(top = 12.dp)) }
         items(claims, key = { it.id }) { c ->
             Row(verticalAlignment = Alignment.Top) {
-                Badge(claimLabel(c.status) ?: c.status, if (c.status == "SUPPORTED") MaterialTheme.colorScheme.primaryContainer else if (c.status in setOf("DISPUTED", "CONTRADICTED")) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest)
+                Badge(claimLabel(c.status) ?: c.status, if (c.status == "SUPPORTED") BadgeTone.POSITIVE else if (c.status in setOf("DISPUTED", "CONTRADICTED")) BadgeTone.ERROR else BadgeTone.MUTED)
                 Spacer(Modifier.width(8.dp))
                 Text(c.statement, style = MaterialTheme.typography.bodySmall)
             }

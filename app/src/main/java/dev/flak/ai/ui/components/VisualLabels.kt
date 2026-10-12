@@ -178,3 +178,15 @@ fun shownChatTitle(title: String): String =
     ImageRoutingMode.SEPARATE_GENERATOR -> R.string.image_routing_separate
     ImageRoutingMode.NONE -> R.string.image_routing_none
 }
+
+/** A memory record's kinds and certainties with their names in the app's language (stored values stay as they are). */
+val memoryTypeLabels: List<Pair<String, Int>> = listOf("LONG_TERM" to R.string.e9_character_mem_fact, "PREFERENCE" to R.string.e9_character_mem_preference,
+    "RELATIONSHIP" to R.string.e9_character_relationships, "EVENT" to R.string.e9_character_mem_event, "USER_DEFINED" to R.string.e9_character_mem_from_you,
+    "OTHER" to R.string.e9_character_mem_other)
+
+val memoryCertaintyLabels: List<Pair<String, Int>> = listOf("CONFIRMED" to R.string.e9_character_cert_confirmed, "USER_DEFINED" to R.string.e9_character_cert_user,
+    "INFERENCE" to R.string.e9_character_cert_inference, "FICTIONAL" to R.string.e9_character_cert_fictional, "TEMPORARY" to R.string.e9_character_cert_temporary)
+
+@StringRes fun memoryTypeRes(type: String): Int? = memoryTypeLabels.firstOrNull { it.first == type }?.second
+
+@StringRes fun memoryCertaintyRes(certainty: String): Int? = memoryCertaintyLabels.firstOrNull { it.first == certainty }?.second

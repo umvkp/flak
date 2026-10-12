@@ -793,8 +793,7 @@ private fun ProvidersList(vm: SettingsViewModel, edit: (ProviderEntity) -> Unit)
                     Column(Modifier.padding(top = 4.dp)) {
                         Badge(
                             if (ok) stringResource(R.string.e9_settings_connected_models, r.models) else stringResource(r.status.labelRes()),
-                            if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
-                            if (ok) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                            if (ok) BadgeTone.POSITIVE else BadgeTone.ERROR,
                         )
                         if (!ok && r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                     }
@@ -1120,7 +1119,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
                     SettingsRow(
                         "${i.method} · ${i.provider}${if (i.model.isNotBlank()) " · ${i.model}" else ""}",
                         "${i.endpoint}\n${stringResource(R.string.e9_settings_ms_format, i.duration)} · ${java.text.DateFormat.getTimeInstance().format(java.util.Date(i.time))}",
-                        trailing = { Badge(if (i.status == 0) "ERR" else i.status.toString(), if (i.status in 200..299) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer) },
+                        trailing = { Badge(if (i.status == 0) "ERR" else i.status.toString(), if (i.status in 200..299) BadgeTone.POSITIVE else BadgeTone.ERROR) },
                     ) { open = i }
                 }
             }

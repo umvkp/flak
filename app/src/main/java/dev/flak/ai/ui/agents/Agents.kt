@@ -261,7 +261,7 @@ fun AgentsRoute(onBack: () -> Unit, edit: (String) -> Unit, start: (Agent) -> Un
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BadgeRow {
                             projects.find { it.id == a.projectId }?.let { Badge("📁 ${it.name}") }
                             a.tools.split(',').filter { it.isNotBlank() }.forEach { Badge(toolBadge(it)) }
                         }
@@ -481,7 +481,8 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
                     if (!vm.isNew) {
                         memories.forEach { m ->
                             key("m:" + m.id) {
-                                SettingsRow(m.content, "${m.type} · ${m.certainty}" + if (m.status != "ACTIVE") " · " + stringResource(R.string.agent_ed_memory_disabled) else "",
+                                SettingsRow(m.content, listOfNotNull(memoryTypeRes(m.type)?.let { stringResource(it) } ?: m.type, memoryCertaintyRes(m.certainty)?.let { stringResource(it) } ?: m.certainty,
+                                    stringResource(R.string.agent_ed_memory_disabled).takeIf { m.status != "ACTIVE" }).joinToString(" · "),
                                     enabled = m.status == "ACTIVE", trailing = {
                                         Row {
                                             IconButton({ vm.toggleMemory(m) }) {

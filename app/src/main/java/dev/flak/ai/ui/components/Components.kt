@@ -106,15 +106,48 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * What a badge says, as one pair of the theme: its background and its text never come apart. A badge took
+ * its background from the caller and kept the secondary text colour, so a tertiary or primary badge drew
+ * one pair's text on another pair's container (light text on a light container in some themes).
+ */
+enum class BadgeTone { NEUTRAL, ACCENT, POSITIVE, ERROR, MUTED }
+
+/** Background and text of [tone] in the current theme; the text is kept readable on it ([readableContent]). */
 @Composable
-fun Badge(text: String, color: Color = MaterialTheme.colorScheme.secondaryContainer, content: Color = MaterialTheme.colorScheme.onSecondaryContainer) {
+fun BadgeTone.colors(): Pair<Color, Color> {
+    val scheme = MaterialTheme.colorScheme
+    val (background, text) = when (this) {
+        BadgeTone.NEUTRAL -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        BadgeTone.ACCENT -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        BadgeTone.POSITIVE -> scheme.primaryContainer to scheme.onPrimaryContainer
+        BadgeTone.ERROR -> scheme.errorContainer to scheme.onErrorContainer
+        BadgeTone.MUTED -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+    }
+    return background to dev.flak.ai.ui.theme.readableContent(text, background)
+}
+
+/** One line of a badge's height: every badge of a row has the same height, emoji and stars included. */
+val BadgeHeight = 22.dp
+
+@Composable
+fun Badge(text: String, tone: BadgeTone = BadgeTone.NEUTRAL, modifier: Modifier = Modifier) {
+    val (background, content) = tone.colors()
     Box(
-        Modifier.clip(RoundedCornerShape(6.dp)).background(color).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier.heightIn(min = BadgeHeight).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.micro))
+            .background(background).padding(horizontal = dev.flak.ai.ui.theme.Tokens.Spacing.sm, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** Badges that wrap onto the next line instead of running off the edge (a scrolled row hid the last ones). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BadgeRow(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) =
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(dev.flak.ai.ui.theme.Tokens.Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(dev.flak.ai.ui.theme.Tokens.Spacing.xs), content = content)
 
 @Composable
 fun ColorDot(color: Color, size: Dp = 10.dp) {

@@ -191,7 +191,7 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                             Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val subtitle = c.description.ifBlank { CharacterProfile.parse(c.profile).identity }
                             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            BadgeRow(Modifier.padding(top = 6.dp)) {
                                 projects.find { it.id == c.projectId }?.let { Badge("📁 ${it.name}") }
                                 Badge(stringResource(if (c.fictionMode == "story") R.string.char_story_badge else R.string.char_realistic_badge))
                                 if (PhotoAutonomy.of(c.photoAutonomy) != PhotoAutonomy.OFF) Badge("📷")
@@ -1069,8 +1069,6 @@ private fun CanonTab(c: Character, update: (Character) -> Unit) {
     }
 }
 
-private val memoryTypes = listOf("LONG_TERM" to R.string.e9_character_mem_fact, "PREFERENCE" to R.string.e9_character_mem_preference, "RELATIONSHIP" to R.string.e9_character_relationships, "EVENT" to R.string.e9_character_mem_event, "USER_DEFINED" to R.string.e9_character_mem_from_you, "OTHER" to R.string.e9_character_mem_other)
-private val certainties = listOf("CONFIRMED" to R.string.e9_character_cert_confirmed, "USER_DEFINED" to R.string.e9_character_cert_user, "INFERENCE" to R.string.e9_character_cert_inference, "FICTIONAL" to R.string.e9_character_cert_fictional, "TEMPORARY" to R.string.e9_character_cert_temporary)
 
 @Composable
 private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Character) -> Unit) {
@@ -1119,27 +1117,10 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
         item { SettingsLabel(stringResource(R.string.char_memory_records)) }
         if (shown.isEmpty()) item { SettingsGroup { SettingsNote(stringResource(if (memories.isEmpty()) R.string.e9_character_memory_empty else R.string.search_empty_title)) } }
         items(shown, key = { it.id }) { m ->
-            val disabled = m.status != "ACTIVE"
-            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateItem()) {
-                Column(Modifier.padding(start = SettingsKit.TextEdge, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
-                    Text(m.content, style = MaterialTheme.typography.bodyMedium, color = if (disabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Badge(memoryTypes.toMap()[m.type]?.let { stringResource(it) } ?: m.type)
-                            if (m.id in readings) Badge(stringResource(R.string.e9_character_cert_reading), MaterialTheme.colorScheme.tertiaryContainer)
-                            // A story event stays marked as one next to the reading.
-                            if (m.id !in readings || m.certainty == "FICTIONAL") Badge(certainties.toMap()[m.certainty]?.let { stringResource(it) } ?: m.certainty, if (m.certainty == "INFERENCE" || m.certainty == "FICTIONAL") MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
-                            Badge("★".repeat(m.importance.coerceIn(1, 5)))
-                            if (m.sourceConversationId != null) Badge(stringResource(R.string.e9_character_from_chat))
-                            if (m.status == "CONSOLIDATED") Badge(stringResource(R.string.e9_character_merged)) else if (disabled) Badge(stringResource(R.string.e9_character_disabled_lower))
-                        }
-                        IconButton({ vm.updateMemory(m.copy(pinned = !m.pinned)) }) { Icon(if (m.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, stringResource(if (m.pinned) R.string.chat_unpin else R.string.chat_pin)) }
-                        IconButton({ vm.updateMemory(m.copy(status = if (disabled) "ACTIVE" else "DISABLED")) }) { Icon(if (disabled) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (disabled) R.string.char_enable else R.string.char_disable)) }
-                        IconButton({ editing = m }) { Icon(Icons.Outlined.Edit, stringResource(R.string.char_edit)) }
-                        IconButton({ vm.deleteMemory(m) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.char_delete)) }
-                    }
-                }
-            }
+            MemoryRecordCard(m, reading = m.id in readings, modifier = Modifier.animateItem(),
+                pin = { vm.updateMemory(m.copy(pinned = !m.pinned)) },
+                toggle = { vm.updateMemory(m.copy(status = if (m.status != "ACTIVE") "ACTIVE" else "DISABLED")) },
+                edit = { editing = m }, delete = { vm.deleteMemory(m) })
         }
     }
     if (adding || editing != null) MemoryEditor(editing, dismiss = { adding = false; editing = null }) { content, type, certainty, importance ->
@@ -1149,6 +1130,48 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
         editing = null
     }
     if (clearing) ConfirmDialog(stringResource(R.string.e9_character_clear_memory_title), stringResource(R.string.e9_character_clear_memory_body), stringResource(R.string.char_clear), dismiss = { clearing = false }) { vm.clearMemory() }
+}
+
+/**
+ * One memory record: its text, its badges wrapping onto as many lines as they need, and its actions in one row
+ * under them. The badges sat in a scrolled row beside four action buttons, and on a phone the last ones were cut
+ * off at the card's edge; tinted badges drew one colour pair's text on another pair's background.
+ */
+@Composable
+internal fun MemoryRecordCard(m: MemoryRecord, reading: Boolean, pin: () -> Unit, toggle: () -> Unit, edit: () -> Unit, delete: () -> Unit, modifier: Modifier = Modifier) {
+    val disabled = m.status != "ACTIVE"
+    val textEnd = SettingsKit.TextEdge - SettingsKit.RowOuter
+    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth().testTag("memory-card-${m.id}")) {
+        Column(Modifier.padding(start = SettingsKit.TextEdge, top = dev.flak.ai.ui.theme.Tokens.Spacing.md, end = SettingsKit.RowOuter, bottom = SettingsKit.RowOuter),
+            verticalArrangement = Arrangement.spacedBy(dev.flak.ai.ui.theme.Tokens.Spacing.sm)) {
+            Text(m.content, Modifier.padding(end = textEnd), style = MaterialTheme.typography.bodyMedium,
+                color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            BadgeRow(Modifier.padding(end = textEnd).testTag("memory-badges-${m.id}")) {
+                memoryBadges(m, reading).forEach { (text, tone) -> Badge(text, tone, Modifier.testTag("memory-badge")) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(pin) { Icon(if (m.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, stringResource(if (m.pinned) R.string.chat_unpin else R.string.chat_pin), Modifier.size(SettingsKit.IconSize)) }
+                IconButton(toggle) { Icon(if (disabled) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (disabled) R.string.char_enable else R.string.char_disable), Modifier.size(SettingsKit.IconSize)) }
+                IconButton(edit) { Icon(Icons.Outlined.Edit, stringResource(R.string.char_edit), Modifier.size(SettingsKit.IconSize)) }
+                IconButton(delete) { Icon(Icons.Outlined.Delete, stringResource(R.string.char_delete), Modifier.size(SettingsKit.IconSize), tint = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+/** A record's badges: kind, FlaK's reading, certainty, importance, origin and status, each in its tone. */
+@Composable
+private fun memoryBadges(m: MemoryRecord, reading: Boolean): List<Pair<String, BadgeTone>> = buildList {
+    add((memoryTypeRes(m.type)?.let { stringResource(it) } ?: m.type) to BadgeTone.NEUTRAL)
+    if (reading) add(stringResource(R.string.e9_character_cert_reading) to BadgeTone.ACCENT)
+    // A story event stays marked as one next to the reading.
+    if (!reading || m.certainty == "FICTIONAL")
+        add((memoryCertaintyRes(m.certainty)?.let { stringResource(it) } ?: m.certainty) to if (m.certainty == "INFERENCE" || m.certainty == "FICTIONAL") BadgeTone.ACCENT else BadgeTone.NEUTRAL)
+    add("★".repeat(m.importance.coerceIn(1, 5)) to BadgeTone.MUTED)
+    if (m.sourceConversationId != null) add(stringResource(R.string.e9_character_from_chat) to BadgeTone.MUTED)
+    if (m.status == "CONSOLIDATED") add(stringResource(R.string.e9_character_merged) to BadgeTone.MUTED)
+    else if (m.status != "ACTIVE") add(stringResource(R.string.e9_character_disabled_lower) to BadgeTone.MUTED)
 }
 
 @Composable
@@ -1162,10 +1185,10 @@ private fun MemoryEditor(existing: MemoryRecord?, dismiss: () -> Unit, save: (St
             Text(stringResource(if (existing == null) R.string.e9_character_new_record else R.string.e9_character_memory_record), Modifier.padding(start = SettingsKit.TextEdge), style = MaterialTheme.typography.titleLarge)
             SettingsGroup { SettingsField { OutlinedTextField(content, { content = it }, Modifier.fillMaxWidth(), minLines = 3) } }
             SettingsGroup(stringResource(R.string.char_memory_type)) {
-                Column(Modifier.selectableGroup()) { memoryTypes.forEach { (key, label) -> SettingsRadio(stringResource(label), selected = type == key) { type = key } } }
+                Column(Modifier.selectableGroup()) { memoryTypeLabels.forEach { (key, label) -> SettingsRadio(stringResource(label), selected = type == key) { type = key } } }
             }
             SettingsGroup(stringResource(R.string.char_memory_certainty)) {
-                Column(Modifier.selectableGroup()) { certainties.forEach { (key, label) -> SettingsRadio(stringResource(label), selected = certainty == key) { certainty = key } } }
+                Column(Modifier.selectableGroup()) { memoryCertaintyLabels.forEach { (key, label) -> SettingsRadio(stringResource(label), selected = certainty == key) { certainty = key } } }
             }
             SettingsGroup {
                 SettingsSlider(stringResource(R.string.e9_character_importance, importance), importance.toFloat(), "★".repeat(importance), 1f..5f, steps = 3) { importance = it.toInt() }
