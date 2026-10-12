@@ -25,6 +25,15 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Current state (2026-10-12)
+- **4.1.0/95** installed on Pixel 10 over 4.0.3 (data kept; APK SHA-256 `b887e9faf205409ad6e363f3719e33e4748b827743a9a7f4071e780901cec4ff`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.1.0/`). Contains the localization audit, global menu stage 2b, the Character System additions fix, the Memory tab badges and the Agent System model switching. Live-model behaviour is not device-verified (paid requests need the user's permission). Queue: `HANDOFF.md` (first section).
+
+### Agent System and Memory tab (2026-10-12)
+- A fallback model continues a run at any step when nothing of that step arrived, it speaks the same wire format (not Anthropic) and calls tools; it keeps the run's messages without the first model's `reasoning_details` (`withoutReasoning`) and gets the same tools (`offeredTools`). Never rebuild a later step's messages from the context: the tool turns would be lost.
+- `AgentProgress.continuation` carries STEP_LIMIT, INTERRUPTED, FAILED and CANCELLED runs with work; Retry carries only a FAILED run of the same user turn. FAILED/CANCELLED notes are conditional on the user's latest message.
+- Refusal replay notes belong to characters and agents only; the main and project chats replay the assistant's reply as said. Agent replies with a provider refusal finish get `outOfCharacter`.
+- Badges: `Badge(text, BadgeTone)` only, never a free background colour (one theme pair, `readableContent` keeps 4.5:1); rows of badges are `BadgeRow` (wraps), never a scrolled `Row`. A theme pack container without its `on*` colour gets `readableOn(container)`.
+
 ### Character System: the model's own additions (2026-10-12, source only)
 - Audit: `docs/CHARACTER_OWN_ADDITIONS_AUDIT.md` (Ksyusha, one instruction, DeepSeek V4.1 Flash). FlaK's request has no feelings, romance, morals or limits; the model added them, and FlaK kept them as her positions, mood, closeness and summary traits.
 - The extractor lists a reply in which the model added, in the character's voice, what the saved character does not define and nothing in the user's turns led to (a feeling, a conviction, a moral argument, a limit, reluctance) in `model_additions`, never in `out_of_character_replies`. Such a reply stays the character's line in the chat (`meta.modelOwn`, `modelOwn()`); a run that has one applies no stance, state, relationship or open-loop change. What the user's turns led to, asked for or accepted is development and is applied as before. Reluctance in the character's voice is such an addition, not a refusal: it is replayed as said, never as an out-of-role note (`RefusalContinuityTest`).
