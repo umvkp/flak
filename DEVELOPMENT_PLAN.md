@@ -2,7 +2,7 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Current state (2026-10-12, 4.1.2): **4.1.2**/97 STABLE on Pixel 10 (GriM v2, SHA-256 `55d2dd0a3f7c65b5996e2709a526107355435fdf4ba45e344f67eb7b2dd1a11c`, over 4.1.1 with data kept): extracted positions by source, a model's assumptions as additions, the addition mark in character chats. Blocks keep their status.
+Current state (2026-10-12, 4.1.2): **4.1.2**/97 STABLE on Pixel 10 (GriM v2, SHA-256 `55d2dd0a3f7c65b5996e2709a526107355435fdf4ba45e344f67eb7b2dd1a11c`, over 4.1.1 with data kept; GitHub Release `v4.1.2`): extracted positions by source, a model's assumptions as additions, the addition mark in character chats. Blocks keep their status.
 
 Earlier (2026-10-12, later): **4.1.1**/96 STABLE on Pixel 10 (GriM v2, SHA-256 `43cb9a094ff250d6f6cf5419bd1b5b73a2983865b2ba6f6526ef60e47cbe88c4`, over 4.1.0 with data kept); GitHub Release `v4.1.1`. Live-model checks with the user's permission: a one-instruction character, Yulia with history, an OSINT agent; the context preview and DuckDuckGo's anti-bot page were fixed. Blocks keep their status.
 
