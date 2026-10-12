@@ -79,7 +79,8 @@ object JobLog {
 
     fun event(name: String, jobId: String = "", detail: String = "") {
         if (!diagnosticsAllowed || !enabled) return
-        val line = listOf(name, jobId.takeIf { it.isNotBlank() }?.let { "job=$it" }, detail.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" ")
+        // The time ends the line (the event name leads it): without it a slow send could only be read back from the database.
+        val line = listOf(name, jobId.takeIf { it.isNotBlank() }?.let { "job=$it" }, detail.takeIf { it.isNotBlank() }, "@" + clock()).filterNotNull().joinToString(" ")
         events += line
         if (events.size > 500) events.removeAt(0)
         runCatching { android.util.Log.d(TAG, line) }
@@ -93,10 +94,12 @@ object JobLog {
      */
     fun warn(name: String, detail: String = "", error: Throwable? = null) = problem(android.util.Log.WARN, name, detail, error)
 
+    private fun clock(): String = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
+
     fun error(name: String, detail: String = "", error: Throwable? = null) = problem(android.util.Log.ERROR, name, detail, error)
 
     private fun problem(priority: Int, name: String, detail: String, error: Throwable?) {
-        val text = listOfNotNull(name, detail.takeIf { it.isNotBlank() }, error?.javaClass?.simpleName).joinToString(" ")
+        val text = listOfNotNull(name, detail.takeIf { it.isNotBlank() }, error?.javaClass?.simpleName, "@" + clock()).joinToString(" ")
         runCatching {
             if (priority == android.util.Log.ERROR) android.util.Log.e("FlaK", text, error) else android.util.Log.w("FlaK", text, error)
         }

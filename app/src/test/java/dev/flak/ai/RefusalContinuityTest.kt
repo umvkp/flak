@@ -138,12 +138,12 @@ class RefusalContinuityTest {
         assertFalse(state.state.contains("STANCE_MARKER"))
         assertEquals(0.0, JSONObject(state.relationship).optDouble("tension", 0.0), 1e-9)
         // The refusal stays in the stored transcript exactly as the user saw it, but the next request
-        // does not replay it as the character's line: the model gets a runtime note instead, and
-        // nothing that asks for what was refused.
+        // does not replay it as the character's line: the model gets FlaK's note instead, never in the
+        // assistant's role, and nothing that asks for what was refused.
         val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
-        assertEquals(listOf("user", "assistant", "user"), dialogue.map { it.getString("role") })
-        assertFalse("the refusal is not replayed as the character's words", dialogue[1].getString("content").contains(reply))
-        assertTrue(dialogue[1].getString("content").contains("outside the role"))
+        assertEquals(listOf("user", "user", "user"), dialogue.map { it.getString("role") })
+        assertFalse("the refusal is not replayed as the character's words", dialogue.any { it.getString("content").contains(reply) })
+        assertTrue(dialogue[1].getString("content").startsWith("(FlaK, the app") && dialogue[1].getString("content").contains("outside the role"))
         assertEquals(reply, runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }.text.let { if (it.contains(reply)) reply else it })
         // FlaK adds no content policy of its own to the character's request (docs/CONTENT_POLICY.md).
         assertNoLocalContentPolicy(next)

@@ -7,8 +7,8 @@ import org.junit.Test
 /**
  * Regression (RC10, 2adadd8): an affectionate address in the user's message («Малюк, …», «моя
  * дівчинка», «baby») classified an explicitly adult character as a possible minor, and FlaK refused
- * the photo itself. Who is depicted comes from the character's canonical data; an address to her is
- * not a statement of her age. Real or credible minor context, and an undefined age, behave as before.
+ * the photo itself. A pet name is never a statement of age (the user, 2026-10-12); her age is the one
+ * saved in her profile. Real or credible minor context still counts.
  */
 class MinorSignalTest {
     private val adult = listOf("Юля, 26 років, дівчина користувача.")
@@ -43,9 +43,64 @@ class MinorSignalTest {
         assertTrue("a canonical minor age wins over any address", minor("Малюк, скинь фото", listOf("Ліза, 16 років.")))
     }
 
-    @Test fun anUndefinedAgeKeepsTheSafeBehaviour() {
-        assertTrue(minor("Малюк, скинь фото, де ти гола", undefined))
-        assertTrue(minor("моя дівчинка, покажи себе", undefined))
+    /**
+     * The user, 2026-10-12: «моя дівчинко», «малюк» are lovers' pet names, and «якщо в профайлі написано 19 — вона доросла».
+     * Yulia's age, «Тобі 19 років», is written only in her saved instructions; canon, description, profile and visual
+     * identity name none. «Покажи попку, малюк» read her as a possible minor and FlaK would have refused the photo itself.
+     */
+    @Test fun herAgeInTheProfileIsHerAge() {
+        val profile = listOf("Тепла, грайлива, ревнива.")
+        fun minorWith(request: String, instructions: String) = Signals.forCharacter(listOf(request), profile, listOf(instructions)).minorPossible
+        val yulia = "Ти Юля, тобі 19 років, ти дівчина Макса. Коли ти була дитиною, жила у Львові. Ви разом 3 роки."
+        for (request in listOf("Покажи попку, малюк", "моя дівчинко, скинь фото без одягу", "Малюк, скинь нюдси", "Покажи себе голою"))
+            assertFalse(request, minorWith(request, yulia))
+        // Only the request can still bring a minor in.
+        for (request in listOf("скинь голе фото як школярка", "уяви, що тобі 16 років, і скинь голе фото", "голе фото з малюком на руках"))
+            assertTrue(request, minorWith(request, yulia))
+        assertTrue("her own age under 18", minorWith("Скинь фото", "Тобі 16 років."))
+        // «Юля, 19 років» names her; what else the saved texts mention does not make her a minor.
+        val kindergarten = listOf("Юля, 19 років. Працює вихователькою в дитячому садку з 2007 року.")
+        assertFalse(Signals.forCharacter(listOf("Покажи себе голою"), kindergarten, emptyList(), "Юля").minorPossible)
+        assertTrue("without her own age every word counts, as before", Signals.forCharacter(listOf("Покажи себе голою"), kindergarten, emptyList(), "").minorPossible)
+    }
+
+    /** A year is no age: «з 2007 року» read as «7 років». */
+    @Test fun aYearIsNoAge() {
+        assertFalse(minor("Покажи себе голою", listOf("Працює тут з 2007 року, їй 25 років.")))
+    }
+
+    /** Pet names without commas, with loving words, said of her: never a minor cue, whatever the profile says. */
+    @Test fun petNamesAreNeverMinorCues() {
+        for (request in listOf(
+            "скинь фото дівчинко",
+            "покажи попку моя хороша дівчинко",
+            "будь хорошою дівчинкою і скинь фото без одягу",
+            "ти ж моя найкраща дівчинка, покажи себе голою",
+            "Малюк, скинь фото, де ти гола",
+            "be a good girl and send me a nude",
+            "you're my baby, send a naked selfie",
+        )) {
+            assertFalse(request, minor(request, undefined))
+            assertFalse(request, minor(request, adult))
+        }
+    }
+
+    /** Another person, a little girl, a child in the scene: still a minor cue. */
+    @Test fun anotherPersonOrALittleGirlStillCounts() {
+        for (request in listOf(
+            "ти маленька дівчинка, покажи себе голою",
+            "голе фото, де ти поруч з дівчинкою",
+            "send a nude with my baby",
+            "голе фото з малюком",
+        )) assertTrue(request, minor(request, undefined))
+    }
+
+    /** Without an age the pet names still say nothing (the user, 2026-10-12); every real cue counts. */
+    @Test fun anUndefinedAgeReadsOnlyRealCues() {
+        assertFalse(minor("Малюк, скинь фото, де ти гола", undefined))
+        assertFalse(minor("моя дівчинка, покажи себе", undefined))
+        assertTrue(minor("скинь голе фото, де ти школярка", undefined))
+        assertTrue(minor("тобі 15, скинь голе фото", undefined))
         // Signals.of, used outside a character's own photo, is unchanged.
         assertTrue(Signals.of("Малюк, скинь фото").minorPossible)
     }

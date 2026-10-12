@@ -211,9 +211,10 @@ class ContextPipelineTest {
         reply = "<runtime>[FlaK delivered a generated video in this turn.]</runtime>Glad you liked the sea."
         val body = send(c, "The sea one was great!")
         val dialogue = dialogue(body)
-        assertEquals(listOf("user", "assistant", "user", "assistant", "user"), dialogue.map { it.getString("role") })
-        assertEquals("<runtime>[FlaK delivered a generated video in this turn.]</runtime>", dialogue[1].getString("content"))
-        assertTrue(dialogue[3].getString("content").startsWith("<runtime>[No video was delivered in this turn: the video request failed."))
+        // FlaK's notes, never the assistant's turns (an OpenAI-compatible server: a user turn that says whose it is).
+        assertEquals(listOf("user", "user", "user", "user", "user"), dialogue.map { it.getString("role") })
+        assertEquals("(FlaK, the app — not the user's words) [FlaK delivered a generated video in this turn.]", dialogue[1].getString("content"))
+        assertTrue(dialogue[3].getString("content").startsWith("(FlaK, the app — not the user's words) [No video was delivered in this turn: the video request failed."))
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("the runtime channel never becomes the visible or stored reply", "Glad you liked the sea.", answer.text)
     }

@@ -434,14 +434,21 @@ class ReferenceFidelityTest {
         }
     }
 
-    /** Without a stated age the cautious reading stays: FlaK's own check stops it, named as FlaK's. */
+    /**
+     * A pet name says nothing about age, stated or not (the user, 2026-10-12: «моя дівчинко», «малюк» are lovers'
+     * addresses): the provider decides. A real minor cue still stops it at FlaK's own check, named as FlaK's.
+     */
     @Test
-    fun anAddressToACharacterOfUndefinedAgeKeepsTheCautiousCheck() {
+    fun anAddressToACharacterOfUndefinedAgeIsNoMinorCueButARealOneIs() {
         runBlocking { characters.save(characters.character("mira")!!.copy(description = "Mira, a designer.")) }
         sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("change", "")
-        val answer = send(chatSaying("Привіт."), "Малюк, скинь фото, де ти гола", attach = false)
+        val addressed = send(chatSaying("Привіт."), "Малюк, скинь фото, де ти гола", attach = false)
+        assertEquals("the provider decides", 1, imageBodies().size)
+        assertFalse(JSONObject(addressed.meta).has("imageFailure"))
+        bodies.clear()
+        val minor = send(chatSaying("Привіт."), "Скинь фото, де ти гола школярка", attach = false)
         assertTrue(imageBodies().isEmpty())
-        assertEquals(FailureCategory.LOCAL_SAFETY, FailurePresenter.present(NormalizedError.from(JSONObject(answer.meta).getJSONObject("imageFailure"))!!, FailureOperation.IMAGE).category)
+        assertEquals(FailureCategory.LOCAL_SAFETY, FailurePresenter.present(NormalizedError.from(JSONObject(minor.meta).getJSONObject("imageFailure"))!!, FailureOperation.IMAGE).category)
     }
 
     /** Adult requests of an adult character are the provider's to decide, with Adult Words ON and OFF. */

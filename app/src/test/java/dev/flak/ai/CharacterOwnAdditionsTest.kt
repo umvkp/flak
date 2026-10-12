@@ -130,7 +130,7 @@ class CharacterOwnAdditionsTest {
         fun withoutTime(s: String) = s.lines().filterNot { it.startsWith("Local time:") }.joinToString("\n")
         val realistic = withoutTime(system(turn(ksyusha("k-real"), "Ксюша, підійди сюди")))
         val story = withoutTime(system(turn(ksyusha("k-story", mode = "story"), "Ксюша, підійди сюди")))
-        val line = "Do not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish."
+        val line = "Do not invent past events, shared history, or feelings for the user and a relationship with them that your saved instructions, canon, memories or this conversation do not establish."
         assertTrue(realistic.contains(line))
         assertTrue(story.contains("Story mode: fictional scene events are allowed as part of the story."))
         assertEquals("the mode is that one line", realistic.replace("\n" + line, ""), story.replace("\nStory mode: fictional scene events are allowed as part of the story.", ""))

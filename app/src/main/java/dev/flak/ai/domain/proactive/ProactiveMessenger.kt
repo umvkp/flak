@@ -145,7 +145,7 @@ constructor(
         val messageId = dev.flak.ai.data.uid()
         // Recorded per request by the UsageMeter (purpose PROACTIVE), like every other helper request.
         withTimeout(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id, messageId, dev.flak.ai.domain.CallCost.PROACTIVE)) {
-            client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider)), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options.copy(reasoningEffort = settingsNow.reasoningFor(scope.character)))).collect { event ->
+            client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider), model.id), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options.copy(reasoningEffort = settingsNow.reasoningFor(scope.character)))).collect { event ->
                 if (event is StreamEvent.Text) raw.append(event.value)
             }
         } }

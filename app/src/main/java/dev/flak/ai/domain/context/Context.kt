@@ -292,7 +292,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // Past events only. «…or a real-world meeting or contact» made the present scene
                         // impossible: «Оближи мої губи» → «просто уяви, як я поруч» (Ksyusha, 2026-10-11).
                         // Who is where, and what happens in a scene, is the instructions' and the user's.
-                        else append("\nDo not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish.")
+                        // Feelings for the user and a relationship are established the same way: a new, nearly empty character
+                        // («Ксюша рабиня Макса…») told Max «я твоя… обійму, поцілую» and «відчуваю тепло» in her first chat,
+                        // and FlaK's request had nothing of the kind (the user, 2026-10-12: «так не має бути»).
+                        else append("\nDo not invent past events, shared history, or feelings for the user and a relationship with them that your saved instructions, canon, memories or this conversation do not establish.")
                         // The photo-tool rules travel only with a photo tool (CHARACTER_TOOL_RULES in the assembler):
                         // sent to every character, tool or not, they described an app, a user and attachments.
                         // Adult Words: a per-character speech setting. Understanding the user never depends on it.
@@ -1183,44 +1186,45 @@ constructor(
                                 referenceMaterializationNs += System.nanoTime() - started
                             }
                         }
-                val text =
-                    if (m.role == "assistant") {
-                        val turnMeta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-                        // Older backups may still contain meta.hidden; never replay private blocks.
-                        val forModel = HiddenBlocks.visible(m.text)
-                        // Authoritative photo-event grounding (see imageEventNote): a direct photo
-                        // request never asks the model for text, so a sent photo's own turn can be
-                        // blank (BUG8); a failed/cancelled photo request must not silently look the
-                        // same in later turns as one that actually reached the user.
-                        // That grounding is FlaK's runtime fact about the turn, not the character's
-                        // words: it rides the service channel, so the model cannot learn to say it.
-                        val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
-                        val byAgent = dev.flak.ai.domain.replyingAgent(m)
-                        val ownAgent = (scope as? ConversationScope.AgentChat)?.agent?.id
-                        // Another participant's line is attributed, never replayed as this chat owner's own words.
-                        if (byAgent != null && byAgent.first != ownAgent)
-                            HiddenBlocks.runtime(dev.flak.ai.domain.otherParticipantNote(byAgent.second, forModel, OTHER_REPLY_LIMIT))
-                        else if (byAgent == null && characterName != null)
-                            HiddenBlocks.runtime(dev.flak.ai.domain.otherParticipantNote(characterName, forModel, AGENT_READS_LIMIT) +
-                                generationRecord(turnMeta, imgs.size).orEmpty())
-                        else if (turnMeta.optString("mode") == "video") HiddenBlocks.runtime(videoEventNote(turnMeta, m.status))
-                        // «Створити аудіо»: FlaK spoke the user's own text; it is not the model's line.
-                        else if (turnMeta.optString("mode") == "audio") HiddenBlocks.runtime(AUDIO_CLIP_NOTE)
-                        // A provider refusal stays in the transcript exactly as the user saw it, but it
-                        // is not replayed as the character's previous line: replayed, the model read its
-                        // own assistant-voice refusal as the character's words and kept the role broken.
-                        // Nothing here asks for what was refused; the provider's policy is untouched.
-                        // Only where the reply speaks for someone (a character, an agent): in the main and project chats a
-                        // refusal is the assistant's own reply, and the character's note in its place said «not the
-                        // character's words … part of the story» about a chat with no character.
-                        else if (dev.flak.ai.domain.outOfRole(m) && (scope is ConversationScope.CharacterChat || scope is ConversationScope.AgentChat)) HiddenBlocks.runtime(when {
-                            scope is ConversationScope.AgentChat -> AGENT_OUT_OF_ROLE_NOTE
-                            dev.flak.ai.domain.judgedOutOfRoleOnly(m.meta) -> OUT_OF_ROLE_JUDGED_NOTE
-                            else -> OUT_OF_ROLE_NOTE
-                        })
-                        else if (imgs.isNotEmpty() || turnMeta.has("imageFailure")) HiddenBlocks.runtime(note) else note
-                    } else m.text
-                Turn(m.role, text, images, if (i >= firstKept) documents(m) else emptyList())
+                if (m.role != "assistant") return@mapIndexed Turn(m.role, m.text, images, if (i >= firstKept) documents(m) else emptyList())
+                val turnMeta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                // Older backups may still contain meta.hidden; never replay private blocks.
+                val forModel = HiddenBlocks.visible(m.text)
+                // Authoritative photo-event grounding (see imageEventNote): a direct photo
+                // request never asks the model for text, so a sent photo's own turn can be
+                // blank (BUG8); a failed/cancelled photo request must not silently look the
+                // same in later turns as one that actually reached the user.
+                val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
+                val byAgent = dev.flak.ai.domain.replyingAgent(m)
+                val ownAgent = (scope as? ConversationScope.AgentChat)?.agent?.id
+                // What FlaK knows about this turn, in place of the assistant's line. It is FlaK's note, never the assistant
+                // speaking: sent as the assistant's own turn (a `<runtime>` block), the model took it for its way of
+                // answering, wrote only such a block, and FlaK split it off — four empty turns in a row (Pixel 10,
+                // 2026-10-12, MiniMax M3). [cacheLayout] places it for the provider's protocol.
+                val flakNote: String? = when {
+                    // Another participant's line is attributed, never replayed as this chat owner's own words.
+                    byAgent != null && byAgent.first != ownAgent -> dev.flak.ai.domain.otherParticipantNote(byAgent.second, forModel, OTHER_REPLY_LIMIT)
+                    byAgent == null && characterName != null ->
+                        dev.flak.ai.domain.otherParticipantNote(characterName, forModel, AGENT_READS_LIMIT) + generationRecord(turnMeta, imgs.size).orEmpty()
+                    turnMeta.optString("mode") == "video" -> videoEventNote(turnMeta, m.status)
+                    // «Створити аудіо»: FlaK spoke the user's own text; it is not the model's line.
+                    turnMeta.optString("mode") == "audio" -> AUDIO_CLIP_NOTE
+                    // A provider refusal stays in the transcript exactly as the user saw it, but it
+                    // is not replayed as the character's previous line: replayed, the model read its
+                    // own assistant-voice refusal as the character's words and kept the role broken.
+                    // Nothing here asks for what was refused; the provider's policy is untouched.
+                    // Only where the reply speaks for someone (a character, an agent): in the main and project chats a
+                    // refusal is the assistant's own reply, and the character's note in its place said «not the
+                    // character's words … part of the story» about a chat with no character.
+                    dev.flak.ai.domain.outOfRole(m) && (scope is ConversationScope.CharacterChat || scope is ConversationScope.AgentChat) -> when {
+                        scope is ConversationScope.AgentChat -> AGENT_OUT_OF_ROLE_NOTE
+                        dev.flak.ai.domain.judgedOutOfRoleOnly(m.meta) -> OUT_OF_ROLE_JUDGED_NOTE
+                        else -> OUT_OF_ROLE_NOTE
+                    }
+                    imgs.isNotEmpty() || turnMeta.has("imageFailure") -> note
+                    else -> null
+                }
+                if (flakNote != null) Turn("system", flakNote, note = true) else Turn(m.role, note, images, if (i >= firstKept) documents(m) else emptyList())
             }
         val selectionMs = (System.nanoTime() - stageStarted) / 1_000_000
         val materializationMs = referenceMaterializationNs / 1_000_000

@@ -109,7 +109,8 @@ class AgentCostLayoutTest {
         sent.filter { it.kind == "extraction" }.forEach { assertFalse("Kirk's reply is never extracted as the character's", it.body.contains("KIRK_ANSWER")) }
         // After Kirk's turn the character's next request carries his line attributed, not as hers.
         val after = replies.last { !it.body.contains("KIRK_INSTRUCTION") }
-        assertTrue(messages(after.body).filter { it.getString("role") == "assistant" }.any { it.getString("content").contains("Kirk, another participant") })
+        assertTrue(messages(after.body).filter { it.getString("role") != "assistant" }.any { it.getString("content").contains("Kirk, another participant") })
+        assertTrue(messages(after.body).filter { it.getString("role") == "assistant" }.none { it.getString("content").contains("Kirk, another participant") })
     }
 
     @Test fun anAgentsOwnChatKeepsItsInstructionFixedAndItsMemoriesLast() = runBlocking {

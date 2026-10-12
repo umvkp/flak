@@ -1237,10 +1237,12 @@ class VisualEngineTest {
         val before = imageBodies().size
         val answer = send(a, "Іще зроби")
         assertEquals(before, imageBodies().size)
-        // No usable generator in a Character chat: an in-role text reply, never a provider/model card.
-        assertEquals("Completed", answer.status)
-        assertEquals("Добре.", answer.text)
-        assertFalse(meta(answer).has("imageFailure"))
+        // No usable generator for a photo the user asked for: FlaK's card with the generator choice, as before 0da99a5.
+        // An in-role reply («Добре.») promised a photo that never came, or the model invented why she would not send one
+        // (Pixel 10, 2026-10-12, docs/CHARACTER_CHAT_STABILITY_AUDIT.md). Images turned off still answer in role.
+        assertEquals("Failed", answer.status)
+        assertEquals("", answer.text)
+        assertTrue(meta(answer).getJSONObject("imageFailure").getBoolean("noImageModel"))
     }
 
     @Test

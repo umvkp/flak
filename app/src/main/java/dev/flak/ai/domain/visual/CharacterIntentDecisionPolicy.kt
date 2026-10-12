@@ -22,8 +22,9 @@ object CharacterIntentDecisionPolicy {
     private val continuationCue = Regex("(?iu)(?<![\\p{L}])(ще|давай|зроби|спробуй|тепер|інший|інше|такий|таку|зроби-бо|роби|same|again|another|make|try)(?![\\p{L}])")
     // A physical place the user establishes. The decision's world_update also feeds the text context
     // (SHARED_WORLD), so it stays available without an image route. A state idiom («ти в порядку?»,
-    // «я в шоці», "I am in love") is not a place.
-    private val worldCue = Regex("(?iu)(?<![\\p{L}])(біля|поряд|вдома|додому|зараз я в|зараз я у|я в|я у|ми в|ми у|ти в|ти у|at home|inside|outside|near|we are in|i am in)(?![\\p{L}])(?![^\\p{L}]*(порядку|нормі|курсі|шоці|захваті|настрої|гуморі|розпачі|відчаї|депресії|печалі|сумі|любові|порядке|норме|шоке|восторге|настроении|love|trouble|charge|doubt|the mood|a mood|a hurry)(?![\\p{L}]))")
+    // «я в шоці», "I am in love") is not a place, nor is «ти в чому?» (what she wears: Pixel 10, 2026-10-12,
+    // a 3.9 s paid decision before the reply).
+    private val worldCue = Regex("(?iu)(?<![\\p{L}])(біля|поряд|вдома|додому|зараз я в|зараз я у|я в|я у|ми в|ми у|ти в|ти у|at home|inside|outside|near|we are in|i am in)(?![\\p{L}])(?![^\\p{L}]*(порядку|нормі|курсі|шоці|захваті|настрої|гуморі|розпачі|відчаї|депресії|печалі|сумі|любові|чому|порядке|норме|шоке|восторге|настроении|чём|чем|love|trouble|charge|doubt|the mood|a mood|a hurry)(?![\\p{L}]))")
 
     /**
      * The detected media intent: photo / video / voice / text. Used by the character engine to

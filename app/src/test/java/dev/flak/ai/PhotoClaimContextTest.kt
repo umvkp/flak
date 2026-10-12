@@ -189,37 +189,32 @@ class PhotoClaimContextTest {
         assertTrue(first.contains("FlaK delivered a successful photo in this turn"))
     }
 
-    // ---- FlaK runtime facts about a media turn are context, never the character's speech ----
+    // ---- FlaK facts about a media turn are FlaK's note, never the character's speech ----
+    // As an assistant `<runtime>` block the model copied them and answered with nothing else (Pixel 10, 2026-10-12, MiniMax M3).
 
-    private fun assistantContext(meta: JSONObject, images: String = "[]", text: String = ""): String = runBlocking {
+    private fun noteFor(meta: JSONObject, images: String = "[]", text: String = ""): dev.flak.ai.domain.Turn = runBlocking {
         dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
         dao.save(Message(conversationId = conversation.id, role = "assistant", text = text, images = images, status = "Completed", meta = meta.toString(), created = 2))
         dao.save(Message(conversationId = conversation.id, role = "user", text = "гарно", created = 3))
-        assemble().turns.single { it.role == "assistant" }.text
+        val turns = assemble().turns
+        assertTrue("no assistant turn speaks for that photo", turns.none { it.role == "assistant" })
+        turns.single { it.note }.also { assertFalse(it.text.contains("<runtime>")) }
     }
 
     @Test
-    fun aDeliveredPhotoFactReachesTheModelOnlyThroughTheRuntimeChannel() {
-        val text = assistantContext(JSONObject().put("mode", "image"), images = """["image/png|/tmp/a.png"]""")
-        val split = dev.flak.ai.domain.HiddenBlocks.split(text)
-        assertEquals("nothing of it is speech the model could repeat as a reply", "", split.visible.trim())
-        assertTrue(split.hidden.single { it.tag == "runtime" }.text.contains("FlaK delivered a successful photo"))
+    fun aDeliveredPhotoFactReachesTheModelOnlyAsFlaKsNote() {
+        assertTrue(noteFor(JSONObject().put("mode", "image"), images = """["image/png|/tmp/a.png"]""").text.contains("FlaK delivered a successful photo"))
     }
 
     @Test
-    fun anAutonomousPhotoWithProseKeepsTheFactOutOfTheVisibleChannel() {
-        val text = assistantContext(JSONObject(), images = """["image/png|/tmp/auto.png"]""", text = "Ось я біля моря!")
-        val split = dev.flak.ai.domain.HiddenBlocks.split(text)
-        assertFalse(split.visible.contains("FlaK"))
-        assertTrue(split.hidden.any { it.tag == "runtime" && it.text.contains("FlaK delivered a successful photo") })
+    fun anAutonomousPhotoWithProseKeepsTheFactOutOfTheCharactersLine() {
+        val note = noteFor(JSONObject(), images = """["image/png|/tmp/auto.png"]""", text = "Ось я біля моря!")
+        assertTrue(note.text.contains("FlaK delivered a successful photo"))
     }
 
     @Test
-    fun aFailedPhotoFactAlsoTravelsAsRuntimeContext() {
-        val text = assistantContext(JSONObject().put("mode", "image").put("imageFailure", JSONObject().put("kind", "Timeout")))
-        val split = dev.flak.ai.domain.HiddenBlocks.split(text)
-        assertEquals("", split.visible.trim())
-        assertTrue(split.hidden.single { it.tag == "runtime" }.text.contains("No photo was actually sent"))
+    fun aFailedPhotoFactAlsoTravelsAsFlaKsNote() {
+        assertTrue(noteFor(JSONObject().put("mode", "image").put("imageFailure", JSONObject().put("kind", "Timeout"))).text.contains("No photo was actually sent"))
     }
 
     @Test

@@ -15,7 +15,9 @@ class JobLogTest {
         JobLog.warn("BACKGROUND_SUMMARY_FAILED", "chat=1", IllegalStateException("provider said: SECRET user text"))
         JobLog.error("CANCELLED_IMAGE_CLEANUP_FAILED", error = java.io.IOException("path /data/SECRET"))
         val added = JobLog.events.drop(before)
-        assertEquals(listOf("WARN BACKGROUND_SUMMARY_FAILED chat=1 IllegalStateException", "ERROR CANCELLED_IMAGE_CLEANUP_FAILED IOException"), added)
+        // Every line ends with its time («@HH:mm:ss.SSS»): a slow send is read from the log itself.
+        assertTrue(added.toString(), added.all { Regex(" @\\d{2}:\\d{2}:\\d{2}\\.\\d{3}$").containsMatchIn(it) })
+        assertEquals(listOf("WARN BACKGROUND_SUMMARY_FAILED chat=1 IllegalStateException", "ERROR CANCELLED_IMAGE_CLEANUP_FAILED IOException"), added.map { it.substringBeforeLast(" @") })
         assertTrue("no exception message", added.none { it.contains("SECRET") })
     }
 }

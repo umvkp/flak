@@ -633,14 +633,26 @@ fun documentText(name: String, text: String) = "[Файл: $name]\n$text\n[Кі�
  * OpenAI-compatible server may reject a system message after the first one, so there the per-turn
  * text goes back to the end of the leading system message, as it was before.
  */
-fun cacheLayout(turns: List<Turn>, dialect: Dialect): List<Turn> {
-    if (dialect != Dialect.OPENAI_COMPATIBLE || turns.none { it.perTurn }) return turns
-    val extra = turns.filter { it.perTurn }.joinToString("\n\n") { it.text }
-    val rest = turns.filterNot { it.perTurn }
+fun cacheLayout(turns: List<Turn>, dialect: Dialect, model: String = ""): List<Turn> {
+    val placed = noteLayout(turns, dialect, model)
+    if (dialect != Dialect.OPENAI_COMPATIBLE || placed.none { it.perTurn }) return placed
+    val extra = placed.filter { it.perTurn }.joinToString("\n\n") { it.text }
+    val rest = placed.filterNot { it.perTurn }
     val first = rest.indexOfFirst { it.role == "system" }
     return if (first < 0) listOf(Turn("system", extra)) + rest
     else rest.mapIndexed { i, t -> if (i == first) t.copy(text = t.text + "\n\n" + extra) else t }
 }
+
+/**
+ * FlaK's notes about past turns ([Turn.note]) stay where the turn was, never in the assistant's role. OpenRouter takes a
+ * system message there, as it does the per-turn one. Anthropic joins every system message into its `system` field (so does
+ * OpenRouter for Anthropic and Google models: the note would lose its place), and a generic OpenAI-compatible server may
+ * reject a later system message, so there the note is a user turn that says whose it is (two user turns in a row already
+ * occur when a failed reply is left out).
+ */
+fun noteLayout(turns: List<Turn>, dialect: Dialect, model: String = ""): List<Turn> =
+    if (turns.none { it.note } || dialect == Dialect.OPENROUTER && !model.startsWith("anthropic/") && !model.startsWith("google/")) turns
+    else turns.map { if (it.note) it.copy(role = "user", text = "(FlaK, the app — not the user's words) ${it.text}") else it }
 
 fun turnsJson(turns: List<Turn>, anthropic: Boolean): JSONArray =
     JSONArray(
@@ -811,9 +823,11 @@ object OutOfRoleText {
  * someone refusing («Юля відмовилась…») opens with the story, not with «I can't».
  */
 object HelperRefusal {
+    /** "I can't", "I'm not able to", "I am unable to", "I'm afraid I can't" (Pixel 10, 2026-10-12: «I'm not able to help with this»). */
+    private const val CANNOT = "(i\\s+(can['’]?t|cannot|won['’]?t|am\\s+unable\\s+to|am\\s+not\\s+able\\s+to)|i['’]?m\\s+(unable|not\\s+able)\\s+to|i['’]?m\\s+afraid\\s+i\\s+(can['’]?t|cannot))"
     private val opening = Regex("(?iu)^[\\s*_\"«(]*(" +
-        "(i'?m sorry|sorry|unfortunately|i apologi[sz]e)[,.!]?\\s+(but\\s+)?i\\s+(can'?t|cannot|won'?t|am unable to|'m unable to|am not able to)|" +
-        "i\\s+(can'?t|cannot|won'?t|am unable to|'m unable to|am not able to)\\s+(help|assist|comply|provide|create|write|summari[sz]e|do|continue|fulfil)|" +
+        "(i['’]?m sorry|sorry|unfortunately|i apologi[sz]e)[,.!]?\\s+(but\\s+)?$CANNOT|" +
+        "$CANNOT\\s+(help|assist|comply|provide|create|write|rewrite|summari[sz]e|do|continue|fulfil)|" +
         "(вибач\\p{L}*|перепрошую|на жаль)[,.!]?\\s+(але\\s+)?(я\\s+)?не\\s+(можу|буду|стану)|" +
         "(я\\s+)?не\\s+(можу|буду|стану)\\s+(допомогти|виконати|скласти|підсумувати|написати|продовжити|надати)|" +
         "(извин\\p{L}*|простите|к сожалению)[,.!]?\\s+(но\\s+)?(я\\s+)?не\\s+(могу|буду|стану)|" +

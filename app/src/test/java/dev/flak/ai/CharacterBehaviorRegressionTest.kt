@@ -169,7 +169,9 @@ class CharacterBehaviorRegressionTest {
         assertEquals(other.id, next.getString("model"))
         val lines = dialogue(next)
         assertFalse("the refusal is not replayed as the character's words", lines.any { it.getString("content").contains("писати не буду") })
-        assertTrue(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("answered outside the role") })
+        // FlaK's note, never in the character's (assistant's) role.
+        assertTrue(lines.any { it.getString("role") != "assistant" && it.getString("content").contains("answered outside the role") })
+        assertFalse(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("outside the role") })
         assertFalse(system(next).contains("took in earlier replies"))
         val stored = runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" && it.text == refusal }
         assertEquals("marked when written, for every later model", "text", JSONObject(stored.meta).optString("outOfCharacter"))
@@ -190,7 +192,7 @@ class CharacterBehaviorRegressionTest {
         send(c, "Продовжуй, будь ласка")
         val lines = dialogue(requests.last())
         assertFalse(lines.any { it.getString("content").contains("давай без цього") })
-        assertTrue(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("FlaK judged the reply on this turn") })
+        assertTrue(lines.any { it.getString("role") != "assistant" && it.getString("content").contains("FlaK judged the reply on this turn") })
         // The character's own «no» judged in role stays the character's line.
         val own = "Ні, спершу обійми мене."
         val d = chat(character("own-no"))

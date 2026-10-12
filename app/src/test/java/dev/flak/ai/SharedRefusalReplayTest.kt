@@ -68,6 +68,10 @@ class SharedRefusalReplayTest {
     private fun assistantReplay(body: JSONObject) = body.getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
         .filter { it.optString("role") == "assistant" }.joinToString("\n") { it.optString("content") }
 
+    /** FlaK's notes about past turns (an OpenAI-compatible server: user turns that say whose they are). */
+    private fun flakNotes(body: JSONObject) = body.getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
+        .filter { it.optString("role") != "assistant" && it.optString("content").startsWith("(FlaK, the app") }.joinToString("\n") { it.optString("content") }
+
     @Test fun inTheMainChatARefusalIsTheAssistantsOwnReply() {
         val c = Conversation(title = "").also { runBlocking { dao.save(it) } }
         runBlocking {
@@ -90,7 +94,8 @@ class SharedRefusalReplayTest {
         reply = { TestServer.sse(Fixtures.chunk("Гаразд."), Fixtures.finish(), "[DONE]") }
         send(c, "Спробуй ще раз")
         val replay = assistantReplay(bodies.last())
-        assertTrue(replay, replay.contains(AGENT_OUT_OF_ROLE_NOTE))
+        assertTrue("FlaK's note, never the agent's line", flakNotes(bodies.last()).contains(AGENT_OUT_OF_ROLE_NOTE))
+        assertFalse(replay.contains(AGENT_OUT_OF_ROLE_NOTE))
         assertFalse(replay.contains("Let me think about something else."))
     }
 

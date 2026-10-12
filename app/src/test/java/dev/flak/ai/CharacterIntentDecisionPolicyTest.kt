@@ -51,4 +51,13 @@ class CharacterIntentDecisionPolicyTest {
         // A request to see the character never depends on an earlier photo.
         for (line in listOf("Хочу тебе побачити", "Покажись", "Як ти виглядаєш?", "А фото?")) assertTrue(line, needs(line, none))
     }
+
+    /** «Зай ти в чому зараз?» (Pixel 10, 2026-10-12) bought a 3.9 s decision as if it named a place; it asks what she wears. */
+    @Test fun askingWhatSheWearsIsNoPlace() {
+        val none = RouterContext(ConversationType.CHARACTER)
+        for (line in listOf("Зай ти в чому зараз?", "А ти в чому?", "Ты в чём сейчас?")) assertFalse(line, needs(line, none))
+        for (line in listOf("Я в парку", "Ти в ліжку?")) assertTrue(line, needs(line, none))
+        // A request to see what she wears still asks.
+        assertTrue(needs("Покажи, в чому ти зараз", none))
+    }
 }

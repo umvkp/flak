@@ -1212,8 +1212,10 @@ class ImageRoutingTest {
         chatAnswer = { TestServer.sse(Fixtures.chunk(echoed), Fixtures.finish(), "[DONE]") }
         val before = bodies.size
         val reply = send(c, "як тобі вдалось?")
-        assertTrue("the model still gets the delivery fact, in the runtime channel",
-            bodies.drop(before).any { it.first.endsWith("/chat/completions") && it.second.contains("як тобі вдалось?") && it.second.contains("<runtime>[FlaK delivered a successful photo") })
+        val sent = bodies.drop(before).first { it.first.endsWith("/chat/completions") && it.second.contains("як тобі вдалось?") }.second
+        val messages = JSONObject(sent).getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
+        assertTrue("the model still gets the delivery fact, as FlaK's note", messages.any { it.getString("role") != "assistant" && it.optString("content").contains("[FlaK delivered a successful photo") })
+        assertTrue("never as the assistant's own turn", messages.none { it.getString("role") == "assistant" && it.optString("content").contains("FlaK delivered") })
         assertEquals("Подобається?", reply.text)
         assertTrue("no assistant message shows or stores the internal fact",
             dao.history(c.id).filter { it.role == "assistant" }.none { it.text.contains("FlaK") || it.text.contains("runtime") })

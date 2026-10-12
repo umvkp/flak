@@ -29,6 +29,9 @@ object HiddenBlocks {
      */
     fun runtime(note: String): String = "<runtime>$note</runtime>"
 
+    /** Blocks that hold the model's reasoning; a reply of only these is reasoning-only output, not service text. */
+    val REASONING_TAGS = setOf("thinking", "think", "reasoning", "scratchpad", "inner_monologue", "inner_thoughts")
+
     private val open = Regex("<\\s*([A-Za-z_][A-Za-z0-9_-]*)(\\s[^<>]*?)?\\s*(/?)>")
     private val strayClose = Regex("</\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*>")
 

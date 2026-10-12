@@ -103,7 +103,12 @@ data class CatalogModel(
  * placed right before the message it answers so everything above it stays a cacheable prefix
  * ([dev.flak.ai.domain.context.ContextAssembler], [cacheLayout]).
  */
-data class Turn(val role: String, val text: String, val images: List<String> = emptyList(), val documents: List<Pair<String, String>> = emptyList(), val perTurn: Boolean = false)
+/**
+ * One message of a request. [note] is FlaK's own note about a past turn (what a photo or video turn delivered, a reply
+ * that was not the character's, another participant's words): it travels outside the assistant's role ([cacheLayout]).
+ */
+data class Turn(val role: String, val text: String, val images: List<String> = emptyList(), val documents: List<Pair<String, String>> = emptyList(), val perTurn: Boolean = false,
+    val note: Boolean = false)
 
 data class ToolSpec(val name: String, val description: String, val schema: JSONObject)
 

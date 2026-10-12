@@ -1366,7 +1366,7 @@ constructor(
             else AttributeLock.build(explicit, referenceBrief, roles, StoredScene(rawBase.clothing, rawBase.location, rawBase.lighting, rawBase.time, rawBase.posture, rawBase.heldObjects), mood = base.emotional, strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED)
         lock?.framing?.let { framingType(it) }?.let { type = it }
         // Who is depicted, as stated by the user or the character's own description (never assumed).
-        val signals = Signals.forCharacter(listOf(userText), Signals.canonical(character))
+        val signals = Signals.forCharacter(listOf(userText), character)
         val instructions = CharacterInstructions.sections(character).values.filter { it.isNotBlank() }.joinToString(" ")
         if (!scope.conversation.incognito) {
             ImageDebug.line("RAW USER IMAGE REQUEST", userText)
@@ -1764,8 +1764,9 @@ object AlternativeText {
 
     fun same(a: String, b: String): Boolean = norm(a) == norm(b) && norm(a).isNotEmpty()
 
+    /** A helper that declined («I'm not able to help with this…», Pixel 10, 2026-10-12) wrote no alternative: it was sent to the generator as the request. */
     fun unusable(text: String, basis: VisualEngine.AlternativeBasis): Boolean =
-        declines.containsMatchIn(text.take(120)) || dev.flak.ai.domain.OutOfRoleText.matches(text) ||
+        declines.containsMatchIn(text.take(120)) || dev.flak.ai.domain.HelperRefusal.matches(text) || dev.flak.ai.domain.OutOfRoleText.matches(text) ||
             same(text, basis.rejectedPrompt) || same(text, basis.request)
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()

@@ -322,6 +322,8 @@
     <string name="fail_recovery_body">Запрос мог быть принят генератором. Автоматический повтор выключен, чтобы не создать дубликат и двойное списание.</string>
     <string name="fail_empty">%1$s не вернул ответа</string>
     <string name="fail_empty_body">Ход завершился без текста, изображения или действия инструмента. Попробуйте ещё раз или выберите другую модель.</string>
+    <string name="fail_service_text">Модель ответила только служебным текстом</string>
+    <string name="fail_service_text_body">Текст пришёл, но весь он — служебный блок (&lt;runtime&gt;…), а не реплика. FlaK не показывает служебный текст как слова персонажа. Попробуйте ещё раз или выберите другую модель.</string>
     <string name="fail_photo_policy">Фото ограничено политикой персонажа</string>
     <string name="fail_local_safety">FlaK не отправил запрос</string>
     <string name="fail_local_safety_body">Запрос не отправлен ни одному провайдеру: сексуальный или обнажённый контент там, где может идти речь о несовершеннолетнем.</string>
@@ -431,6 +433,7 @@
     <string name="retry_model_gone">Модель предыдущей попытки больше недоступна. Выберите модель явно.</string>
     <string name="turn_empty_technical">Ход завершился без текста персонажа (техническое состояние FlaK: %1$s).</string>
     <string name="turn_empty_provider">Провайдер завершил ход без текста, изображения или действия инструмента (finishReason=%1$s).</string>
+    <string name="turn_service_text">Модель написала только служебный блок, без реплики (%1$s).</string>
     <string name="timeout_context">Подготовка контекста заняла больше %1$d с (этап %2$s).</string>
     <string name="timeout_stream">Провайдер не отвечает больше %1$d с — ни одного события от модели.</string>
     <string name="photo_module_off">Модуль «Фото» отключён. Включите его в Настройках → Модули, чтобы создавать изображения.</string>

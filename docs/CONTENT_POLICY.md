@@ -22,9 +22,12 @@ FlaK is a client. It sends the user's request to the provider and model the user
 
 ## What stays (technical, privacy and safety guards, not content policy)
 - **Child safety.** Sexual or nude media where a minor may be involved is never sent to a provider (`AdultGenerationRefused`, shown as FlaK's own check). Adult Words ON keeps «never toward or about minors».
+  - A character's age is the one saved in her profile or instructions; stated adult, it is authoritative, and only the request can bring a minor in (an age under 18, school, a teen, a child or a «little girl» in the scene).
+  - A pet name («малюк», «моя дівчинко», «будь хорошою дівчинкою», "baby", "good girl") is never a sign of age (the user, 2026-10-12; `MinorSignalTest`).
+  - Origin and audit: `docs/CHARACTER_CHAT_STABILITY_AUDIT.md`, section 4.
 - **Privacy boundary.** Private data never goes to an address planted by untrusted content (`ToolPrivacyBoundary`). Outbound actions need the user's confirmation.
 - **«Лише на прохання».** The character starts no photo or video unless the user asked (`CharacterMediaGuard`). This is the user's own setting.
-- **Truth guards.** The character may not claim that a photo or video was sent when none was. Runtime facts reach the model as runtime notes.
+- **Truth guards.** The character may not claim that a photo or video was sent when none was. Runtime facts reach the model as FlaK's notes, never in the assistant's role (`Turn.note`, since 4.2.0-rc.3).
 - **Spend limits.** Intervals, per-chat limits and one request per action.
 
 ## Tests

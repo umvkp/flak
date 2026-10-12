@@ -135,18 +135,22 @@ class MentionTurnTest {
         bodies.clear()
         send(chat, "Юлю, як ти?", null)
         val messages = JSONObject(chatBodies().last()).getJSONArray("messages")
-        val replay = (0 until messages.length()).map { messages.getJSONObject(it) }.filter { it.optString("role") == "assistant" }.map { it.optString("content") }
-        val agentLine = replay.single { it.contains("AGENT_ANSWER_START") }
+        val all = (0 until messages.length()).map { messages.getJSONObject(it) }
+        val replay = all.filter { it.optString("role") == "assistant" }.map { it.optString("content") }
+        // Another participant's line is FlaK's note, never the character's (assistant's) turn.
+        assertTrue(replay.none { it.contains("AGENT_ANSWER_START") })
+        val agentLine = all.filter { it.optString("role") != "assistant" }.map { it.optString("content") }.single { it.contains("AGENT_ANSWER_START") }
         assertTrue("attributed to the agent", agentLine.contains("Kirk, another participant"))
         assertFalse("only its gist travels", agentLine.contains("AGENT_ANSWER_END"))
         assertTrue("her own line stays hers", replay.any { it.contains("YULIA_LINE") && !it.contains("another participant") })
 
         bodies.clear()
         send(chat, "@Kirk а що вона сказала?", Mention(Mention.AGENT, agent.id, agent.name))
-        val forAgent = JSONObject(chatBodies().last()).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-            .filter { it.optString("role") == "assistant" }.map { it.optString("content") }
+        val agentRequest = JSONObject(chatBodies().last()).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        val forAgent = agentRequest.filter { it.optString("role") == "assistant" }.map { it.optString("content") }
         assertTrue("the agent reads its own earlier answer whole", forAgent.any { it.contains("AGENT_ANSWER_END") && !it.contains("another participant") })
-        assertTrue("and Yulia's line as hers", forAgent.any { it.contains("YULIA_LINE") && it.contains("Юлія, another participant") })
+        assertTrue("and Yulia's line as hers, in FlaK's note", agentRequest.filter { it.optString("role") != "assistant" }.map { it.optString("content") }
+            .any { it.contains("YULIA_LINE") && it.contains("Юлія, another participant") })
     }
 
     @Test

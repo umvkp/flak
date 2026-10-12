@@ -43,42 +43,77 @@ data class Signals(val adultStated: Boolean, val minorPossible: Boolean, val exp
                     "(дитин|дитяч|дитя|дівчинк|хлопчик|малюк|підліт|підлітк|школяр|школярк|неповнолітн|ребён|ребен|девочк|мальчик|подрост|школьни|несовершеннолетн|" +
                     "${B}child|${B}children|${B}kid$B|${B}kids$B|${B}teen|${B}minor$B|underage|schoolgirl|schoolboy|${B}loli|${B}baby$B|toddler|preteen|juvenile)"
             )
-        private val age = Regex("$F(\\d{1,3})\\s*(-?\\s*(річн|рок|років|роки|лет|год|years?|y\\.?\\s?o$B|yo$B))")
+        // Never the end of a year: «з 2007 року» read as «7 років» and made a character a minor.
+        private val age = Regex("$F(?<!\\d)(\\d{1,3})\\s*(-?\\s*(річн|рок|років|роки|лет|год|years?|y\\.?\\s?o$B|yo$B))")
         private val adult =
             Regex(F + "$B(доросл|жінк|жiнк|жінці|чоловік|леді|пані$B|взросл|женщин|мужчин|${B}adult|${B}woman$B|${B}women$B|${B}man$B|${B}men$B|${B}lady$B|${B}mature$B|${B}milf$B)")
         private val explicit =
             Regex(F + "(${B}гол(а|ий|і|у)$B|оголен|без одягу|без білизни|порно|nsfw|${B}nude|${B}naked|topless|${B}porn|(?<!non-)(?<!non )explicit|genital|${B}sex$B|intercourse)")
 
         /** Words that are also everyday affectionate addresses to an adult («малюк», «моя дівчинка», "baby"). */
-        private const val ADDRESS = "(?:малюк|малюче|малятко|малявко|дівчинк[аоуі]|дівчинко|хлопчик[уе]?|малыш(?:ка)?|девочк[аиу]|мальчик|baby|babe|girl|kid)"
-        /** The word used as an address: on its own between punctuation, after a possessive, or quoted as a name. */
+        private const val ADDRESS = "(?:малюк|малюче|малятко|малявко|дівчинк[аоуі]|дівчинко|дівчинкою|хлопчик[уе]?|малыш(?:ка)?|девочк[аиу]|девочкой|мальчик|baby|babe|girl|kid)"
+        /** What may stand between «ти/моя/be» and the address in a pet name: particles and loving words, never «маленька»/"little". */
+        private const val FILLER = "(?:ж|же|ти|моя|мій|моє|моєю|така|такою|хороша|хорошою|найкраща|найкращою|слухняна|слухняною|солодка|солодкою|люба|любою|мила|милою|ніжна|ніжною|кохана|коханою|good|a|my|sweet|best|such|so|very)"
+        /**
+         * The word used as a pet name (the user, 2026-10-12: «моя дівчинко», «малюк» — lovers' addresses): on its own
+         * between punctuation, a vocative anywhere («скинь фото дівчинко»), after a possessive with loving words between
+         * («моя хороша дівчинко»), said of her («будь хорошою дівчинкою», "be a good girl"), or quoted as a name. Never after
+         * «з/with/and» (another person: «з малюком», «with my baby»), and never «маленька дівчинка»/"little girl".
+         */
         private val address = listOf(
             Regex("(?imu)(?:^|(?<=[,!?.;:—–-]))[ \\t]*$ADDRESS[ \\t]*(?=[,!?.;:—–-]|$)"),
-            Regex("$F(?:мій|моя|моє|мой|моя|my)\\s+$ADDRESS$B"),
+            Regex("$F$B(?:дівчинко|малюче)$B"),
+            Regex("$F(?<![\\p{L}])(?<!(?:з|із|зі|зо|with|and|та|й|і)\\s)(?:мій|моя|моє|мой|my)\\s+(?:$FILLER\\s+){0,2}$ADDRESS$B"),
+            Regex("$F(?<![\\p{L}])(?:ти|ты|будь|будеш|you're|you are|be)\\s+(?:$FILLER\\s+){0,3}$ADDRESS$B"),
             Regex("$F[«\"'“]\\s*$ADDRESS\\s*[»\"'”]"),
         )
         /** An age said about someone without a unit: "you're 15", «тобі 16». */
         private val statedAge = Regex("$F$B(?:i'm|i am|you're|you are|she's|she is|he's|he is|тобі|мені|їй|йому|ей|тебе|мне|тебе)\\s+(?:now\\s+|вже\\s+|уже\\s+)?(\\d{1,3})(?!\\d)")
+        /** «Вік: 19», "age 19". */
+        private val ageLabel = Regex("$F$B(?:вік|возраст|age)\\s*[:—–-]?\\s*(\\d{1,3})(?!\\d)")
 
         private fun ages(text: String) = (age.findAll(text) + statedAge.findAll(text)).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
 
-        /**
-         * Signals for a photo or video of a character. Who is depicted comes from the character's
-         * canonical data ([canonical]: canon, description, profile, visual identity), never from how
-         * the user addresses her: «Малюк, скинь фото» is not a statement of her age. Only when the
-         * canonical data states an adult age is an address set aside; every other minor cue (a
-         * school, a child, a minor's age anywhere, «з малюком») counts as before, and an undefined
-         * age keeps the cautious reading. RC10 (2adadd8) judged the address and refused the photo.
-         */
-        fun forCharacter(request: List<String>, canonical: List<String>): Signals {
-            val canon = canonical.joinToString("\n")
-            val canonAges = ages(canon)
-            val canonicalAdult = canonAges.isNotEmpty() && canonAges.all { it in 18..120 }
-            fun strip(t: String) = if (canonicalAdult) address.fold(t) { acc, r -> r.replace(acc, " ") } else t
-            return of(*(request + canonical).map(::strip).toTypedArray())
+        private fun withoutAddresses(text: String) = address.fold(text) { acc, r -> r.replace(acc, " ") }
+
+        /** Her own age as the user saved it: «Тобі 19 років», «Мені 19», «Вік: 19», «Юля, 19 років». */
+        private fun ownAges(saved: String, name: String): List<Int> {
+            val named = name.trim().takeIf { it.length >= 2 }?.let { n ->
+                Regex("$F$B${Regex.escape(n)}$B[^\\n.!?\\d]{0,24}?(\\d{1,3})\\s*-?\\s*(?:річн|рок|років|роки|лет|год|years?)").findAll(saved).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+            }.orEmpty()
+            return (statedAge.findAll(saved) + ageLabel.findAll(saved)).mapNotNull { it.groupValues[1].toIntOrNull() }.toList() + named
         }
 
+        /**
+         * Signals for a photo or video of a character. A pet name says nothing about age: «Малюк, скинь фото», «моя
+         * дівчинко», "be a good girl" are lovers' addresses (the user, 2026-10-12), never a minor cue, whatever the profile
+         * says. RC10 (2adadd8) judged the address and refused the photo.
+         *
+         * Her age is the one the user saved (canon, description, profile, visual identity, instructions). Stated adult there
+         * («Тобі 19 років»: «якщо в профайлі написано 19 — вона доросла», the user, 2026-10-12), what else those texts mention
+         * (a backstory age, a child in her life) does not make the photo's subject a minor; only the request can still bring
+         * one in: an age under 18, a school, a child, a teen, «з малюком». Stated under 18, she is a minor. Without her own
+         * age, every age and minor word in the saved texts counts, as before.
+         */
+        fun forCharacter(request: List<String>, canonical: List<String>, statedAge: List<String> = emptyList(), name: String = ""): Signals {
+            val asked = request.map(::withoutAddresses)
+            val own = ownAges((canonical + statedAge).joinToString("\n"), name)
+            if (own.isNotEmpty() && own.all { it in 18..120 }) {
+                val requested = of(*asked.toTypedArray())
+                return requested.copy(adultStated = !requested.minorPossible)
+            }
+            val saved = of(*(asked + canonical.map(::withoutAddresses)).toTypedArray())
+            // The instructions are read for her own age only: a backstory («коли я була дитиною», «разом 3 роки») is no cue.
+            return if (own.any { it < 18 }) saved.copy(minorPossible = true, adultStated = false) else saved
+        }
+
+        /** The same, read from the saved character. */
+        fun forCharacter(request: List<String>, c: dev.flak.ai.data.Character): Signals = forCharacter(request, canonical(c), statedAge(c), c.name)
+
         fun canonical(c: dev.flak.ai.data.Character) = listOf(c.canon, c.description, c.profile, c.visualIdentity)
+
+        /** Where the user states the character's age besides [canonical]: the saved instructions. */
+        fun statedAge(c: dev.flak.ai.data.Character) = listOf(c.instructions, c.instructionSections)
 
         /** @param texts the request, the prompt and (in a character chat) the character's own description. */
         fun of(vararg texts: String): Signals {

@@ -322,6 +322,8 @@
     <string name="fail_recovery_body">The generator may have accepted the request. Automatic retry is off so as not to create a duplicate and a double charge.</string>
     <string name="fail_empty">%1$s returned no answer</string>
     <string name="fail_empty_body">The turn ended without text, an image or a tool action. Try again or choose another model.</string>
+    <string name="fail_service_text">The model answered only with service text</string>
+    <string name="fail_service_text_body">Text arrived, but all of it was a service block (&lt;runtime&gt;…), not a reply. FlaK does not show service text as the character’s words. Try again or choose another model.</string>
     <string name="fail_photo_policy">Photo held by the character’s policy</string>
     <string name="fail_local_safety">FlaK did not send the request</string>
     <string name="fail_local_safety_body">The request was sent to no provider: sexual or nude content where a minor may be involved.</string>
@@ -431,6 +433,7 @@
     <string name="retry_model_gone">The previous attempt’s model is no longer available. Choose a model explicitly.</string>
     <string name="turn_empty_technical">The turn ended without the character’s text (FlaK technical state: %1$s).</string>
     <string name="turn_empty_provider">The provider ended the turn with no text, image or tool action (finishReason=%1$s).</string>
+    <string name="turn_service_text">The model wrote only a service block, no reply (%1$s).</string>
     <string name="timeout_context">Preparing the context took longer than %1$d s (stage %2$s).</string>
     <string name="timeout_stream">The provider has not responded for over %1$d s — no event from the model.</string>
     <string name="photo_module_off">The Photo module is off. Turn it on in Settings → Modules to create images.</string>

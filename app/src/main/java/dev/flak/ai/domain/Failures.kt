@@ -2,6 +2,9 @@ package dev.flak.ai.domain
 
 import dev.flak.ai.R
 
+/** Marks an empty turn's raw details: the model's text was all a service block (what it wrote follows). */
+const val SERVICE_TEXT_ONLY = "serviceTextOnly"
+
 /**
  * One failure → one user-facing explanation. The operation (answer, image, …) is context; the
  * category comes from the underlying cause, so a DNS failure during image generation is shown as
@@ -42,6 +45,8 @@ enum class FailureCategory {
     RECOVERY_REQUIRED,
     /** The provider ended the turn with no visible text, image or tool result. */
     EMPTY_RESPONSE,
+    /** Text arrived, but the model wrote only a service block (`<runtime>`…) that is never shown as the reply. */
+    MODEL_SERVICE_TEXT,
     /** FlaK's own character-photo policy held the request (limit / disabled photo type) — a
      * decision with a specific cause, not a provider or internal failure. */
     PHOTO_POLICY,
@@ -110,7 +115,10 @@ object FailurePresenter {
 
     /** The provider refused the request for its content rules (not a technical failure). */
     fun isContentBlock(e: NormalizedError): Boolean = e.kind != ErrorKind.Cancelled && e.kind != ErrorKind.NetworkError && e.kind != ErrorKind.Timeout &&
-        e.kind != ErrorKind.LocalSafetyRefusal && blocked.containsMatchIn(e.raw + " " + e.message)
+        e.kind != ErrorKind.LocalSafetyRefusal && blocked.containsMatchIn(reported(e) + " " + e.message)
+
+    /** The failure's raw details without the model's own service text ([SERVICE_TEXT_ONLY]), which may name anything. */
+    private fun reported(e: NormalizedError) = e.raw.substringBefore(" $SERVICE_TEXT_ONLY=")
 
     private val hostPattern = Regex("(?:host|hostname)\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
 
@@ -162,7 +170,7 @@ object FailurePresenter {
     }
 
     fun category(e: NormalizedError, noImageModel: Boolean = false): FailureCategory {
-        val raw = (e.raw + " " + e.message)
+        val raw = (reported(e) + " " + e.message)
         return when {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
             raw.contains("Генерацію зображень вимкнено") || raw.contains("не має підтвердженої можливості генерації") || raw.contains("не підтримує редагування зображень") -> FailureCategory.UNSUPPORTED
@@ -184,6 +192,7 @@ object FailurePresenter {
             // stamped ErrorKind.EmptyResponse regardless of why — but when the reason is actually a
             // safety/content-policy stop, that is what must be shown, never a generic "empty response".
             isContentBlock(e) -> FailureCategory.CONTENT_BLOCKED
+            e.kind == ErrorKind.EmptyResponse && e.raw.contains(" $SERVICE_TEXT_ONLY=") -> FailureCategory.MODEL_SERVICE_TEXT
             e.kind == ErrorKind.EmptyResponse -> FailureCategory.EMPTY_RESPONSE
             e.kind == ErrorKind.PhotoPolicyHold -> FailureCategory.PHOTO_POLICY
             unsupportedParameter.containsMatchIn(raw) -> FailureCategory.UNSUPPORTED_PARAMETER
@@ -285,6 +294,7 @@ object FailurePresenter {
                 FailureCategory.INTERRUPTED -> t(R.string.fail_interrupted) to t(R.string.fail_interrupted_body)
                 FailureCategory.RECOVERY_REQUIRED -> t(R.string.fail_recovery) to t(R.string.fail_recovery_body)
                 FailureCategory.EMPTY_RESPONSE -> t(R.string.fail_empty, who) to t(R.string.fail_empty_body)
+                FailureCategory.MODEL_SERVICE_TEXT -> t(R.string.fail_service_text) to t(R.string.fail_service_text_body)
                 FailureCategory.PHOTO_POLICY -> t(R.string.fail_photo_policy) to photoPolicyReason(context, e.message)
                 FailureCategory.LOCAL_SAFETY -> t(R.string.fail_local_safety) to t(R.string.fail_local_safety_body)
                 FailureCategory.UNKNOWN -> t(R.string.fail_unknown) to e.message.lineSequence().firstOrNull().orEmpty().take(200)
@@ -308,6 +318,7 @@ object FailurePresenter {
                 FailureCategory.IMAGE_SERIALIZATION_FAILED -> "Image serialization failed"
                 FailureCategory.NO_COMPATIBLE_PROVIDER -> "No compatible provider"
                 FailureCategory.EMPTY_RESPONSE -> "Empty response"
+                FailureCategory.MODEL_SERVICE_TEXT -> "Model wrote only service text"
                 FailureCategory.LOCAL_SAFETY -> "FlaK local check (not sent to a provider)"
                 else -> e.kind.name
             }
@@ -327,7 +338,7 @@ object FailurePresenter {
             c == FailureCategory.REFERENT_NOT_FOUND || c == FailureCategory.AMBIGUOUS_REFERENT || c == FailureCategory.REFERENCE_TRANSPORT_FAILED ||
             c == FailureCategory.IMAGE_SERIALIZATION_FAILED || c == FailureCategory.INTERNAL_ERROR -> FailureSource.LOCAL
         e.status != null -> FailureSource.PROVIDER
-        c == FailureCategory.CONTENT_BLOCKED || c == FailureCategory.EMPTY_RESPONSE || c == FailureCategory.AUTH || c == FailureCategory.RATE_LIMIT ||
+        c == FailureCategory.CONTENT_BLOCKED || c == FailureCategory.EMPTY_RESPONSE || c == FailureCategory.MODEL_SERVICE_TEXT || c == FailureCategory.AUTH || c == FailureCategory.RATE_LIMIT ||
             c == FailureCategory.SERVER || c == FailureCategory.MODEL_UNAVAILABLE || c == FailureCategory.NO_COMPATIBLE_PROVIDER ||
             c == FailureCategory.UNSUPPORTED_PARAMETER || c == FailureCategory.CONTEXT_TOO_LONG || c == FailureCategory.IMAGE_DECODE_FAILED -> FailureSource.PROVIDER
         else -> FailureSource.LOCAL

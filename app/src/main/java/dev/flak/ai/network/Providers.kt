@@ -82,6 +82,10 @@ interface AiProvider :
         chat(config, ChatRequest(model, messages, tools, rawParameters = parameters))
 }
 
+/** Network Inspector: the latest requests that do the work (POST…) and, apart from them, the latest catalog reads (GET). */
+private const val INSPECTED_WORK = 10
+private const val INSPECTED_READS = 6
+
 data class Inspection(
     val provider: String,
     val model: String,
@@ -265,7 +269,14 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 responseHeaders = responseHeaders?.let(::show).orEmpty(),
                 response = safe(p, response.take(40000)),
             )
-        _inspections.update { (listOf(entry) + it).take(10) }
+        // Requests that do the work (chat, images, speech) and catalog reads are kept apart: opening Settings read six
+        // catalogs and pushed the chat requests a user came to inspect out of a shared ten (Pixel 10, 2026-10-12).
+        _inspections.update { kept ->
+            val all = listOf(entry) + kept
+            val work = all.filter { it.method != "GET" }.take(INSPECTED_WORK)
+            val reads = all.filter { it.method == "GET" }.take(INSPECTED_READS)
+            all.filter { e -> work.any { it === e } || reads.any { it === e } }
+        }
     }
 
     private fun failure(p: ProviderEntity, req: Request, res: Response, raw: String) =

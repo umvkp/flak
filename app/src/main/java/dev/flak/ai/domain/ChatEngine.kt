@@ -1011,7 +1011,7 @@ constructor(
                     // The request goes as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
                     val normalizedVideo = characterInput?.let {
                         dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(it.prompt,
-                            minorPossible = dev.flak.ai.domain.visual.Signals.forCharacter(listOf(rawPrompt, it.prompt), dev.flak.ai.domain.visual.Signals.canonical((owner as ConversationScope.CharacterChat).character)).minorPossible)
+                            minorPossible = dev.flak.ai.domain.visual.Signals.forCharacter(listOf(rawPrompt, it.prompt), (owner as ConversationScope.CharacterChat).character).minorPossible)
                     }
                     if (normalizedVideo?.forbidden == true) throw dev.flak.ai.domain.adult.AdultGenerationRefused()
                     val prompt = normalizedVideo?.text ?: rawPrompt
@@ -1342,7 +1342,7 @@ constructor(
     /** Keep final response classification and optional voice delivery outside the large streaming state machine. */
     private suspend fun completeTextTurn(answer: Message, run: AgentRun?, meta: JSONObject, usage: JSONObject,
         done: Boolean, anyToolCalls: Boolean, finishReason: String, maxSteps: Int, scope: ConversationScope,
-        lastUser: Message?, jobId: String, provider: ProviderEntity, model: ModelEntity): Pair<Message, AgentRun?> {
+        lastUser: Message?, jobId: String, provider: ProviderEntity, model: ModelEntity, serviceText: String = ""): Pair<Message, AgentRun?> {
         val cost = usage.optDouble("cost").takeIf { !it.isNaN() }
         val failedImage = meta.optJSONObject("imageFailure")?.takeIf { JSONArray(answer.images).length() == 0 }
         // FlaK never writes the character's reply for it: a turn left without text is a technical state.
@@ -1353,12 +1353,15 @@ constructor(
         if (empty) {
             val error = NormalizedError(ErrorKind.EmptyResponse, ErrorKind.EmptyResponse.title, provider.name, provider.baseUrl,
                 // Reasoning-only output (no answer in content, none recoverable after a think
-                // close tag) is the common reasoning-model case; say so for diagnosis.
+                // close tag) is the common reasoning-model case; say so for diagnosis. Text that was all a
+                // service block is the model's answer, not a provider that sent nothing (FailurePresenter).
                 raw = "finishReason=${finishReason.ifBlank { "(none)" }} reasoning=${meta.optBoolean("reasoning")}" +
-                    meta.optString(TECHNICAL_EMPTY).let { if (it.isBlank()) "" else " flak=$it" })
+                    meta.optString(TECHNICAL_EMPTY).let { if (it.isBlank()) "" else " flak=$it" } +
+                    serviceText.let { if (it.isBlank()) "" else " $SERVICE_TEXT_ONLY=$it" })
             meta.put("error", error.toJson())
             return answer.copy(status = GenerationState.Failed.name,
                 diagnostics = meta.optString(TECHNICAL_EMPTY).takeIf { it.isNotBlank() }?.let { ui(dev.flak.ai.R.string.turn_empty_technical, it) }
+                    ?: serviceText.takeIf { it.isNotBlank() }?.let { ui(dev.flak.ai.R.string.turn_service_text, it.substringBefore('>').removePrefix("<")) }
                     ?: ui(dev.flak.ai.R.string.turn_empty_provider, finishReason.ifBlank { "—" }),
                 meta = meta.toString()) to run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         }
@@ -1515,10 +1518,12 @@ constructor(
         try {
             t.begin(provider, model)
             val route = t.route(provider, model, settings) ?: return
-            // A Character with no usable generator answers in role instead of showing a
-            // provider/model card; other chats keep their actionable failure card.
+            // Images turned off for a Character (the Photo module, the chat's «no images») leave it answering in role,
+            // with no media card (A2, 2026-10-05). A generator that is only missing or unable is FlaK's notice from the
+            // image pipeline, like any other image failure there: answered in role, «you cannot send photos» made the
+            // model invent why she would not (Pixel 10, 2026-10-12).
             val characterImageUnavailable = route.scopeNow is ConversationScope.CharacterChat &&
-                route.turnImageRoute.availability != ModelResolver.ImageAvailability.AVAILABLE
+                route.turnImageRoute.availability == ModelResolver.ImageAvailability.DISABLED
             if (route.imageRequested && ToolRegistry.imageAllowed(route.scopeNow) && !characterImageUnavailable) {
                 t.runDirectImage(route, provider, model)
                 // This branch returns before the ordinary end-of-function continuity call below, so a
@@ -1600,8 +1605,13 @@ constructor(
         trace.mark(RequestTrace.SEMANTIC_READY)
         val routed = routeAndContext?.first
         if (routed != null) meta.put("route", routed.toJson())
+        // An explicit photo request in a character chat whose image model is missing or cannot generate gets FlaK's own
+        // notice from the image pipeline (which model to choose). As a text turn told «you cannot send photos», the model
+        // invented why she would not send one, and the summary kept «Юля відмовила» (Pixel 10, 2026-10-12, «Скинь фото»).
+        val imageRouteDecided = turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE ||
+            scopeNow is ConversationScope.CharacterChat && turnImageRoute.availability != ModelResolver.ImageAvailability.DISABLED
         val directImageAction = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage) &&
-            ToolRegistry.imageAllowed(scopeNow) && turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE
+            ToolRegistry.imageAllowed(scopeNow) && imageRouteDecided
         track(jobId) { it.copy(kind = if (directImageAction) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT, semanticRequestKind = routed?.intent?.name ?: "TEXT_RESPONSE") }
         logMediaRoute(jobId, routed, directImageAction)
         // Character text is provisional until the provider step is complete. A model can
@@ -1746,7 +1756,7 @@ constructor(
         val withNotes = if (notes.isEmpty()) assembled else assembled.copy(turns = assembled.turns + notes.map { dev.flak.ai.domain.Turn("system", it) })
         val dialect = dialect(activeProvider)
         val serializationStarted = System.nanoTime()
-        val messages = turnsJson(cacheLayout(withNotes.turns, dialect), dialect == Dialect.ANTHROPIC)
+        val messages = turnsJson(cacheLayout(withNotes.turns, dialect, activeModel.id), dialect == Dialect.ANTHROPIC)
         assembled.timings.put("SERIALIZATION", (System.nanoTime() - serializationStarted) / 1_000_000)
         val params =
             JSONObject(settings.rawParameters.ifBlank { "{}" })
@@ -1942,7 +1952,7 @@ constructor(
                 activeModel = nextModel
                 activeInfo = nextInfo
                 // The first model's reasoning of the earlier steps belongs to it alone.
-                messages = if (step == 0) turnsJson(cacheLayout(assembled.turns, nextDialect), nextDialect == Dialect.ANTHROPIC) else withoutReasoning(messages)
+                messages = if (step == 0) turnsJson(cacheLayout(assembled.turns, nextDialect, nextModel.id), nextDialect == Dialect.ANTHROPIC) else withoutReasoning(messages)
                 dialect = nextDialect
                 selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable, videoAvailable)
                 tools = offeredTools(route.scopeNow, agent, activeInfo, selection, toolsAllowed)
@@ -2385,8 +2395,11 @@ constructor(
         // (reasoning-only output, empty choices, a finish_reason with no content, malformed/
         // partial SSE that still reached [DONE]). Never true for a step-limit stop: that already
         // ends Cancelled with its own explicit diagnostics.
+        // Text arrived and all of it was a service block (never reasoning): the model's answer, kept for the details.
+        val serviceText = if (answer.text.isNotBlank()) "" else HiddenBlocks.split(raw.toString()).hidden
+            .filter { it.tag !in HiddenBlocks.REASONING_TAGS && it.text.isNotBlank() }.joinToString(" ") { "<${it.tag}>${it.text}" }.take(400)
         completeTextTurn(answer, agentRun, meta, usage, done, anyToolCalls, finishReason, maxSteps, scopeNow,
-            route.lastUser, jobId, activeProvider, activeModel).let { (finalAnswer, finalRun) ->
+            route.lastUser, jobId, activeProvider, activeModel, serviceText).let { (finalAnswer, finalRun) ->
             answer = finalAnswer
             agentRun = finalRun
         }

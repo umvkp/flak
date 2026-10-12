@@ -1078,7 +1078,7 @@ constructor(
         // The request reaches the generator as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
         val normalizedPrompt = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(providerPrompt,
             minorPossible = context.signals.minorPossible ||
-                dev.flak.ai.domain.visual.Signals.forCharacter(listOf(latestUserText), dev.flak.ai.domain.visual.Signals.canonical(character)).minorPossible)
+                dev.flak.ai.domain.visual.Signals.forCharacter(listOf(latestUserText), character).minorPossible)
         if (normalizedPrompt.forbidden) throw dev.flak.ai.domain.adult.AdultGenerationRefused()
         val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(normalizedPrompt.text, scene.clothing.isNotBlank()) else normalizedPrompt.text
         val result =
