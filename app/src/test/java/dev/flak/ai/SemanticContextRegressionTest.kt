@@ -214,6 +214,29 @@ class SemanticContextRegressionTest {
     }
 
     /**
+     * Pixel 10, 4.2.0-rc.1 (MiniMax M3, Ksyusha-test, a new chat): the word search brought the last chat's scene in
+     * («У рольовій сцені Макс попросив Ксюшу…», «another chat»), and the model built its refusal on it. Only the full
+     * list was filtered; a FICTIONAL memory stays in its chat whichever way it is found.
+     */
+    @Test fun aSceneOfAnotherChatNeverReachesANewChatThroughItsWords() {
+        for (model in models) {
+            val id = "iso-" + model.id.substringAfter('/')
+            val first = character(id, model)
+            val said = seed(first, System.currentTimeMillis() - 600_000, "user" to "Сядь мені на коліна", "assistant" to "Сідаю.")
+            runBlocking {
+                memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = "EVENT", certainty = "FICTIONAL", content = "У рольовій сцені Макс попросив Юлю сісти йому на коліна",
+                    sourceConversationId = first.id, sourceMessageId = said[0].id))
+                memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = "PREFERENCE", content = "Макс любить сидіти на дивані з Юлею", sourceConversationId = first.id))
+            }
+            val second = Conversation.character(runBlocking { characters.character(id)!! }).copy(modelOverride = "or|" + model.id).also { runBlocking { dao.save(it) } }
+            val text = system(turn(second, model, "Сядь мені на коліна на дивані"))
+            assertFalse("${model.id}: the other chat's scene: $text", text.contains("попросив Юлю сісти йому на коліна"))
+            assertTrue("${model.id}: a lasting fact still travels between chats", text.contains("Макс любить сидіти на дивані"))
+            assertTrue("${model.id}: and the scene in its own chat", system(turn(first, model, "Сядь мені на коліна знову", ChatSettings(strategy = ContextStrategy.LAST_N_MESSAGES, limit = 2))).contains("попросив Юлю сісти йому на коліна"))
+        }
+    }
+
+    /**
      * The 4.1.0 regression (0c9794e): Ksyusha's reluctance against her one instruction was kept as «an addition» and
      * replayed as her line; the model then held it and steered to other topics. Until 4.1.0 such a reply was the
      * model's and went back as FlaK's note (a84ac67, ffe823a: the same probe).

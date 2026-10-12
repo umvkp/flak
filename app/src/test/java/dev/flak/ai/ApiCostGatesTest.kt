@@ -196,13 +196,16 @@ class ApiCostGatesTest {
         val c = character()
         runBlocking {
             dao.save(Message(conversationId = c.id, role = "user", text = "Як день?", created = 1_000))
-            dao.save(Message(conversationId = c.id, role = "assistant", text = "Чудово, гуляла парком.", status = "Completed", created = 1_001))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Чудово, дякую.", status = "Completed", created = 1_001))
         }
         val briefs = send(c, "скинь фото").count { it.first == "scene" }
         val images = bodies.count { it.first.contains("/images") }
         println("COST_GATES scene bare=$briefs images=$images")
         assertEquals("the photo is still made", 1, images)
-        assertEquals("a bare request needs no scene brief", 0, briefs)
+        assertEquals("a bare request after talk with no visual detail needs no scene brief", 0, briefs)
+        // After talk with one (the park she walked in, the dress she bought), the photo follows it: one brief.
+        runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = "Гуляла парком у новій сукні.", status = "Completed")) }
+        assertEquals("the exchange since the photo gives the scene", 1, send(c, "скинь фото").count { it.first == "scene" })
         val described = send(c, "скинь фото на кухні з кавою").count { it.first == "scene" }
         println("COST_GATES scene described=$described")
         assertEquals("a described scene still gets its brief", 1, described)

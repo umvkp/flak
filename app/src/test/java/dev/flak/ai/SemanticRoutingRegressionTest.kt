@@ -51,6 +51,7 @@ class SemanticRoutingRegressionTest {
     private val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
     /** The action decision's answer to this request (null: unavailable, no JSON). */
     @Volatile private var decision: (String) -> JSONObject? = { Fixtures.characterDecision(it) }
+    @Volatile private var mainReply = "Так."
     private val media by lazy { File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media").apply { mkdirs() } }
 
     private fun png(): ByteArray {
@@ -75,7 +76,7 @@ class SemanticRoutingRegressionTest {
                 body.contains("RUNTIME_TRUTH_CHECK") -> plain("{\"unsupported_spans\":[]}")
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(JSONObject().put("photo_type", "PORTRAIT").toString())
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
-                body.contains("\"stream\":true") -> TestServer.sse(Fixtures.chunk("Так."), Fixtures.finish(), "[DONE]")
+                body.contains("\"stream\":true") -> TestServer.sse(Fixtures.chunk(mainReply), Fixtures.finish(), "[DONE]")
                 else -> plain("{}")
             }
         }
@@ -171,6 +172,61 @@ class SemanticRoutingRegressionTest {
             val prompt = decisionPrompt(sentNow)
             assertNotNull(prompt)
             assertTrue("${model.id}: the offer the reply answers: $prompt", prompt!!.contains(offer))
+        }
+    }
+
+    private fun sceneBrief(sent: List<Pair<String, String>>) = sent.firstOrNull { it.second.contains("CHARACTER_SCENE_BRIEF") }?.second
+
+    private fun said(c: Conversation, vararg lines: Pair<String, String>) = runBlocking {
+        lines.forEach { (role, text) -> dao.save(Message(conversationId = c.id, role = role, text = text, status = "Completed")); Thread.sleep(2) }
+    }
+
+    /**
+     * Yulia (2026-10-12): «коли говоримо за сукню, яку вона придбала, я кажу скинь фото — вона скидає не в сукні». The
+     * scene brief got the latest request only (a bare «Скинь фото» got no brief at all): the dress she had just talked
+     * about never reached the photo. It reads the exchange since the previous photo; nothing older.
+     */
+    @Test fun aPhotoFollowsWhatTheTwoWereJustTalkingAbout() {
+        for (model in models) {
+            val c = yulia("dress-" + model.id.substringAfter('/'), model)
+            withPhoto(c, model)
+            said(c, "user" to "Що купила сьогодні?", "assistant" to "Червону сукню з відкритою спиною 😍 Хочеш побачити?")
+            decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+            val sent = send(c, model, "Скинь фото")
+            assertEquals(1, images(sent))
+            val brief = sceneBrief(sent)
+            assertNotNull("${model.id}: a brief for the photo the exchange is about", brief)
+            assertTrue("${model.id}: $brief", brief!!.contains("Червону сукню з відкритою спиною"))
+        }
+    }
+
+    /** What came before the previous photo and a photo request that did not deliver never reach the new photo. */
+    @Test fun anOlderSceneAndAFailedRequestStayOutOfTheNewPhoto() {
+        val model = models.first()
+        val c = yulia("older-scene", model)
+        said(c, "user" to "Купила червону сукню?", "assistant" to "Так, червону з відкритою спиною.")
+        withPhoto(c, model)
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "REFUSED_REQUEST фото у ванні"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "", status = "Failed", meta = JSONObject().put("imageFailure", JSONObject().put("kind", "ContentPolicy")).toString()))
+        }
+        said(c, "user" to "Де ти зараз?", "assistant" to "На пляжі, сонце пече ☀️")
+        decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+        val brief = sceneBrief(send(c, model, "Скинь фото"))!!
+        assertTrue(brief, brief.contains("На пляжі"))
+        assertFalse("before the previous photo: $brief", brief.contains("червону"))
+        assertFalse("the request that did not deliver: $brief", brief.contains("REFUSED_REQUEST"))
+    }
+
+    /** «Скинула тобі фото в сукні» with no photo sent: the claim is checked like «надіслала». */
+    @Test fun aClaimToHaveSentAPhotoIsCheckedWhateverVerbItUses() {
+        for (model in models) {
+            val c = yulia("claim-" + model.id.substringAfter('/'), model)
+            decision = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+            mainReply = "Я скинула тобі фото в новій сукні 😊"
+            val sent = send(c, model, "Як тобі нова сукня?")
+            mainReply = "Так."
+            assertTrue("${model.id}: the truth check reads it", sent.any { it.second.contains("RUNTIME_TRUTH_CHECK") })
         }
     }
 

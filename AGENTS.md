@@ -32,6 +32,8 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The decision reads the latest line with its end (`LATEST_LINE_CHARS`). A short fragment buys a paid decision only right after a photo (`lastTurnWasImage`); a bare «Зроби» in a character chat is a candidate for the decision, never an action of its own.
 - Reluctance, a limit or a moral argument in the character's voice that the saved character does not hold and the story gives no reason for is the model: `out_of_character_replies`, FlaK's note in later requests (as before 4.1.0; the 4.1.0 rule that kept it as an addition was a regression). Only additions that decline nothing are `model_additions`.
 - A helper output that declines its task (provider refusal mark, `OutOfRoleText`, `HelperRefusal`) is never stored; a refused summary batch is not asked again until the chat moved on by another batch.
+- A new photo's scene brief reads the exchange since the previous photo (`exchangeSinceLastPhoto`) when the request leaves its scene to the conversation (not `selfContained`, not an explicit «ще», visual detail in the exchange); never older turns, out-of-role replies, a photo request that did not deliver or turns before `/clear`.
+- A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-12, 4.1.2)

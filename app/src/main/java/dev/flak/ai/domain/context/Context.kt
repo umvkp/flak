@@ -475,17 +475,18 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             }
         if (mode == MemoryMode.OFF) return emptyList()
         if (JSONObject(scope.conversation.memoryConfig.ifBlank { "{}" }).optString("mode") == "OFF") return emptyList()
+        // A story event of one chat (FICTIONAL) belongs to that scene: it is not carried into another chat, whichever way it
+        // was found. Pixel 10, 2026-10-11: a scene the model had stopped came back in a new chat as «what he wants»; and
+        // 2026-10-12 (4.2.0-rc.1): the word search brought the last chat's scene in («У рольовій сцені Макс попросив…»,
+        // «another chat»), because only the full list was filtered, and MiniMax M3 built its refusal on it.
+        fun otherScene(m: dev.flak.ai.data.MemoryRecord) = m.certainty == "FICTIONAL" && !m.pinned && m.type != "USER_DEFINED" &&
+            m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id
         val fts = ftsTerms(request.retrieval)
-        val lexical = if (fts.isBlank()) emptyList() else runCatching { memory.search(type, owner, fts, 30) }.getOrDefault(emptyList())
+        val lexical = if (fts.isBlank()) emptyList() else runCatching { memory.search(type, owner, fts, 30) }.getOrDefault(emptyList()).filterNot(::otherScene)
         // Importance ranks retrieved facts; it does not make an unrelated past topic a
         // standing instruction on every turn. Explicitly pinned memories remain global.
         val terms = MemoryRanker.relevanceTokens(request.retrieval)
-        // A story event of one chat (FICTIONAL) belongs to that scene: it is not carried into another chat.
-        // Pixel 10, 2026-10-11: a scene the model had stopped came back in a new chat as «what he wants».
-        val active = memory.active(type, owner).filterNot { m ->
-            m.certainty == "FICTIONAL" && !m.pinned && m.type != "USER_DEFINED" &&
-                m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id
-        }
+        val active = memory.active(type, owner).filterNot(::otherScene)
         // A fact is also found by the user's own words it came from. Extraction often writes facts in
         // English while the conversation is Ukrainian, and «хобі» never met "hobby", so such a memory
         // never reached a request (LongDialogBacktest).
