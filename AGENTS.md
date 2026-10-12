@@ -36,7 +36,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-12, 4.1.2)
+### Current state (2026-10-12, 4.2.0-rc.2)
+- **4.2.0-rc.2/99** (RC: Network Inspector available) installed on Pixel 10 over 4.1.2 (data kept; APK SHA-256 `eae72a4623a071afdb364f81435ca8b1cfdbfb3acb9becc40635f28653cac67b`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.2/`); GitHub Release `v4.2.0-rc.2` (pre-release). 4.2.0-rc.1/98 (`afd6f4ca07295be27bcfc3a2c4ceea5e72f7e13e938a3593a700e3e259791a9f`) was the audit build, installed only. Semantic audit, device evidence and the external refusals of DeepSeek/MiniMax: `docs/SEMANTIC_UNDERSTANDING_AUDIT.md`.
+- Test entities created on the phone for the audit (the user deletes): two new Yulia chats (MiniMax M3; one has Seedream 4.5 as its image model and a photo), two new «Ксюша-тест» chats (DeepSeek, MiniMax).
+
+### Earlier (2026-10-12, 4.1.2)
 - **4.1.2/97** installed on Pixel 10 over 4.1.1 (data kept; APK SHA-256 `55d2dd0a3f7c65b5996e2709a526107355435fdf4ba45e344f67eb7b2dd1a11c`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.1.2/`); GitHub Releases: `v4.1.2` (Latest), `v4.1.1`, `v4.1.0`. Positions by source and the model-addition mark are in this build.
 
 ### Earlier (2026-10-12, later)
