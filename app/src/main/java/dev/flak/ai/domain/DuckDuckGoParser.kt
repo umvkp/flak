@@ -29,6 +29,7 @@ object DuckDuckGoParser {
 
     private val rateLimitMarkers = listOf("unusual traffic", "too many requests", "rate limit exceeded", "try your search again later")
     private val blockMarkers = listOf("captcha", "are you a robot", "verify you are a human", "unusual activity from your computer network", "detected unusual traffic from your computer network")
+    private val anomalyMarkers = listOf("bots use duckduckgo too", "complete the following challenge")
     private val noResultsMarkers = listOf("no results", "did not match any documents", "no more results")
 
     private val resultSelector = "div.result, div.web-result, tr.result-link, div.results_links, div.results_links_deep"
@@ -47,6 +48,11 @@ object DuckDuckGoParser {
         // be inspected even on a "successful" response — never treated as zero organic results.
         if (blockMarkers.any { lowerText.contains(it) }) return Result.Blocked("Anti-bot challenge page detected")
         if (rateLimitMarkers.any { lowerText.contains(it) }) return Result.RateLimited("Rate-limit page detected")
+        // The HTML endpoint's own check (HTTP 202, «Unfortunately, bots use DuckDuckGo too… complete the following
+        // challenge»): after a few quick searches of one agent run (Pixel 10, 2026-10-12, 3 of 8) it was reported as
+        // «page structure may have changed», and the agent was told the parser was broken.
+        if (html.contains("anomaly-modal") || anomalyMarkers.any { lowerText.contains(it) })
+            return Result.Blocked("DuckDuckGo showed its anti-bot check instead of results; this query got none. Search again a little later, with other words, or use another source")
 
         val nodes = doc.select(resultSelector)
         if (nodes.isEmpty()) {

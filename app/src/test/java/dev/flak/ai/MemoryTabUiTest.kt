@@ -84,8 +84,11 @@ class MemoryTabUiTest {
         compose.onAllNodesWithText("Ліна").onFirst().performClick()
         waitFor { compose.onAllNodes(hasText("Пам’ять") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasText("Пам’ять") and hasClickAction()).onFirst().performScrollTo().performClick()
-        compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))
-            .onFirst().performScrollToNode(hasTestTag("memory-card-rec"))
+        // The pager settles on the tab first: the profile tab's list is also scrollable (under load it was the first one found).
+        val memoryList = hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) and
+            hasAnyDescendant(hasText("Пошук у пам’яті"))
+        waitFor { compose.onAllNodes(memoryList).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(memoryList).performScrollToNode(hasTestTag("memory-card-rec"))
         waitFor { compose.onAllNodesWithTag("memory-card-rec").fetchSemanticsNodes().isNotEmpty() }
     }
 

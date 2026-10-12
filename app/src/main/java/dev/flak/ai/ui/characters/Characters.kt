@@ -469,7 +469,7 @@ constructor(
      */
     fun preview(result: (String) -> Unit) =
         viewModelScope.launch {
-            characters.character(id) ?: return@launch
+            val character = characters.character(id) ?: return@launch
             // A never-opened character (or a chat with only the character's own greeting so far)
             // has no user turn to assemble a request around: ContextAssembler.assemble requires one
             // and throws otherwise, which used to crash this screen instead of just having nothing
@@ -480,7 +480,7 @@ constructor(
                 return@launch
             }
             val assembled =
-                runCatching { assembler.assemble(resolver.resolve(conversation), ContextAssembler.Options(model = "preview")) }.getOrElse { e ->
+                runCatching { assembler.assemble(resolver.resolve(conversation), previewOptions(character)) }.getOrElse { e ->
                     result(AppLanguageSettings.text(context, R.string.e9_character_context_failed, e.message ?: e.javaClass.simpleName))
                     return@launch
                 }
@@ -491,6 +491,16 @@ constructor(
                 }
             )
         }
+
+    /**
+     * An ordinary turn of this character, as the request is assembled: a media tool is offered only when the
+     * character's own autonomy allows it (an image request adds the photo tool on that turn). With the defaults
+     * the preview showed the photo-tool rules that an ordinary «only on request» turn never carries (4.1.0, Pixel 10).
+     */
+    private fun previewOptions(c: Character) = ContextAssembler.Options(model = "preview", offeredTools = buildSet {
+        if (dev.flak.ai.domain.character.CharacterMediaGuard.allows(c, dev.flak.ai.domain.ToolRegistry.CHARACTER_IMAGE_TOOL, false)) add(dev.flak.ai.domain.ToolRegistry.CHARACTER_IMAGE_TOOL)
+        if (dev.flak.ai.domain.character.CharacterMediaGuard.allows(c, dev.flak.ai.domain.ToolRegistry.CHARACTER_VIDEO_TOOL, false)) add(dev.flak.ai.domain.ToolRegistry.CHARACTER_VIDEO_TOOL)
+    })
 
     fun consolidate() =
         viewModelScope.launch {

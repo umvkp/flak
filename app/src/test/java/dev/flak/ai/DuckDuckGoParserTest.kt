@@ -105,4 +105,16 @@ class DuckDuckGoParserTest {
         val hits = (DuckDuckGoParser.parse(ddg("normal.html"), limit = 2) as DuckDuckGoParser.Result.Hits).hits
         assertEquals(2, hits.size)
     }
+
+    /** The HTML endpoint's own check page (HTTP 202) is a block, not a changed page structure (Pixel 10, 2026-10-12). */
+    @Test
+    fun theAnomalyCheckPageIsABlockNotAParseError() {
+        val page = """<html><body><form id="challenge-form" action="//duckduckgo.com/anomaly.js"><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div>
+            <div class="anomaly-modal__description">Please complete the following challenge to confirm this search was made by a human.</div></form></body></html>"""
+        val parsed = DuckDuckGoParser.parse(page, 5)
+        assertTrue(parsed.toString(), parsed is DuckDuckGoParser.Result.Blocked)
+        assertFalse((parsed as DuckDuckGoParser.Result.Blocked).reason.contains("structure"))
+        // Only the class name (localised text): still recognised.
+        assertTrue(DuckDuckGoParser.parse("<html><body><div class=\"anomaly-modal__title\">…</div></body></html>", 5) is DuckDuckGoParser.Result.Blocked)
+    }
 }

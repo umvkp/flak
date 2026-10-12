@@ -155,6 +155,24 @@ class CharacterEffectiveContextPreviewTest {
         assertTrue(text, text.contains("Chatty"))
     }
 
+    /** «Лише на прохання»: an ordinary turn carries no photo tool and so none of its rules; the preview shows the same. */
+    @Test
+    fun thePreviewOfAnOnRequestCharacterHasNoPhotoToolRules() {
+        val c = Character(id = "onrequest", name = "Ksenia", photoAutonomy = dev.flak.ai.data.PhotoAutonomy.OFF.name)
+        runBlocking {
+            characters.save(c)
+            val conv = Conversation.character(characters.character(c.id)!!)
+            dao.save(conv)
+            dao.save(Message(conversationId = conv.id, role = "user", text = "hi", status = "Completed"))
+        }
+        val text = preview("onrequest")
+        assertTrue(text, text.contains("Ksenia"))
+        assertFalse(text, text.contains(dev.flak.ai.domain.context.CHARACTER_PHOTO_TOOL_RULES.take(60)))
+        // A character whose photos are its own choice is offered the tool on an ordinary turn: the rules travel then.
+        runBlocking { characters.save(characters.character("onrequest")!!.copy(photoAutonomy = dev.flak.ai.data.PhotoAutonomy.NATURAL.name)) }
+        assertTrue(preview("onrequest").contains(dev.flak.ai.domain.context.CHARACTER_PHOTO_TOOL_RULES.take(60)))
+    }
+
     // Deterministic, ViewModel-free regression for the same invariant, at the level the rest of the
     // character test suite already uses successfully (ChatEngine/ContextAssembler, plain runBlocking,
     // no Dispatchers.Main involved at all — this is why CharacterContinuityTest etc. never hit the
