@@ -17,6 +17,23 @@ class RuntimeClaimGuardTest {
         }
     }
 
+    /**
+     * Undressing is no photo: «знімаю» and «скидаю» are also taking clothes off. «знім…»/«сним…» counted as a photo word and
+     * «скидаю» as sending, so «Я знімаю футболку і скидаю джинси» in a scene bought a paid truth check that could put «Цю дію
+     * з фото не підтверджено.» in the character's line (Character System audit, 4.2.0-rc.6).
+     */
+    @Test fun undressingInASceneIsNoPhotoClaim() {
+        listOf(
+            "Я знімаю футболку і повільно скидаю джинси, дивлячись на тебе.",
+            "Я скидаю з себе халат і підходжу ближче.",
+            "Снимаю платье и бросаю его на пол.",
+            "Я кинула сукню на стілець і лягла поруч.",
+        ).forEach { assertTrue(it, RuntimeClaimGuard.candidates(it, "Роздягайся").isEmpty()) }
+        // A photo named as a noun is still one.
+        assertFalse(RuntimeClaimGuard.candidates("Я скинула тобі знімок, глянь.").isEmpty())
+        assertFalse(RuntimeClaimGuard.candidates("Я надіслала, лови 😘", "скинь фото").isEmpty())
+    }
+
     @Test fun onlyUnsupportedCompletedActionClauseIsCorrected() {
         val claim = "Я щойно відредагувала це фото."
         val prose = "Світло тут природне. $claim Теплі тони добре пасують кадру."

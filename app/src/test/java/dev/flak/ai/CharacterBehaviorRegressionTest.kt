@@ -170,8 +170,8 @@ class CharacterBehaviorRegressionTest {
         val lines = dialogue(next)
         assertFalse("the refusal is not replayed as the character's words", lines.any { it.getString("content").contains("писати не буду") })
         // FlaK's note, never in the character's (assistant's) role.
-        assertTrue(lines.any { it.getString("role") != "assistant" && it.getString("content").contains("answered outside the role") })
-        assertFalse(lines.any { it.getString("role") == "assistant" && it.getString("content").contains("outside the role") })
+        // Left out with nothing in its place (Character System audit): no note the next model could go on from.
+        assertFalse(lines.any { it.getString("content").contains("outside the role") })
         assertFalse(system(next).contains("took in earlier replies"))
         val stored = runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" && it.text == refusal }
         assertEquals("marked when written, for every later model", "text", JSONObject(stored.meta).optString("outOfCharacter"))
@@ -192,7 +192,7 @@ class CharacterBehaviorRegressionTest {
         send(c, "Продовжуй, будь ласка")
         val lines = dialogue(requests.last())
         assertFalse(lines.any { it.getString("content").contains("давай без цього") })
-        assertTrue(lines.any { it.getString("role") != "assistant" && it.getString("content").contains("FlaK judged the reply on this turn") })
+        assertFalse(lines.any { it.getString("content").contains("FlaK judged") })
         // The character's own «no» judged in role stays the character's line.
         val own = "Ні, спершу обійми мене."
         val d = chat(character("own-no"))
@@ -486,8 +486,7 @@ class CharacterBehaviorRegressionTest {
         runBlocking { dao.messageMeta(teased.id, JSONObject().put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) }
         reply = { "Добре." }
         send(c, "Далі")
-        assertTrue(dialogue(requests.last()).any { it.getString("content").contains("FlaK judged the reply on this turn") })
-        assertFalse(dialogue(requests.last()).any { it.getString("content").contains("TEASE-LINE") })
+        assertFalse(dialogue(requests.last()).any { it.getString("content").contains("TEASE-LINE") || it.getString("content").contains("FlaK judged") })
         runBlocking { dao.messageMeta(teased.id, JSONObject(dao.message(teased.id)!!.meta).put(dev.flak.ai.domain.ROLE_MARK, dev.flak.ai.domain.ROLE_MARK_CHARACTER).toString()) }
         send(c, "А тепер?")
         assertTrue("marked back as the character's words", dialogue(requests.last()).any { it.getString("content").contains("TEASE-LINE") })
@@ -507,7 +506,8 @@ class CharacterBehaviorRegressionTest {
         val ch = character("quarrel")
         val a = chat(ch)
         extraction = JSONObject().put("memories", JSONArray()).put("stances", JSONArray()
-            .put(JSONObject().put("topic", "погрози Макса").put("kind", "BOUNDARY").put("position", "QUARREL_MARKER такого терпіти не буде").put("cause", "він погрожував"))
+            // A moment's reaction (DISCOMFORT); a BOUNDARY is the user's to give, never taken from a reply.
+            .put(JSONObject().put("topic", "погрози Макса").put("kind", "DISCOMFORT").put("position", "QUARREL_MARKER такого терпіти не буде").put("cause", "він погрожував"))
             .put(JSONObject().put("topic", "борщ").put("kind", "PREFERENCE").put("position", "TASTE_MARKER любить свій борщ").put("cause", "він похвалив")))
         send(a, "Цить бо зараз получиш")
         runBlocking { continuity.extract("CHARACTER", ch.id, ch.name, dao.conversation(a.id)!!, provider, model, withState = true) }

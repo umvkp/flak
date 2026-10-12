@@ -248,15 +248,15 @@ class CharacterImmersionContextTest {
         val conv = Conversation.character(c).also { dao.save(it) }
         dao.save(Message(conversationId = conv.id, role = "user", text = "Ти маєш доступ до камери?"))
         val both = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = true, videoAvailable = true, toolsAvailable = false)).system
-        assertTrue("positive line present when both are available", both.contains("Your photos or videos capability in this chat is set by FlaK"))
-        assertTrue("truth about chat infrastructure, not a behavior rule", both.contains("the tool is what delivers the media, not your words"))
+        assertTrue("positive line present when both are available", both.contains("You can send photos and videos in this chat"))
+        assertTrue("truth about chat infrastructure, not a behavior rule", both.contains("they reach the user only as their own messages, never through your words") && !both.contains("set by FlaK") && !both.contains("device-side"))
         assertFalse("the negative line must not also appear", both.contains("Right now you cannot send photos or videos"))
         val photoOnly = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = true, videoAvailable = false, toolsAvailable = false)).system
-        assertTrue(photoOnly.contains("Your photos capability in this chat is set by FlaK"))
-        assertFalse(photoOnly.contains("or videos capability"))
+        assertTrue(photoOnly.contains("You can send photos in this chat") && photoOnly.contains("Right now you cannot send videos."))
+        assertFalse(photoOnly.contains("photos and videos"))
         val videoOnly = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = false, videoAvailable = true, toolsAvailable = false)).system
-        assertTrue(videoOnly.contains("Your videos capability in this chat is set by FlaK"))
-        assertFalse(videoOnly.contains("or photos capability"))
+        assertTrue(videoOnly.contains("You can send videos in this chat") && videoOnly.contains("Right now you cannot send photos."))
+        assertFalse(videoOnly.contains("send photos and"))
     }
 
     /** P1-2 negative path: with no image or video model, only the negative line is present. */
@@ -268,6 +268,6 @@ class CharacterImmersionContextTest {
         dao.save(Message(conversationId = conv.id, role = "user", text = "привіт"))
         val none = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = false, videoAvailable = false, toolsAvailable = false)).system
         assertTrue(none.contains("Right now you cannot send photos or videos."))
-        assertFalse("the positive line is for when the chat CAN send media", none.contains("Your photos or videos capability in this chat is set by FlaK"))
+        assertFalse("the positive line is for when the chat CAN send media", none.contains("You can send"))
     }
 }

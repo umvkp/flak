@@ -159,12 +159,16 @@ class PolicyContaminationTest {
 
     @Test
     fun anInRoleReplyAfterADeliveredPhotoStillShapesTheCharacter() {
-        // Control: the same extractor output from an exchange with no refused media is applied as before.
+        // Control: the same extractor output from an exchange with no refused media is applied (mood), except the BOUNDARY:
+        // a refusal in her voice («не можу… суперечить моїм принципам») is never her limit; that is the user's to give
+        // (Character System audit, 2026-10-12: such a limit became standing and every model after it refused).
         val c = character()
         runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "Як ти сьогодні?")) }
         runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = PRINCIPLES, status = "Completed")) }
         runBlocking { continuity.extract("CHARACTER", "yulia", "Юля", dao.conversation(c.id)!!, provider, model, withState = true) }
-        assertEquals(1, runBlocking { characters.state("yulia")!! }.snapshot().stances.size)
+        val snap = runBlocking { characters.state("yulia")!! }.snapshot()
+        assertEquals("guarded", snap.mood)
+        assertTrue(snap.stances.isEmpty())
     }
 
     companion object {

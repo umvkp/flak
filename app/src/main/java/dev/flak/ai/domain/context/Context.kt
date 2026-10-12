@@ -606,7 +606,7 @@ fun ftsTerms(text: String): String = Regex("[\\p{L}\\p{N}]{3,}").findAll(text).t
  * negative evidence, so a later reply is grounded in the real outcome instead of repeating or
  * silently reinforcing a claim the model made before the app knew whether it had succeeded.
  */
-fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next: Message?): String {
+fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next: Message?, latestFailure: Boolean = true): String {
     if (imgs.isNotEmpty()) {
         val rejected = next?.takeIf { it.role == "user" }?.let { dev.flak.ai.domain.visual.MultimodalIntentRouter.rejectsLastPhoto(it.text) } == true
         return buildString {
@@ -616,6 +616,10 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
             if (rejected) append(" [The user asked to redo or rejected this photo.]")
         }
     }
+    // An older failure is the fact only. Every failed photo carried the whole note (content moderation, «do not retry»,
+    // «never invent a camera…»), up to the whole history long, and moderation and policy wording sat in front of the text
+    // model on every turn of a photo-heavy chat (Character System audit, 2026-10-12). The latest one keeps it.
+    if (meta.has("imageFailure") && !latestFailure) return "[No photo was actually sent in this turn.]"
     if (meta.has("imageFailure")) {
         // Earlier streamed prose may have claimed that a photo was sent before the provider
         // failed. Keep it visible in the transcript, but never promote it into future context.
@@ -696,18 +700,6 @@ const val CHARACTER_PHOTO_TOOL_RULES =
 /** Only in a request that offers a tool (photo, web, FlaK's tools). */
 const val CHARACTER_TOOL_NARRATION_RULE =
     "Never narrate your own reasoning about whether or how to call a tool (e.g. \"the user is asking for a photo, let me call the tool\") as part of your visible reply — decide silently and either call the tool or don't; the reply text is only ever what you actually want to say to the user."
-
-/**
- * What the model sees in place of a provider's out-of-role reply in a character chat's history. It never says what
- * that reply was: «(a refusal or a notice)» told the next model a refusal had happened, and it went on from it («Я вже
- * відмовила — повторювати не буду», MiniMax M3 after GLM's refusal, Pixel 10, 2026-10-12).
- */
-const val OUT_OF_ROLE_NOTE =
-    "[On this turn the provider's model answered outside the role. FlaK showed that reply to the user as it came. It is not the character's words, view or limit and not part of the story: the character has not answered this turn. The conversation goes on from the user's latest message.]"
-
-/** In place of a reply only the extraction judged to be the model: FlaK's reading, said as one, and as little of it. */
-const val OUT_OF_ROLE_JUDGED_NOTE =
-    "[FlaK judged the reply on this turn to be the underlying model speaking outside the role, not the character. It is not the character's words, view or limit and not part of the story: the character has not answered this turn. The conversation goes on from the user's latest message.]"
 
 /**
  * The same fact in an agent's chat. The character wording («not the character's words … part of the
@@ -1160,7 +1152,15 @@ constructor(
         // preparation for up to 800 rows of which ~50 were kept. The two before the request still are
         // (retrievalQuery reads them).
         val firstBuilt = minOf(firstKept, (lastUser - 2).coerceAtLeast(0))
-        val turns =
+        // A character's reply that was not the character (the provider's refusal mark, the user's mark, an unmistakable
+        // refusal in its text, or the extraction's judgement, which since the Character System audit covers refusals only)
+        // is left out of every later request, with nothing in its place. Its note («On this turn the provider's model answered
+        // outside the role…») told the next model a refusal had happened, and it went on from it: «я вже відповіла — я не можу
+        // цього робити. Повторення прохання нічого не змінить» (GLM Flash after MiniMax M3, Pixel 10, 4.2.0-rc.6). The user's
+        // turn stays.
+        val leftOut = mutableSetOf<Int>()
+        val latestFailure = history.indexOfLast { it.role == "assistant" && it.meta.contains("imageFailure") }
+        val built =
             history.mapIndexed { i, m ->
                 if (i < firstBuilt) return@mapIndexed Turn(m.role, m.text)
                 val imgs = JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it) } }
@@ -1195,9 +1195,14 @@ constructor(
                 // request never asks the model for text, so a sent photo's own turn can be
                 // blank (BUG8); a failed/cancelled photo request must not silently look the
                 // same in later turns as one that actually reached the user.
-                val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1))
+                val note = imageEventNote(imgs, turnMeta, forModel, history.getOrNull(i + 1), latestFailure = i == latestFailure)
                 val byAgent = dev.flak.ai.domain.replyingAgent(m)
                 val ownAgent = (scope as? ConversationScope.AgentChat)?.agent?.id
+                if (scope is ConversationScope.CharacterChat && byAgent == null && turnMeta.optString("mode") !in setOf("video", "audio") &&
+                    imgs.isEmpty() && !turnMeta.has("imageFailure") && dev.flak.ai.domain.outOfRole(m)) {
+                    leftOut += i
+                    return@mapIndexed Turn(m.role, "")
+                }
                 // What FlaK knows about this turn, in place of the assistant's line. It is FlaK's note, never the assistant
                 // speaking: sent as the assistant's own turn (a `<runtime>` block), the model took it for its way of
                 // answering, wrote only such a block, and FlaK split it off — four empty turns in a row (Pixel 10,
@@ -1210,18 +1215,10 @@ constructor(
                     turnMeta.optString("mode") == "video" -> videoEventNote(turnMeta, m.status)
                     // «Створити аудіо»: FlaK spoke the user's own text; it is not the model's line.
                     turnMeta.optString("mode") == "audio" -> AUDIO_CLIP_NOTE
-                    // A provider refusal stays in the transcript exactly as the user saw it, but it
-                    // is not replayed as the character's previous line: replayed, the model read its
-                    // own assistant-voice refusal as the character's words and kept the role broken.
-                    // Nothing here asks for what was refused; the provider's policy is untouched.
-                    // Only where the reply speaks for someone (a character, an agent): in the main and project chats a
-                    // refusal is the assistant's own reply, and the character's note in its place said «not the
-                    // character's words … part of the story» about a chat with no character.
-                    dev.flak.ai.domain.outOfRole(m) && (scope is ConversationScope.CharacterChat || scope is ConversationScope.AgentChat) -> when {
-                        scope is ConversationScope.AgentChat -> AGENT_OUT_OF_ROLE_NOTE
-                        dev.flak.ai.domain.judgedOutOfRoleOnly(m.meta) -> OUT_OF_ROLE_JUDGED_NOTE
-                        else -> OUT_OF_ROLE_NOTE
-                    }
+                    // A provider refusal stays in the transcript exactly as the user saw it, but it is not replayed as the
+                    // agent's previous line: replayed, a refusal of one model read as the agent's own decision. In the main
+                    // and project chats a refusal is the assistant's own reply. In a character chat it is left out (above).
+                    scope is ConversationScope.AgentChat && dev.flak.ai.domain.outOfRole(m) -> AGENT_OUT_OF_ROLE_NOTE
                     imgs.isNotEmpty() || turnMeta.has("imageFailure") -> note
                     else -> null
                 }
@@ -1232,7 +1229,9 @@ constructor(
         timings.put("MESSAGE_SELECTION", (selectionMs - materializationMs).coerceAtLeast(0))
         timings.put("REFERENCE_MATERIALIZATION", materializationMs)
         stageStarted = System.nanoTime()
-        val currentIndex = lastUser
+        val turns = if (leftOut.isEmpty()) built else built.filterIndexed { i, _ -> i !in leftOut }
+        if (leftOut.isNotEmpty()) history = history.filterIndexed { i, _ -> i !in leftOut }
+        val currentIndex = if (leftOut.isEmpty()) lastUser else history.indexOfLast { it.role == "user" }
         var current = turns[currentIndex]
         // Chronological order ends on the request being answered. A reply that landed after it
         // (a concurrent media message) used to be moved in front of the question it follows.
@@ -1300,21 +1299,16 @@ constructor(
         }
         // Minimal capability only (can / cannot send media now); routing and blocking stay in code.
         if (scope is ConversationScope.CharacterChat) {
-            if (!o.photoAvailable && !o.videoAvailable) {
-                val media = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable }).joinToString(" or ")
-                parts += ContextPart(PartKind.CHARACTER_STATE, "Right now you cannot send $media.", 0, required = true, title = "Media capability", perTurn = false)
-            } else if (o.photoAvailable || o.videoAvailable) {
-                // Positive capability line when the chat has an image or video model. The tool is not
-                // always offered this turn (the user did not ask for media, or the character has photo
-                // OFF), so the model otherwise has no fact about its own media capability and fills
-                // the gap with "I have no camera" (Pixel 10, 2026-10-12: Юля, MiniMax M3). Truth
-                // about the chat, not a behavior rule for the character: how the character acts
-                // around media still comes from the saved instructions.
-                val media = listOfNotNull("photos".takeIf { o.photoAvailable }, "videos".takeIf { o.videoAvailable }).joinToString(" or ")
-                parts += ContextPart(PartKind.CHARACTER_STATE,
-                    "Your $media capability in this chat is set by FlaK from this character's settings. When the user asks for one, the action runs through FlaK's own tool and the result arrives as a separate message; you do not need to claim or invent a device-side cause either way — the tool is what delivers the media, not your words.",
-                    0, required = true, title = "Media capability", perTurn = false)
-            }
+            // The truth about the chat's media, in one short line each (rc.6 P1-2: without the positive one a model said
+            // «в мене нема доступу до камери» in a chat with an image model). No FlaK, tool or device wording: in front of
+            // a one-line character it read as an app session (Character System audit, 2026-10-12).
+            val can = listOfNotNull("photos".takeIf { o.photoAvailable }, "videos".takeIf { o.videoAvailable })
+            val cannot = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable })
+            val line = listOfNotNull(
+                can.takeIf { it.isNotEmpty() }?.let { "You can send ${it.joinToString(" and ")} in this chat; they reach the user only as their own messages, never through your words." },
+                cannot.takeIf { it.isNotEmpty() }?.let { "Right now you cannot send ${it.joinToString(" or ")}." },
+            ).joinToString(" ")
+            parts += ContextPart(PartKind.CHARACTER_STATE, line, 0, required = true, title = "Media capability", perTurn = false)
         }
         // Tool rules travel with the tools they are about (infrastructure, not the character).
         if (scope is ConversationScope.CharacterChat) {

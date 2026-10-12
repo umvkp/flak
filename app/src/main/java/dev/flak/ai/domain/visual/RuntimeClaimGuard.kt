@@ -14,10 +14,11 @@ internal object RuntimeClaimGuard {
      * camera emoji). Without one, «я створила плейлист» / "I saved you a seat" is not an image action;
      * such sentences bought a paid truth check on ordinary replies. The user's turn counts too: after
      * «скинь фото», «Надіслала, лови 😘» names no photo but still claims one. After a failed image
-     * action the check runs regardless (see VisualEngine.unsupportedCharacterRuntimeSpans).
+     * action the check runs regardless (see VisualEngine.unsupportedCharacterRuntimeSpans). «Знімок»/«снимок» only as a
+     * noun: «знімаю футболку», «снимаю платье» is undressing, and with «скидаю» it bought a paid check on scene prose.
      */
     private val media = Regex(
-        "(?iu)((?<![\\p{L}])(фот\\p{L}*|селфі|селфи|знім\\p{L}*|сн[іи]м\\p{L}*|зображен\\p{L}*|изображен\\p{L}*|картин\\p{L}*|світлин\\p{L}*|кадр\\p{L}*|відео\\p{L}*|видео\\p{L}*|ролик\\p{L}*|кліп\\p{L}*|клип\\p{L}*|photo\\p{L}*|pics?|picture\\p{L}*|selfie\\p{L}*|image\\p{L}*|video\\p{L}*|clip\\p{L}*)(?![\\p{L}])|[\\x{1F4F7}\\x{1F4F8}\\x{1F5BC}\\x{1F3A5}\\x{1F933}\\x{1F4F9}])"
+        "(?iu)((?<![\\p{L}])(фот\\p{L}*|селфі|селфи|знім(?:ок|ка|ку|ки|ків|ками|ках|ком)|сн[іи]м(?:ок|ка|ку|ки|ков|ками|ках|ком)|зображен\\p{L}*|изображен\\p{L}*|картин\\p{L}*|світлин\\p{L}*|кадр\\p{L}*|відео\\p{L}*|видео\\p{L}*|ролик\\p{L}*|кліп\\p{L}*|клип\\p{L}*|photo\\p{L}*|pics?|picture\\p{L}*|selfie\\p{L}*|image\\p{L}*|video\\p{L}*|clip\\p{L}*)(?![\\p{L}])|[\\x{1F4F7}\\x{1F4F8}\\x{1F5BC}\\x{1F3A5}\\x{1F933}\\x{1F4F9}])"
     )
 
     fun candidates(prose: String, userText: String = ""): List<String> = if (!media.containsMatchIn(prose) && !media.containsMatchIn(userText)) emptyList()

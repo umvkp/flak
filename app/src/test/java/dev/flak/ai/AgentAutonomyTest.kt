@@ -10,7 +10,6 @@ import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.OUT_OF_ROLE_META
 import dev.flak.ai.domain.context.AGENT_OUT_OF_ROLE_NOTE
-import dev.flak.ai.domain.context.OUT_OF_ROLE_NOTE
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -94,7 +93,7 @@ class AgentAutonomyTest {
         val replay = messages(bodies.last()).filter { it.getString("role") == "assistant" }.joinToString { it.getString("content") }
         val notes = messages(bodies.last()).filter { it.getString("role") != "assistant" && it.getString("content").startsWith("(FlaK, the app") }.joinToString { it.getString("content") }
         assertTrue(notes, notes.contains(AGENT_OUT_OF_ROLE_NOTE))
-        assertFalse("not the character's wording", notes.contains(OUT_OF_ROLE_NOTE))
+        assertFalse("not the character's wording", notes.contains("not the character's words"))
         assertFalse("never the agent's own line", replay.contains(AGENT_OUT_OF_ROLE_NOTE))
         assertFalse("the refusal is not replayed as the agent's line", replay.contains("I can't help with that."))
     }

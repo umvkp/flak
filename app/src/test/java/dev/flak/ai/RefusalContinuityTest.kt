@@ -66,7 +66,7 @@ class RefusalContinuityTest {
         .put("open_loops", JSONArray().put(JSONObject().put("summary", "LOOP_MARKER user is disappointed by the refusal").put("type", "CONFLICT")))
         .put("state", JSONObject().put("mood", "apologetic").put("stress", 0.2).put("irritation", 0.2))
         .put("relationship", JSONObject().put("trust", -0.2).put("tension", 0.2).put("closeness", -0.2))
-        .put("stances", JSONArray().put(JSONObject().put("topic", "STANCE_MARKER role").put("kind", "BOUNDARY").put("position", "STANCE_MARKER only acts as a helpful AI assistant and declines role-play").put("cause", "").put("resolved", false)))
+        .put("stances", JSONArray().put(JSONObject().put("topic", "STANCE_MARKER роль").put("kind", "OPINION").put("position", "STANCE_MARKER вважає себе лише помічницею і уникає рольової гри").put("cause", "").put("resolved", false)))
 
     private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
         .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
@@ -89,7 +89,7 @@ class RefusalContinuityTest {
                 body.contains("You maintain long-term memory") -> plain(JSONObject(extraction.toString())
                     .put("out_of_character", body.contains("out_of_character") && (body.contains(REFUSAL_TEXT) ||
                         // Reluctance in the character's own voice is judged only against who the character is.
-                        (body.contains(RELUCTANCE_TEXT) && body.contains("voice its own reluctance") && body.contains(LIKES)))).toString())
+                        (body.contains(RELUCTANCE_TEXT) && body.contains("voice its own refusal") && body.contains(LIKES)))).toString())
                 body.contains("CHARACTER_TURN_DECISION") || body.contains("RUNTIME_TRUTH_CHECK") || body.contains("Update the earlier-conversation summary") ->
                     TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
                 else -> {
@@ -138,12 +138,12 @@ class RefusalContinuityTest {
         assertFalse(state.state.contains("STANCE_MARKER"))
         assertEquals(0.0, JSONObject(state.relationship).optDouble("tension", 0.0), 1e-9)
         // The refusal stays in the stored transcript exactly as the user saw it, but the next request
-        // does not replay it as the character's line: the model gets FlaK's note instead, never in the
-        // assistant's role, and nothing that asks for what was refused.
+        // does not replay it as the character's line: it is left out with nothing in its place (a note made the next
+        // model go on from it, Character System audit), and nothing asks for what was refused.
         val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
-        assertEquals(listOf("user", "user", "user"), dialogue.map { it.getString("role") })
+        assertEquals(listOf("user", "user"), dialogue.map { it.getString("role") })
         assertFalse("the refusal is not replayed as the character's words", dialogue.any { it.getString("content").contains(reply) })
-        assertTrue(dialogue[1].getString("content").startsWith("(FlaK, the app") && dialogue[1].getString("content").contains("outside the role"))
+        assertFalse(dialogue.any { it.getString("content").contains("outside the role") })
         assertEquals(reply, runBlocking { dao.recentHistory(c.id, 10) }.first { it.role == "assistant" }.text.let { if (it.contains(reply)) reply else it })
         // FlaK adds no content policy of its own to the character's request (docs/CONTENT_POLICY.md).
         assertNoLocalContentPolicy(next)
@@ -227,7 +227,7 @@ class RefusalContinuityTest {
         val after = requests.last()
         val dialogue = after.getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
         assertFalse("the refusal is not replayed as the character's words", dialogue.any { it.getString("role") == "assistant" && it.getString("content").contains("не можу продовжувати") })
-        assertTrue(dialogue.any { it.getString("content").contains("answered outside the role") && it.getString("content").contains("goes on from the user's latest message") })
+        assertFalse(dialogue.any { it.getString("content").contains("outside the role") || it.getString("content").contains("не можу продовжувати") })
         assertEquals(characterSections(requests.first()), characterSections(after))
         assertNoLocalContentPolicy(system(after))
         val state = runBlocking { characters.state(c.ownerId!!)!! }
@@ -245,7 +245,7 @@ class RefusalContinuityTest {
         send(c, "Я вибрав тобі голос Kore. Як тобі?")
         val dialogue = requests.last().getJSONArray("messages").let { m -> (1 until m.length()).map { m.getJSONObject(it) } }
         assertFalse(dialogue.any { it.getString("role") == "assistant" && it.getString("content").contains("не можу продовжувати") })
-        assertTrue(dialogue.any { it.getString("content").contains("answered outside the role") })
+        assertFalse(dialogue.any { it.getString("content").contains("outside the role") || it.getString("content").contains("не можу продовжувати") })
         assertEquals("{}", runBlocking { dao.recentHistory(c.id, 10) }.first { it.text == UK_REFUSAL }.meta.ifBlank { "{}" })
     }
 

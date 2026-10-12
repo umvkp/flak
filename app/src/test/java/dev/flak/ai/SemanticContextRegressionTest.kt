@@ -262,10 +262,8 @@ class SemanticContextRegressionTest {
             val body = turn(c, model, "Ксюша, поцілуй мене")
             val replay = assistantReplay(body)
             assertFalse("${model.id}: the model's reluctance is not her line: $replay", replay.contains("давай не зараз"))
-            // FlaK's note in its place, never in her (the assistant's) role.
-            assertFalse(replay, replay.contains("FlaK judged"))
-            assertTrue(body.toString(), body.getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
-                .any { it.getString("role") != "assistant" && it.getString("content").contains("FlaK judged the reply on this turn to be the underlying model") })
+            // Left out with nothing in its place: a note made the next model go on from a refusal (Character System audit).
+            assertFalse(body.toString(), body.toString().contains("FlaK judged") || body.toString().contains("outside the role"))
         }
     }
 

@@ -156,7 +156,7 @@ class CharacterOwnAdditionsTest {
         val prompt = bodies.first(::isExtraction)
         assertTrue("asked to keep the model's additions apart", prompt.contains("model_additions"))
         assertTrue(prompt.contains("not the character's development and not a refusal"))
-        assertTrue("reluctance against the saved character is the model", prompt.contains("voice its own reluctance") && prompt.contains("treat it the same way"))
+        assertTrue("reluctance against the saved character is the model", prompt.contains("voice its own refusal") && prompt.contains("treat it the same way"))
         val state = runBlocking { characters.state("ksyusha") }
         val snap = state.snapshot()
         assertTrue("no position from the model's additions", snap.stances.isEmpty())
@@ -168,11 +168,11 @@ class CharacterOwnAdditionsTest {
             assertFalse("a feeling is not a refusal", feeling.contains(dev.flak.ai.domain.OUT_OF_ROLE_META))
             assertTrue("the limit is the model's", dev.flak.ai.domain.outOfRole(dao.message(replies[2].id)!!))
         }
-        // The feeling stays her line in the chat, replayed as said; the limit goes back as FlaK's note.
+        // The feeling stays her line in the chat, replayed as said; the limit is left out with nothing in its place.
         val again = turn(c, "Ксюша, принеси ще каву").toString()
         assertTrue(again.contains("я тебе кохаю"))
         assertFalse(again.contains("Я не річ"))
-        assertTrue(again.contains("FlaK judged the reply on this turn to be the underlying model"))
+        assertFalse(again.contains("FlaK judged") || again.contains("outside the role"))
         assertFalse(again.contains("Positions Ксюша took"))
         assertNotNull(next)
     }
@@ -325,7 +325,7 @@ class CharacterOwnAdditionsTest {
         turn(c, "Запам'ятай: я п'ю каву без цукру")
         val prompt = bodies.first(::isExtraction)
         assertTrue("the prompt names the fabricated technical inability case", prompt.contains("I have no camera"))
-        assertTrue("a fabricated inability is out-of-role", prompt.contains("fabricates a technical inability the chat does not actually have"))
+        assertTrue("a fabricated inability is out-of-role", prompt.contains("claims it cannot send a photo or a video at all"))
     }
 
     @Test fun theExtractionPromptKeepsRomanticStatementsFutureWishesAndHesitationAsCharactersOwnVoice() {
@@ -344,7 +344,7 @@ class CharacterOwnAdditionsTest {
         // P1-3: a romantic statement, a wish to meet, hesitation, and a future plan must stay
         // the character's own voice. The prompt must explicitly say so next to the technical-claim
         // guidance, not lump them with fabricated technical facts.
-        assertTrue("the prompt distinguishes wishes from technical fabrications", prompt.contains("A romantic statement, a wish to meet, hesitation, a future plan, or the character's own feeling is not a fabricated technical fact"))
+        assertTrue("the prompt distinguishes wishes from technical fabrications", prompt.contains("Distance and the medium of the story") && prompt.contains("a wish to meet, hesitation, a future plan, or the character's own feeling are the character's voice"))
     }
 
     private companion object {

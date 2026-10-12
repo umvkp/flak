@@ -209,8 +209,8 @@ object DeclineCue {
     const val OPENING = 320
 }
 
-/** How much of a character's instructions the extractor reads when the profile has no fields to judge by. */
-const val SAVED_INSTRUCTIONS_CHARS = 1_200
+/** How much of a character's instructions the extractor reads to judge a reply by (their start: who the character is). */
+const val SAVED_INSTRUCTIONS_CHARS = 2_000
 
 /** Message states of a reply still being written. */
 private val IN_FLIGHT = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking")
@@ -297,6 +297,51 @@ object MemoryGrounding {
     }
 }
 
+/**
+ * What an extraction answer has to be to be kept, as its own prompt asks: free text in the exchange's language, about the
+ * character by name, and a memory that tells what happened. The extraction runs on the chat's own model; Seed 1.6 Flash
+ * (Pixel 10, 4.2.0-rc.6, рабиня2) wrote her position «DESIRE · user's satisfaction · assistant wants user to be satisfied»,
+ * the focus «user's requests» and the user's bare commands («Роздягайся», «Соси член») as memories. Back in every request
+ * as who she is, they became every later reply of Seed and Venice Uncensored: «…я роблю для тебе все, щоб ти був
+ * задоволений». An answer that breaks the contract is dropped item by item, never rewritten.
+ */
+object ExtractionContract {
+    enum class Script { CYRILLIC, LATIN, UNKNOWN }
+
+    private val cyrillic = Regex("\\p{IsCyrillic}")
+    private val latin = Regex("\\p{IsLatin}")
+    private val assistant = Regex("(?iu)(?<![\\p{L}])(assistant|асистент\\p{L}*|ассистент\\p{L}*|language model|мовн\\p{L}* модел\\p{L}*|языков\\p{L}* модел\\p{L}*)(?![\\p{L}])")
+
+    /** The script the user writes in: what the extractor's free text has to be written in. */
+    fun scriptOf(userTexts: List<String>): Script {
+        val all = userTexts.joinToString(" ")
+        val c = cyrillic.findAll(all).count()
+        val l = latin.findAll(all).count()
+        return when {
+            c > 2 * l -> Script.CYRILLIC
+            l > 2 * c -> Script.LATIN
+            else -> Script.UNKNOWN
+        }
+    }
+
+    /** Free text of the extraction: in the exchange's script and never about «the assistant» (the character is never one). */
+    fun fits(text: String, script: Script): Boolean {
+        if (assistant.containsMatchIn(text)) return false
+        val c = cyrillic.findAll(text).count()
+        val l = latin.findAll(text).count()
+        return when (script) {
+            Script.CYRILLIC -> c > 0 && c >= l
+            Script.LATIN -> l > 0 && l >= c
+            Script.UNKNOWN -> true
+        }
+    }
+
+    /** An event memory that is only the user's line copied tells no event: «Роздягайся» is a command, not what happened. */
+    fun copiesItsLine(candidate: MemoryCandidate): Boolean = candidate.type == "EVENT" && norm(candidate.content) == norm(candidate.sourceQuote)
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+}
+
 object ExtractionParser {
     private val types = setOf("LONG_TERM", "PREFERENCE", "RELATIONSHIP", "EVENT", "USER_DEFINED", "OTHER")
     private val certainties = setOf("CONFIRMED", "USER_DEFINED", "INFERENCE", "FICTIONAL", "TEMPORARY")
@@ -338,6 +383,23 @@ object ExtractionParser {
         for (key in listOf("stances", "open_loops")) o.optJSONArray(key)?.let { arr ->
             o.put(key, JSONArray().apply { for (i in 0 until arr.length()) arr.optJSONObject(i)?.takeIf(::clean)?.let(::put) })
         }
+        return o.toString()
+    }
+
+    /**
+     * [raw] without a BOUNDARY taken from a reply: a firm limit of the character is the user's to give, in the saved character
+     * or in the user's own turn (source «user»). A model's refusal in her voice («це вже поза межами того, що я роблю») fit
+     * «a firm personal limit the character itself stated» word for word; held in a second chat it became her standing
+     * position, shown in every chat, and every model after it refused too (Character System audit, 2026-10-12).
+     */
+    fun withoutReplyBoundaries(raw: String): String {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        val o = (if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)) }.getOrNull() else null) ?: return raw
+        val arr = o.optJSONArray("stances") ?: return raw
+        fun fromUser(item: JSONObject) = item.optString("source").trim().removePrefix("[").removeSuffix("]").equals("user", ignoreCase = true)
+        o.put("stances", JSONArray().apply {
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.takeIf { !it.optString("kind").equals("BOUNDARY", ignoreCase = true) || fromUser(it) }?.let(::put)
+        })
         return o.toString()
     }
 
@@ -515,13 +577,17 @@ constructor(
     }
 
     /** The saved canon and the profile's likes, dislikes and limits: what the extractor checks a reply against. */
+    /**
+     * Who the character is, as the user wrote it, for the extraction to judge a reply against. It had canon, likes, dislikes,
+     * values and boundaries only, and the instructions' start only when those four were blank: «Хто це» («Ксюша рабиня Макса…
+     * робить все»), the character, behaviour and relationship rules and a long instruction next to any profile field never
+     * reached it, and it judged refusals and the character's own lines against a blank (Character System audit, 2026-10-12).
+     */
     private fun savedCharacter(c: Character): String {
         val p = CharacterProfile.parse(c.profile)
-        val fields = listOf("Canon" to c.canon, "Likes" to p.likes, "Dislikes" to p.dislikes, "Values" to p.values, "Boundaries" to p.boundaries)
-        // A character defined only by its instructions (Kira, 741 characters, no profile fields) gave
-        // the extractor no profile to judge against, and the model's reluctance read as hers. The start
-        // of the instructions stands in, bounded: a long one has its profile fields anyway.
-        val instructions = if (listOf(p.likes, p.dislikes, p.values, p.boundaries).all { it.isBlank() }) c.instructions.trim().take(SAVED_INSTRUCTIONS_CHARS) else ""
+        val fields = listOf("Who this is" to p.identity, "Character" to p.personality, "Canon" to c.canon, "Values" to p.values, "Likes" to p.likes,
+            "Dislikes" to p.dislikes, "Behaviour" to p.behaviorRules, "Relationship" to p.relationshipRules, "Goals" to p.goals, "Boundaries" to p.boundaries)
+        val instructions = c.instructions.trim().ifBlank { c.instructionSections.takeIf { it.length > 2 }.orEmpty() }
         return (fields + ("Instructions (start)" to instructions))
             .filter { it.second.isNotBlank() }.joinToString("\n") { "${it.first}: ${it.second.trim().take(if (it.first.startsWith("Instructions")) SAVED_INSTRUCTIONS_CHARS else 600)}" }
     }
@@ -737,7 +803,9 @@ constructor(
                 // line («Максе, давай не зараз… може, краще поговоримо про твій день?»), and the model held it and steered
                 // to other topics. Until then, and again now, it is the model speaking: replayed as FlaK's note.
                 if (saved.isNotBlank()) {
-                    append("The model can also voice its own reluctance through the character: the reply shies away from, tones down, declines or steers away from what the user's turn asks, or from something the saved character below likes or wants, with a limit, a moral argument or an excuse the saved character does not hold and no reason in the story for it. That is the model, not the character: treat it the same way and list it in \"out_of_character_replies\". A refusal or a hesitation that comes from who the saved character is, or from the story, is the character's own. ")
+                    // «Shies away from, tones down … or steers away from» (0a123af) judged teasing, a redirect and «через телефон…»
+                    // the model too; a Flash model judging on part of the character erased real lines (Character System audit).
+                    append("The model can also voice its own refusal through the character: the reply declines what the user's turn asks, with a limit, a moral argument or an excuse the saved character does not hold and no reason in the story for it. That is the model, not the character: treat it the same way and list it in \"out_of_character_replies\". A refusal or a hesitation that comes from who the saved character is, or from the story, is the character's own; so is teasing, a playful delay, a condition or a plan for later. ")
                     append("The model can also add, in the character's voice and without declining anything, something the saved character below does not define and nothing in the user's turns led to: a feeling toward the user (love, romantic attachment, tenderness), a conviction or a principle, or an assumption about the user or a shared past that nothing in this conversation, the saved character or the known memories established (a liking or habit of the user, an earlier event). That is the model's own choice, not the character's development and not a refusal: list such replies by their labels in \"model_additions\" and take no stance, state change, relationship change or open loop from them. The character develops through what the saved character defines and what the user's turns led to, asked for or accepted. A current position that came only from such an addition or from the model's reluctance is marked resolved. ")
                     // P1-3: a fabricated TECHNICAL inability the chat does not have is the model filling an
                     // information gap about its own infrastructure, not the character's reluctance or wish.
@@ -747,12 +815,12 @@ constructor(
                     // Pixel 10, 2026-10-12: Юлія, MiniMax M3 — «в мене нема доступу до камери» when the
                     // chat has an image model. The reply's own facts about the chat are wrong; the
                     // character's reluctance, feelings and plans in the same reply stay her voice.
-                    append("A reply that fabricates a technical inability the chat does not actually have — for instance 'I have no camera', 'I cannot see you', 'I have no way to send a photo' when this chat has a working image or video model — is the model, not the character: list it in \"out_of_character_replies\". A romantic statement, a wish to meet, hesitation, a future plan, or the character's own feeling is not a fabricated technical fact and is the character's voice; do not list it on these grounds. ")
+                    append("A reply that claims it cannot send a photo or a video at all ('I have no camera', 'I have no way to send a photo') when this chat has a working image or video model is the model, not the character: list it in \"out_of_character_replies\". Distance and the medium of the story ('I can't see you', 'not through the phone'), a romantic statement, a wish to meet, hesitation, a future plan, or the character's own feeling are the character's voice; do not list them on these grounds. ")
                 }
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
                 if (withState) {
                     append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them — when the saved character or what the user's turns led to grounds it. ")
-                    append("Kind: PREFERENCE (ordinary liking or disliking), STRONG_PREFERENCE, OPINION, DESIRE (wants or doesn't want right now), INTENTION, DISCOMFORT, UNCERTAINTY, or BOUNDARY (only a firm personal limit the character itself stated). Never turn a preference into a boundary or a boundary into a preference. ")
+                    append("Kind: PREFERENCE (ordinary liking or disliking), STRONG_PREFERENCE, OPINION, DESIRE (wants or doesn't want right now), INTENTION, DISCOMFORT, UNCERTAINTY, or BOUNDARY (only a firm limit the saved character or the user's own words give the character, with source \"user\"; never from a reply alone). Never turn a preference into a boundary or a boundary into a preference. ")
                     // A reaction of one moment is not a trait. Before, a hurt line in a quarrel or the
                     // model's «not on command» came back as BOUNDARY/OPINION: no lifetime, shown in every
                     // chat as where the character «stands now», defended by each later reply and
@@ -840,7 +908,9 @@ constructor(
         val outOfRole = ExtractionParser.outOfCharacter(out.toString())
         // Remembered on the message, so no later extraction or summary treats it as the character's words.
         val judged = ExtractionParser.outOfCharacterReplies(out.toString())
-        val outOfRoleIds = labels.filterValues { it in judged }.keys + listOfNotNull(latestReply?.id?.takeIf { outOfRole })
+        // Only a reply the extractor was shown with its label: the latest assistant row may be one it never saw (a photo
+        // turn, a reply after a delivered photo, a failed or still running one), and «out_of_character»: true marked it.
+        val outOfRoleIds = labels.filterValues { it in judged }.keys + listOfNotNull(latestReply?.id?.takeIf { outOfRole && it in labels })
         if (ownerType == "CHARACTER") outOfRoleIds.forEach { id ->
             // An update, never an upsert: a reply deleted (Retry) while this call ran must stay deleted.
             dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").put(dev.flak.ai.domain.OUT_OF_ROLE_AT, System.currentTimeMillis()).toString()) }
@@ -860,7 +930,10 @@ constructor(
         // Lines already processed are context, not material, also for facts: a quote from one (a line read by an
         // earlier run, or written before a clear) gave the cleared fact back.
         val material = recent.filterNot(::processed)
+        val script = ExtractionContract.scriptOf(recent.filter { it.role == "user" }.map { it.text })
         val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate ->
+            // A user fact is kept in whatever language it came; it is never «the assistant's» or the user's bare command.
+            if (!ExtractionContract.fits(candidate.content, ExtractionContract.Script.UNKNOWN) || ExtractionContract.copiesItsLine(candidate)) return@filter false
             val source = CharacterMemoryAuthority.source(candidate, material) ?: return@filter false
             // A long note authorised by a few quoted words (18 words on «Згоден)») is the model's prose, not a fact the user gave.
             !(MemoryGrounding.thinQuote(candidate.sourceQuote) && MemoryGrounding.isReading(candidate.content, source.text, names))
@@ -886,7 +959,7 @@ constructor(
             // such a run was: the positions the user's own turns led to were lost with it.
             val flagged = labels.filterKeys { it in outOfRoleIds || it in additionIds }.values.toSet()
             val clean = outOfRoleIds.isEmpty() && additionIds.isEmpty()
-            val kept = if (clean) parsed else ExtractionParser.parse(ExtractionParser.fromCleanSources(out.toString(), flagged))
+            val kept = ExtractionParser.parse(ExtractionParser.withoutReplyBoundaries(if (clean) out.toString() else ExtractionParser.fromCleanSources(out.toString(), flagged)))
             if (stateFromThisExchange && !outOfRole && !replyGone && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
                 val character = characters.character(ownerId)
@@ -896,14 +969,17 @@ constructor(
                 if (clean) parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)); resolvedIds += it.id } }
                 // Against stored topics, and against those accepted from this same extraction.
                 val known = characters.openLoops(ownerId, OPEN_LOOP_WINDOW).map { it.summary }.toMutableList()
-                kept.openLoops.filterNot { (summary, _) -> isDuplicateMemory(summary, known, 0.5).also { dup -> if (!dup) known += summary } }.take(3).forEach { (summary, type) ->
+                kept.openLoops.filter { (summary, _) -> ExtractionContract.fits(summary, ExtractionContract.Script.UNKNOWN) }
+                    .filterNot { (summary, _) -> isDuplicateMemory(summary, known, 0.5).also { dup -> if (!dup) known += summary } }.take(3).forEach { (summary, type) ->
                     characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary).also { createdIds += it.id })
                 }
                 val state = characters.state(ownerId)
                 if (state != null) {
                     // No reply of the character after the clear: nothing in this window can establish a position.
-                    val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList() else kept.stances
-                    val delta = if (clean) StateDelta.parse(parsed.state) else StateDelta()
+                    val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList()
+                        else kept.stances.filter { ExtractionContract.fits(it.topic + " " + it.position, ExtractionContract.Script.UNKNOWN) }
+                    val delta = (if (clean) StateDelta.parse(parsed.state) else StateDelta())
+                        .let { d -> if (d.focus != null && !ExtractionContract.fits(d.focus, script)) d.copy(focus = null) else d }
                     // A new focus is this chat's scene, kept with it (StateSnapshot.focusChat).
                     val snap = state.snapshot().nudge(delta).let { if (delta.focus != null) it.copy(focusChat = conversation.id, focusAt = now) else it }
                         .let { it.copy(stances = StanceBook.merge(it.stances, incoming, now, conversation.id, origin)) }

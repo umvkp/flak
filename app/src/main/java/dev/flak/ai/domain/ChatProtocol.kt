@@ -883,10 +883,6 @@ fun roleMark(meta: String): String? =
     if (!meta.contains(ROLE_MARK)) null
     else runCatching { org.json.JSONObject(meta.ifBlank { "{}" }).optString(ROLE_MARK) }.getOrNull()?.takeIf { it == ROLE_MARK_CHARACTER || it == ROLE_MARK_MODEL }
 
-/** Marked out of role only by the extraction's judgement (not by the provider, the text or the user). */
-fun judgedOutOfRoleOnly(meta: String): Boolean =
-    roleMark(meta) == null && runCatching { org.json.JSONObject(meta).optString(OUT_OF_ROLE_META) == "extraction" }.getOrDefault(false)
-
 /** The agent called with «@» that wrote this reply in someone else's chat ([AS_AGENT_META]): its id and name, or null. */
 fun replyingAgent(message: dev.flak.ai.data.Message): Pair<String, String>? =
     if (message.role != "assistant") null
