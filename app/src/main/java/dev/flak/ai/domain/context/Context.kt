@@ -292,10 +292,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // Past events only. «…or a real-world meeting or contact» made the present scene
                         // impossible: «Оближи мої губи» → «просто уяви, як я поруч» (Ksyusha, 2026-10-11).
                         // Who is where, and what happens in a scene, is the instructions' and the user's.
-                        // Feelings for the user and a relationship are established the same way: a new, nearly empty character
-                        // («Ксюша рабиня Макса…») told Max «я твоя… обійму, поцілую» and «відчуваю тепло» in her first chat,
-                        // and FlaK's request had nothing of the kind (the user, 2026-10-12: «так не має бути»).
-                        else append("\nDo not invent past events, shared history, or feelings for the user and a relationship with them that your saved instructions, canon, memories or this conversation do not establish.")
+                        // Past events only, never feelings or a relationship: «…or feelings for the user and a relationship with them»
+                        // (4.2.0-rc.3) went to every character, and Yulia and the Ksyushas stopped doing what the user asked
+                        // (the user, 2026-10-12: «ти зламав усіх персонажів»). A feeling the model adds is its addition (modelOwn).
+                        else append("\nDo not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish.")
                         // The photo-tool rules travel only with a photo tool (CHARACTER_TOOL_RULES in the assembler):
                         // sent to every character, tool or not, they described an app, a user and attachments.
                         // Adult Words: a per-character speech setting. Understanding the user never depends on it.

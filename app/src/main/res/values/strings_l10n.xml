@@ -702,12 +702,12 @@
     <string name="agent_step_done">done</string>
     <string name="agent_step_failed">failed</string>
     <string name="agent_step_running">running</string>
-    <string name="char_mode_realistic_hint">FlaK adds one line to each request: do not invent past events, shared history, or feelings for you and a relationship with you that the instructions, canon, memory or this chat do not establish. Nothing else.</string>
+    <string name="char_mode_realistic_hint">FlaK adds one line to each request: do not invent past events or shared history that the instructions, canon, memory or this chat do not establish. Nothing else.</string>
     <string name="char_mode_story_hint">FlaK adds one line to each request: fictional scene events are allowed as part of the story. Nothing else.</string>
     <string name="char_tpl_blank">Blank character</string>
-    <string name="char_tpl_blank_desc">Only what you write. Mode: realistic (one line: no invented past events, feelings or relationship).</string>
+    <string name="char_tpl_blank_desc">Only what you write. Mode: realistic (one line about past events).</string>
     <string name="char_tpl_realistic">Realistic character</string>
-    <string name="char_tpl_realistic_desc">Your instructions, plus FlaK’s default for reply length and rhythm (editable in the profile) and one line: no invented past events, feelings or relationship. No traits, feelings or relationship of FlaK’s own.</string>
+    <string name="char_tpl_realistic_desc">Your instructions, plus FlaK’s default for reply length and rhythm (editable in the profile) and one line about past events. No traits, feelings or relationship.</string>
     <string name="char_tpl_story">Story character</string>
     <string name="char_tpl_story_desc">A character of a story: fictional scene events are allowed (one line). Nothing else.</string>
     <string name="agent_step_limit_reached">The agent’s step limit (%1$d) was reached. Tap Continue to start another run; it picks up where this one stopped.</string>

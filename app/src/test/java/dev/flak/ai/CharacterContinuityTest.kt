@@ -422,7 +422,7 @@ class CharacterContinuityTest {
         val rule = "Never swears. Answers in Ukrainian."
         val boundaries = "Won't talk about her ex."
         val real = system(chat(character(Character(id = "r1", name = "Rita", instructions = rule, memoryMode = "OFF", profile = CharacterProfile(boundaries = boundaries, likes = "rain").toJson().toString())), "Hi"))
-        assertTrue(real.contains("Do not invent past events, shared history, or feelings for the user and a relationship with them that your saved instructions, canon, memories or this conversation do not establish."))
+        assertTrue(real.contains("Do not invent past events or shared history that your saved instructions, canon, memories or this conversation do not establish."))
         assertFalse(real.contains("real-world meeting or contact"))
         assertTrue(real.contains("### Custom instructions\n$rule"))
         assertTrue(real.contains("Boundaries: $boundaries"))
