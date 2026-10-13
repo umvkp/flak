@@ -650,6 +650,9 @@ object CharacterTemplateText {
     )
 
     fun style(text: String): String = if (text.trim() in pastStyles) STYLE else text
+
+    /** The field holds FlaK's default style (current or a past template text): the profile says so in the app's language. */
+    fun isDefaultStyle(text: String): Boolean = text.trim().let { it == STYLE || it in pastStyles }
     fun behavior(text: String): String = if (text.trim() in pastBehavior) "" else text
 }
 

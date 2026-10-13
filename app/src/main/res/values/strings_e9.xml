@@ -234,6 +234,7 @@
     <string name="e9_character_values">Values</string>
     <string name="e9_character_likes">Likes</string>
     <string name="e9_character_dislikes">Dislikes</string>
+    <string name="e9_character_default_style_hint">FlaK\'s default style. The model gets it in English as written; replace it with your own to change how the character writes.</string>
     <string name="e9_character_dislikes_hint">Comma-separated; quality checks will flag contradictions</string>
     <string name="e9_character_goals">Goals</string>
     <string name="e9_character_behavior_rules">Behavior rules</string>

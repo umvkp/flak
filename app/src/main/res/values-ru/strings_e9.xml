@@ -234,6 +234,7 @@
     <string name="e9_character_values">Ценности</string>
     <string name="e9_character_likes">Нравится</string>
     <string name="e9_character_dislikes">Не нравится</string>
+    <string name="e9_character_default_style_hint">Типовой стиль FlaK. Модель получает его на английском, как написано; замените своим, чтобы изменить манеру персонажа.</string>
     <string name="e9_character_dislikes_hint">Через запятую; проверка качества отметит противоречия</string>
     <string name="e9_character_goals">Цели</string>
     <string name="e9_character_behavior_rules">Правила поведения</string>

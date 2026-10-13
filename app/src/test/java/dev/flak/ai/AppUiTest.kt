@@ -576,6 +576,34 @@ class AppUiTest {
         shot("21_character_chat")
     }
 
+    /**
+     * 4.1.1 finding (HANDOFF): FlaK's default style showed in the profile as English text with no word of what it is. It
+     * goes to the model as written; the field now says in the app's language that it is FlaK's default, a custom style does not.
+     */
+    @Test
+    fun theDefaultStyleIsNamedAsFlaksInTheAppsLanguage() {
+        val hint = "Типовий стиль FlaK. Модель отримує його англійською, як написано; замініть своїм, щоб змінити манеру персонажа."
+        fun profileOf(id: String, name: String, style: String) {
+            runBlocking { characterDao.save(dev.flak.ai.data.Character(id = id, name = name, profile = dev.flak.ai.domain.character.CharacterProfile(communicationStyle = style).toJson().toString())) }
+        }
+        profileOf("style-default", "Ліра", dev.flak.ai.domain.character.CharacterTemplateText.STYLE)
+        profileOf("style-own", "Віра", "Коротко, з гумором.")
+        launch()
+        clickDesc("Відкрити меню")
+        compose.onNodeWithText("Персонажі").performClick()
+        seen("Ліра")
+        compose.onNodeWithText("Ліра").performClick()
+        waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(hint))
+        compose.onNodeWithText(hint).assertExists()
+        compose.onNodeWithContentDescription("Назад").performClick()
+        seen("Віра")
+        compose.onNodeWithText("Віра").performClick()
+        waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Коротко, з гумором."))
+        assertTrue(compose.onAllNodesWithText(hint).fetchSemanticsNodes().isEmpty())
+    }
+
     @Test
     fun characterSaveResetsDirtyBaselineAndLaterEditsWarnOnBack() {
         runBlocking { characterDao.save(dev.flak.ai.data.Character(id = "dirty-char", name = "Міра")) }

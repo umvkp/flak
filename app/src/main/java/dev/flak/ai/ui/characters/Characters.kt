@@ -869,7 +869,9 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
             SettingsGroup(stringResource(R.string.char_personality)) {
                 SettingsField { Field(stringResource(R.string.char_who_is_this), p.identity, 2) { profile(p.copy(identity = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_temperament), p.personality, 2) { profile(p.copy(personality = it)) } }
-                SettingsField { Field(stringResource(R.string.e9_character_communication_style), p.communicationStyle, 2) { profile(p.copy(communicationStyle = it)) } }
+                // FlaK's default style goes to the model as written (English); the hint says what it is in the app's language.
+                SettingsField { Field(stringResource(R.string.e9_character_communication_style), p.communicationStyle, 2,
+                    stringResource(R.string.e9_character_default_style_hint).takeIf { dev.flak.ai.domain.character.CharacterTemplateText.isDefaultStyle(p.communicationStyle) }) { profile(p.copy(communicationStyle = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_values), p.values, 2) { profile(p.copy(values = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_likes), p.likes, 2) { profile(p.copy(likes = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_dislikes), p.dislikes, 2, stringResource(R.string.e9_character_dislikes_hint)) { profile(p.copy(dislikes = it)) } }
