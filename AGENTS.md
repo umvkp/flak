@@ -33,6 +33,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Short addresses, FlaK marks, proactive messages (2026-10-13, 4.2.0-rc.22)
+- Before calling a character reply «a stale scene», read the chat and the state from a backup: «Ксюнь» → «Лежу, сопу…» continued a scene 46 s old (focus written in the same chat). Not every odd line is FlaK's.
+- FlaK's marks on a reply (out of role, the model's own addition) are diagnostics: the reply's model sheet (`ModelIdentitySheet(flakMark)`), never a caption in the chat; menu actions and memory logic unchanged.
+- A proactive look reads the history through the character's own latest line (`ContextAssembler.Options.throughLatest`); never end it on the user's message. One look at a time (`Mutex`, `Outcome.Busy`). The user's «now» passes the silence, the last decision and the quiet hours only (`FORCE_PASSES`); limits are checked before the hours. The quiet window is the user's (`quietFrom`/`quietTo`, minutes, crosses midnight).
+
 ### Video scene and memory dates (2026-10-13, 4.2.0-rc.21)
 - A character's video starts from the last photo's scene moved by the exchange since it — typed attributes only (`ChatEngine.videoScene`, `TurnConstraints`); the conversation's words never reach a video or image model.
 - An extracted memory is dated by its source message (`created`/`updated` = the message's time): the date in the request and the recency ranking are when it was said (MEM-04).
@@ -128,6 +133,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
+- **4.2.0-rc.22/119** (RC): proactive messages read their own latest lines, user quiet window, one look at a time; FlaK marks out of the chat.
 - **4.2.0-rc.21/118** (RC, `d82e9ed`, APK `ddcefcc8…77e0`) installed on Pixel 10 over rc.20, data kept: video from the scene of the conversation, memories dated when said.
 - **4.2.0-rc.20/117** (RC): consent to her photo offer. **rc.19/116** (`27d0335`, APK `09b35c3d…9a0b`) installed on Pixel 10: the rc.17 reply loop reverted.
 - **4.2.0-rc.18/115** (RC): scene continuity (the dress she tries on is the photo, the next frame keeps it), «Сфоткай мене» is no photo of her.

@@ -135,6 +135,7 @@
     <string name="model_identity_title">О модели</string>
     <string name="model_identity_provider">Провайдер</string>
     <string name="model_identity_served_by">Ответил провайдер</string>
+    <string name="model_identity_flak_mark">Отметка FlaK</string>
     <string name="model_identity_model">Модель</string>
     <string name="model_identity_no_name">Провайдер не публикует название</string>
     <string name="model_identity_id">ID модели</string>
@@ -483,7 +484,9 @@
     <string name="exp_proactive_pause_title">Пауза, прежде чем персонаж напишет</string>
     <string name="exp_proactive_pause_footer">Отсчёт от последнего сообщения в чате персонажа. С низкой автономностью персонаж ждёт в 2,5 раза дольше, с высокой — вдвое меньше.</string>
     <string name="exp_proactive_nights">Не писать ночью</string>
-    <string name="exp_proactive_nights_hint">С 23:00 до 08:00</string>
+    <string name="exp_proactive_nights_hint">В часы, выбранные ниже</string>
+    <string name="exp_proactive_quiet_from">С</string>
+    <string name="exp_proactive_quiet_to">До</string>
     <string name="exp_proactive_status_title">Сейчас</string>
     <string name="exp_proactive_status_ready">Может написать при ближайшей проверке</string>
     <string name="exp_proactive_status_pause">Пауза до %1$s</string>
@@ -502,7 +505,7 @@
     <string name="exp_proactive_last_no_model">Последняя проверка %1$s: %2$s — в чате не выбрана текстовая модель</string>
     <string name="exp_proactive_last_failed">Последняя проверка %1$s: запрос не удался (%2$s)</string>
     <string name="exp_proactive_now">Дать шанс написать сейчас</string>
-    <string name="exp_proactive_now_hint">Без паузы, ночных часов и дневного лимита. Один платный запрос; персонаж сам решает, писать ли.</string>
+    <string name="exp_proactive_now_hint">Без паузы и ночных часов; дневной лимит и два сообщения без ответа учитываются. Один платный запрос; персонаж сам решает, писать ли.</string>
     <string name="exp_proactive_now_running">Персонаж решает…</string>
     <plurals name="exp_proactive_hours">
         <item quantity="one">%d час</item>

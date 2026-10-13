@@ -1084,6 +1084,12 @@ constructor(
         val model: String = "",
         val modelSource: String = "",
         val now: Long = System.currentTimeMillis(),
+        /**
+         * The request is no answer to the user's latest message (a character writing first): the turns after it — the
+         * character's own latest lines — travel too. Ended on the user's message, a look 31 s after Ksyusha told the
+         * plot of a detective series answered «А що за серіал» again with another plot (Pixel 10, 2026-10-13).
+         */
+        val throughLatest: Boolean = false,
     )
 
     suspend fun assemble(conversationId: String, options: Options): AssembledContext = assemble(resolver.resolve(conversationId), options)
@@ -1388,6 +1394,7 @@ constructor(
             addAll(fitted.history)
             if (perTurn.isNotBlank()) add(Turn("system", perTurn, perTurn = true))
             add(current)
+            if (o.throughLatest) addAll(turns.drop(currentIndex + 1))
         }
         val names =
             when (scope) {

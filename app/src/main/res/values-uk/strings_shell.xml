@@ -133,6 +133,7 @@
     <string name="model_identity_title">Деталі моделі</string>
     <string name="model_identity_provider">Провайдер</string>
     <string name="model_identity_served_by">Відповів провайдер</string>
+    <string name="model_identity_flak_mark">Позначка FlaK</string>
     <string name="model_identity_model">Модель</string>
     <string name="model_identity_no_name">Провайдер не публікує назву</string>
     <string name="model_identity_id">ID моделі</string>
@@ -483,7 +484,9 @@
     <string name="exp_proactive_pause_title">Пауза, перш ніж персонаж напише</string>
     <string name="exp_proactive_pause_footer">Відлік від останнього повідомлення в чаті персонажа. З малою автономністю персонаж чекає в 2,5 раза довше, з високою — удвічі менше.</string>
     <string name="exp_proactive_nights">Не писати вночі</string>
-    <string name="exp_proactive_nights_hint">З 23:00 до 08:00</string>
+    <string name="exp_proactive_nights_hint">У години, вибрані нижче</string>
+    <string name="exp_proactive_quiet_from">З</string>
+    <string name="exp_proactive_quiet_to">До</string>
     <string name="exp_proactive_status_title">Зараз</string>
     <string name="exp_proactive_status_ready">Може написати під час найближчої перевірки</string>
     <string name="exp_proactive_status_pause">Пауза до %1$s</string>
@@ -502,7 +505,7 @@
     <string name="exp_proactive_last_no_model">Остання перевірка %1$s: %2$s — у чаті не вибрано текстову модель</string>
     <string name="exp_proactive_last_failed">Остання перевірка %1$s: запит не вдався (%2$s)</string>
     <string name="exp_proactive_now">Дати шанс написати зараз</string>
-    <string name="exp_proactive_now_hint">Без паузи, нічних годин і денного ліміту. Один платний запит; персонаж сам вирішує, чи писати.</string>
+    <string name="exp_proactive_now_hint">Без паузи й нічних годин; денний ліміт і два повідомлення без відповіді враховуються. Один платний запит; персонаж сам вирішує, чи писати.</string>
     <string name="exp_proactive_now_running">Персонаж вирішує…</string>
     <plurals name="exp_proactive_hours">
         <item quantity="one">%d година</item>

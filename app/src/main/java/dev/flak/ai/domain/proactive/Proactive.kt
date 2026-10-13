@@ -28,6 +28,9 @@ data class ProactiveSettings(
     val characters: Set<String>,
     val pauseHours: Int = ProactivePolicy.DEFAULT_PAUSE_HOURS,
     val quietNights: Boolean = true,
+    /** The quiet window, minutes of the day; [quietFrom] after [quietTo] crosses midnight (23:00–08:00 by default). */
+    val quietFrom: Int = ProactivePolicy.DEFAULT_QUIET_FROM,
+    val quietTo: Int = ProactivePolicy.DEFAULT_QUIET_TO,
 ) {
     /** Effective only with at least one chosen character. */
     val active get() = enabled && characters.isNotEmpty()
@@ -38,6 +41,9 @@ data class ProactiveSettings(
         const val CONSIDERED_KEY = "exp.proactive.considered"
         const val PAUSE_KEY = "exp.proactive.pauseHours"
         const val QUIET_NIGHTS_KEY = "exp.proactive.quietNights"
+        /** The quiet window's start and end, minutes of the day (one window for every character). */
+        const val QUIET_FROM_KEY = "exp.proactive.quietFrom"
+        const val QUIET_TO_KEY = "exp.proactive.quietTo"
         /** The latest look ([ProactiveLook]): a release build has no job log, and the user sees why nothing came. */
         const val LAST_KEY = "exp.proactive.last"
 
@@ -47,6 +53,8 @@ data class ProactiveSettings(
                 .let { a -> (0 until a.length()).map { a.getString(it) }.toSet() },
             values[PAUSE_KEY]?.toIntOrNull()?.takeIf { it in ProactivePolicy.PAUSE_CHOICES } ?: ProactivePolicy.DEFAULT_PAUSE_HOURS,
             values[QUIET_NIGHTS_KEY] != "false",
+            values[QUIET_FROM_KEY]?.toIntOrNull()?.takeIf { it in 0 until ProactivePolicy.DAY_MINUTES } ?: ProactivePolicy.DEFAULT_QUIET_FROM,
+            values[QUIET_TO_KEY]?.toIntOrNull()?.takeIf { it in 0 until ProactivePolicy.DAY_MINUTES } ?: ProactivePolicy.DEFAULT_QUIET_TO,
         )
 
         fun flow(prefs: Preferences): Flow<ProactiveSettings> = prefs.values.map(::of)
@@ -59,6 +67,11 @@ data class ProactiveSettings(
         suspend fun setPause(prefs: Preferences, hours: Int) = prefs.set(PAUSE_KEY, hours.toString())
 
         suspend fun setQuietNights(prefs: Preferences, quiet: Boolean) = prefs.set(QUIET_NIGHTS_KEY, quiet.toString())
+
+        suspend fun setQuietWindow(prefs: Preferences, from: Int, to: Int) {
+            prefs.set(QUIET_FROM_KEY, from.coerceIn(0, ProactivePolicy.DAY_MINUTES - 1).toString())
+            prefs.set(QUIET_TO_KEY, to.coerceIn(0, ProactivePolicy.DAY_MINUTES - 1).toString())
+        }
 
         /** Deleted characters leave the list. */
         suspend fun prune(prefs: Preferences, existing: Set<String>) {
@@ -113,8 +126,16 @@ object ProactivePolicy {
     const val PER_CHARACTER_PER_DAY = 2
     const val ALL_PER_DAY = 6
     const val MAX_UNANSWERED = 2
-    const val QUIET_FROM = 23
-    const val QUIET_TO = 8
+    const val DAY_MINUTES = 24 * 60
+    /** 23:00–08:00 unless the user set another window (Settings → «Не писати вночі»). */
+    const val DEFAULT_QUIET_FROM = 23 * 60
+    const val DEFAULT_QUIET_TO = 8 * 60
+
+    /**
+     * What the user's «Дати шанс написати зараз» passes: the silence, the time since the last decision and the quiet hours.
+     * Not the day's limits nor two messages already unanswered: a chance, never a chain the button could make.
+     */
+    val FORCE_PASSES = setOf(Verdict.CONSIDER, Verdict.QUIET_HOURS, Verdict.TOO_SOON, Verdict.CONSIDERED_RECENTLY)
     /**
      * The silence before a character with ordinary autonomy may write. Until 4.2.0-rc.7 it was a fixed
      * 8 h (20 h for a reserved one) plus the nights: on Pixel 10 a user who talks every day never had
@@ -134,17 +155,26 @@ object ProactivePolicy {
 
     enum class Verdict { CONSIDER, QUIET_HOURS, TOO_SOON, DAILY_LIMIT, ALL_DAILY_LIMIT, NO_ANSWER, CONSIDERED_RECENTLY, NO_CONVERSATION }
 
-    fun quiet(localHour: Int) = localHour >= QUIET_FROM || localHour < QUIET_TO
+    /** Whether [minuteOfDay] is in the window; a window whose start is after its end crosses midnight; an empty one is never. */
+    fun quietAt(minuteOfDay: Int, from: Int = DEFAULT_QUIET_FROM, to: Int = DEFAULT_QUIET_TO): Boolean = when {
+        from == to -> false
+        from < to -> minuteOfDay in from until to
+        else -> minuteOfDay >= from || minuteOfDay < to
+    }
+
+    fun quiet(localHour: Int) = quietAt(localHour * 60)
 
     private fun wait(pulse: ChatPulse, autonomy: String, pauseHours: Int) = silence(autonomy, pauseHours) * (if (pulse.unanswered > 0) 2 else 1)
 
     fun verdict(pulse: ChatPulse?, autonomy: String, now: Long, localHour: Int, sentTodayAll: Int,
-        pauseHours: Int = DEFAULT_PAUSE_HOURS, quietNights: Boolean = true): Verdict {
+        pauseHours: Int = DEFAULT_PAUSE_HOURS, quietNights: Boolean = true,
+        localMinute: Int = localHour * 60, quietFrom: Int = DEFAULT_QUIET_FROM, quietTo: Int = DEFAULT_QUIET_TO): Verdict {
         if (pulse == null || pulse.lastUserAt == 0L) return Verdict.NO_CONVERSATION
-        if (quietNights && quiet(localHour)) return Verdict.QUIET_HOURS
+        // The limits come before the hours: the user's «now» passes the hours, never the limits (they hid behind the night).
         if (sentTodayAll >= ALL_PER_DAY) return Verdict.ALL_DAILY_LIMIT
         if (pulse.sentToday >= PER_CHARACTER_PER_DAY) return Verdict.DAILY_LIMIT
         if (pulse.unanswered >= MAX_UNANSWERED) return Verdict.NO_ANSWER
+        if (quietNights && quietAt(localMinute, quietFrom, quietTo)) return Verdict.QUIET_HOURS
         val silence = wait(pulse, autonomy, pauseHours)
         if (now - pulse.lastMessageAt < silence) return Verdict.TOO_SOON
         // A character that chose not to write waits half its silence before considering again.
@@ -163,13 +193,14 @@ object ProactivePolicy {
         return outsideQuiet(maxOf(pulse.lastMessageAt + silence, pulse.lastConsideredAt + silence / 2))
     }
 
-    /** The first moment at or after [t] outside 23:00–08:00 in [zone]. */
-    fun outsideQuiet(t: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long {
+    /** The first moment at or after [t] outside the quiet window [from]–[to] (minutes of the day) in [zone]. */
+    fun outsideQuiet(t: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault(), from: Int = DEFAULT_QUIET_FROM, to: Int = DEFAULT_QUIET_TO): Long {
         val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = t }
-        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
-        if (!quiet(h)) return t
-        if (h >= QUIET_FROM) c.add(java.util.Calendar.DAY_OF_YEAR, 1)
-        c.set(java.util.Calendar.HOUR_OF_DAY, QUIET_TO); c.set(java.util.Calendar.MINUTE, 0)
+        val minute = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        if (!quietAt(minute, from, to)) return t
+        // The window ends today at [to], or tomorrow when it crossed midnight and it is still before midnight.
+        if (from > to && minute >= from) c.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        c.set(java.util.Calendar.HOUR_OF_DAY, to / 60); c.set(java.util.Calendar.MINUTE, to % 60)
         c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0)
         return c.timeInMillis
     }

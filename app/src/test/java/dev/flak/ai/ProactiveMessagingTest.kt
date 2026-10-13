@@ -28,6 +28,7 @@ import dev.flak.ai.testing.TestServer
 import dev.flak.ai.ui.theme.FlakTheme
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.json.JSONObject
@@ -308,7 +309,9 @@ class ProactiveMessagingTest {
         // The next look is planned for that moment (plus up to 15 min), never on a fixed beat.
         val delay = messenger.nextDelayMinutes(noon)
         val minutes = (expected - noon) / 60_000L
-        assertTrue("delay $delay for a moment in $minutes min", delay in maxOf(15L, minutes)..maxOf(15L, minutes).coerceAtMost(180) + 15)
+        // Between 15 min and 3 h (a moment at night is hours away: the range was empty after 21:00).
+        val base = minutes.coerceIn(15L, 180L)
+        assertTrue("delay $delay for a moment in $minutes min", delay in base..base + 15)
     }
 
     @Test fun aNewerChatWithoutTheUsersWordsIsPassedOver() = runBlocking {
@@ -339,6 +342,79 @@ class ProactiveMessagingTest {
         assertTrue(messenger.runOnce(noon, 3, force = true) is ProactiveMessenger.Outcome.Sent)
         reply = "[SKIP]"
         assertTrue(messenger.runOnce(noon + 60_000, 3, force = true) is ProactiveMessenger.Outcome.Skipped)
+        assertEquals(3, dao.history(yulia.id).size)
+    }
+
+    /**
+     * Pixel 10, 2026-10-13: 31 s after Ksyusha told the plot of a detective series («про зниклу дівчину і маяк»), «Дати шанс
+     * написати зараз» retold it with another plot. The look's request ended on the user's «А що за серіал»: the character's
+     * own answer after it was not sent. Every character reads its own latest lines (two profiles).
+     */
+    @Test fun aLookReadsTheCharactersOwnLatestLines() = runBlocking {
+        for ((id, line) in listOf("ksyusha" to "Та якийсь детектив про зниклу дівчину і маяк", "mira" to "Я сьогодні купила новий мольберт, уже стоїть біля вікна")) {
+            val c = Character(id = id, name = id, memoryMode = "OFF", autonomy = if (id == "mira") "LOW" else "HIGH")
+            characters.save(c)
+            val conv = Conversation.character(c).also { dao.save(it) }
+            dao.save(Message(conversationId = conv.id, role = "user", text = "А що нового?", created = noon - 60_000))
+            dao.save(Message(conversationId = conv.id, role = "assistant", text = line, status = "Completed", created = noon - 30_000))
+            choose(id)
+            TestServer.requests.clear()
+            messenger.runOnce(noon, 14, force = true)
+            val messages = JSONObject(chatRequests().single().body.readUtf8()).getJSONArray("messages")
+            val texts = (0 until messages.length()).map { messages.getJSONObject(it).optString("content") }
+            val own = texts.indexOfLast { it.contains(line) }
+            assertTrue("$id: her own latest line is in the look: $texts", own >= 0)
+            assertTrue("$id: the note comes after it", texts.last().contains("[SKIP]") && own < texts.lastIndex)
+            assertEquals("$id: and after the user's line", "assistant", messages.getJSONObject(own).optString("role"))
+        }
+    }
+
+    /** One window for every character, set by the user; a start after the end crosses midnight; the next look comes after it. */
+    @Test fun theQuietWindowIsTheUsersAndCrossesMidnight() = runBlocking {
+        val p = ProactivePolicy
+        assertTrue(p.quietAt(23 * 60 + 30)); assertTrue(p.quietAt(7 * 60 + 59)); assertFalse(p.quietAt(8 * 60))
+        // 22:30–07:15
+        assertTrue(p.quietAt(22 * 60 + 30, 22 * 60 + 30, 7 * 60 + 15)); assertTrue(p.quietAt(7 * 60, 22 * 60 + 30, 7 * 60 + 15))
+        assertFalse(p.quietAt(7 * 60 + 15, 22 * 60 + 30, 7 * 60 + 15)); assertFalse(p.quietAt(22 * 60 + 29, 22 * 60 + 30, 7 * 60 + 15))
+        // 01:00–06:00 does not cross midnight; an empty window is never quiet.
+        assertTrue(p.quietAt(3 * 60, 60, 360)); assertFalse(p.quietAt(23 * 60, 60, 360)); assertFalse(p.quietAt(3 * 60, 300, 300))
+        val zone = java.util.TimeZone.getTimeZone("Europe/Kiev")
+        fun at(day: Int, h: Int, m: Int) = java.util.Calendar.getInstance(zone).apply { clear(); set(2026, 9, day, h, m) }.timeInMillis
+        assertEquals("before midnight → next morning", at(14, 7, 15), p.outsideQuiet(at(13, 23, 10), zone, 22 * 60 + 30, 7 * 60 + 15))
+        assertEquals("after midnight → this morning", at(14, 7, 15), p.outsideQuiet(at(14, 2, 0), zone, 22 * 60 + 30, 7 * 60 + 15))
+        assertEquals("outside → as it is", at(14, 12, 0), p.outsideQuiet(at(14, 12, 0), zone, 22 * 60 + 30, 7 * 60 + 15))
+        ProactiveSettings.setQuietWindow(prefs, 22 * 60 + 30, 7 * 60 + 15)
+        val saved = ProactiveSettings.of(prefs.values.first())
+        assertEquals(22 * 60 + 30, saved.quietFrom); assertEquals(7 * 60 + 15, saved.quietTo)
+        val pulse = ChatPulse(lastUserAt = 1, lastMessageAt = 1, unanswered = 0, sentToday = 0, lastConsideredAt = 0)
+        assertEquals(ProactivePolicy.Verdict.QUIET_HOURS, p.verdict(pulse, "NORMAL", 100 * hour, 22, 0, localMinute = 22 * 60 + 45, quietFrom = saved.quietFrom, quietTo = saved.quietTo))
+        assertEquals(ProactivePolicy.Verdict.CONSIDER, p.verdict(pulse, "NORMAL", 100 * hour, 22, 0, localMinute = 22 * 60 + 15, quietFrom = saved.quietFrom, quietTo = saved.quietTo))
+    }
+
+    /** «Дати шанс написати зараз» passes the silence and the nights, never the day's limits or two unanswered messages. */
+    @Test fun theUsersNowIsAChanceNotAChain() = runBlocking {
+        val conv = character("yulia", awayHours = 30)
+        dao.save(Message(conversationId = conv.id, role = "assistant", text = "Ти де?", created = noon - 2 * hour, meta = JSONObject().put(ProactiveMessenger.META, true).toString()))
+        dao.save(Message(conversationId = conv.id, role = "assistant", text = "Мась?", created = noon - hour, meta = JSONObject().put(ProactiveMessenger.META, true).toString()))
+        choose("yulia")
+        assertEquals(ProactiveMessenger.Outcome.NobodyDue, messenger.runOnce(noon, 3, force = true))
+        assertTrue(chatRequests().isEmpty())
+    }
+
+    /** The planned look and the user's «now» at once: one look, one message at most. */
+    @Test fun twoLooksAtOnceMakeOneMessage() = runBlocking {
+        val yulia = character("yulia", awayHours = 12)
+        choose("yulia")
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk(reply), Fixtures.finish(), "[DONE]").setHeadersDelay(400, java.util.concurrent.TimeUnit.MILLISECONDS)
+            else MockResponse().setResponseCode(404)
+        }
+        val outcomes = kotlinx.coroutines.coroutineScope {
+            listOf(async(kotlinx.coroutines.Dispatchers.IO) { messenger.runOnce(noon, 12) }, async(kotlinx.coroutines.Dispatchers.IO) { messenger.runOnce(noon, 12, force = true) }).map { it.await() }
+        }
+        assertEquals(outcomes.toString(), 1, outcomes.count { it is ProactiveMessenger.Outcome.Sent })
+        assertEquals(outcomes.toString(), 1, outcomes.count { it == ProactiveMessenger.Outcome.Busy })
+        assertEquals(1, chatRequests().size)
         assertEquals(3, dao.history(yulia.id).size)
     }
 

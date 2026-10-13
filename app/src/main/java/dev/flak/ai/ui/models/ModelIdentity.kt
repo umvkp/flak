@@ -202,7 +202,7 @@ fun CopyModelIdButton(id: String, modifier: Modifier = Modifier) {
  * wrapping, selectable) plus a copy action. Opened wherever a model name cannot be shown whole.
  */
 @Composable
-fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
+fun ModelIdentitySheet(identity: ModelIdentity, flakMark: String = "", dismiss: () -> Unit) {
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("model-identity-sheet"),
@@ -215,6 +215,8 @@ fun ModelIdentitySheet(identity: ModelIdentity, dismiss: () -> Unit) {
             IdentityField(stringResource(R.string.model_identity_id)) { ModelIdText(identity.id, Modifier.testTag("model-identity-id"), MaterialTheme.typography.bodyLarge) }
             // Which of the provider's upstreams answered this reply (OpenRouter routes one model to many).
             if (identity.servedBy.isNotBlank()) IdentityField(stringResource(R.string.model_identity_served_by), identity.servedBy)
+            // FlaK's reading of this reply in a character chat (out of role, the model's own addition): diagnostics, not a caption.
+            if (flakMark.isNotBlank()) Box(Modifier.testTag("model-identity-flak-mark")) { IdentityField(stringResource(R.string.model_identity_flak_mark), flakMark) }
             CopyModelIdButton(identity.id, Modifier.fillMaxWidth())
         }
     }

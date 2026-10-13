@@ -380,6 +380,19 @@ internal fun ExperimentalFeatures(vm: SettingsViewModel) {
             SettingsGroup {
                 SettingsSwitch(stringResource(R.string.exp_proactive_nights), stringResource(R.string.exp_proactive_nights_hint), settings.quietNights,
                     modifier = Modifier.testTag("proactive-nights")) { vm.setProactiveQuietNights(it) }
+                if (settings.quietNights) {
+                    // One window for every character; the system time picker, the start after the end crosses midnight.
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val is24 = android.text.format.DateFormat.is24HourFormat(context)
+                    fun pick(minutes: Int, onPicked: (Int) -> Unit) =
+                        android.app.TimePickerDialog(context, { _, h, m -> onPicked(h * 60 + m) }, minutes / 60, minutes % 60, is24).show()
+                    SettingsRow(stringResource(R.string.exp_proactive_quiet_from), quietTime(settings.quietFrom), modifier = Modifier.testTag("proactive-quiet-from")) {
+                        pick(settings.quietFrom) { vm.setProactiveQuietWindow(it, settings.quietTo) }
+                    }
+                    SettingsRow(stringResource(R.string.exp_proactive_quiet_to), quietTime(settings.quietTo), modifier = Modifier.testTag("proactive-quiet-to")) {
+                        pick(settings.quietTo) { vm.setProactiveQuietWindow(settings.quietFrom, it) }
+                    }
+                }
             }
             val names = all.associate { it.id to it.name }
             SettingsGroup(stringResource(R.string.exp_proactive_status_title), Modifier.testTag("proactive-status")) {
@@ -398,6 +411,14 @@ internal fun ExperimentalFeatures(vm: SettingsViewModel) {
                 enableAfterPick = false
             },
             dismiss = { picking = false; enableAfterPick = false })
+}
+
+/** A minute of the day as the device shows time (24 h or AM/PM). */
+@Composable
+private fun quietTime(minutes: Int): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val c = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, minutes / 60); set(java.util.Calendar.MINUTE, minutes % 60) }
+    return android.text.format.DateFormat.getTimeFormat(context).format(c.time)
 }
 
 /** A moment of a look: the time today, the date and time otherwise. */

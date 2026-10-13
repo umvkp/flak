@@ -80,6 +80,8 @@ constructor(
         data class Sent(val characterId: String, val conversationId: String, val messageId: String) : Outcome
         /** The request failed or timed out; the next look comes at its usual time. */
         data class Failed(val characterId: String, val detail: String) : Outcome
+        /** Another look was running; this one did nothing. */
+        data object Busy : Outcome
     }
 
     /** A chosen character, its latest chat with the user and what the policy says about it now. */
@@ -94,10 +96,22 @@ constructor(
 
     private val day = 24 * 3_600_000L
 
+    /**
+     * One look at a time: the planned chain and the user's «Дати шанс написати зараз» are two WorkManager works and could
+     * run together, each sending its own message.
+     */
+    private val looking = kotlinx.coroutines.sync.Mutex()
+
     private fun proactive(m: Message) = runCatching { JSONObject(m.meta).optBoolean(META) }.getOrDefault(false)
 
     private fun localHour(now: Long, zone: java.util.TimeZone) =
         java.util.Calendar.getInstance(zone).apply { timeInMillis = now }.get(java.util.Calendar.HOUR_OF_DAY)
+
+    /** Minute of the day; a caller that fixed [hour] (tests) gets that hour's start when the clock disagrees. */
+    private fun localMinute(now: Long, zone: java.util.TimeZone, hour: Int): Int {
+        val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = now }
+        return if (c.get(java.util.Calendar.HOUR_OF_DAY) == hour) hour * 60 + c.get(java.util.Calendar.MINUTE) else hour * 60
+    }
 
     /**
      * Every chosen character that still exists, with its own latest ordinary chat that has the user's
@@ -105,7 +119,7 @@ constructor(
      * yet is passed over).
      */
     suspend fun statuses(now: Long = System.currentTimeMillis(), zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
-        localHour: Int = localHour(now, zone)): List<Status> {
+        localHour: Int = localHour(now, zone), localMinute: Int = localMinute(now, zone, localHour)): List<Status> {
         val settings = ProactiveSettings.of(prefs.values.first())
         val existing = characters.characters().first().associateBy { it.id }
         val chosen = settings.characters.mapNotNull { existing[it] }
@@ -127,9 +141,10 @@ constructor(
         }
         val sentAll = pulses.sumOf { it.second?.second?.sentToday ?: 0 }
         return pulses.map { (c, p) ->
-            val verdict = ProactivePolicy.verdict(p?.second, c.autonomy, now, localHour, sentAll, settings.pauseHours, settings.quietNights)
+            val verdict = ProactivePolicy.verdict(p?.second, c.autonomy, now, localHour, sentAll, settings.pauseHours, settings.quietNights,
+                localMinute, settings.quietFrom, settings.quietTo)
             val ready = ProactivePolicy.readyAt(p?.second, c.autonomy, verdict, settings.pauseHours) { t ->
-                if (settings.quietNights) ProactivePolicy.outsideQuiet(t, zone) else t
+                if (settings.quietNights) ProactivePolicy.outsideQuiet(t, zone, settings.quietFrom, settings.quietTo) else t
             }
             Status(c, p?.first, p?.second, verdict, ready)
         }
@@ -148,12 +163,17 @@ constructor(
         random: kotlin.random.Random = kotlin.random.Random.Default, force: Boolean = false): Outcome {
         val settings = ProactiveSettings.of(prefs.values.first())
         if (!settings.active) return Outcome.Off
-        ProactiveSettings.prune(prefs, characters.characters().first().map { it.id }.toSet())
-        val outcome = look(now, localHour, random, force)
+        // Another look is running: this one is that one (no second message, nothing recorded twice).
+        if (!looking.tryLock()) return Outcome.Busy
+        val outcome = try {
+            ProactiveSettings.prune(prefs, characters.characters().first().map { it.id }.toSet())
+            look(now, localHour, random, force)
+        } finally { looking.unlock() }
         ProactiveSettings.record(prefs, when (outcome) {
             is Outcome.Sent -> ProactiveLook(now, outcome.characterId, ProactiveLook.Result.SENT)
             is Outcome.Skipped -> ProactiveLook(now, outcome.characterId, outcome.reason)
             is Outcome.Failed -> ProactiveLook(now, outcome.characterId, ProactiveLook.Result.FAILED, outcome.detail)
+            Outcome.Busy -> return outcome
             else -> ProactiveLook(now, "", ProactiveLook.Result.NOBODY_DUE)
         })
         return outcome
@@ -162,7 +182,7 @@ constructor(
     private suspend fun look(now: Long, localHour: Int, random: kotlin.random.Random, force: Boolean): Outcome {
         val due = statuses(now, localHour = localHour).filter { s ->
             s.conversation != null && s.conversation.id !in engine.active.value &&
-                (s.verdict == ProactivePolicy.Verdict.CONSIDER || force)
+                (s.verdict == ProactivePolicy.Verdict.CONSIDER || force && s.verdict in ProactivePolicy.FORCE_PASSES)
         }
         if (due.isEmpty()) return Outcome.NobodyDue
         val picked = due[random.nextInt(due.size)]
@@ -181,6 +201,8 @@ constructor(
         val assembled = assembler.assemble(scope, ContextAssembler.Options(
             strategy = settingsNow.strategy, limit = settingsNow.limit, toolsAvailable = false,
             photoAvailable = false, videoAvailable = false, voiceAvailable = voiced, model = model.id, now = now,
+            // Everything up to the character's own latest line: the note follows it, not the user's last message.
+            throughLatest = true,
         ))
         val awayMinutes = ((now - pulse.lastUserAt) / 60_000L).coerceAtLeast(1)
         val away = if (awayMinutes < 90) "about $awayMinutes min" else "about ${(awayMinutes + 30) / 60} h"

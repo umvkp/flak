@@ -124,6 +124,12 @@ class ProactiveSettingsUiTest {
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("proactive-nights"))
         compose.onNodeWithTag("proactive-nights").performClick()
         waitFor { runBlocking { ProactiveSettings.of(prefs.values.first()).quietNights } }
+        // The quiet window is the user's (system time picker): «З» and «До», 23:00–08:00 by default.
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("proactive-quiet-to"))
+        compose.onNodeWithTag("proactive-quiet-from").assertExists()
+        assertTrue(compose.onAllNodes(hasText("23:00", substring = true) and hasAnyAncestor(hasTestTag("proactive-quiet-from"))).fetchSemanticsNodes().isNotEmpty() ||
+            compose.onAllNodes(hasText("23:00", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithTag("proactive-quiet-to").assertExists()
         assertEquals(setOf("yulia"), runBlocking { ProactiveSettings.of(prefs.values.first()).characters })
         assertTrue(runBlocking { ProactiveSettings.of(prefs.values.first()).active })
     }

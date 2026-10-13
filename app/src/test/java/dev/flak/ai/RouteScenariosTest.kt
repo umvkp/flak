@@ -55,6 +55,11 @@ class RouteScenariosTest {
         // Multimodal Scene Continuity (user, 2026-10-13): «Я купила сукню й приміряю» → «Скинеш? Я теж гляну».
         Case("SCENE-dress", "Скинеш? Я теж гляну", dressTalk, false, setOf(Local.DECISION)),
         Case("SCENE-dress-short", "Скинеш?", dressTalk, false, setOf(Local.DECISION)),
+        // A name or a pet name alone is an address: words, no media, no paid decision (Ksyusha, Pixel 10, 2026-10-13: «Ксюнь»).
+        Case("ADDR-1", "Ксюнь", plain, false, setOf(Local.TEXT)),
+        Case("ADDR-2", "Юль", dressTalk, false, setOf(Local.TEXT)),
+        Case("ADDR-3", "Мась?", plain, false, setOf(Local.TEXT)),
+        Case("ADDR-4", "Зай", afterPhoto, false, setOf(Local.TEXT, Local.DECISION)),
         // Questions are talk (rc.16/rc.17).
         Case("TALK-1", "Зай що ти зробиш?", afterPhoto, false, setOf(Local.TEXT, Local.DECISION)),
         Case("TALK-2", "Як минув день?", plain, false, setOf(Local.TEXT)),

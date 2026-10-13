@@ -430,6 +430,13 @@ fun AssistantMessage(
     // Only the user-visible reply: service blocks (<internal_state>, <thinking>…) are never shown,
     // also in messages stored before they were split off.
     val shown = remember(message.text, status) { dev.flak.ai.domain.HiddenBlocks.split(message.text, complete = status != GenerationState.Streaming).visible }
+    // In a character chat FlaK's reading of a reply (the model out of role, the model's own addition) is diagnostics: it
+    // is in the reply's model sheet (tap the model name) and can be undone from the menu, never a caption under the
+    // character's words («Модель додала це від себе: не стає рисою персонажа» under every tender line of a scene, the
+    // user, 2026-10-13). Read only where it is shown (a character chat, a finished reply): the patterns ran for every
+    // reply of every chat on the main thread, again on each streamed update.
+    val markedModel = LocalRoleMark.current != null && !active && remember(message.meta, message.text) { dev.flak.ai.domain.outOfRole(message) }
+    val markedOwn = LocalModelOwnMark.current != null && !active && !markedModel && remember(message.meta) { dev.flak.ai.domain.modelOwn(message.meta) }
     val video = remember(message.meta) { runCatching { JSONObject(message.meta).optString("video") }.getOrDefault("") }
     val voice = remember(message.audio) { VoiceClip.of(message.audio) != null }
     var transcriptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
@@ -680,19 +687,6 @@ fun AssistantMessage(
         // reserved while the answer is being generated so nothing below shifts when the icons appear.
         // Model name is one line + ellipsis; actions follow the supplied reference: Copy, Share, More, Sources.
         val imageResult = meta.mode == "image" && images.isNotEmpty()
-        // In a character chat a reply FlaK (or the user) holds to be the model is said so, where it can be undone.
-        // Read only where it is shown (a character chat, a finished reply): the patterns ran for every reply of
-        // every chat on the main thread, again on each streamed update.
-        val markedModel = LocalRoleMark.current != null && !active && remember(message.meta, message.text) { dev.flak.ai.domain.outOfRole(message) }
-        if (markedModel)
-            Text(stringResource(R.string.chat_out_of_role_caption), Modifier.padding(top = 4.dp).testTag("out-of-role-caption"),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // What the model added on its own (docs/CHARACTER_OWN_ADDITIONS_AUDIT.md) is said too: it stays the character's line,
-        // but FlaK keeps nothing durable from it, and the user can take it as the character's development.
-        val markedOwn = LocalModelOwnMark.current != null && !active && !markedModel && remember(message.meta) { dev.flak.ai.domain.modelOwn(message.meta) }
-        if (markedOwn)
-            Text(stringResource(R.string.chat_model_own_caption), Modifier.padding(top = 4.dp).testTag("model-own-caption"),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (shown.isNotBlank() || images.isNotEmpty() || video.isNotBlank() || active)
             Row(
                 Modifier
@@ -781,7 +775,8 @@ fun AssistantMessage(
     source?.let { n -> meta.citations.getOrNull(n - 1)?.let { SourceSheet(listOf(it), n) { source = null } } ?: run { source = null } }
     if (sources) SourceSheet(meta.citations, null) { sources = false }
     if (info) MessageInfoSheet(message, meta) { info = false }
-    if (modelDetails) dev.flak.ai.ui.models.ModelIdentitySheet(identity) { modelDetails = false }
+    if (modelDetails) dev.flak.ai.ui.models.ModelIdentitySheet(identity,
+        flakMark = when { markedModel -> stringResource(R.string.chat_out_of_role_caption); markedOwn -> stringResource(R.string.chat_model_own_caption); else -> "" }) { modelDetails = false }
     if (deleting) ConfirmDialog(stringResource(R.string.chat_delete_message_title), stringResource(R.string.chat_delete_message_body), dismiss = { deleting = false }) { onDelete(message) }
 }
 

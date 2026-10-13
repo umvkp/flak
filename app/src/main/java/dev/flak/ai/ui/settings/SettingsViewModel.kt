@@ -73,6 +73,12 @@ constructor(
         replanProactive()
     }
 
+    /** The quiet window, minutes of the day (one for every character); the next look is planned under it at once. */
+    fun setProactiveQuietWindow(from: Int, to: Int) = launch {
+        dev.flak.ai.domain.proactive.ProactiveSettings.setQuietWindow(prefs, from, to)
+        replanProactive()
+    }
+
     private suspend fun replanProactive() {
         dev.flak.ai.domain.proactive.ProactiveScheduler.sync(context, dev.flak.ai.domain.proactive.ProactiveSettings.of(prefs.values.first()), replan = true)
         refreshProactiveStatus()
@@ -87,7 +93,7 @@ constructor(
 
     fun refreshProactiveStatus() = launch { proactiveStatus.value = runCatching { proactiveMessenger.statuses() }.getOrDefault(emptyList()) }
 
-    /** «Дати шанс написати зараз»: one look without the pause, the nights or the daily limits. */
+    /** «Дати шанс написати зараз»: one look without the pause or the nights (the day's limits stay). */
     fun proactiveNow() = runCatching { dev.flak.ai.domain.proactive.ProactiveScheduler.lookNow(context) }
 
     /** A «now» look is queued or running. */
