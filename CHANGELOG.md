@@ -4,7 +4,7 @@
 
 ## [4.2.0-rc.8] - 2026-10-13
 
-VERSION_CODE 105. APK SHA-256 `APK_SHA_PENDING` (GriM v2). Аудит природності персонажа (`docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md`, розділ 7) та ініціативні повідомлення.
+VERSION_CODE 105. APK SHA-256 `07285ea146741416ef44793fc40b143d2471268a67bb13512512a66c41152b1a` (GriM v2, з `a77ed22`), `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.8/`. Аудит природності персонажа (`docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md`, розділ 7) та ініціативні повідомлення.
 
 ### Виправлено
 - **Стан персонажа підсилював сам себе.** Екстрактор читає й відповіді моделі; у розпалі сцени Юля мала `aroused`, energy/enthusiasm/openness 0.99, і кожен запит ніс «mood: aroused; energy: very high; enthusiasm: very high; social openness: very high» поруч із «let the user's latest message and this state shape length and tone». MiniMax M3 у чаті після rc.7: медіана 85 слів (23–45 раніше), «…» 6.8 на відповідь, «Бляяя, мась…» сім разів поспіль. Тепер настрій і виміри — прочитання ходів, які запит і так несе дослівно, — поруч із ними не йдуть (`StateSnapshot.readChat/readAt`, для старих станів — `focusChat/focusAt`), як фокус і позиції з rc.1. У іншому чаті чи коли ці ходи вийшли з історії — йдуть. Довжину задає останнє повідомлення користувача, не стан.
