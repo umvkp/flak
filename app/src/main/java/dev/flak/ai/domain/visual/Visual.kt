@@ -1683,7 +1683,7 @@ constructor(
      * that did not deliver (with its reply) stay out: an earlier roleplay, a refused request or an older scene never reach
      * a new photo. Empty when nothing was said since the last photo.
      */
-    private suspend fun exchangeSinceLastPhoto(scope: ConversationScope, user: Message?, name: String): String {
+    internal suspend fun exchangeSinceLastPhoto(scope: ConversationScope, user: Message?, name: String): String {
         val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
         val before = dao.recentHistory(scope.conversation.id, 24).filter { it.role != "tool" && it.id != user?.id && (user == null || it.created <= user.created) && it.created > resetAt }
         val since = before.drop(before.indexOfLast { it.role == "assistant" && imagesOf(it).isNotEmpty() } + 1)

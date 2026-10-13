@@ -202,6 +202,28 @@ class VideoGenerationTest {
         } finally { file.delete() }
     }
 
+    /** Multimodal Scene Continuity: the dress she said she put on since the last photo is the video's outfit; her words are not sent. */
+    @Test fun aCharacterVideoStartsFromWhatTheyJustTalkedAbout() = runBlocking {
+        val character = Character(id = "video-dress", name = "Юлія")
+        characters.save(character)
+        val c = Conversation.character(character)
+        dao.save(c)
+        visual.save(VisualState(conversationId = c.id, characterId = character.id,
+            scene = dev.flak.ai.domain.character.VisualScene(location = "garden", clothing = "blue shirt").toJson().toString()))
+        dao.save(Message(conversationId = c.id, role = "assistant", text = "PRIVATE_WORDS Я вже вдягла нову червону сукню", status = "Completed", created = 1_000))
+        val imageVideo = model.copy(raw = JSONObject(raw).put("architecture",
+            JSONObject().put("input_modalities", org.json.JSONArray().put("text")).put("output_modalities", org.json.JSONArray().put("video"))).toString())
+        dao.save(provider); dao.saveModels(listOf(imageVideo))
+        val user = Message(conversationId = c.id, role = "user", text = "Зніми відео, як ти крутишся", meta = "{\"mode\":\"video\"}", created = 2_000)
+        dao.save(user)
+        TestServer.handler = { MockResponse().setResponseCode(503).setBody("service unavailable") }
+        withTimeout(15_000) { engine.generateVideo(c, provider, imageVideo, user)!!.join() }
+        val prompt = JSONObject(TestServer.requests.single { it.method == "POST" }.body.clone().readUtf8()).getString("prompt")
+        assertTrue(prompt, prompt.contains("dress"))
+        assertFalse("the earlier outfit is replaced: $prompt", prompt.contains("blue shirt"))
+        assertFalse("never her words: $prompt", prompt.contains("PRIVATE_WORDS"))
+    }
+
     @Test fun firstFrameVideoPayloadUsesFrameImagesWithoutDroppingTheImage(): Unit = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val file = java.io.File(ctx.filesDir, "video-first-frame.png")

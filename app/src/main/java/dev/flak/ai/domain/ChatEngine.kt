@@ -1007,7 +1007,7 @@ constructor(
                             if (videoSettings?.useReferences == false) emptyList()
                             else dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("PORTRAIT",
                                 dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(owned.character.id), conversation.config)),
-                            info, photos.scene(owned.character, conversation.id), currentReferences)
+                            info, videoScene(owned, user), currentReferences)
                     }
                     // The request goes as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
                     val normalizedVideo = characterInput?.let {
@@ -2237,6 +2237,17 @@ constructor(
     private fun privacySources(messages: JSONArray) = dev.flak.ai.domain.character.ToolPrivacyBoundary.sources(messages)
 
     /** The character's usable video generator, or null when its video is off or nothing can run it. */
+    /**
+     * The scene a character's video starts from: the last successful photo's, moved by what the two said since it — typed
+     * attributes only (an outfit, a place, a prop, light), never the conversation's words. «Я в новій червоній сукні» with no
+     * photo after it left the video in the earlier outfit (Multimodal Scene Continuity, Character System 5.0).
+     */
+    private suspend fun videoScene(scope: ConversationScope.CharacterChat, user: Message?): dev.flak.ai.domain.character.VisualScene {
+        val stored = photos.scene(scope.character, scope.conversation.id)
+        val exchange = runCatching { visual.exchangeSinceLastPhoto(scope, user, scope.character.name) }.getOrDefault("")
+        return if (exchange.isBlank()) stored else dev.flak.ai.domain.visual.TurnConstraints.from(exchange).scene(stored)
+    }
+
     private suspend fun characterVideoTarget(scope: ConversationScope): Pair<ProviderEntity, ModelEntity>? {
         val character = (scope as? ConversationScope.CharacterChat)?.character ?: return null
         if (!dev.flak.ai.domain.character.CharacterVideoSettings.of(character).enabled) return null
