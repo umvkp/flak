@@ -2625,7 +2625,9 @@ constructor(
     private suspend fun summarize(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings): Pair<String, String> {
         if (settings.strategy != ContextStrategy.SUMMARY_PLUS_RECENT) return "" to ""
         val conversation = scope.conversation
-        val recentCount = settings.limit.coerceAtLeast(1)
+        // The verbatim tail by tokens within the user's count (ContextAssembler.recentWindow); the summary takes what is older.
+        val newest = dao.summaryWindow(conversation.id, settings.limit.coerceAtLeast(1) + 1)
+        val recentCount = ContextAssembler.recentWindow(newest.map { it.message.role to it.message.text }, settings.limit).coerceAtLeast(1)
         val stored = preferences.values.first()
         // A summary whose last covered message was deleted (edit, retry, delete) describes a
         // history that no longer exists; it is rebuilt from the surviving turns instead. One that

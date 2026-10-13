@@ -1470,6 +1470,34 @@ constructor(
         const val RECENT_IMAGE_MESSAGES = 6
         /** Unsummarized turns beyond the recent window that trigger one compaction request. */
         const val COMPACTION_BATCH = 20
+
+        /** Verbatim recent turns: newest first within this many tokens (the summary holds what is older). */
+        const val RECENT_HISTORY_TOKENS = 6_000
+
+        /** However long they are, at least this many newest turns travel verbatim (never more than the chat's limit). */
+        const val MIN_RECENT_TURNS = 8
+
+        /**
+         * How many of the newest turns ([newestFirst]: role to text) travel verbatim: up to [limit], the user's count, while
+         * they fit [RECENT_HISTORY_TOKENS], never fewer than [MIN_RECENT_TURNS], and never starting with a reply whose
+         * question would be left behind. Forty long answers of the main chat were ~24 000 tokens on every request; forty
+         * messenger lines of a character are ~2 400 and stay as they were, so no more of a character's talk is retold.
+         */
+        fun recentWindow(newestFirst: List<Pair<String, String>>, limit: Int): Int {
+            val cap = minOf(limit.coerceAtLeast(1), newestFirst.size)
+            val floor = minOf(MIN_RECENT_TURNS, cap)
+            var used = 0
+            var count = 0
+            while (count < cap) {
+                val tokens = estimateTokens(newestFirst[count].second) + 4
+                if (count >= floor && used + tokens > RECENT_HISTORY_TOKENS) break
+                used += tokens
+                count++
+            }
+            // The oldest kept turn is a reply: its question comes with it (one over the budget, never over the limit).
+            if (count < cap && newestFirst[count - 1].first == "assistant" && newestFirst[count].first == "user") count++
+            return count
+        }
         const val MAX_DOCUMENT_CHARS = 200_000
     }
 

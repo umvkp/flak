@@ -1271,6 +1271,7 @@ private fun DeveloperSection(vm: SettingsViewModel) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${i.method} ${i.endpoint}", style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.e9_settings_inspection_status, i.status, i.duration, i.provider, i.model), style = MaterialTheme.typography.labelMedium)
+                InspectionBreakdown(i)
                 Text("Request headers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 SelectionContainer { Text(i.requestHeaders, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 Text("Request body", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -1285,7 +1286,30 @@ private fun DeveloperSection(vm: SettingsViewModel) {
     }
 }
 
-private fun pretty(text: String): String = runCatching { JSONObject(text).toString(2) }.getOrDefault(text).take(30000)
+// A character's request with long instructions is over 30 000 characters: the body was cut there and its turns never showed.
+private fun pretty(text: String): String = runCatching { JSONObject(text).toString(2) }.getOrDefault(text).take(200_000)
+
+/** What one request carried (System, Memory, Summary, Recent, Tools) and what the provider counted. */
+@Composable
+private fun InspectionBreakdown(i: dev.flak.ai.network.Inspection) {
+    val b = remember(i) { dev.flak.ai.domain.RequestBreakdown.of(i.request, i.response) } ?: return
+    val style = MaterialTheme.typography.bodySmall
+    Text(stringResource(R.string.network_inspector_breakdown), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Column(Modifier.testTag("inspection-breakdown")) {
+        listOf(
+            stringResource(R.string.network_inspector_system) to b.system,
+            stringResource(R.string.network_inspector_memory) to b.memory,
+            stringResource(R.string.network_inspector_summary) to b.summary,
+            stringResource(R.string.network_inspector_recent, b.messages) to b.recent,
+            stringResource(R.string.network_inspector_tools) to b.tools,
+            stringResource(R.string.network_inspector_total) to b.total,
+        ).forEach { (label, tokens) -> Text(stringResource(R.string.network_inspector_tokens, label, tokens), style = style) }
+        b.usage?.let { u ->
+            Text(stringResource(R.string.network_inspector_usage, u.prompt, u.cached, u.reasoning, u.completion, u.total), style = style)
+            u.cost?.let { Text(stringResource(R.string.network_inspector_cost, String.format(java.util.Locale.US, "%.6f", it)), style = style) }
+        }
+    }
+}
 
 /**
  * Timestamped lifecycle/network log for pasting into ChatGPT/Claude when reporting a bug: device
@@ -1311,6 +1335,10 @@ private suspend fun devLogExport(vm: SettingsViewModel, inspections: List<dev.fl
         else
             inspections.forEach { i ->
                 appendLine("- ${stamp.format(java.util.Date(i.time))} ${i.method} ${i.endpoint} · status=${i.status} · ${i.duration}ms · ${i.provider}${if (i.model.isNotBlank()) "/${i.model}" else ""}")
+                dev.flak.ai.domain.RequestBreakdown.of(i.request, i.response)?.let { b ->
+                    appendLine("  ≈tokens system=${b.system} memory=${b.memory} summary=${b.summary} recent=${b.recent} (${b.messages} msgs) tools=${b.tools} total=${b.total}" +
+                        (b.usage?.let { u -> " · provider prompt=${u.prompt} cached=${u.cached} reasoning=${u.reasoning} completion=${u.completion} total=${u.total}" + (u.cost?.let { c -> " cost=$c" } ?: "") } ?: ""))
+                }
             }
     }
 }

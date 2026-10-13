@@ -453,6 +453,16 @@
     <string name="char_emoji">Эмодзи</string>
     <string name="char_short_description">Краткое описание (для списка)</string>
     <string name="char_who_is_this">Кто это</string>
+    <string name="network_inspector_breakdown">Состав запроса (оценка)</string>
+    <string name="network_inspector_system">Системное</string>
+    <string name="network_inspector_memory">Память и состояние</string>
+    <string name="network_inspector_summary">Сводка</string>
+    <string name="network_inspector_recent">Последние сообщения (%1$d)</string>
+    <string name="network_inspector_tools">Инструменты</string>
+    <string name="network_inspector_total">Всего</string>
+    <string name="network_inspector_tokens">%1$s · ≈%2$d токенов</string>
+    <string name="network_inspector_usage">Провайдер: вход %1$d (из кэша %2$d) · рассуждения %3$d · выход %4$d · всего %5$d</string>
+    <string name="network_inspector_cost">Стоимость: $%1$s</string>
     <string name="network_inspector_request_truncated">Запрос обрезан в журнале из-за большого объёма медиаданных</string>
     <string name="model_picker_all_models">Все модели</string>
     <string name="model_picker_no_providers_hint">Добавьте провайдера и ключ. Каталог моделей загружается из API провайдера и кешируется на устройстве.</string>
