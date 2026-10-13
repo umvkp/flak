@@ -746,8 +746,11 @@ constructor(
         val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
         val underspecifiedNewFrame = base.intent == ImageIntent.CHARACTER_PHOTO && !base.selfContained &&
             ctx.activeImageIsCharacter && TurnConstraints.from(user.text).isEmpty
+        // «А тепер на балконі» right after her photo moves the scene, it does not start another: the place changes, the dress
+        // she wore stays unless the brief's wardrobe rules say otherwise (Multimodal Scene Continuity, 4.2.0-rc.18).
+        val sceneDelta = base.reason == "new character frame with a scene delta" && ctx.activeImageIsCharacter
         val continued = (if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation")
-            else ctx.hasActiveImage && ctx.activeImageIsCharacter) || underspecifiedNewFrame
+            else ctx.hasActiveImage && ctx.activeImageIsCharacter) || underspecifiedNewFrame || sceneDelta
         val semantic = when (action) {
             "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image action", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, liveCharacterQuote = liveQuote)
             "RETRY_PENDING" -> if (pending) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic pending image retry", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, acceptPendingProposal = true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no live image proposal to retry")
@@ -1261,8 +1264,12 @@ constructor(
         // the dress she bought). Without it the photo was of an everyday outfit (semantic audit, Yulia, 2026-10-12).
         // Only for a request that leaves its scene to the conversation: a self-contained one describes it itself, «ще» repeats
         // the previous photo, and an exchange with no visual detail has nothing to give (no paid brief for a bare request).
+        // Self-contained means the request names what to show (a place, an outfit, a prop, light): «Скинеш? Я теж гляну» has
+        // three words left after its verb and none of them is a scene, and the dress she had just put on never reached the
+        // brief (Multimodal Scene Continuity, 4.2.0-rc.18, CharacterVisualIsolationTest).
+        val describesItsOwnScene = MultimodalIntentRouter.selfContained(userText) && !TurnConstraints.from(userText).isEmpty
         val exchange = if (scope is ConversationScope.CharacterChat && replay == null && toolArgs == null &&
-            !MultimodalIntentRouter.selfContained(userText) && !SceneMode.continues(userText, routed.intent))
+            !describesItsOwnScene && !SceneMode.continues(userText, routed.intent))
             exchangeSinceLastPhoto(scope, user, character.name).takeUnless { TurnConstraints.from(it).isEmpty }.orEmpty()
         else ""
         var source = "tool"

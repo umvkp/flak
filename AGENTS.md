@@ -33,6 +33,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Scene continuity and who is photographed (2026-10-13, 4.2.0-rc.18)
+- «Сфоткай мене», «сфоткай нас», "a photo of me": the user is photographed (`photographsUser`); never a direct photo of the character — the decision's `depicts` says who. «Сфоткай» shares «фот» with the photo noun; any new picture verb needs the same care.
+- A request describes its own scene only with visual details of its own (`TurnConstraints`); otherwise the brief reads the exchange since the previous photo (the dress she just put on). A scene-delta follow-up right after her photo continues the scene (`sceneDelta`).
+- Research-package scenarios live as tests: `RouteScenariosTest` (local half of ROUTE-01..12, dress), `CharacterVisualIsolationTest` (dress end to end), `ChatSwitchFramesUiTest` (chat switch frame by frame).
+
 ### Chat smoothness, held character prose, indirect media requests (2026-10-13, 4.2.0-rc.17, `docs/CHARACTER_SYSTEM_5_PLAN.md`)
 - A character's text turn holds its prose until the step is complete and checked (`guardCharacterProse`); the row seen waiting reveals the held text over `RevealPacer.heldTime` (0.35–1.2 s), never in one frame. Never stream guarded prose to fix this.
 - Every list move stays in `ChatScrollController`. The user's message sent at the end glides (220 ms, from the row's own `offset`); `repinIfFollowing` never acts during a glide; a step of the newest row > 40 dp while following and while it is the anchor (`firstVisibleItemIndex == 0`) is held and glided (`holdWhileReading`). `SendScrollUiTest` measures every frame against the composer: never down, ≤ max(60% of the row, 64 px) per frame, above the composer within 0.5 s. A provider mock answering instantly hides the waiting row; give it a delay.
@@ -115,6 +120,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
+- **4.2.0-rc.18/115** (RC): scene continuity (the dress she tries on is the photo, the next frame keeps it), «Сфоткай мене» is no photo of her.
 - **4.2.0-rc.17/114** (RC): smooth chat (held character prose revealed, send glide, no one-frame jumps), indirect media requests reach the decision, questions buy no decision.
 - **4.2.0-rc.16/113** (RC, `0a0e15c`, APK `54a8d7f7…09c6`) installed on Pixel 10 over rc.15, data kept: no photo on a question, replies no longer grow from the history. **rc.15/112** (`4b956e7`, APK `bf029264…a730e0`) installed on Pixel 10: Office attachments.
 - **4.2.0-rc.14/111** (RC): smooth reply text in every chat, token-sized history window, request make-up in Network Inspector. **rc.13/110** (`27ca020`, APK `3b9f5681…50e6bb`) installed on Pixel 10 over rc.12: declined requests leave nothing lasting, service calls without reasoning.

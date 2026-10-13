@@ -540,4 +540,51 @@ class CharacterVisualIsolationTest {
         assertEquals("Failed", answer.status)
         assertEquals("no late image slipped in", "[]", answer.images)
     }
+
+    /**
+     * Multimodal Scene Continuity (the user, 2026-10-13): «Я купила сукню й приміряю» → «Скинеш? Я теж гляну» is a photo of
+     * her in that dress, and the next frame keeps it. The decision is scripted (it reads the exchange); FlaK's part is that
+     * the turn reaches it and that the dress reaches the scene brief, then the stored scene the next brief continues from.
+     */
+    @Test
+    fun aDressShesTryingOnIsTheNextPhotoAndStaysForTheNextFrame() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val briefs = mutableListOf<String>()
+        var decisions = 0
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    decisions++
+                    val latest = Fixtures.latestUserTurn(body)
+                    answer(if (latest.startsWith("Скинеш"))
+                        JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("scene_continuation", false)
+                            .put("current_state_quote", "зараз її приміряю").toString()
+                    else Fixtures.characterDecision(body).toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> {
+                    synchronized(briefs) { briefs += body }
+                    val tryingOn = body.contains("сукню")
+                    answer(JSONObject().put("photo_type", "MIRROR").put("shot_relation", "ANOTHER_FRAME").put("wardrobe_relation", if (tryingOn) "CHANGE" else "KEEP")
+                        .put("location", if (body.contains("балкон")) "balcony" else "bedroom").put("clothing", if (tryingOn || body.contains("red dress")) "red dress" else "")
+                        .put("activity", "").put("posture", "").toString())
+                }
+                else -> sse("Ось 🙈")
+            }
+        }
+        val c = character("dress", "Юля", "", refSeed = 77)
+        runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = "Я купила нову червону сукню й зараз її приміряю 🙈", status = "Completed")) }
+        val first = send(c, "Скинеш? Я теж гляну")
+        assertEquals("the indirect request reached the decision", 1, decisions)
+        assertTrue("a photo was made: ${first.meta}", JSONArray(first.images).length() == 1)
+        val brief = briefs.last()
+        assertTrue("the dress she is trying on reaches the scene brief", brief.contains("Я купила нову червону сукню й зараз її приміряю"))
+        assertTrue("as how she is now", brief.contains("зараз її приміряю"))
+        val second = send(c, "А тепер на балконі")
+        assertTrue("the next frame was made: ${second.meta}", JSONArray(second.images).length() == 1)
+        assertTrue("the next brief continues from the stored dress", briefs.last().contains("red dress"))
+    }
 }
