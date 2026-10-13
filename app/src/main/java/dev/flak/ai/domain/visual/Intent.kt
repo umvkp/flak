@@ -300,6 +300,9 @@ object MultimodalIntentRouter {
      * of its own ([selfCommand]).
      */
     private val selfObject = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}yourself${B}|${B}your${B}|селфі|selfie)")
+    /** The user as the one photographed: «сфоткай мене», «намалюй нас», "a photo of me" ("send me a photo" is the recipient). */
+    private val photographsUser = Regex("$F(${B}(сфоткай|сфотографуй|зніми|намалюй|зобрази|сфоткаєш|сфотографуєш|сфотографируй|сфоткай-но)\\s+(мене|нас)${B}|" +
+        "${B}(photo|picture|pic|portrait|shot|selfie|drawing)\\s+of\\s+(me|us)${B}|${B}photograph\\s+(me|us)${B})")
     /** A verb the user says to the character («скинь де ти»), not one asked about («що ти зробиш?», "will you show…"). */
     private fun commands(t: String) = create.findAll(t).any { m ->
         val v = m.value.lowercase()
@@ -526,6 +529,11 @@ object MultimodalIntentRouter {
         // An attached photo + "зроби так / як на фото": a picture from that reference.
         val fromAttachment = ctx.attachedImages > 0 && !generic && (likeThis.containsMatchIn(t) || (imperative && (noun || selfCommand(t))))
         if (character) {
+            // «Сфоткай мене», "a photo of me": the user is the one photographed. «Сфоткай» shares «фот» with the photo noun,
+            // so every «сфоткай X» was a direct photo of the character (ROUTE-07, Character System 5.0 research); who it would
+            // show is the decision's (`depicts` USER → words, CHARACTER → her photo), never the words'.
+            if (photographsUser.containsMatchIn(t) && !selfObject.containsMatchIn(t))
+                return r(ImageIntent.GENERATE_IMAGE, 0.6, "a picture of the user; the decision reads who it would show")
             // A short location/outfit correction after a *recorded* undelivered photo action is
             // still an image action. The pending operation comes from persisted route metadata;
             // the current turn contributes typed attributes rather than a phrase-specific retry.
