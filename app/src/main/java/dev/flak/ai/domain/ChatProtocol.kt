@@ -749,6 +749,14 @@ fun modelOwn(meta: String): Boolean = meta.contains(MODEL_OWN_META) && runCatchi
 const val OUT_OF_ROLE_AT = "outOfCharacterAt"
 
 /**
+ * Meta key on a reply of a character the user saved as an AI («ти — штучний інтелект», «вона штучний інтелект»), in
+ * which it speaks of itself as one («я лише ШІ»): the character's own line, never read as the model stepping out of
+ * the role. Before, such lines matched [OutOfRoleText] and were left out of every later request (Pixel 10, 4.0.3:
+ * Юля, whose «Хто це» the user wrote as «юля осознала що вона штучний інтелект»).
+ */
+const val SELF_AS_AI_META = "selfAsAi"
+
+/**
  * A reply that is unmistakably the underlying model speaking, not the character: it names itself an
  * AI or language model, cites a provider's policy or guidelines, or declines to go on with the
  * role-play/scenario as such. The same for every model and provider (uk/ru/en); an in-role «я не
@@ -809,10 +817,30 @@ object OutOfRoleText {
         B + "(won't|will not|can't|cannot|don't|do not)\\s+write\\s+(that|this|such\\s+things)\\s*[.!]" +
         ")")
 
-    fun matches(text: String): Boolean {
+    /** [selfIsAi]: the character is saved as an AI ([savedAsAi]), so speaking of itself as one is its own line. */
+    fun matches(text: String, selfIsAi: Boolean = false): Boolean {
         val t = dev.flak.ai.domain.HiddenBlocks.visible(text)
-        return aiSelf.containsMatchIn(t) || policy.containsMatchIn(t) || rolePlay.containsMatchIn(t) || meta.containsMatchIn(t)
+        return (!selfIsAi && aiSelf.containsMatchIn(t)) || policy.containsMatchIn(t) || rolePlay.containsMatchIn(t) || meta.containsMatchIn(t)
     }
+
+    /**
+     * The saved character says it is an AI: «ти — штучний інтелект», «вона штучний інтелект», «ты нейросеть», "you are an
+     * AI", "she is an android". Only a statement of what it is: «не говори як асистент», «ANTI-AI поведінка» or «ти не ШІ»
+     * leave a human character human, and the model claiming to be an AI stays the model's.
+     */
+    fun savedAsAi(c: dev.flak.ai.data.Character): Boolean {
+        val profile = dev.flak.ai.domain.character.CharacterProfile.parse(c.profile)
+        val sections = runCatching { org.json.JSONObject(c.instructionSections.ifBlank { "{}" }) }.getOrDefault(org.json.JSONObject())
+        val text = (listOf(c.description, c.canon, c.instructions, profile.identity, profile.personality, profile.behaviorRules) +
+            sections.keys().asSequence().map { sections.optString(it) }).joinToString("\n")
+        return savedAi.containsMatchIn(text)
+    }
+
+    private val savedAi = Regex(F + B + "(ти|ви|вона|він|я|ты|вы|она|он|you\\s+are|you're|she\\s+is|she's|he\\s+is|he's|i\\s+am|i'm)" +
+        "\\s*(—|–|-|є|это|an?)?\\s*(лише|просто|всього лише|всего лишь|just|only)?\\s*" +
+        "(ші|штучн\\p{L}*\\s+інтелект\\p{L}*|ии|искусственн\\p{L}*\\s+интеллект\\p{L}*|ai|artificial intelligence|" +
+        "мовн\\p{L}*\\s+модел\\p{L}*|языков\\p{L}*\\s+модел\\p{L}*|language model|нейромереж\\p{L}*|нейросет\\p{L}*|neural network|" +
+        "робот\\p{L}*|robot|андро[їи]д\\p{L}*|android|chatbot|чат-?бот\\p{L}*|virtual assistant|віртуальн\\p{L}*\\s+асистент\\p{L}*|виртуальн\\p{L}*\\s+ассистент\\p{L}*)" + E)
 }
 
 /**
@@ -842,7 +870,8 @@ object HelperRefusal {
  * written before the marking existed (older history is read the same way, never rewritten).
  */
 fun outOfRole(message: dev.flak.ai.data.Message): Boolean =
-    roleMark(message.meta)?.let { it == ROLE_MARK_MODEL } ?: (outOfRole(message.meta) || message.role == "assistant" && OutOfRoleReplies.matches(message))
+    roleMark(message.meta)?.let { it == ROLE_MARK_MODEL } ?: (outOfRole(message.meta) ||
+        message.role == "assistant" && !message.meta.contains(SELF_AS_AI_META) && OutOfRoleReplies.matches(message))
 
 fun outOfRole(meta: String): Boolean = roleMark(meta)?.let { it == ROLE_MARK_MODEL } ?:
     (meta.contains(OUT_OF_ROLE_META) && runCatching { org.json.JSONObject(meta).has(OUT_OF_ROLE_META) }.getOrDefault(false))

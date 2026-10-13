@@ -423,6 +423,11 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                 }
                 dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_settings), { menu = false; callbacks.openSettings() }, Icons.Outlined.Tune)
+                    // An owner's temporary chat (a character, an agent, a project): the drawer's long press makes only the
+                    // main one, and since bebcd54 nothing on this screen called newIncognito, so a character had none at all.
+                    if (c != null && !c.incognito && c.kind != ConversationType.MAIN)
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.shell_new_temporary_chat), { menu = false; callbacks.newIncognito() },
+                            Icons.Outlined.VisibilityOff, modifier = Modifier.testTag("chat-new-temporary"))
                     if (c != null) {
                         if (!c.incognito) {
                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_rename), { menu = false; callbacks.rename() }, Icons.Outlined.DriveFileRenameOutline)

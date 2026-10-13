@@ -2379,7 +2379,12 @@ constructor(
         // A refusal in plain prose (no provider marker) on a turn with no extraction stayed in the
         // history as the character's own line: the next neutral turn read it and the model kept
         // refusing (Pixel 10, Ember-1, 2026-10-09). An unmistakable one is marked at once.
-        else if (scopeNow is ConversationScope.CharacterChat && OutOfRoleText.matches(answer.text)) meta.put(OUT_OF_ROLE_META, "text")
+        else if (scopeNow is ConversationScope.CharacterChat) {
+            val selfIsAi = OutOfRoleText.savedAsAi(scopeNow.character)
+            if (OutOfRoleText.matches(answer.text, selfIsAi)) meta.put(OUT_OF_ROLE_META, "text")
+            // A character saved as an AI speaking of itself as one: its own line, kept so when the history is read again.
+            else if (selfIsAi && OutOfRoleText.matches(answer.text)) meta.put(SELF_AS_AI_META, true)
+        }
         if (usage.length() > 0) meta.put("usage", usage)
         if (citations.isNotEmpty()) meta.put("citations", JSONArray(citations.values.map { it.toJson() }))
         if (scopeNow is ConversationScope.CharacterChat) {

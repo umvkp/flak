@@ -25,6 +25,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### AI characters and owner temporary chats (2026-10-13, 4.2.0-rc.9, `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 8)
+- A character the user saved as an AI (`OutOfRoleText.savedAsAi`: a statement of what it is, «ти — штучний інтелект», "you are an AI") speaking of itself as one is its own line: the reply is marked `SELF_AS_AI_META` when written and `outOfRole(message)` reads it as the character's. Policy, refusing the role-play and stepping out of the role stay the model's for every character; anti-AI style rules never make a character an AI.
+- An owner chat (character, agent, project) offers «Новий тимчасовий чат» in its actions menu (`chat-new-temporary` → `ChatCallbacks.newIncognito`); the main chat keeps the drawer's long press. Use a character's temporary chat, not the character itself, for device measurements.
+- Role confusion in scenes (MiniMax M3 reading «встав мені свої трусики в рот» the other way round, retelling the user's actions as hers) is the model's: no FlaK text asks for it, and FlaK adds no rule against it.
+
 ### Character naturalness and proactive messages (2026-10-13, 4.2.0-rc.8, `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 7)
 - The mood and the dimensions of the character state are a reading of the conversation, the model's own replies included. While the turns that moved them travel verbatim, they never travel next to them (`StateSnapshot.readChat/readAt`, set by the extraction run that moved them; legacy states go by `focusChat/focusAt`). Said again next to a heated scene («aroused; energy, enthusiasm, social openness: very high» at 0.99), they made each reply louder and longer than the last (Pixel 10, rc.7: MiniMax M3 85 words a reply, 23–45 before). In another chat, or once those turns left the history, the decayed mood travels as before.
 - Length follows the user's latest message («let the user's latest message shape the length»), never the inferred state and never the previous reply. Never tell the model to let an inferred state shape length or tone.
@@ -65,7 +70,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-13, 4.2.0-rc.8)
+### Current state (2026-10-13, 4.2.0-rc.9)
+- **4.2.0-rc.9/106** (RC): AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Not yet on the device.
+
+### Earlier (2026-10-13, 4.2.0-rc.8)
 - **4.2.0-rc.8/105** (RC) installed on Pixel 10 over rc.7 (data kept; APK SHA-256 `07285ea146741416ef44793fc40b143d2471268a67bb13512512a66c41152b1a`, from `a77ed22`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.8/`); GitHub Release `v4.2.0-rc.8` (pre-release), published with the user's approval. The naturalness fixes and proactive messages above; device before/after in the audit § 7.5. rc.7/104 (`6cb516f`, APK SHA-256 `3dcf184820284fee96207c97f049398b9fd77951205333d1431b1f0269b565a0`) was installed on Pixel 10 over rc.6, not published. Test entities on the phone (the user deletes): two full copies «Юля · копія» for the before/after measurement.
 
 ### Earlier (2026-10-12, 4.2.0-rc.6)
