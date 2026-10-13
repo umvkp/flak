@@ -106,8 +106,6 @@
     <string name="e9_settings_research_project_files">Файли проєкту як джерела</string>
     <string name="e9_settings_research_project_files_hint">У чатах проєкту</string>
     <string name="e9_settings_search_backend">Пошуковий backend</string>
-    <string name="e9_settings_duckduckgo_no_key">DuckDuckGo (без ключа)</string>
-    <string name="e9_settings_duckduckgo_hint">DuckDuckGo вбудований і не потребує API-ключа — використовується вже зараз. Tavily/Brave/Serper — альтернативи з власним ключем, точнішим ранжуванням і вищими лімітами швидкості.</string>
     <string name="e9_settings_native_search_hint">Модель OpenRouter/Anthropic може шукати і нативно (перемикач «Веб» у чаті). Deep Research використовує цей backend, щоб контролювати кожне джерело й цитату.</string>
     <string name="e9_settings_research_params">Параметри дослідження</string>
     <string name="e9_settings_research_max_steps">Максимум пошукових кроків</string>

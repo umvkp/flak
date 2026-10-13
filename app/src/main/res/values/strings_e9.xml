@@ -106,8 +106,6 @@
     <string name="e9_settings_research_project_files">Project files as sources</string>
     <string name="e9_settings_research_project_files_hint">In project chats</string>
     <string name="e9_settings_search_backend">Search backend</string>
-    <string name="e9_settings_duckduckgo_no_key">DuckDuckGo (no key)</string>
-    <string name="e9_settings_duckduckgo_hint">DuckDuckGo is built in and needs no API key — it is already in use. Tavily/Brave/Serper are alternatives with your own key, more accurate ranking and higher rate limits.</string>
     <string name="e9_settings_native_search_hint">OpenRouter/Anthropic models can also search natively (the “Web” switch in chat). Deep Research uses this backend to control every source and citation.</string>
     <string name="e9_settings_research_params">Research parameters</string>
     <string name="e9_settings_research_max_steps">Maximum search steps</string>

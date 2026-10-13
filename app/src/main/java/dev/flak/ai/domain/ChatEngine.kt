@@ -1675,6 +1675,7 @@ constructor(
             ownerAllows = (scopeNow as? ConversationScope.CharacterChat)?.character?.webSearch != false,
             dialect = dialect(activeProvider), info = info, toolsAllowed = toolsAllowed,
             localSearchConfigured = settings.options.webSearch && localTools.searchConfigured(),
+            preferLocal = preferences.values.first()[dev.flak.ai.domain.web.WebService.VIA_KEY] == dev.flak.ai.domain.web.WebService.VIA_FLAK,
         )
         // A Character on OpenRouter whose model cannot call tools would get the `web` plugin, which
         // searches every message: on Pixel 10 "Привіт, кохана, як ти там?" found a poem of that

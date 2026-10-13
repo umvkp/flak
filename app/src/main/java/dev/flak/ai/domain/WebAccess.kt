@@ -48,8 +48,15 @@ enum class WebAccess {
          * [ownerAllows]: the owner's own switch (a Character's "web search"); permissions come
          * only from settings, never from a character's mood or relationship state.
          */
-        fun resolve(requested: Boolean, ownerAllows: Boolean, dialect: Dialect, info: ModelInfo, toolsAllowed: Boolean, localSearchConfigured: Boolean): WebAccess {
+        fun resolve(requested: Boolean, ownerAllows: Boolean, dialect: Dialect, info: ModelInfo, toolsAllowed: Boolean, localSearchConfigured: Boolean,
+            /**
+             * The user chose FlaK's own search engine for chats too (Settings → «Веб-пошук» → «Де шукати в чатах»): a model
+             * that can call tools searches through it (`web_search`, `url_reader`) instead of the provider's own search.
+             * A model that cannot call tools keeps the provider's search: FlaK's engine is reachable only as a tool.
+             */
+            preferLocal: Boolean = false): WebAccess {
             if (!requested || !ownerAllows) return OFF
+            if (preferLocal && localSearchConfigured && info.capabilities.tools && toolsAllowed) return LOCAL_TOOL
             if (dialect == Dialect.OPENAI_COMPATIBLE && !info.capabilities.webSearch)
                 return if (localSearchConfigured && info.capabilities.tools && toolsAllowed) LOCAL_TOOL else OFF
             return PROVIDER

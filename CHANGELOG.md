@@ -2,6 +2,17 @@
 
 Формат: `## [версія] - YYYY-MM-DD`, розділи Додано / Змінено / Виправлено / Видалено / Відомі проблеми.
 
+## [4.2.0-rc.11] - 2026-10-13
+
+VERSION_CODE 108. APK SHA-256 `APK_SHA_PENDING` (GriM v2). `docs/WEB_SEARCH.md`.
+
+### Додано
+- **Налаштування → «Веб-пошук»:** пошуковик (DuckDuckGo, Tavily, Serper, Brave, Firecrawl, TinyFish, Bright Data SERP API, NetNut SERP API, Custom), читання сторінок (власне, Firecrawl, Tabstack від Mozilla, TinyFish), «Де шукати в чатах» (пошук провайдера або вибраний пошуковик). Окремий зашифрований ключ для кожного сервісу (`web.<id>`), зона Bright Data, логін NetNut, «Отримати ключ», «Перевірити з'єднання». Спільний ключ `search` і `searchEndpoint` до rc.11 далі працюють для Tavily/Brave/Serper/Custom.
+- `WebServices`: один клієнт для `web_search`, `url_reader` і Deep Research; ключ ніколи не в тексті помилки; сторонньому читачеві — лише публічна HTTPS-адреса (`PublicUrl`).
+
+### Змінено
+- **Типовий стиль персонажа:** «a few words when that says it, longer when they have more to tell»; «most replies end without a question». Рядок «let the user's latest message shape the length» прибрано: він тримав відповіді на 5–20 словах, коли користувач хотів більше. rc.10 — лише «ask only when they want to know» — лишав питання в 5–6 відповідях із 6.
+
 ## [4.2.0-rc.10] - 2026-10-13
 
 VERSION_CODE 107. APK SHA-256 `87cc50bed5b3a15358513fd75f071ec3a9ed4accda4de2f1a7dda0172340de70` (GriM v2, з `0179608`).

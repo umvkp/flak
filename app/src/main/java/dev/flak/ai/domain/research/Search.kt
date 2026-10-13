@@ -44,31 +44,33 @@ fun effectiveSearchBackend(selected: String?): String = if (selected.isNullOrBla
 fun keylessApiBackend(selected: String?, hasKey: Boolean): String? =
     effectiveSearchBackend(selected).takeIf { it != SEARCH_BACKEND_DUCKDUCKGO && !hasKey }
 
+/** The chosen engine that cannot run without its secret (its own key, a zone or a login), or null. */
+fun keylessApiBackend(settings: Map<String, String>, credentials: Credentials): String? =
+    dev.flak.ai.domain.web.WebServices.missingSearchSecret(settings, credentials)?.id
+
 /** Configuration error text for [keylessApiBackend]. */
-fun keylessBackendMessage(name: String) = "Вибрано пошук $name, але ключ не додано. Додайте ключ або виберіть DuckDuckGo (без ключа) у Налаштування → Дослідження."
+fun keylessBackendMessage(name: String) = dev.flak.ai.domain.web.WebServices.missingKeyMessage(dev.flak.ai.domain.web.WebService.search(name))
 
 /**
  * The configured web search: DuckDuckGo's built-in HTML search needs no API key and is the
  * default; Tavily/Brave/Serper (or a compatible custom endpoint) remain available for users who
  * configure a key, unchanged from before.
  */
-class WebSearchProvider(private val prefs: Preferences, private val credentials: Credentials) : ResearchSearchProvider {
+class WebSearchProvider(
+    private val prefs: Preferences,
+    private val credentials: Credentials,
+    private val http: okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder().dns(dev.flak.ai.network.Ssrf.guardedDns()).build(),
+) : ResearchSearchProvider {
     override var name: String = "web"
         private set
 
     override suspend fun search(query: String, limit: Int): List<SearchHit> {
         val settings = prefs.values.first()
-        val backend = effectiveSearchBackend(settings["searchBackend"])
-        name = backend
-        val hits: List<JSONObject> =
-            if (backend == SEARCH_BACKEND_DUCKDUCKGO) DuckDuckGoBackend().search(query, limit)
-            else {
-                val key = withContext(Dispatchers.IO) { credentials.get("search") }
-                require(key.isNotBlank()) { keylessBackendMessage(backend) }
-                WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend).search(query, limit)
-            }
-        return hits.mapIndexed { i, o: JSONObject ->
-            SearchHit(o.optString("title"), o.optString("url"), o.optString("snippet"), DateExtractor.parse(o.optString("published_date").ifBlank { o.optString("date").ifBlank { o.optString("age") } }), i)
+        val service = dev.flak.ai.domain.web.WebService.search(settings["searchBackend"])
+        name = service.id
+        val secret = withContext(Dispatchers.IO) { dev.flak.ai.domain.web.WebServices.secret(service, credentials, settings) }
+        return dev.flak.ai.domain.web.WebServices(http).search(service, query, limit, secret, settings["searchEndpoint"].orEmpty()).mapIndexed { i, h ->
+            SearchHit(h.title, h.url, h.snippet, DateExtractor.parse(h.date), i)
         }
     }
 }

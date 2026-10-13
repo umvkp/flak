@@ -83,8 +83,7 @@ constructor(
     init {
         viewModelScope.launch {
             prefs.values.collect { s ->
-                val hasKey = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { credentials.get("search").isNotBlank() }
-                keylessBackend.value = dev.flak.ai.domain.research.keylessApiBackend(s["searchBackend"], hasKey)
+                keylessBackend.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(s, credentials) }
             }
         }
     }

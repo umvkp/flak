@@ -134,11 +134,50 @@ constructor(
     val testing = MutableStateFlow<Set<String>>(emptySet())
     val results = MutableStateFlow<Map<String, ConnectionResult>>(emptyMap())
     val storage = MutableStateFlow<StorageStats?>(null)
-    val searchKeyHint = MutableStateFlow("")
+    /** Settings → «Веб-пошук»: each web service's saved secret, masked (`web.<id>`, or the shared «search» key it used before). */
+    val webSecretHints = MutableStateFlow<Map<dev.flak.ai.domain.web.WebService, String>>(emptyMap())
+    /** The last connection check per service: null running, else a result line. */
+    val webTests = MutableStateFlow<Map<dev.flak.ai.domain.web.WebService, WebTest>>(emptyMap())
 
-    init {
-        viewModelScope.launch { searchKeyHint.value = withContext(Dispatchers.IO) { mask(credentials.get("search")) } }
+    sealed interface WebTest {
+        data object Running : WebTest
+        data class Ok(val results: Int) : WebTest
+        data class Failed(val reason: String) : WebTest
     }
+
+    fun refreshWebSecrets() = launch {
+        webSecretHints.value = withContext(Dispatchers.IO) {
+            val settings = prefs.values.first()
+            dev.flak.ai.domain.web.WebService.entries.filter { it.auth != dev.flak.ai.domain.web.WebService.Auth.NONE }
+                .associateWith { mask(dev.flak.ai.domain.web.WebServices.secret(it, credentials, settings).key) }
+        }
+    }
+
+    /** Saves (or, blank, removes) a service's secret; a pref stamp lets every screen that shows «search works» read again. */
+    fun saveWebSecret(service: dev.flak.ai.domain.web.WebService, secret: String) = launch {
+        withContext(Dispatchers.IO) {
+            if (secret.isBlank()) credentials.remove(service.secretId) else credentials.put(service.secretId, secret.trim())
+            // The shared key of before goes with its service's own key: a removed key must not come back from it.
+            if (secret.isBlank() && dev.flak.ai.domain.web.WebService.legacyKey(service) && prefs.values.first()["searchBackend"] == service.id) credentials.remove("search")
+        }
+        prefs.set("web.secretsChanged", System.currentTimeMillis().toString())
+        refreshWebSecrets()
+        notices.post(AppLanguageSettings.text(context, if (secret.isBlank()) R.string.e9_settings_search_key_deleted else R.string.e9_settings_search_key_saved))
+    }
+
+    /** One small search (or a page read for a reading-only service) with the saved secret; never a model request. */
+    fun testWeb(service: dev.flak.ai.domain.web.WebService) = launch {
+        webTests.value = webTests.value + (service to WebTest.Running)
+        val result = runCatching {
+            val settings = prefs.values.first()
+            val secret = withContext(Dispatchers.IO) { dev.flak.ai.domain.web.WebServices.secret(service, credentials, settings) }
+            val web = dev.flak.ai.domain.web.WebServices(okhttp3.OkHttpClient.Builder().dns(dev.flak.ai.network.Ssrf.guardedDns()).build())
+            if (service.searches) web.search(service, "FlaK Android", 3, secret, settings["searchEndpoint"].orEmpty()).size
+            else web.read(service, "https://example.com/", secret).text.length.coerceAtMost(1)
+        }
+        webTests.value = webTests.value + (service to result.fold({ WebTest.Ok(it) }, { WebTest.Failed((it.message ?: it.javaClass.simpleName).take(160)) }))
+    }
+
 
     private fun launch(block: suspend CoroutineScope.() -> Unit) =
         viewModelScope.launch {
@@ -256,11 +295,7 @@ constructor(
         notices.post(AppLanguageSettings.text(context, R.string.e9_settings_provider_deleted, p.name))
     }
 
-    fun saveSearchKey(key: String) = launch {
-        withContext(Dispatchers.IO) { if (key.isBlank()) credentials.remove("search") else credentials.put("search", key.trim()) }
-        searchKeyHint.value = mask(key.trim())
-        notices.post(AppLanguageSettings.text(context, if (key.isBlank()) R.string.e9_settings_search_key_deleted else R.string.e9_settings_search_key_saved))
-    }
+
 
     fun saveManualModel(providerId: String, id: String, vision: Boolean, image: Boolean, tools: Boolean, reasoning: Boolean, embeddings: Boolean, context: Int, parameters: String) = launch {
         val supported = parameters.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()

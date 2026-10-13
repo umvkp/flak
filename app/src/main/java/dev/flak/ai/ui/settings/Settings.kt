@@ -89,6 +89,7 @@ private val sections =
         Section("modules", R.string.settings_section_modules, R.string.settings_section_modules_subtitle, FlakIcons.modules, "primary", R.string.settings_group_ai),
         Section("chat", R.string.settings_section_chat, R.string.settings_section_chat_subtitle, FlakIcons.chat, "primary", R.string.settings_group_ai),
         Section("images", R.string.settings_section_images, R.string.settings_section_images_subtitle, FlakIcons.image, "tertiary", R.string.settings_group_ai),
+        Section("web", R.string.settings_section_web, R.string.settings_section_web_subtitle, FlakIcons.web, "secondary", R.string.settings_group_ai),
         Section("research", R.string.settings_section_research, R.string.settings_section_research_subtitle, FlakIcons.research, "primary", R.string.settings_group_ai),
         Section("connectors", R.string.settings_section_connectors, R.string.settings_section_connectors_subtitle, FlakIcons.connectors, "secondary", R.string.settings_group_ai),
         Section("storage", R.string.settings_section_storage, R.string.settings_section_storage_subtitle, FlakIcons.storage, "secondary", R.string.settings_group_data),
@@ -301,7 +302,8 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
                     }
                 }
                 "agents" -> item { LaunchedEffect(Unit) { navigate("agents") } }
-                "research" -> research(settings, vm, pickModel)
+                "research" -> research(settings, vm, pickModel, navigate)
+                "web" -> webSearch(settings, vm)
                 "connectors" -> item { LaunchedEffect(Unit) { navigate("settings/connectors") } }
                 "actions" -> deviceActions(settings, vm)
                 "storage" -> item { StorageSection(vm) }
@@ -759,7 +761,7 @@ private fun NumberSetting(label: String, value: String, onChange: (Long?) -> Uni
     )
 }
 
-private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit) {
+private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsViewModel, pickModel: (ModelSlot) -> Unit, navigate: (String) -> Unit) {
     item { SettingsGroup { ModelSlotRow(vm, ModelSlot.RESEARCH, settings, pickModel) } }
     item {
         SettingsGroup(stringResource(R.string.settings_default)) {
@@ -773,31 +775,10 @@ private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsVi
         }
     }
     item {
-        val backend = settings["searchBackend"] ?: dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO
-        val ddgSelected = backend == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO
-        SettingsGroup(
-            stringResource(R.string.e9_settings_search_backend),
-            footer = listOfNotNull(stringResource(R.string.e9_settings_duckduckgo_hint).takeIf { ddgSelected }, stringResource(R.string.e9_settings_native_search_hint)).joinToString("\n\n"),
-        ) {
-            Column(Modifier.selectableGroup()) {
-                listOf(
-                    dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO to "",
-                    "Tavily" to "https://api.tavily.com/search",
-                    "Brave" to "https://api.search.brave.com/res/v1/web/search",
-                    "Serper" to "https://google.serper.dev/search",
-                    "Custom" to "",
-                ).forEach { (name, url) ->
-                    val label = if (name == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) stringResource(R.string.e9_settings_duckduckgo_no_key) else name
-                    SettingsRadio(label, selected = backend == name) {
-                        vm.set("searchBackend", name)
-                        if (url.isNotBlank()) vm.set("searchEndpoint", url)
-                    }
-                }
-            }
-            if (!ddgSelected) {
-                SettingsField { SettingText("Endpoint", "searchEndpoint", settings, vm, "https://api.tavily.com/search", hint = "Custom: POST {query, max_results} → {results:[{title,url,content}]}") }
-                SettingsField { SearchKeyField(vm) }
-            }
+        // The engine, its key and the page reader live in «Веб-пошук»; Deep Research uses them as chats and agents do.
+        val engine = dev.flak.ai.domain.web.WebService.search(settings["searchBackend"])
+        SettingsGroup(stringResource(R.string.e9_settings_search_backend), footer = stringResource(R.string.e9_settings_native_search_hint)) {
+            SettingsRow(engine.label, stringResource(R.string.web_open_settings), modifier = Modifier.testTag("research-web-engine")) { navigate("settings/web") }
         }
     }
     item {
@@ -821,24 +802,116 @@ private fun researchCostEstimate(settings: Map<String, String>, vm: SettingsView
         else stringResource(R.string.e9_settings_research_cost_unavailable)
 }
 
-@Composable
-private fun SearchKeyField(vm: SettingsViewModel) {
-    val hint by vm.searchKeyHint.collectAsStateWithLifecycle()
-    var key by remember { mutableStateOf("") }
-    OutlinedTextField(
-        key,
-        { key = it },
-        Modifier.fillMaxWidth(),
-        label = { Text(if (hint.isNotBlank()) stringResource(R.string.e9_settings_search_key_saved_label, hint) else stringResource(R.string.e9_settings_search_key_label)) },
-        visualTransformation = PasswordVisualTransformation(),
-        singleLine = true,
-        trailingIcon = {
-            Row {
-                if (key.isNotBlank()) IconButton({ vm.saveSearchKey(key); key = "" }) { Icon(Icons.Outlined.Check, stringResource(R.string.e9_settings_save_key)) }
-                else if (hint.isNotBlank()) IconButton({ vm.saveSearchKey("") }) { Icon(Icons.Outlined.Delete, stringResource(R.string.e9_settings_delete_key)) }
+/**
+ * Settings → «Веб-пошук»: the search engine (DuckDuckGo without a key; Tavily, Serper, Brave, Firecrawl, TinyFish,
+ * Bright Data, NetNut, a Tavily-compatible endpoint with one), how pages are read (FlaK's own reader, Firecrawl,
+ * Tabstack, TinyFish) and where chats search. Each service keeps its own secret, encrypted on the device.
+ */
+private fun LazyListScope.webSearch(settings: Map<String, String>, vm: SettingsViewModel) {
+    val engine = dev.flak.ai.domain.web.WebService.search(settings["searchBackend"])
+    val reader = dev.flak.ai.domain.web.WebService.reader(settings[dev.flak.ai.domain.web.WebService.READER_KEY])
+    item {
+        LaunchedEffect(Unit) { vm.refreshWebSecrets() }
+        SettingsGroup(stringResource(R.string.web_engine_group), Modifier.testTag("web-engine"), footer = stringResource(R.string.web_engine_footer)) {
+            Column(Modifier.selectableGroup()) {
+                dev.flak.ai.domain.web.WebService.entries.filter { it.searches }.forEach { s ->
+                    SettingsRadio(s.label, webAuthHint(s), selected = s == engine, modifier = Modifier.testTag("web-engine-${s.id}")) {
+                        vm.set("searchBackend", s.id)
+                        // Tavily, Brave and Serper kept their address in searchEndpoint before; Custom is only that address.
+                        if (dev.flak.ai.domain.web.WebService.legacyKey(s) && s != dev.flak.ai.domain.web.WebService.CUSTOM) vm.set("searchEndpoint", s.endpoint)
+                    }
+                }
             }
-        },
-    )
+        }
+    }
+    if (engine.auth != dev.flak.ai.domain.web.WebService.Auth.NONE) item { WebServiceCard(engine, settings, vm) }
+    item {
+        SettingsGroup(stringResource(R.string.web_reader_group), Modifier.testTag("web-reader"), footer = stringResource(R.string.web_reader_footer)) {
+            Column(Modifier.selectableGroup()) {
+                SettingsRadio(stringResource(R.string.web_reader_builtin), selected = reader == null, modifier = Modifier.testTag("web-reader-builtin")) {
+                    vm.set(dev.flak.ai.domain.web.WebService.READER_KEY, "")
+                }
+                dev.flak.ai.domain.web.WebService.entries.filter { it.reads }.forEach { s ->
+                    SettingsRadio(s.label, webAuthHint(s), selected = s == reader, modifier = Modifier.testTag("web-reader-${s.id}")) {
+                        vm.set(dev.flak.ai.domain.web.WebService.READER_KEY, s.id)
+                    }
+                }
+            }
+        }
+    }
+    if (reader != null && reader != engine) item { WebServiceCard(reader, settings, vm) }
+    item {
+        val flak = settings[dev.flak.ai.domain.web.WebService.VIA_KEY] == dev.flak.ai.domain.web.WebService.VIA_FLAK
+        SettingsGroup(stringResource(R.string.web_via_group), Modifier.testTag("web-via")) {
+            Column(Modifier.selectableGroup()) {
+                SettingsRadio(stringResource(R.string.web_via_provider), stringResource(R.string.web_via_provider_hint), selected = !flak, modifier = Modifier.testTag("web-via-provider")) {
+                    vm.set(dev.flak.ai.domain.web.WebService.VIA_KEY, "")
+                }
+                SettingsRadio(stringResource(R.string.web_via_flak), stringResource(R.string.web_via_flak_hint, engine.label), selected = flak, modifier = Modifier.testTag("web-via-flak")) {
+                    vm.set(dev.flak.ai.domain.web.WebService.VIA_KEY, dev.flak.ai.domain.web.WebService.VIA_FLAK)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun webAuthHint(s: dev.flak.ai.domain.web.WebService): String = when {
+    s.auth == dev.flak.ai.domain.web.WebService.Auth.NONE -> stringResource(R.string.web_no_key)
+    s == dev.flak.ai.domain.web.WebService.TINYFISH -> stringResource(R.string.web_free_search_key)
+    s.auth == dev.flak.ai.domain.web.WebService.Auth.KEY_AND_ZONE -> stringResource(R.string.web_needs_key_zone)
+    s.auth == dev.flak.ai.domain.web.WebService.Auth.LOGIN -> stringResource(R.string.web_needs_login)
+    s == dev.flak.ai.domain.web.WebService.CUSTOM -> stringResource(R.string.web_custom_hint)
+    else -> stringResource(R.string.web_needs_key)
+}
+
+/** A service's secret (masked once saved), its extras, where to get a key and a connection check. */
+@Composable
+private fun WebServiceCard(service: dev.flak.ai.domain.web.WebService, settings: Map<String, String>, vm: SettingsViewModel) {
+    val hints by vm.webSecretHints.collectAsStateWithLifecycle()
+    val tests by vm.webTests.collectAsStateWithLifecycle()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var secret by remember(service) { mutableStateOf("") }
+    val saved = hints[service].orEmpty()
+    val login = service.auth == dev.flak.ai.domain.web.WebService.Auth.LOGIN
+    SettingsGroup(service.label, Modifier.testTag("web-card-${service.id}"), footer = stringResource(R.string.e9_settings_keys_encrypted_hint)) {
+        if (service == dev.flak.ai.domain.web.WebService.CUSTOM)
+            SettingsField { SettingText(stringResource(R.string.web_custom_endpoint), "searchEndpoint", settings, vm, "https://api.tavily.com/search", hint = "POST {query, max_results} → {results:[{title,url,content}]}") }
+        if (login) SettingsField { SettingText(stringResource(R.string.web_netnut_user), dev.flak.ai.domain.web.WebService.NETNUT_USER_KEY, settings, vm, "") }
+        if (service.auth == dev.flak.ai.domain.web.WebService.Auth.KEY_AND_ZONE)
+            SettingsField { SettingText(stringResource(R.string.web_zone_label), dev.flak.ai.domain.web.WebService.ZONE_KEY, settings, vm, dev.flak.ai.domain.web.WebService.DEFAULT_ZONE) }
+        SettingsField {
+            OutlinedTextField(
+                secret, { secret = it }, Modifier.fillMaxWidth().testTag("web-secret-${service.id}"),
+                label = { Text(when {
+                    saved.isNotBlank() -> stringResource(if (login) R.string.web_password_saved else R.string.e9_settings_search_key_saved_label, saved)
+                    login -> stringResource(R.string.web_netnut_password)
+                    else -> stringResource(R.string.e9_settings_search_key_label)
+                }) },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                trailingIcon = {
+                    Row {
+                        if (secret.isNotBlank()) IconButton({ vm.saveWebSecret(service, secret); secret = "" }, Modifier.testTag("web-secret-save")) { Icon(Icons.Outlined.Check, stringResource(R.string.e9_settings_save_key)) }
+                        else if (saved.isNotBlank()) IconButton({ vm.saveWebSecret(service, "") }) { Icon(Icons.Outlined.Delete, stringResource(R.string.e9_settings_delete_key)) }
+                    }
+                },
+            )
+        }
+        if (service.keyUrl.isNotBlank()) SettingsAction(stringResource(R.string.web_get_key), icon = Icons.Outlined.OpenInNew) { runCatching { uri.openUri(service.keyUrl) } }
+        val test = tests[service]
+        SettingsAction(
+            stringResource(if (test is SettingsViewModel.WebTest.Running) R.string.web_test_running else R.string.web_test),
+            icon = Icons.Outlined.NetworkCheck,
+            subtitle = when (test) {
+                is SettingsViewModel.WebTest.Ok -> stringResource(R.string.web_test_ok)
+                is SettingsViewModel.WebTest.Failed -> stringResource(R.string.web_test_failed, test.reason)
+                else -> null
+            },
+            enabled = test !is SettingsViewModel.WebTest.Running,
+            modifier = Modifier.testTag("web-test-${service.id}"),
+        ) { vm.testWeb(service) }
+    }
 }
 
 @Composable

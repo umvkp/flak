@@ -25,6 +25,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Web search services (2026-10-13, 4.2.0-rc.11, `docs/WEB_SEARCH.md`)
+- Every FlaK web search and page read goes through `domain/web/WebServices` with the service the user chose (`searchBackend`, `webReader`); each service keeps its own secret (`web.<id>`); the shared `search` key and `searchEndpoint` of before still serve Tavily/Brave/Serper/Custom. A chosen service without its secret is a configuration error naming it, never a silent switch.
+- A third-party reader gets only a public HTTPS address (`PublicUrl.require`); FlaK's own reader keeps its guarded DNS. Never put a key into an error text (`redact`).
+- `webSearchVia = flak` makes a tool-capable model on OpenRouter search through FlaK's `web_search`/`url_reader` instead of OpenRouter's (`WebAccess.resolve(preferLocal)`); the default stays the provider's search.
+- Default character style: length follows the moment («a few words … longer when they have more to tell»), most replies end without a question; nothing ties the length to the user's line.
+
 ### Default style and Codex cleanup (2026-10-13, 4.2.0-rc.10)
 - FlaK's default character style (`CharacterTemplateText.STYLE`) describes how a living person writes, questions included as emoji are: «mostly they react, tell and say what they think, and ask only when they actually want to know something». On five models a character asked back in 4–6 of 6 replies. A new template text goes into `pastStyles` so stored profiles follow it; never rewrite stored profiles, never turn the style into a limit or a trait.
 - A long instruction text made of «do X, Y, Z from time to time» lists makes a character perform a checklist on every model; that is the user's text — propose a compact version (`docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 8.6), never rewrite it unasked. Few-shot examples in a character text get copied verbatim.
@@ -75,8 +81,8 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-13, 4.2.0-rc.10)
-- **4.2.0-rc.10/107** (RC): the default style says a living person asks only when they want to know. rc.9/106 (`1902ac7`, APK `e7558e4d…d840`) installed on Pixel 10: AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Test entities on the phone: «Юля · копія» ×4 (two full copies, a settings copy with the original instructions v2 and one with the compact v4).
+### Current state (2026-10-13, 4.2.0-rc.11)
+- **4.2.0-rc.11/108** (RC): Settings → «Веб-пошук» (Firecrawl, TinyFish, Bright Data, NetNut, Tabstack and the rest), the style lets the moment set the length. rc.10/107 (`0179608`, APK `87cc50be…de70`) installed on Pixel 10. rc.9/106 (`1902ac7`, APK `e7558e4d…d840`) installed on Pixel 10: AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Test entities on the phone: «Юля · копія» ×4 (two full copies, a settings copy with the original instructions v2 and one with the compact v4).
 
 ### Earlier (2026-10-13, 4.2.0-rc.8)
 - **4.2.0-rc.8/105** (RC) installed on Pixel 10 over rc.7 (data kept; APK SHA-256 `07285ea146741416ef44793fc40b143d2471268a67bb13512512a66c41152b1a`, from `a77ed22`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.8/`); GitHub Release `v4.2.0-rc.8` (pre-release), published with the user's approval. The naturalness fixes and proactive messages above; device before/after in the audit § 7.5. rc.7/104 (`6cb516f`, APK SHA-256 `3dcf184820284fee96207c97f049398b9fd77951205333d1431b1f0269b565a0`) was installed on Pixel 10 over rc.6, not published. Test entities on the phone (the user deletes): two full copies «Юля · копія» for the before/after measurement.

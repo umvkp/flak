@@ -180,7 +180,7 @@ constructor(
         viewModelScope.launch {
             val backend: String? = prefs.values.first()["searchBackend"]
             searchBackend.value = dev.flak.ai.domain.research.effectiveSearchBackend(backend)
-            searchConfigured.value = withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(backend, credentials.get("search").isNotBlank()) == null }
+            searchConfigured.value = withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(prefs.values.first(), credentials) == null }
             agent.value = if (isNew) Agent(name = "", instruction = "", projectId = projectHint, tools = "calculator,current_datetime") else dao.agent(requested)
         }
     }

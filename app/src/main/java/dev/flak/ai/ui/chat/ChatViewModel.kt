@@ -504,8 +504,8 @@ constructor(
             }
         }
         viewModelScope.launch {
-            prefs.values.map { it["searchBackend"] }.distinctUntilChanged().collect { backend ->
-                searchConfigured.value = withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(backend, credentials.get("search").isNotBlank()) == null }
+            prefs.values.distinctUntilChanged().collect { s ->
+                searchConfigured.value = withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(s, credentials) == null }
             }
         }
         // Room is the source of truth for draft attachments, so other screens (gallery → chat)

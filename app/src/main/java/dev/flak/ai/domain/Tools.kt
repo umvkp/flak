@@ -98,7 +98,10 @@ constructor(
      * chat is ALLOWED to call it at all.
      */
     suspend fun searchConfigured(): Boolean =
-        withContext(Dispatchers.IO) { dev.flak.ai.domain.research.keylessApiBackend(preferences.values.first()["searchBackend"], credentials.get("search").isNotBlank()) == null }
+        withContext(Dispatchers.IO) { dev.flak.ai.domain.web.WebServices.missingSearchSecret(preferences.values.first(), credentials) == null }
+
+    /** Search and page reading through the services the user chose (Settings → «Веб-пошук»). */
+    private val web by lazy { dev.flak.ai.domain.web.WebServices(httpClient) }
 
     fun specs(projectId: String?, config: JSONObject = JSONObject()) = buildList {
         addAll(sheets.specs())
@@ -204,20 +207,29 @@ constructor(
             in dev.flak.ai.domain.connectors.GoogleSheetsTools.names -> sheets.run(call, a)
             "web_search" -> {
                 val settings = preferences.values.first()
-                val backend = dev.flak.ai.domain.research.effectiveSearchBackend(settings["searchBackend"])
+                val service = dev.flak.ai.domain.web.WebService.search(settings["searchBackend"])
                 val limit = (settings["webResults"]?.toIntOrNull() ?: 5).coerceIn(1, 20)
-                val results =
-                    if (backend == dev.flak.ai.domain.research.SEARCH_BACKEND_DUCKDUCKGO) DuckDuckGoBackend().search(a.getString("query"), limit)
-                    else {
-                        val key = withContext(Dispatchers.IO) { credentials.get("search") }
-                        require(key.isNotBlank()) { dev.flak.ai.domain.research.keylessBackendMessage(backend) }
-                        WebSearch(settings["searchEndpoint"] ?: "https://api.tavily.com/search", key, backend, httpClient).search(a.getString("query"), limit)
-                    }
+                val secret = withContext(Dispatchers.IO) { dev.flak.ai.domain.web.WebServices.secret(service, credentials, settings) }
+                val results = web.search(service, a.getString("query"), limit, secret, settings["searchEndpoint"].orEmpty())
                 // "fetched": false on every result — a search hit is a title/URL/snippet only; the
                 // model must call url_reader to actually read a page before treating it as read.
-                JSONArray(results.map { it.put("fetched", false) }).toString()
+                JSONArray(results.map { it.json().put("fetched", false) }).toString()
             }
-            "url_reader" -> PageReader().read(a.getString("url"), a.optInt("offset", 0), OfficeDocumentParser(context)).put("fetched", true).toString()
+            "url_reader" -> {
+                val settings = preferences.values.first()
+                val url = a.getString("url")
+                val offset = a.optInt("offset", 0)
+                val reader = dev.flak.ai.domain.web.WebService.reader(settings[dev.flak.ai.domain.web.WebService.READER_KEY])
+                if (reader == null) PageReader().read(url, offset, OfficeDocumentParser(context)).put("fetched", true).toString()
+                else {
+                    // A reading service fetches the page on its own servers: never hand it a private or local address.
+                    dev.flak.ai.domain.web.PublicUrl.require(url)
+                    val secret = withContext(Dispatchers.IO) { dev.flak.ai.domain.web.WebServices.secret(reader, credentials, settings) }
+                    val page = web.read(reader, url, secret)
+                    PageReader.Page(page.title, "", page.text).slice(offset).put("url", page.url).put("via", reader.label)
+                        .put("retrieved", System.currentTimeMillis()).put("fetched", true).toString()
+                }
+            }
             USAGE_TOOL -> usage(a)
             "calculator" -> {
                 val expression = a.optString("expression").ifBlank {
