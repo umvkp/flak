@@ -39,6 +39,14 @@ object CharacterIntentDecisionPolicy {
     /** The text itself asks about a photo or a video (not merely a consent word). */
     fun namesMedia(text: String): Boolean = photoCue.containsMatchIn(text) || videoCue.containsMatchIn(text)
 
+    private val offerCue = Regex("(?iu)(?<![\\p{L}])(хочеш|хочете|скину|скинути|покажу|показати|надішлю|надіслати|пришлю|сфоткаюсь|сфоткаю|зніму|можу|хочешь|скину|покажу|пришлю|want|shall i|should i|can send|could send)(?![\\p{L}])")
+
+    /**
+     * The character's line offers a photo or a video («Хочеш, скину фото в цій сукні?»), not merely names one («Фото щойно
+     * надсилала — давай трохи згодом?)»): only then a bare consent may be the user's request for it (ROUTE-01).
+     */
+    fun offersMedia(text: String): Boolean = namesMedia(text) && offerCue.containsMatchIn(text)
+
     /** Acknowledgements, consents and terms of endearment that carry no request of their own. */
     private val acknowledgement = setOf(
         "так", "ага", "угу", "ок", "окей", "ok", "okay", "давай", "давайте", "добре", "гаразд", "звісно", "авжеж", "згода",

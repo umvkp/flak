@@ -40,6 +40,13 @@ class CharacterIntentDecisionPolicyTest {
         listOf("Ти скучала?", "Що ти зробиш?", "Як минув день?").forEach { assertFalse(it, needs(it, fresh)) }
     }
 
+    @Test fun anOfferIsNotJustAMention() {
+        assertTrue(CharacterIntentDecisionPolicy.offersMedia("Хочеш, скину фото в цій сукні? 🙈"))
+        assertTrue(CharacterIntentDecisionPolicy.offersMedia("Можу зняти тобі відео, як я танцюю"))
+        assertFalse(CharacterIntentDecisionPolicy.offersMedia("Фото щойно надсилала — давай трохи згодом?)"))
+        assertFalse(CharacterIntentDecisionPolicy.offersMedia("Хочеш чаю?"))
+    }
+
     @Test fun pendingImageOperationKeepsSemanticDecision() {
         assertTrue(needs("Добре, продовжуй", context.copy(pendingCharacterPhoto = true)))
     }

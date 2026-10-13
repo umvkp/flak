@@ -587,4 +587,44 @@ class CharacterVisualIsolationTest {
         assertTrue("the next frame was made: ${second.meta}", JSONArray(second.images).length() == 1)
         assertTrue("the next brief continues from the stored dress", briefs.last().contains("red dress"))
     }
+
+    /**
+     * ROUTE-01/02 (Character System 5.0 research): «Давай» after her concrete photo offer is the user's consent to that photo;
+     * after «Зробимо чай?» it is words, with no paid decision. Before, every bare consent was conversation and the offer
+     * was lost.
+     */
+    @Test
+    fun aBareConsentTakesHerPhotoOfferAndNothingElse() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        var decisions = 0
+        var images = 0
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> { images++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) }
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    decisions++
+                    // The model reads «Давай» as the answer to her offer in the exchange.
+                    answer(if (body.contains("фото в цій сукні")) JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("scene_continuation", false).toString()
+                        else JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE").toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "MIRROR").put("clothing", "red dress").toString())
+                else -> sse("Лови 🙈")
+            }
+        }
+        val offer = character("offer", "Юля", "", refSeed = 33)
+        runBlocking { dao.save(Message(conversationId = offer.id, role = "assistant", text = "Хочеш, скину фото в цій сукні? 🙈", status = "Completed")) }
+        val photo = send(offer, "Давай")
+        assertEquals("her offer reached the decision", 1, decisions)
+        assertTrue("and the consent made the offered photo: ${photo.meta}", JSONArray(photo.images).length() == 1)
+        val tea = character("tea", "Юля", "", refSeed = 34)
+        runBlocking { dao.save(Message(conversationId = tea.id, role = "assistant", text = "Зробимо чай?", status = "Completed")) }
+        val before = images
+        val words = send(tea, "Давай")
+        assertEquals("«Давай» to tea buys no decision", 1, decisions)
+        assertEquals("and makes no photo", before, images)
+        assertEquals("[]", words.images)
+    }
 }

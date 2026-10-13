@@ -629,13 +629,22 @@ constructor(
         // It may confirm media only when the user's own previous turn explicitly asked for a
         // photo or video that is still awaiting confirmation (a blocked request the user can
         // accept, a rejected photo to redo, or the user's undelivered request).
+        var characterOffered = false
         if (CharacterIntentDecisionPolicy.isBareFollowUp(user.text) && !ctx.forceImage && ctx.attachedImages == 0) {
             val previousUser = dao.recentHistory(scope.conversation.id, 10)
                 .lastOrNull { it.role == "user" && it.id != user.id && it.created <= user.created }
             val userAskedMedia = previousUser != null && CharacterIntentDecisionPolicy.namesMedia(previousUser.text)
             val awaitingUserMedia = earlyPending.length() > 0 && earlyPending.optString("kind") !in setOf("IMAGE_OR_TEXT", "PHOTO_OFFER") ||
                 ctx.pendingImageCorrection || ctx.pendingCharacterPhoto && userAskedMedia
-            if (!awaitingUserMedia) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "bare follow-up continues the conversation") to ctx
+            // «Хочеш фото цієї сукні?» → «Давай» is the user's consent to that photo (ROUTE-01): the decision reads it with
+            // the offer. Only her latest line counts, and only when it offers a photo or a video: «Зробимо чай?» → «Давай»
+            // stays words without a call (ROUTE-02), as does «Фото щойно надсилала — давай трохи згодом?)». Before, every bare
+            // consent was conversation and the offer was lost.
+            val latestLine = dao.recentHistory(scope.conversation.id, 6).lastOrNull {
+                it.role == "assistant" && it.status == GenerationState.Completed.name && imagesOf(it).isEmpty() && !hasImageFailure(it)
+            }
+            characterOffered = latestLine != null && CharacterIntentDecisionPolicy.offersMedia(HiddenBlocks.visible(latestLine.text))
+            if (!awaitingUserMedia && !characterOffered) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "bare follow-up continues the conversation") to ctx
         }
         val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
         val locallyFinal = base.intent == ImageIntent.IMAGE_LOOKUP || base.reason == "edits the attached image" ||
@@ -658,7 +667,7 @@ constructor(
                 shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO && base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation,
             ) else base) to ctx
         }
-        if (!CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, clarification != null, unresolvedFailedModification, photoOffer))
+        if (!CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, clarification != null, unresolvedFailedModification, photoOffer || characterOffered))
             return base to ctx
         fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
         val target = textTarget ?: models.text(scope)?.let { it.provider to it.model } ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
