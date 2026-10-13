@@ -385,7 +385,9 @@ internal fun rememberRevealedText(text: String, status: GenerationState, fromSta
 internal fun SmoothMarkdown(text: String, status: GenerationState, citations: List<Citation>, onCitation: (Int) -> Unit, selectionId: String?, fromStart: Boolean = false) {
     val revealed = rememberRevealedText(text, status, fromStart)
     val live = status == GenerationState.Streaming || revealed.length < text.length
-    Markdown(revealed, Modifier.growingHeight(live).testTag("assistant-text-smooth"), citations, streaming = live, onCitation = onCitation, selectionId = selectionId, smooth = true)
+    // Only while live (4.2.0-rc.19): applied always (rc.17) the finished reply's bubble kept changing its height every frame on
+    // Pixel 10 — a line in, a line out, the thread moving with it (screen recording, 1 198 frames in 10 s of a still chat).
+    Markdown(revealed, (if (live) Modifier.growingHeight(true) else Modifier).testTag("assistant-text-smooth"), citations, streaming = live, onCitation = onCitation, selectionId = selectionId, smooth = true)
 }
 
 /**

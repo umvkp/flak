@@ -181,4 +181,49 @@ class MainChatSmoothStreamingUiTest {
         waitFor { shownText().contains("радий тебе бачити") }
         assertTrue("the character's reply is the even-paced text", compose.onAllNodesWithTag("assistant-text-smooth").fetchSemanticsNodes().isNotEmpty())
     }
+
+    /**
+     * Pixel 10, 4.2.0-rc.17 (screen recording 20:21): after a held character reply (DeepSeek, three lines) the last bubble
+     * kept switching between its whole height and a line less, and the thread above moved with it, frame after frame.
+     * After the reply settles, nothing moves.
+     */
+    @Test fun aHeldCharacterReplySettlesAndStaysStill() {
+        val text = "І я тебе. Дуже.\n\nСидиш там вечір, замість того щоб обіймати мене — оце твоє відрядження взагалі нечесне."
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(org.json.JSONObject().put("choices", org.json.JSONArray().put(org.json.JSONObject().put("message", org.json.JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
+                body.contains("CHARACTER_TURN_DECISION") -> answer(Fixtures.characterDecision(body).toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("You maintain long-term memory") || body.contains("Update the earlier-conversation summary") -> answer("{}")
+                else -> TestServer.sse(Fixtures.chunk(text), Fixtures.finish(), "[DONE]").setHeadersDelay(400, TimeUnit.MILLISECONDS)
+            }
+        }
+        val conv = runBlocking {
+            val ch = Character(id = "held-test", name = "Юля")
+            characters.save(ch)
+            Conversation.character(ch).also {
+                dao.save(it)
+                for (i in 1..4) {
+                    dao.save(Message(conversationId = it.id, role = "user", text = "Питання $i", created = 1000L + i * 2))
+                    dao.save(Message(conversationId = it.id, role = "assistant", text = "Привіт, мій. Я вже думала, ти там у своєму відрядженні зовсім загубився. Як ти? $i", status = "Completed", created = 1001L + i * 2))
+                }
+            }
+        }
+        session.open(conv.id)
+        launch()
+        send("Кохаю тебе.")
+        waitFor(20_000) { lastAssistant(conv)?.status == "Completed" && lastAssistant(conv)?.text?.contains("нечесне") == true }
+        compose.mainClock.autoAdvance = false
+        val heights = mutableListOf<Int>()
+        repeat(180) {
+            compose.mainClock.advanceTimeByFrame()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            heights += compose.onAllNodesWithTag("assistant-bubble", useUnmergedTree = true).fetchSemanticsNodes().maxByOrNull { it.boundsInRoot.bottom }?.size?.height ?: -1
+        }
+        compose.mainClock.autoAdvance = true
+        val tail = heights.takeLast(90)
+        assertTrue("the last bubble settles: ${heights.joinToString(" ")}", tail.distinct().size == 1)
+    }
 }

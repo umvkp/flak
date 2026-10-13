@@ -131,13 +131,9 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
             .collect { newest ->
                 val (newKey, newSize) = newest ?: (null to -1)
                 if (newKey != null && newKey == key && size >= 0 && newSize != size) {
+                    // Following, the row grows as it is (4.2.0-rc.19): the hold-and-glide of rc.17 fed a height that changed
+                    // every frame on Pixel 10 back into the list, and the reply jumped without end.
                     if (!follow && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset > 0) list.dispatchRawDelta((newSize - size).toFloat())
-                    // Only while the row is the list's anchor: still under the end (index 1 first visible, a glide on
-                    // its way) it grows away from the thread, and a hold pushed the message above it down by 281 px.
-                    else if (follow && list.firstVisibleItemIndex == 0 && newSize - size > glideStepPx) {
-                        list.dispatchRawDelta((newSize - size).toFloat())
-                        glideTarget = newKey
-                    }
                 }
                 key = newKey
                 size = newSize
