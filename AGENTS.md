@@ -25,6 +25,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Default style and Codex cleanup (2026-10-13, 4.2.0-rc.10)
+- FlaK's default character style (`CharacterTemplateText.STYLE`) describes how a living person writes, questions included as emoji are: «mostly they react, tell and say what they think, and ask only when they actually want to know something». On five models a character asked back in 4–6 of 6 replies. A new template text goes into `pastStyles` so stored profiles follow it; never rewrite stored profiles, never turn the style into a limit or a trait.
+- A long instruction text made of «do X, Y, Z from time to time» lists makes a character perform a checklist on every model; that is the user's text — propose a compact version (`docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 8.6), never rewrite it unasked. Few-shot examples in a character text get copied verbatim.
+- Another agent's stray worktree/branch (Codex `codex/flak-product-polish-20261013`) was removed at the user's request; check `git worktree list` for strangers before release work.
+
 ### AI characters and owner temporary chats (2026-10-13, 4.2.0-rc.9, `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 8)
 - A character the user saved as an AI (`OutOfRoleText.savedAsAi`: a statement of what it is, «ти — штучний інтелект», "you are an AI") speaking of itself as one is its own line: the reply is marked `SELF_AS_AI_META` when written and `outOfRole(message)` reads it as the character's. Policy, refusing the role-play and stepping out of the role stay the model's for every character; anti-AI style rules never make a character an AI.
 - An owner chat (character, agent, project) offers «Новий тимчасовий чат» in its actions menu (`chat-new-temporary` → `ChatCallbacks.newIncognito`); the main chat keeps the drawer's long press. Use a character's temporary chat, not the character itself, for device measurements.
@@ -70,8 +75,8 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-13, 4.2.0-rc.9)
-- **4.2.0-rc.9/106** (RC): AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Not yet on the device.
+### Current state (2026-10-13, 4.2.0-rc.10)
+- **4.2.0-rc.10/107** (RC): the default style says a living person asks only when they want to know. rc.9/106 (`1902ac7`, APK `e7558e4d…d840`) installed on Pixel 10: AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Test entities on the phone: «Юля · копія» ×4 (two full copies, a settings copy with the original instructions v2 and one with the compact v4).
 
 ### Earlier (2026-10-13, 4.2.0-rc.8)
 - **4.2.0-rc.8/105** (RC) installed on Pixel 10 over rc.7 (data kept; APK SHA-256 `07285ea146741416ef44793fc40b143d2471268a67bb13512512a66c41152b1a`, from `a77ed22`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.8/`); GitHub Release `v4.2.0-rc.8` (pre-release), published with the user's approval. The naturalness fixes and proactive messages above; device before/after in the audit § 7.5. rc.7/104 (`6cb516f`, APK SHA-256 `3dcf184820284fee96207c97f049398b9fd77951205333d1431b1f0269b565a0`) was installed on Pixel 10 over rc.6, not published. Test entities on the phone (the user deletes): two full copies «Юля · копія» for the before/after measurement.

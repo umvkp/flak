@@ -135,6 +135,24 @@ class CharacterStyleTest {
     }
 
 
+    /**
+     * Pixel 10, 2026-10-13: on five models (MiniMax M3, Venice, Seed 1.6 Flash, GLM Flash, DeepSeek V4.1 Flash) a character asked
+     * back in 4–6 of 6 replies; the user: «живі люди стільки не питають». FlaK's default style says how often a living person asks,
+     * as it says how often they put an emoji: a way of writing, no limit and no ban. A profile that holds the previous template
+     * follows the current one; stored profiles are not rewritten.
+     */
+    @Test fun theDefaultStyleSaysALivingPersonAsksOnlyWhenTheyWantToKnow() {
+        val text = dev.flak.ai.domain.character.CharacterTemplateText.STYLE
+        assertTrue(text.contains("mostly they react, tell and say what they think, and ask only when they actually want to know something"))
+        assertFalse(text, Regex("(?i)\\b(never|always|must|at most|no more than)\\b").containsMatchIn(text))
+        val previous = "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
+        val body = turn(Character(id = "lira-q", name = "Ліра", instructions = "Ти Ліра.", profile = CharacterProfile(communicationStyle = previous).toJson().toString()))
+        val perTurn = messages(body).let { it[it.size - 2] }.getString("content")
+        assertTrue(perTurn, perTurn.contains("ask only when they actually want to know something"))
+        assertTrue(perTurn.contains("FlaK's default for length and rhythm"))
+        assertEquals(previous, runBlocking { characters.character("lira-q")!! }.let { CharacterProfile.parse(it.profile).communicationStyle })
+    }
+
     // ---- State: only what stands out --------------------------------------------------------------
 
     @Test fun theStateTellsOnlyWhatStandsOutFromTheCharactersUsualSelf() {

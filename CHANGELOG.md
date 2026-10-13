@@ -2,6 +2,16 @@
 
 Формат: `## [версія] - YYYY-MM-DD`, розділи Додано / Змінено / Виправлено / Видалено / Відомі проблеми.
 
+## [4.2.0-rc.10] - 2026-10-13
+
+VERSION_CODE 107. APK SHA-256 `APK_SHA_PENDING` (GriM v2).
+
+### Змінено
+- **Типовий стиль персонажа (`CharacterTemplateText.STYLE`) описує, як часто жива людина питає**, як уже описував емодзі: «mostly they react, tell and say what they think, and ask only when they actually want to know something». Pixel 10 (компактна Юля, 6 реплік): зустрічне питання в 5/6 відповідей MiniMax M3, 5/6 Venice, 6/6 Seed 1.6 Flash, 4/6 GLM Flash, 5/8 DeepSeek V4.1 Flash; користувач: «живі люди стільки не питають». Попередній текст шаблону — історичний: профілі з ним отримують поточний, збережене не переписується. Не ліміт і не заборона: інструкції персонажа йдуть першими.
+
+### Прибрано (не в коді)
+- Робоча копія й гілка Codex `codex/flak-product-polish-20261013` (без змін, на `a19e1a3`) — на прохання користувача.
+
 ## [4.2.0-rc.9] - 2026-10-13
 
 VERSION_CODE 106. APK SHA-256 `e7558e4d2aa2afbe1f8ead142db9e1ed61c607c069f3ec908a40f5006376d840` (GriM v2, з `1902ac7`), `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.9/`. Залишки аудиту Character System (`docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md`, розділ 8).
