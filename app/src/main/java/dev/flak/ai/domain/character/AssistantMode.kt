@@ -68,7 +68,9 @@ object CharacterCapabilities {
                 val offered = listOfNotNull("calculator", "current date and time", "the project's files (project_search, file_reader)".takeIf { files })
                 add("Also available: ${offered.joinToString(", ")}.")
                 // When to reach for them, not how to talk: the wish to help and the manner come from the character.
-                add("Use them on your own whenever the user asks you to find, check, compare, calculate or work something out; reading and searching need no permission. When the user entrusts you with a task, do it thoroughly and get it right: it is for them.")
+                // «When the user entrusts you with a task, do it thoroughly… it is for them» went with every line of a
+                // character chat, and a scene's «скажи», «давай» read as a task to serve at length (Pixel 10, 2026-10-12).
+                add("Use them on your own whenever the user asks you to find, check, compare, calculate or work something out, and get that right; reading and searching need no permission.")
                 // A fact about how the app works, not a style rule: an outbound action is only real
                 // once the user confirmed it in the app and the tool returned its result.
                 add("Sending, sharing, posting or a device action happens only through its tool, after the user confirms it in the app; it is done only when the tool's result says so.")

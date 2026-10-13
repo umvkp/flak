@@ -168,6 +168,15 @@ data class StateSnapshot(
     val focusChat: String? = null,
     /** When [focus] was written (0: before it was kept). A chat's `/clear` after it ends that scene. */
     val focusAt: Long = 0,
+    /**
+     * The chat whose turns last moved the mood or a dimension, and when ([readAt]); null in a state written
+     * before it was kept. While those turns travel verbatim, the mood is theirs to say: told again as
+     * «aroused; energy: very high; enthusiasm: very high; social openness: very high» next to them, the
+     * extractor's reading of the model's own heated replies made the next one louder and longer
+     * (Pixel 10, 2026-10-12, Юля: 0.99 on three dimensions, MiniMax M3 at 85 words a reply).
+     */
+    val readChat: String? = null,
+    val readAt: Long = 0,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -183,6 +192,8 @@ data class StateSnapshot(
             .apply { if (stancesClearedAt > 0) put("stancesClearedAt", stancesClearedAt) }
             .apply { focusChat?.let { put("focusChat", it) } }
             .apply { if (focusAt > 0) put("focusAt", focusAt) }
+            .apply { readChat?.let { put("readChat", it) } }
+            .apply { if (readAt > 0) put("readAt", readAt) }
 
     /**
      * The state as the model reads it: the mood, and only what stands out from the character's usual
@@ -196,18 +207,30 @@ data class StateSnapshot(
      * (FlaK's «calm» by default), not something the character feels now («mood: calm» went with every
      * request of a new character).
      */
-    fun describe(baselineEnergy: Double = 0.6, baselineMood: String = "calm"): String =
+    fun describe(baselineEnergy: Double = 0.6, baselineMood: String = "calm", feelings: Boolean = true): String =
         buildList {
-            if (mood.isNotBlank() && !mood.equals(baselineMood, ignoreCase = true)) add("mood: $mood")
-            fun notable(name: String, v: Double, usual: Double) { if (abs(v - usual) >= NOTABLE) add("$name: ${level(v)}") }
-            notable("energy", energy, baselineEnergy)
-            notable("stress", stress, 0.3)
-            notable("irritation", irritation, 0.1)
-            notable("enthusiasm", enthusiasm, 0.5)
-            notable("social openness", openness, 0.6)
+            if (feelings) {
+                if (mood.isNotBlank() && !mood.equals(baselineMood, ignoreCase = true)) add("mood: $mood")
+                fun notable(name: String, v: Double, usual: Double) { if (abs(v - usual) >= NOTABLE) add("$name: ${level(v)}") }
+                notable("energy", energy, baselineEnergy)
+                notable("stress", stress, 0.3)
+                notable("irritation", irritation, 0.1)
+                notable("enthusiasm", enthusiasm, 0.5)
+                notable("social openness", openness, 0.6)
+            }
             if (focus.isNotBlank()) add("current focus: $focus")
             if (note.isNotBlank()) add("note: $note")
         }.joinToString("; ")
+
+    /**
+     * Whether the mood and dimensions are a reading of turns a request in [chat] sends verbatim ([olderThanHistory]
+     * says whether a moment is older than them). A state written before [readChat] was kept goes by its focus,
+     * written in the same runs.
+     */
+    fun feelingsReadFrom(chat: String, olderThanHistory: (Long) -> Boolean): Boolean {
+        val from = readChat ?: focusChat ?: return false
+        return from == chat && !olderThanHistory(if (readChat != null) readAt else focusAt)
+    }
 
     /** Gradual change: one message can nudge, not rewrite, the state. */
     fun nudge(delta: StateDelta, maxStep: Double = 0.25): StateSnapshot {
@@ -268,6 +291,8 @@ data class StateSnapshot(
                 o.optLong("stancesClearedAt", 0),
                 o.optString("focusChat").takeIf { o.has("focusChat") },
                 o.optLong("focusAt", 0),
+                o.optString("readChat").takeIf { o.has("readChat") },
+                o.optLong("readAt", 0),
             )
         }
     }
@@ -566,6 +591,9 @@ data class StateDelta(
     val openness: Double = 0.0,
     val focus: String? = null,
 ) {
+    /** It changes the mood or a dimension. */
+    val moves get() = mood != null || energy != 0.0 || stress != 0.0 || irritation != 0.0 || enthusiasm != 0.0 || openness != 0.0
+
     companion object {
         fun parse(o: JSONObject?): StateDelta =
             if (o == null) StateDelta()

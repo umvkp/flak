@@ -341,7 +341,12 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     val focusHere = snapshot.focus.isBlank() || ((snapshot.focusChat?.let { it == scope.conversation.id }
                         ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id)) && (request.clearedAt <= 0 || snapshot.focusAt > request.clearedAt) &&
                         olderThanHistory(snapshot.focusAt, request))
-                    snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy, profile.baselineMood).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
+                    // The same rule for the mood and its dimensions: read from turns this request sends anyway, they said the
+                    // scene's heat a second time, in the extractor's words about the model's own replies, and the next reply
+                    // turned it up (Pixel 10, 2026-10-12: «aroused; energy, enthusiasm, social openness: very high» next to
+                    // the scene, MiniMax M3 at 85 words a reply). In another chat, or once those turns left, it travels.
+                    val feelings = !snapshot.feelingsReadFrom(scope.conversation.id) { olderThanHistory(it, request) }
+                    snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy, profile.baselineMood, feelings).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
                         append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
@@ -364,8 +369,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // FlaK's template default is said as FlaK's, never as the style the user saved for the character.
                         val fromTemplate = style == dev.flak.ai.domain.character.CharacterTemplateText.STYLE
                         append("\nHow ").append(c.name).append(if (fromTemplate) " writes (FlaK's default for length and rhythm; the saved instructions come first): " else " writes (their saved communication style): ").append(style)
-                        append("\nWrite in that style; let the user's latest message and this state shape length and tone within it; do not announce either.")
-                    } else append("\nLet the user's latest message and this state shape length and tone; do not announce them.")
+                        // Length follows the user's latest message. «This state shape length and tone» made an inferred
+                        // state a volume knob: a heated reading of the character's own replies asked for a louder next one.
+                        append("\nWrite in that style; let the user's latest message shape the length; do not announce either.")
+                    } else append("\nLet the user's latest message shape the length; do not announce it.")
                 }
             // Required, same guarantee as canon/profile: relationship, mood and standing positions
             // are the person the user has actually been building something with — compressing a long

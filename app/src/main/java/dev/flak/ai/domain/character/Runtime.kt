@@ -982,6 +982,8 @@ constructor(
                         .let { d -> if (d.focus != null && !ExtractionContract.fits(d.focus, script)) d.copy(focus = null) else d }
                     // A new focus is this chat's scene, kept with it (StateSnapshot.focusChat).
                     val snap = state.snapshot().nudge(delta).let { if (delta.focus != null) it.copy(focusChat = conversation.id, focusAt = now) else it }
+                        // The turns that moved the mood: while they travel verbatim, the state does not say it again.
+                        .let { if (delta.moves) it.copy(readChat = conversation.id, readAt = now) else it }
                         .let { it.copy(stances = StanceBook.merge(it.stances, incoming, now, conversation.id, origin)) }
                     val rel = if (character?.relationshipEnabled == true && clean) Relationship.parse(state.relationship).nudge(parsed.relationship) else Relationship.parse(state.relationship)
                     characters.save(state.copy(state = snap.toJson().toString(), relationship = rel.toJson().toString(), updated = now))

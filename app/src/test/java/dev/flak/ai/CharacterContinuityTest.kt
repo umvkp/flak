@@ -449,7 +449,9 @@ class CharacterContinuityTest {
         seed(c.id)
         chat(c, "And now?", settings)
         val summary = bodies.first(::isSummary)
-        assertTrue(summary, summary.contains("Mira (model-authored prose): line 1"))
+        assertTrue(summary, summary.contains("Mira: line 1"))
+        // FlaK's provenance word stays out: the summary is the character's own context on every turn.
+        assertFalse(summary.contains("model-authored"))
         assertTrue(summary.contains("User: line 0"))
         assertFalse(summary.contains("assistant: line"))
         assertTrue(summary.contains("typed current world state supersedes this summary"))

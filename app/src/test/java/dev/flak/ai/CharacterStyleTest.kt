@@ -91,7 +91,7 @@ class CharacterStyleTest {
         assertEquals("system", perTurn.getString("role"))
         assertEquals("user", m.last().getString("role"))
         assertTrue(perTurn.getString("content").contains("How Ліра writes (their saved communication style): $style"))
-        assertTrue(perTurn.getString("content").contains("Write in that style; let the user's latest message and this state shape length and tone within it"))
+        assertTrue(perTurn.getString("content").contains("Write in that style; let the user's latest message shape the length; do not announce either."))
         assertFalse(perTurn.getString("content").contains("Let this state shape tone and length; do not announce it."))
         // Moved, not repeated: once in the whole request, and the profile keeps everything else.
         assertEquals(1, body.toString().split("STYLE_MARKER").size - 1)
@@ -114,7 +114,7 @@ class CharacterStyleTest {
     @Test fun withoutAStyleTheStateLineHasNoStyle() {
         val body = turn(Character(id = "lira-none", name = "Ліра", instructions = "Ти Ліра."))
         val perTurn = messages(body).let { it[it.size - 2] }.getString("content")
-        assertTrue(perTurn.contains("Let the user's latest message and this state shape length and tone; do not announce them."))
+        assertTrue(perTurn.contains("Let the user's latest message shape the length; do not announce it."))
         assertFalse(perTurn.contains("writes (their saved communication style)"))
     }
 
@@ -153,11 +153,19 @@ class CharacterStyleTest {
         assertEquals("mood: calm", usual.describe(0.7, baselineMood = "playful"))
     }
 
-    @Test fun lengthFollowsTheUsersLatestMessageAndTheStateNotThePreviousReply() {
+    /**
+     * Length follows the user's latest message, never the previous reply and never the inferred state: «let … this
+     * state shape length and tone» made a heated reading of the character's own replies ask for a louder next one
+     * (Pixel 10, 2026-10-12, Юля on MiniMax M3: 85 words a reply against 23–45 before).
+     */
+    @Test fun lengthFollowsTheUsersLatestMessageNotTheStateNorThePreviousReply() {
         val withStyle = messages(turn(Character(id = "lira-len", name = "Ліра", instructions = "Ти Ліра.", profile = CharacterProfile(communicationStyle = style).toJson().toString())))
-        assertTrue(withStyle[withStyle.size - 2].getString("content").contains("let the user's latest message and this state shape length and tone within it"))
+        val perTurn = withStyle[withStyle.size - 2].getString("content")
+        assertTrue(perTurn.contains("let the user's latest message shape the length"))
+        assertFalse(perTurn.contains("this state shape"))
         val without = messages(turn(Character(id = "lira-len2", name = "Ліра", instructions = "Ти Ліра.")))
-        assertTrue(without[without.size - 2].getString("content").contains("Let the user's latest message and this state shape length and tone"))
+        assertTrue(without[without.size - 2].getString("content").contains("Let the user's latest message shape the length"))
+        assertFalse(without[without.size - 2].getString("content").contains("tone"))
     }
 
     // ---- Reasoning: chat, then character, then global --------------------------------------------

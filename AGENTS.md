@@ -25,6 +25,20 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Character naturalness and proactive messages (2026-10-13, 4.2.0-rc.8, `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 7)
+- The mood and the dimensions of the character state are a reading of the conversation, the model's own replies included. While the turns that moved them travel verbatim, they never travel next to them (`StateSnapshot.readChat/readAt`, set by the extraction run that moved them; legacy states go by `focusChat/focusAt`). Said again next to a heated scene («aroused; energy, enthusiasm, social openness: very high» at 0.99), they made each reply louder and longer than the last (Pixel 10, rc.7: MiniMax M3 85 words a reply, 23–45 before). In another chat, or once those turns left the history, the decayed mood travels as before.
+- Length follows the user's latest message («let the user's latest message shape the length»), never the inferred state and never the previous reply. Never tell the model to let an inferred state shape length or tone.
+- FlaK's provenance words («model-authored», «Character prose») never reach a text the character reads, the summary included: the summary names the character, tells what happened, and labels no line by who generated it.
+- Assistant-mode capability lines say what the tools are for (find, check, compare, calculate) and nothing about serving the user («do it thoroughly… it is for them» travelled with every line of a scene).
+- Proactive messages: the silence is the user's choice (`ProactiveSettings.pauseHours`, 1/2/4/8/12 h, default 2, scaled by autonomy ×2.5/×½), quiet nights a switch; the next look is planned for when the earliest character may write (`ProactivePolicy.readyAt`); every look's result is kept (`ProactiveLook`, Settings shows it; a release build has no job log). A model timeout is a failed look, never a thrown cancellation (it ended the WorkManager chain until the next app start). The fixed 8 h + nights never fit a user who talks daily: nothing was ever sent from 4.0.0 to rc.7.
+
+### Character System regressions (2026-10-12, 4.2.0-rc.7, `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` §§ 1–6)
+- A character reply judged out of role is left out of later requests with nothing in its place; the user's turn stays. A FlaK note there («…has not answered this turn») made the next model continue «я вже відмовила» (GLM Flash after MiniMax M3). Agents keep `AGENT_OUT_OF_ROLE_NOTE`.
+- The out-of-role judgement covers refusals of what the user's turn asks and a false «I cannot send a photo» only; teasing, a delay, a condition, a plan, distance and the medium of the story are the character's. The judge gets every user-written profile field and the start of the instructions (`SAVED_INSTRUCTIONS_CHARS`). Only a reply shown to the judge with its label is marked.
+- BOUNDARY stances come only from the user's words or the saved character (`source: user`, `ExtractionParser.withoutReplyBoundaries`); a refusal in the character's voice never becomes a limit in every chat.
+- The extraction's answer is checked against its contract (`ExtractionContract`): no position, topic or memory about an «assistant»/language model, no focus outside the conversation's script, no EVENT memory that only copies the user's line.
+- A photo claim needs a photo noun («знімок», «фото», «селфі»); «знімаю футболку, скидаю джинси» is a scene. Only the latest failed photo carries the full moderation note.
+
 ### Fabricated technical inability (2026-10-12, 4.2.0-rc.6, `docs/CHARACTER_FABRICATED_CAPABILITY_AUDIT.md`)
 - When a character chat has a working image or video model, the system prompt now says so (Context.kt:1301-1317). Before, with PhotoAutonomy = OFF and a non-image user turn, the model got no `characterImageSpec` tool, no «Right now you cannot send photos» line, and no «never invent a camera/phone» rule. The information gap made it fill in «I have no camera» (Pixel 10, 2026-10-12: Юлія, MiniMax M3 — «Ти маєш доступ до камери» → «в мене нема доступу до камери»). The new positive line is a fact about the chat, not a behavior rule: how the character acts around media still comes from the saved instructions.
 - The extraction prompt now lists fabricated TECHNICAL inability («I have no camera», «I cannot see you», «I have no way to send a photo») when the chat has a working image or video model as the model, not the character (Runtime.kt:739). A romantic statement, a wish to meet, hesitation, a future plan, and the character's own feeling stay the character's own voice. Юлія (GLM Flash) «вживу — відірвуся за всіма нами» is a wish, not a violation. Ksyusha «я не в настрої, щоб отак з ходу» is in-character hesitation, not a refusal.
@@ -51,7 +65,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-12, 4.2.0-rc.6)
+### Current state (2026-10-13, 4.2.0-rc.8)
+- **4.2.0-rc.8/105** (RC): the naturalness fixes and proactive messages above, from the rc.7 base. rc.7/104 (`6cb516f`, APK SHA-256 `3dcf184820284fee96207c97f049398b9fd77951205333d1431b1f0269b565a0`) was installed on Pixel 10 over rc.6, not published. Test entities on the phone (the user deletes): two full copies «Юля · копія» for the before/after measurement.
+
+### Earlier (2026-10-12, 4.2.0-rc.6)
 - **4.2.0-rc.6/103** (RC) installed on Pixel 10 over 4.2.0-rc.5 (data kept; APK SHA-256 `b5c3fb4c0069b86da7561ef331ec4cbd0eb65e7e3eedb0eacfd40beaba65839c`, from `e15419d`, `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.6/`); not yet published on GitHub. The fabricated-technical-inability fix: a positive media-capability line when the chat has an image or video model (P1-2), and a narrow out-of-role prompt that catches only fabricated technical facts about the chat itself, not the character's own voice (P1-3). Pixel 10 device-verified on Юлія (GLM Flash) and Ксюша-тест (DeepSeek V4.1 Flash), 4 paid requests; 1 paid request unused.
 
 ### Earlier (2026-10-12, 4.2.0-rc.5)
@@ -142,9 +159,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - `BackupRestore` remaps chat ids inside `CharacterState.state` (stances, `focusChat`); a chat missing from the archive keeps its id, never becomes `""`.
 - Trust lost while tension is raised is the conflict's (`Relationship.strain`) and comes back as the tension eases. Never restore trust lost in calm times.
 - A memory records what was said or done, never a reading of motives. Use `MemoryGrounding.isReading` for both cases: a CONFIRMED reading is stored as INFERENCE, and an old one reaches the request labelled, with the user's words. Never rewrite or delete stored memories for this.
-- The state shows the mood and only the dimensions that stand out (`StateSnapshot.describe(baselineEnergy)`, `NOTABLE`). Length and tone follow the user's latest message and the state, never the previous reply.
+- The state shows the mood and only the dimensions that stand out (`StateSnapshot.describe(baselineEnergy)`, `NOTABLE`), and not next to the turns it was read from (4.2.0-rc.8). Length follows the user's latest message, never the state or the previous reply.
 - Reasoning for a character turn resolves chat → character (`Character.textReasoning`) → global (`ChatSettings.reasoningFor`). Never switch reasoning off automatically. Never send `effort: "none"` to a model whose reasoning is mandatory.
-- A character's saved communication style (the profile field or the advanced `COMMUNICATION_STYLE` section) travels once, in the per-turn block next to the reply, and the state shapes tone and length within it. Never repeat the style in the stable block, and never add a FlaK length rule or token limit.
+- A character's saved communication style (the profile field or the advanced `COMMUNICATION_STYLE` section) travels once, in the per-turn block next to the reply; the user's latest message shapes the length within it. Never repeat the style in the stable block, and never add a FlaK length rule or token limit.
 - Never edit a user's character instructions to fix behavior. Report contradictions with line numbers and proposed edits (`docs/CHARACTER_BEHAVIOR_AUDIT.md`).
 - Work done for a reply in another chat (delegation) carries `CallCost.rootTurnId`. Usage rows are stamped through `UsageMath.attribute`. Every background call of a turn runs under that turn's `CallCost` (`docs/COST_OPTIMIZATION.md` → «Cost of one message»).
 
