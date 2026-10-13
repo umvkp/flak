@@ -4,7 +4,7 @@
 
 ## [4.2.0-rc.9] - 2026-10-13
 
-VERSION_CODE 106. APK SHA-256 `APK_SHA_PENDING` (GriM v2). Залишки аудиту Character System (`docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md`, розділ 8).
+VERSION_CODE 106. APK SHA-256 `e7558e4d2aa2afbe1f8ead142db9e1ed61c607c069f3ec908a40f5006376d840` (GriM v2, з `1902ac7`), `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-4.2.0-rc.9/`. Залишки аудиту Character System (`docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md`, розділ 8).
 
 ### Виправлено
 - **Персонаж, збережений як ШІ, втрачав свої репліки про себе.** `OutOfRoleText` вважав «я лише ШІ» моделлю для кожного персонажа (знахідка агента № 4; Юля 4.0.3 з «Хто це» «вона штучний інтелект»). Тепер, коли збережений опис каже, що персонаж — ШІ (`OutOfRoleText.savedAsAi`: «ти — штучний інтелект», «вона штучний інтелект», "you are an AI"), така репліка позначається `selfAsAi` і лишається його словами в історії, підсумку й екстракції. Політика провайдера, відмова від ролі й «вийду з ролі» — модель для всіх. «ANTI-AI поведінка», «не говори як асистент», «ти не ШІ» персонажа ШІ не роблять.
