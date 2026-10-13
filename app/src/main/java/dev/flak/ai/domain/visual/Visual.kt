@@ -1,5 +1,6 @@
 package dev.flak.ai.domain.visual
 
+import dev.flak.ai.domain.character.helperChat
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.*
 import dev.flak.ai.domain.character.*
@@ -272,7 +273,7 @@ constructor(
             }
             append("Latest user turn: ").append(user.text.take(1500))
         }
-        return json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.WEB_LOOKUP))?.opt("web_lookup") as? Boolean
+        return json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.WEB_LOOKUP, character = scope is ConversationScope.CharacterChat))?.opt("web_lookup") as? Boolean
     }
 
     /** Character prose after a photo is held until this semantic check finishes. Runtime facts
@@ -287,7 +288,7 @@ constructor(
             append(" Identify only unsupported claims of a COMPLETED app image action or actual app/provider failure. Observations about an existing photo (RAW look, lighting, quality, retouching) and future suggestions are not actions. Return JSON only: {\"unsupported_spans\":[{\"text\":\"exact substring of draft\",\"rule\":\"unsupported completed action\"}]}. Use an empty array if none.\nDraft reply:\n")
             append(prose.take(6000))
         }
-        val decision = json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.TRUTH_CHECK))
+        val decision = json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.TRUTH_CHECK, character = true))
         return RuntimeClaimGuard.unsupportedSpans(prose, decision, allowFailureClaims = imageFailure != null, userText = userText)
     }
     /** This chat's setting wins over the global default (Settings → Зображення). */
@@ -700,7 +701,7 @@ constructor(
             append("GENERATE_NEW means a new photo of THIS Character (depicts CHARACTER), or one the Character takes of their surroundings (depicts OTHER), including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera angle after an established photo of the Character.EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. IMAGE_LOOKUP retrieves an older successful result. RETRY_PENDING only when the latest user explicitly accepts the live blocked-image proposal as the same request; a new scene, subject or materially different request is GENERATE_NEW, never a replay. ACCEPT_PENDING_PHOTO when the live photo offer exists and the latest user turn agrees to it, asks to send it, or otherwise consents — in any natural wording. MODIFY_PENDING_PHOTO when the user consents to the offered photo but adds or changes conditions (place, outfit, mood, framing, count) — the offered photo stays the base and the stated changes apply. REJECT_PENDING_PHOTO when the user declines the offered photo. With a live photo offer, an unrelated message is TEXT_RESPONSE and the offer simply expires. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             append("Latest user turn: ").append(user.text)
         }
-        val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION)) } ?: run {
+        val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) } ?: run {
             dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_UNAVAILABLE", "local route: ${base.reason}")
             // A delayed/failed optional classifier must never turn ordinary Character prose into
             // a failed turn. Strong local image actions also remain executable. An ambiguous
@@ -1593,11 +1594,14 @@ constructor(
         alternativeBasis(failed)?.let { suggestAlternative(target, it) }
 
     private suspend fun complete(target: Pair<ProviderEntity, ModelEntity>, prompt: String, images: List<String> = emptyList(),
-        purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER): String? =
+        purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER, character: Boolean = false): String? =
         try {
             dev.flak.ai.domain.metered(purpose) { withTimeoutOrNull(45_000) {
                 val out = StringBuilder()
-                client.chat(target.first, ChatRequest(target.second.id, turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+                val messages = turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC)
+                // A character's decision or check: the least reasoning the model allows (HelperReasoning).
+                (if (character) client.helperChat(target.first, target.second, messages) else client.chat(target.first, ChatRequest(target.second.id, messages, stream = false)))
+                    .collect { if (it is StreamEvent.Text) out.append(it.value) }
                 out.toString()
             } }
         } catch (e: CancellationException) {

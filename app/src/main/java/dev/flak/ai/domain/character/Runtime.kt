@@ -908,7 +908,10 @@ constructor(
         val out = StringBuilder()
         val failure = try {
             dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.EXTRACTION) {
-                client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false)).collect { if (it is StreamEvent.Text) out.append(it.value) }
+                // A character's extraction is FlaK's structured work: the least reasoning the model allows (HelperReasoning).
+                val messages = turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC)
+                (if (ownerType == "CHARACTER") client.helperChat(provider, model, messages) else client.chat(provider, ChatRequest(model.id, messages, stream = false)))
+                    .collect { if (it is StreamEvent.Text) out.append(it.value) }
             }
             null
         } catch (e: kotlinx.coroutines.CancellationException) {

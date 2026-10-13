@@ -1,5 +1,6 @@
 package dev.flak.ai.domain
 
+import dev.flak.ai.domain.character.helperChat
 import android.content.Context
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -2710,7 +2711,9 @@ constructor(
                     }
                     val out = StringBuilder()
                     var finish: String? = null
-                    client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", request)), provider.protocol == "ANTHROPIC")))
+                    // A character's summary asks for the least reasoning the model allows (HelperReasoning); other chats as before.
+                    val messages = turnsJson(listOf(Turn("user", request)), provider.protocol == "ANTHROPIC")
+                    (if (character != null) client.helperChat(provider, model, messages, stream = true) else client.chat(provider, ChatRequest(model.id, messages)))
                         .collect { if (it is StreamEvent.Text) out.append(it.value) else if (it is StreamEvent.Finish && finish !in OUT_OF_ROLE_FINISHES) finish = it.reason }
                     if (out.isBlank()) break
                     // A refusal of the summary model is not the conversation: stored, it was sent with every later request as

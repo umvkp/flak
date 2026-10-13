@@ -110,7 +110,7 @@ class CharacterVoiceTurn @Inject constructor(
         val raw = StringBuilder()
         try {
             dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.VOICE_DECISION) {
-                client.chat(provider, ChatRequest(model.id, turns)).collect { event ->
+                client.helperChat(provider, model, turns, stream = true).collect { event ->
                     if (event is StreamEvent.Text) raw.append(event.value)
                 }
             }

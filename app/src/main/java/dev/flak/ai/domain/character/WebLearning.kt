@@ -179,7 +179,7 @@ constructor(
         val cost = kotlinx.coroutines.currentCoroutineContext()[dev.flak.ai.domain.CallCost]?.forPurpose(dev.flak.ai.domain.CallCost.WEB_LEARNING)
             ?: dev.flak.ai.domain.CallCost(conversation.id, purpose = dev.flak.ai.domain.CallCost.WEB_LEARNING)
         kotlinx.coroutines.withContext(cost) {
-            client.chat(provider, ChatRequest(model.id, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC), stream = false))
+            client.helperChat(provider, model, turnsJson(listOf(Turn("user", prompt)), dialect(provider) == Dialect.ANTHROPIC))
                 .collect { if (it is StreamEvent.Text) out.append(it.value) }
         }
         val json = runCatching { JSONObject(out.toString().substringAfter('{', "").let { "{$it" }.substringBeforeLast('}') + "}") }.getOrNull() ?: return 0
