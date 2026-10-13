@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -76,48 +76,102 @@ constructor(
     sealed interface Outcome {
         data object Off : Outcome
         data object NobodyDue : Outcome
-        data class Skipped(val characterId: String, val reason: String) : Outcome
+        data class Skipped(val characterId: String, val reason: ProactiveLook.Result) : Outcome
         data class Sent(val characterId: String, val conversationId: String, val messageId: String) : Outcome
+        /** The request failed or timed out; the next look comes at its usual time. */
+        data class Failed(val characterId: String, val detail: String) : Outcome
     }
+
+    /** A chosen character, its latest chat with the user and what the policy says about it now. */
+    data class Status(
+        val character: dev.flak.ai.data.Character,
+        val conversation: dev.flak.ai.data.Conversation?,
+        val pulse: ChatPulse?,
+        val verdict: ProactivePolicy.Verdict,
+        /** When it may write at the earliest; null when that depends on the user or on the day's count. */
+        val readyAt: Long?,
+    )
 
     private val day = 24 * 3_600_000L
 
     private fun proactive(m: Message) = runCatching { JSONObject(m.meta).optBoolean(META) }.getOrDefault(false)
 
-    suspend fun runOnce(now: Long = System.currentTimeMillis(), localHour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
-        random: kotlin.random.Random = kotlin.random.Random.Default): Outcome {
+    private fun localHour(now: Long, zone: java.util.TimeZone) =
+        java.util.Calendar.getInstance(zone).apply { timeInMillis = now }.get(java.util.Calendar.HOUR_OF_DAY)
+
+    /**
+     * Every chosen character that still exists, with its own latest ordinary chat that has the user's
+     * message (never a temporary one, never another owner's; a newer chat the user has not written in
+     * yet is passed over).
+     */
+    suspend fun statuses(now: Long = System.currentTimeMillis(), zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        localHour: Int = localHour(now, zone)): List<Status> {
         val settings = ProactiveSettings.of(prefs.values.first())
-        if (!settings.active) return Outcome.Off
         val existing = characters.characters().first().associateBy { it.id }
-        ProactiveSettings.prune(prefs, existing.keys)
         val chosen = settings.characters.mapNotNull { existing[it] }
         val conversations = dao.conversations().first()
         val considered = ProactiveSettings.considered(prefs)
-        // Each chosen character's own latest ordinary chat: never a temporary one, never another owner's.
-        val pulses = chosen.associateWith { c ->
-            conversations.filter { it.kind == ConversationType.CHARACTER && it.ownerId == c.id && !it.incognito }.maxByOrNull { it.updated }?.let { conv ->
-                val history = dao.recentHistory(conv.id, 80).filter { it.role != "tool" }
-                val lastUser = history.lastOrNull { it.role == "user" }
-                conv to ChatPulse(
-                    lastUserAt = lastUser?.created ?: 0L,
-                    lastMessageAt = history.lastOrNull()?.created ?: 0L,
-                    unanswered = history.takeLastWhile { it.role != "user" }.count { it.role == "assistant" && proactive(it) },
-                    sentToday = history.count { it.role == "assistant" && proactive(it) && now - it.created < day },
-                    lastConsideredAt = considered.optLong(c.id, 0L),
-                )
-            }
+        val pulses = chosen.map { c ->
+            c to conversations.filter { it.kind == ConversationType.CHARACTER && it.ownerId == c.id && !it.incognito }
+                .sortedByDescending { it.updated }.take(5).firstNotNullOfOrNull { conv ->
+                    val history = dao.recentHistory(conv.id, 80).filter { it.role != "tool" }
+                    val lastUser = history.lastOrNull { it.role == "user" } ?: return@firstNotNullOfOrNull null
+                    conv to ChatPulse(
+                        lastUserAt = lastUser.created,
+                        lastMessageAt = history.last().created,
+                        unanswered = history.takeLastWhile { it.role != "user" }.count { it.role == "assistant" && proactive(it) },
+                        sentToday = history.count { it.role == "assistant" && proactive(it) && now - it.created < day },
+                        lastConsideredAt = considered.optLong(c.id, 0L),
+                    )
+                }
         }
-        val sentAll = pulses.values.sumOf { it?.second?.sentToday ?: 0 }
-        val due = pulses.filter { (c, p) ->
-            ProactivePolicy.verdict(p?.second, c.autonomy, now, localHour, sentAll) == ProactivePolicy.Verdict.CONSIDER &&
-                p!!.first.id !in engine.active.value
+        val sentAll = pulses.sumOf { it.second?.second?.sentToday ?: 0 }
+        return pulses.map { (c, p) ->
+            val verdict = ProactivePolicy.verdict(p?.second, c.autonomy, now, localHour, sentAll, settings.pauseHours, settings.quietNights)
+            val ready = ProactivePolicy.readyAt(p?.second, c.autonomy, verdict, settings.pauseHours) { t ->
+                if (settings.quietNights) ProactivePolicy.outsideQuiet(t, zone) else t
+            }
+            Status(c, p?.first, p?.second, verdict, ready)
+        }
+    }
+
+    /** Minutes until the next look: when the earliest chosen character may write. */
+    suspend fun nextDelayMinutes(now: Long = System.currentTimeMillis()): Long =
+        ProactivePolicy.nextDelayMinutes(statuses(now).mapNotNull { it.readyAt }.minOrNull()?.let { (it - now).coerceAtLeast(0) })
+
+    /**
+     * One look. [force] is the user's «Дати шанс написати зараз»: no pause, no quiet hours, no daily
+     * limits; the character still decides whether to write. Every look but «off» is recorded
+     * ([ProactiveSettings.LAST_KEY]) so Settings can say what happened.
+     */
+    suspend fun runOnce(now: Long = System.currentTimeMillis(), localHour: Int = localHour(now, java.util.TimeZone.getDefault()),
+        random: kotlin.random.Random = kotlin.random.Random.Default, force: Boolean = false): Outcome {
+        val settings = ProactiveSettings.of(prefs.values.first())
+        if (!settings.active) return Outcome.Off
+        ProactiveSettings.prune(prefs, characters.characters().first().map { it.id }.toSet())
+        val outcome = look(now, localHour, random, force)
+        ProactiveSettings.record(prefs, when (outcome) {
+            is Outcome.Sent -> ProactiveLook(now, outcome.characterId, ProactiveLook.Result.SENT)
+            is Outcome.Skipped -> ProactiveLook(now, outcome.characterId, outcome.reason)
+            is Outcome.Failed -> ProactiveLook(now, outcome.characterId, ProactiveLook.Result.FAILED, outcome.detail)
+            else -> ProactiveLook(now, "", ProactiveLook.Result.NOBODY_DUE)
+        })
+        return outcome
+    }
+
+    private suspend fun look(now: Long, localHour: Int, random: kotlin.random.Random, force: Boolean): Outcome {
+        val due = statuses(now, localHour = localHour).filter { s ->
+            s.conversation != null && s.conversation.id !in engine.active.value &&
+                (s.verdict == ProactivePolicy.Verdict.CONSIDER || force)
         }
         if (due.isEmpty()) return Outcome.NobodyDue
-        val (character, pair) = due.entries.toList()[random.nextInt(due.size)].let { it.key to it.value!! }
-        val (conversation, pulse) = pair
+        val picked = due[random.nextInt(due.size)]
+        val character = picked.character
+        val conversation = picked.conversation!!
+        val pulse = picked.pulse!!
         ProactiveSettings.markConsidered(prefs, character.id, now)
-        val scope = resolver.resolve(conversation) as? ConversationScope.CharacterChat ?: return Outcome.Skipped(character.id, "not a character chat")
-        val target = models.text(scope) ?: return Outcome.Skipped(character.id, "no text model")
+        val scope = resolver.resolve(conversation) as? ConversationScope.CharacterChat ?: return Outcome.Skipped(character.id, ProactiveLook.Result.NO_MODEL)
+        val target = models.text(scope) ?: return Outcome.Skipped(character.id, ProactiveLook.Result.NO_MODEL)
         val provider = target.provider
         val model = target.model
         val settingsNow = ChatSettings.resolve(prefs.values.first(), conversation.config, canWeb = false)
@@ -128,11 +182,12 @@ constructor(
             strategy = settingsNow.strategy, limit = settingsNow.limit, toolsAvailable = false,
             photoAvailable = false, videoAvailable = false, voiceAvailable = voiced, model = model.id, now = now,
         ))
-        val away = ((now - pulse.lastUserAt) / 3_600_000L).coerceAtLeast(1)
+        val awayMinutes = ((now - pulse.lastUserAt) / 60_000L).coerceAtLeast(1)
+        val away = if (awayMinutes < 90) "about $awayMinutes min" else "about ${(awayMinutes + 30) / 60} h"
         val time = java.text.SimpleDateFormat("EEEE HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(now))
         // Facts and the reply protocol only; who the character is and what it would say come from its own context.
         val note = HiddenBlocks.runtime(
-            "The user is not in this chat right now. Their last message was about $away h ago; local time is $time. " +
+            "The user is not in this chat right now. Their last message was $away ago; local time is $time. " +
                 (if (pulse.unanswered > 0) "Your last message to them is still unanswered. " else "") +
                 (if (voiced) "This message reaches them as text. " else "") +
                 "If you, as yourself, would write to them first now, write exactly that message. If you would not, reply with exactly [SKIP]. Do not mention this note."
@@ -144,27 +199,36 @@ constructor(
         // (it was billed) under the chat with purpose «proactive»; the id then names no message.
         val messageId = dev.flak.ai.data.uid()
         // Recorded per request by the UsageMeter (purpose PROACTIVE), like every other helper request.
-        withTimeout(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id, messageId, dev.flak.ai.domain.CallCost.PROACTIVE)) {
-            client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider), model.id), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options.copy(reasoningEffort = settingsNow.reasoningFor(scope.character)))).collect { event ->
-                if (event is StreamEvent.Text) raw.append(event.value)
-            }
-        } }
+        // A timeout is a failed look, not a cancelled worker: thrown, it ended the chain of looks until the next app start.
+        val finished = try {
+            withTimeoutOrNull(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id, messageId, dev.flak.ai.domain.CallCost.PROACTIVE)) {
+                client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider), model.id), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), options = settingsNow.options.copy(reasoningEffort = settingsNow.reasoningFor(scope.character)))).collect { event ->
+                    if (event is StreamEvent.Text) raw.append(event.value)
+                }
+            } }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            JobLog.event("PROACTIVE_FAILED", detail = "character=${character.id} ${e.javaClass.simpleName}")
+            return Outcome.Failed(character.id, "${e.javaClass.simpleName}: ${e.message.orEmpty().take(120)}")
+        }
+        if (finished == null) return Outcome.Failed(character.id, "timeout")
         val text = HiddenBlocks.split(raw.toString()).visible.trim()
         if (text.isBlank() || text.contains("[SKIP]", ignoreCase = true)) {
             JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=character")
-            return Outcome.Skipped(character.id, "the character chose not to write")
+            return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
         }
         // Never the same words twice: a repeat of a recent line is not sent.
         val norm = { s: String -> s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() }
         if (dao.recentHistory(conversation.id, 30).any { it.role == "assistant" && norm(it.text) == norm(text) })
-            return Outcome.Skipped(character.id, "repeats a recent message")
+            return Outcome.Skipped(character.id, ProactiveLook.Result.REPEAT)
         // The request took up to 90 s: if the user wrote (or a reply started) meanwhile, a «you have been
         // away» message would land in the middle of a live conversation. Deleted chats are skipped too.
         val latest = dao.recentHistory(conversation.id, 80).filter { it.role != "tool" }
         if (dao.conversation(conversation.id) == null || conversation.id in engine.active.value ||
             (latest.lastOrNull { it.role == "user" }?.created ?: 0L) != pulse.lastUserAt || (latest.lastOrNull()?.created ?: 0L) != pulse.lastMessageAt) {
             JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=chat_changed")
-            return Outcome.Skipped(character.id, "the chat changed while the message was written")
+            return Outcome.Skipped(character.id, ProactiveLook.Result.CHAT_CHANGED)
         }
         val message = Message(id = messageId, conversationId = conversation.id, role = "assistant", text = text, model = model.id, provider = provider.name,
             meta = JSONObject().put(META, true).toString())
@@ -193,41 +257,62 @@ interface ProactiveDependencies {
     fun preferences(): Preferences
 }
 
-/** One look per run; the next run is scheduled at an irregular delay while the feature is on. */
+/** One look per run; the next run is scheduled for when the earliest chosen character may write. */
 class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val deps = EntryPointAccessors.fromApplication(applicationContext, ProactiveDependencies::class.java)
+        val force = inputData.getBoolean(ProactiveScheduler.FORCE, false)
         try {
-            val outcome = deps.messenger().runOnce()
+            val outcome = deps.messenger().runOnce(force = force)
             JobLog.event("PROACTIVE_RUN", detail = outcome.toString().take(200))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            // A failed look (network, provider) is not retried at once: the next look comes later.
+            // A failed look (database, provider) is not retried at once: the next look comes later.
             JobLog.event("PROACTIVE_FAILED", detail = "${e.javaClass.simpleName}: ${e.message.orEmpty().take(160)}")
+            runCatching { ProactiveSettings.record(deps.preferences(), ProactiveLook(System.currentTimeMillis(), "", ProactiveLook.Result.FAILED, e.javaClass.simpleName)) }
         }
-        if (ProactiveSettings.of(deps.preferences().values.first()).active) ProactiveScheduler.next(applicationContext)
+        // The user's «now» is a look of its own; the chain of looks keeps its own time.
+        if (!force && ProactiveSettings.of(deps.preferences().values.first()).active)
+            ProactiveScheduler.next(applicationContext, runCatching { deps.messenger().nextDelayMinutes() }.getOrElse { ProactivePolicy.nextDelayMinutes() })
         return Result.success()
     }
 }
 
 object ProactiveScheduler {
     const val NAME = "proactive-messages"
+    /** The user's «Дати шанс написати зараз». */
+    const val NOW = "proactive-now"
+    const val FORCE = "force"
 
-    /** Called on app start and whenever the setting or the list changes. Turning it off stops new looks. */
-    fun sync(context: Context, settings: ProactiveSettings) {
+    /**
+     * Called on app start (keeps a planned look) and whenever the user changes the feature ([replan]:
+     * the next look comes within minutes, under the new settings). Turning it off stops new looks.
+     */
+    fun sync(context: Context, settings: ProactiveSettings, replan: Boolean = false) {
         val wm = WorkManager.getInstance(context)
         if (!settings.active) { wm.cancelUniqueWork(NAME); return }
-        enqueue(context, ExistingWorkPolicy.KEEP)
+        if (replan) enqueue(context, ExistingWorkPolicy.REPLACE, 1L)
+        else enqueue(context, ExistingWorkPolicy.KEEP, ProactivePolicy.nextDelayMinutes())
     }
 
-    fun next(context: Context) = enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    fun next(context: Context, minutes: Long) = enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE, minutes)
 
-    private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
+    fun lookNow(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            NOW, ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<ProactiveWorker>()
+                .setInputData(androidx.work.workDataOf(FORCE to true))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build(),
+        )
+    }
+
+    private fun enqueue(context: Context, policy: ExistingWorkPolicy, minutes: Long) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             NAME, policy,
             OneTimeWorkRequestBuilder<ProactiveWorker>()
-                .setInitialDelay(ProactivePolicy.nextDelayMinutes(), TimeUnit.MINUTES)
+                .setInitialDelay(minutes, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build(),
         )

@@ -9,6 +9,7 @@ import android.content.ContextWrapper
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
@@ -342,22 +343,50 @@ fun SettingsSectionRoute(section: String, onBack: () -> Unit, pickModel: (ModelS
 /**
  * «Додаткові можливості (експериментально)». «Ініціативні повідомлення»: turning it on the first
  * time opens the character list (all unchecked); with nobody chosen it stays off. The list can be
- * changed any time and is kept when the feature is turned off.
+ * changed any time and is kept when the feature is turned off. The user sets the silence and the
+ * nights; «Зараз» says, per character, when it may write and what the latest look did.
  */
 @Composable
 internal fun ExperimentalFeatures(vm: SettingsViewModel) {
     val state by vm.proactive.collectAsStateWithLifecycle()
+    val last by vm.proactiveLast.collectAsStateWithLifecycle()
+    val statuses by vm.proactiveStatus.collectAsStateWithLifecycle()
+    val looking by vm.proactiveLooking.collectAsStateWithLifecycle()
     val (settings, all) = state
     var picking by remember { mutableStateOf(false) }
     var enableAfterPick by remember { mutableStateOf(false) }
-    SettingsGroup {
-        SettingsSwitch(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
-            if (!on) vm.setProactive(false)
-            else if (settings.characters.isEmpty()) { enableAfterPick = true; picking = true }
-            else vm.setProactive(true)
+    LaunchedEffect(settings, last) { vm.refreshProactiveStatus() }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SettingsGroup {
+            SettingsSwitch(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
+                if (!on) vm.setProactive(false)
+                else if (settings.characters.isEmpty()) { enableAfterPick = true; picking = true }
+                else vm.setProactive(true)
+            }
+            val names = all.filter { it.id in settings.characters }.joinToString(", ") { it.name }.ifBlank { stringResource(R.string.exp_proactive_characters_none) }
+            SettingsRow(stringResource(R.string.exp_proactive_characters, names), modifier = Modifier.testTag("proactive-characters")) { enableAfterPick = false; picking = true }
         }
-        val names = all.filter { it.id in settings.characters }.joinToString(", ") { it.name }.ifBlank { stringResource(R.string.exp_proactive_characters_none) }
-        SettingsRow(stringResource(R.string.exp_proactive_characters, names), modifier = Modifier.testTag("proactive-characters")) { enableAfterPick = false; picking = true }
+        if (settings.active) {
+            SettingsGroup(stringResource(R.string.exp_proactive_pause_title), Modifier.testTag("proactive-pause"), footer = stringResource(R.string.exp_proactive_pause_footer)) {
+                Column(Modifier.selectableGroup()) {
+                    dev.flak.ai.domain.proactive.ProactivePolicy.PAUSE_CHOICES.forEach { h ->
+                        SettingsRadio(pluralStringResource(R.plurals.exp_proactive_hours, h, h), selected = h == settings.pauseHours,
+                            modifier = Modifier.testTag("proactive-pause-$h")) { vm.setProactivePause(h) }
+                    }
+                }
+            }
+            SettingsGroup {
+                SettingsSwitch(stringResource(R.string.exp_proactive_nights), stringResource(R.string.exp_proactive_nights_hint), settings.quietNights,
+                    modifier = Modifier.testTag("proactive-nights")) { vm.setProactiveQuietNights(it) }
+            }
+            val names = all.associate { it.id to it.name }
+            SettingsGroup(stringResource(R.string.exp_proactive_status_title), Modifier.testTag("proactive-status")) {
+                statuses.forEach { s -> SettingsRow(s.character.name, proactiveStatusText(s), chevron = false, modifier = Modifier.testTag("proactive-status-${s.character.id}")) }
+                SettingsNote(proactiveLastText(last, names), Modifier.testTag("proactive-last"))
+                SettingsAction(stringResource(if (looking) R.string.exp_proactive_now_running else R.string.exp_proactive_now),
+                    subtitle = stringResource(R.string.exp_proactive_now_hint), enabled = !looking, modifier = Modifier.testTag("proactive-now")) { vm.proactiveNow() }
+            }
+        }
     }
     if (picking)
         ProactiveCharacterPicker(all, settings.characters,
@@ -367,6 +396,46 @@ internal fun ExperimentalFeatures(vm: SettingsViewModel) {
                 enableAfterPick = false
             },
             dismiss = { picking = false; enableAfterPick = false })
+}
+
+/** A moment of a look: the time today, the date and time otherwise. */
+@Composable
+private fun proactiveTime(at: Long): String {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val today = java.util.Calendar.getInstance().let { c -> c.get(java.util.Calendar.YEAR) to c.get(java.util.Calendar.DAY_OF_YEAR) }
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = at }.let { c -> c.get(java.util.Calendar.YEAR) to c.get(java.util.Calendar.DAY_OF_YEAR) }
+    return java.text.SimpleDateFormat(if (then == today) "HH:mm" else "d MMM HH:mm", locale).format(java.util.Date(at))
+}
+
+@Composable
+private fun proactiveStatusText(s: dev.flak.ai.domain.proactive.ProactiveMessenger.Status): String {
+    val at = s.readyAt?.let { proactiveTime(it) }.orEmpty()
+    return when (s.verdict) {
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.CONSIDER -> stringResource(R.string.exp_proactive_status_ready)
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.TOO_SOON -> stringResource(R.string.exp_proactive_status_pause, at)
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.QUIET_HOURS -> stringResource(R.string.exp_proactive_status_night, at)
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.CONSIDERED_RECENTLY -> stringResource(R.string.exp_proactive_status_considered, at)
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.DAILY_LIMIT -> stringResource(R.string.exp_proactive_status_daily)
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.ALL_DAILY_LIMIT -> stringResource(R.string.exp_proactive_status_all_daily)
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.NO_ANSWER -> stringResource(R.string.exp_proactive_status_unanswered)
+        dev.flak.ai.domain.proactive.ProactivePolicy.Verdict.NO_CONVERSATION -> stringResource(R.string.exp_proactive_status_no_chat)
+    }
+}
+
+@Composable
+private fun proactiveLastText(last: dev.flak.ai.domain.proactive.ProactiveLook?, names: Map<String, String>): String {
+    if (last == null) return stringResource(R.string.exp_proactive_last_never)
+    val at = proactiveTime(last.at)
+    val name = names[last.characterId].orEmpty()
+    return when (last.result) {
+        dev.flak.ai.domain.proactive.ProactiveLook.Result.NOBODY_DUE -> stringResource(R.string.exp_proactive_last_nobody, at)
+        dev.flak.ai.domain.proactive.ProactiveLook.Result.SENT -> stringResource(R.string.exp_proactive_last_sent, at, name)
+        dev.flak.ai.domain.proactive.ProactiveLook.Result.CHARACTER_SKIPPED -> stringResource(R.string.exp_proactive_last_skipped, at, name)
+        dev.flak.ai.domain.proactive.ProactiveLook.Result.REPEAT -> stringResource(R.string.exp_proactive_last_repeat, at, name)
+        dev.flak.ai.domain.proactive.ProactiveLook.Result.CHAT_CHANGED -> stringResource(R.string.exp_proactive_last_changed, at)
+        dev.flak.ai.domain.proactive.ProactiveLook.Result.NO_MODEL -> stringResource(R.string.exp_proactive_last_no_model, at, name)
+        dev.flak.ai.domain.proactive.ProactiveLook.Result.FAILED -> stringResource(R.string.exp_proactive_last_failed, at, last.detail.substringBefore(':').ifBlank { "?" })
+    }
 }
 
 /** The FlaK sheet with a checkbox per character, «Вибрати всіх» and «Готово». */

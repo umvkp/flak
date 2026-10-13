@@ -47,6 +47,7 @@ constructor(
     val diagnostics: dev.flak.ai.domain.Diagnostics,
     val updates: dev.flak.ai.domain.UpdateChecker,
     private val characters: dev.flak.ai.data.CharacterDao,
+    private val proactiveMessenger: dev.flak.ai.domain.proactive.ProactiveMessenger,
 ) : ViewModel() {
     /** «Ініціативні повідомлення» and the characters it may use (deleted ones are not listed). */
     val proactive = combine(dev.flak.ai.domain.proactive.ProactiveSettings.flow(prefs), characters.characters()) { s, list ->
@@ -59,8 +60,41 @@ constructor(
         chosen?.let { dev.flak.ai.domain.proactive.ProactiveSettings.setCharacters(prefs, it) }
         val list = chosen ?: proactive.value.first.characters
         dev.flak.ai.domain.proactive.ProactiveSettings.setEnabled(prefs, enabled && list.isNotEmpty())
-        dev.flak.ai.domain.proactive.ProactiveScheduler.sync(context, dev.flak.ai.domain.proactive.ProactiveSettings.of(prefs.values.first()))
+        replanProactive()
     }
+
+    fun setProactivePause(hours: Int) = launch {
+        dev.flak.ai.domain.proactive.ProactiveSettings.setPause(prefs, hours)
+        replanProactive()
+    }
+
+    fun setProactiveQuietNights(quiet: Boolean) = launch {
+        dev.flak.ai.domain.proactive.ProactiveSettings.setQuietNights(prefs, quiet)
+        replanProactive()
+    }
+
+    private suspend fun replanProactive() {
+        dev.flak.ai.domain.proactive.ProactiveScheduler.sync(context, dev.flak.ai.domain.proactive.ProactiveSettings.of(prefs.values.first()), replan = true)
+        refreshProactiveStatus()
+    }
+
+    /** What the latest look did (also a look that found nobody due). */
+    val proactiveLast = prefs.values.map { dev.flak.ai.domain.proactive.ProactiveLook.of(it) }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Each chosen character's state: when it may write and what keeps it from writing now. */
+    val proactiveStatus = MutableStateFlow<List<dev.flak.ai.domain.proactive.ProactiveMessenger.Status>>(emptyList())
+
+    fun refreshProactiveStatus() = launch { proactiveStatus.value = runCatching { proactiveMessenger.statuses() }.getOrDefault(emptyList()) }
+
+    /** «Дати шанс написати зараз»: one look without the pause, the nights or the daily limits. */
+    fun proactiveNow() = runCatching { dev.flak.ai.domain.proactive.ProactiveScheduler.lookNow(context) }
+
+    /** A «now» look is queued or running. */
+    val proactiveLooking: StateFlow<Boolean> = runCatching {
+        androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(dev.flak.ai.domain.proactive.ProactiveScheduler.NOW)
+            .map { infos -> infos.any { !it.state.isFinished } }
+    }.getOrDefault(flowOf(false)).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val cleaning = MutableStateFlow(false)
     val cleanupCounts = MutableStateFlow<dev.flak.ai.domain.CleanupCounts?>(null)

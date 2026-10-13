@@ -19,8 +19,16 @@ enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes v
     fun enabled(values: Map<String, String>) = values[key] == "true"
 }
 
-/** What the user chose for «Ініціативні повідомлення»: on/off and the characters allowed to write first. */
-data class ProactiveSettings(val enabled: Boolean, val characters: Set<String>) {
+/**
+ * What the user chose for «Ініціативні повідомлення»: on/off, the characters allowed to write first,
+ * how long a silence comes first ([pauseHours]) and whether nights are quiet.
+ */
+data class ProactiveSettings(
+    val enabled: Boolean,
+    val characters: Set<String>,
+    val pauseHours: Int = ProactivePolicy.DEFAULT_PAUSE_HOURS,
+    val quietNights: Boolean = true,
+) {
     /** Effective only with at least one chosen character. */
     val active get() = enabled && characters.isNotEmpty()
 
@@ -28,11 +36,17 @@ data class ProactiveSettings(val enabled: Boolean, val characters: Set<String>) 
         const val CHARACTERS_KEY = "exp.proactive.characters"
         /** Per character: when it last considered writing (JSON id → epoch ms). */
         const val CONSIDERED_KEY = "exp.proactive.considered"
+        const val PAUSE_KEY = "exp.proactive.pauseHours"
+        const val QUIET_NIGHTS_KEY = "exp.proactive.quietNights"
+        /** The latest look ([ProactiveLook]): a release build has no job log, and the user sees why nothing came. */
+        const val LAST_KEY = "exp.proactive.last"
 
         fun of(values: Map<String, String>) = ProactiveSettings(
             ExperimentalFeature.PROACTIVE_MESSAGES.enabled(values),
             runCatching { JSONArray(values[CHARACTERS_KEY].orEmpty().ifBlank { "[]" }) }.getOrDefault(JSONArray())
                 .let { a -> (0 until a.length()).map { a.getString(it) }.toSet() },
+            values[PAUSE_KEY]?.toIntOrNull()?.takeIf { it in ProactivePolicy.PAUSE_CHOICES } ?: ProactivePolicy.DEFAULT_PAUSE_HOURS,
+            values[QUIET_NIGHTS_KEY] != "false",
         )
 
         fun flow(prefs: Preferences): Flow<ProactiveSettings> = prefs.values.map(::of)
@@ -41,6 +55,10 @@ data class ProactiveSettings(val enabled: Boolean, val characters: Set<String>) 
         suspend fun setEnabled(prefs: Preferences, enabled: Boolean) = prefs.set(ExperimentalFeature.PROACTIVE_MESSAGES.key, enabled.toString())
 
         suspend fun setCharacters(prefs: Preferences, ids: Set<String>) = prefs.set(CHARACTERS_KEY, JSONArray(ids.sorted()).toString())
+
+        suspend fun setPause(prefs: Preferences, hours: Int) = prefs.set(PAUSE_KEY, hours.toString())
+
+        suspend fun setQuietNights(prefs: Preferences, quiet: Boolean) = prefs.set(QUIET_NIGHTS_KEY, quiet.toString())
 
         /** Deleted characters leave the list. */
         suspend fun prune(prefs: Preferences, existing: Set<String>) {
@@ -52,6 +70,25 @@ data class ProactiveSettings(val enabled: Boolean, val characters: Set<String>) 
 
         suspend fun markConsidered(prefs: Preferences, characterId: String, at: Long) =
             prefs.set(CONSIDERED_KEY, considered(prefs).put(characterId, at).toString())
+
+        suspend fun record(prefs: Preferences, look: ProactiveLook) = prefs.set(LAST_KEY, look.json())
+    }
+}
+
+/**
+ * What the latest look did. [characterId] is empty when nobody was due ([result] NOBODY_DUE) or the
+ * look failed before a character was chosen. [detail] is the error class and its first words, never a reply.
+ */
+data class ProactiveLook(val at: Long, val characterId: String, val result: Result, val detail: String = "") {
+    enum class Result { SENT, CHARACTER_SKIPPED, REPEAT, CHAT_CHANGED, NO_MODEL, FAILED, NOBODY_DUE }
+
+    fun json(): String = JSONObject().put("at", at).put("character", characterId).put("result", result.name).put("detail", detail).toString()
+
+    companion object {
+        fun of(values: Map<String, String>): ProactiveLook? = runCatching {
+            val o = JSONObject(values[ProactiveSettings.LAST_KEY] ?: return null)
+            ProactiveLook(o.getLong("at"), o.optString("character"), Result.valueOf(o.getString("result")), o.optString("detail"))
+        }.getOrNull()
     }
 }
 
@@ -68,8 +105,9 @@ data class ChatPulse(
 
 /**
  * When a character may consider writing first. No schedule: it gives the character a chance
- * only after a natural silence (longer for a reserved character), never at night, never as a
- * chain of reminders, within daily limits. Whether it actually writes is its own decision.
+ * only after the silence the user chose (longer for a reserved character), not at night unless the
+ * user allowed it, never as a chain of reminders, within daily limits. Whether it actually writes is
+ * its own decision.
  */
 object ProactivePolicy {
     const val PER_CHARACTER_PER_DAY = 2
@@ -77,30 +115,71 @@ object ProactivePolicy {
     const val MAX_UNANSWERED = 2
     const val QUIET_FROM = 23
     const val QUIET_TO = 8
+    /**
+     * The silence before a character with ordinary autonomy may write. Until 4.2.0-rc.7 it was a fixed
+     * 8 h (20 h for a reserved one) plus the nights: on Pixel 10 a user who talks every day never had
+     * such a gap between 08:00 and 23:00, and no character ever wrote first.
+     */
+    const val DEFAULT_PAUSE_HOURS = 2
+    val PAUSE_CHOICES = listOf(1, 2, 4, 8, 12)
     private const val HOUR = 3_600_000L
+    private const val MINUTE = 60_000L
 
-    /** Silence before the character may write: a reserved character waits longer. */
-    fun silenceHours(autonomy: String) = when (runCatching { Autonomy.valueOf(autonomy) }.getOrNull()) {
-        Autonomy.LOW -> 20
-        Autonomy.HIGH -> 4
-        else -> 8
+    /** Silence before the character may write: a reserved character waits longer, an outgoing one less. */
+    fun silence(autonomy: String, pauseHours: Int = DEFAULT_PAUSE_HOURS): Long = when (runCatching { Autonomy.valueOf(autonomy) }.getOrNull()) {
+        Autonomy.LOW -> pauseHours * HOUR * 5 / 2
+        Autonomy.HIGH -> pauseHours * HOUR / 2
+        else -> pauseHours * HOUR
     }
 
     enum class Verdict { CONSIDER, QUIET_HOURS, TOO_SOON, DAILY_LIMIT, ALL_DAILY_LIMIT, NO_ANSWER, CONSIDERED_RECENTLY, NO_CONVERSATION }
 
-    fun verdict(pulse: ChatPulse?, autonomy: String, now: Long, localHour: Int, sentTodayAll: Int): Verdict {
+    fun quiet(localHour: Int) = localHour >= QUIET_FROM || localHour < QUIET_TO
+
+    private fun wait(pulse: ChatPulse, autonomy: String, pauseHours: Int) = silence(autonomy, pauseHours) * (if (pulse.unanswered > 0) 2 else 1)
+
+    fun verdict(pulse: ChatPulse?, autonomy: String, now: Long, localHour: Int, sentTodayAll: Int,
+        pauseHours: Int = DEFAULT_PAUSE_HOURS, quietNights: Boolean = true): Verdict {
         if (pulse == null || pulse.lastUserAt == 0L) return Verdict.NO_CONVERSATION
-        if (localHour >= QUIET_FROM || localHour < QUIET_TO) return Verdict.QUIET_HOURS
+        if (quietNights && quiet(localHour)) return Verdict.QUIET_HOURS
         if (sentTodayAll >= ALL_PER_DAY) return Verdict.ALL_DAILY_LIMIT
         if (pulse.sentToday >= PER_CHARACTER_PER_DAY) return Verdict.DAILY_LIMIT
         if (pulse.unanswered >= MAX_UNANSWERED) return Verdict.NO_ANSWER
-        val silence = silenceHours(autonomy) * HOUR * (if (pulse.unanswered > 0) 2 else 1)
+        val silence = wait(pulse, autonomy, pauseHours)
         if (now - pulse.lastMessageAt < silence) return Verdict.TOO_SOON
         // A character that chose not to write waits half its silence before considering again.
         if (now - pulse.lastConsideredAt < silence / 2) return Verdict.CONSIDERED_RECENTLY
         return Verdict.CONSIDER
     }
 
-    /** Minutes until the next look: irregular on purpose, so nothing arrives on a fixed beat. */
-    fun nextDelayMinutes(random: kotlin.random.Random = kotlin.random.Random.Default) = 40L + random.nextLong(71)
+    /**
+     * When the silence and the last decision allow the next look, or null when that depends on the user
+     * (no conversation, unanswered messages) or on the day's count. [outsideQuiet] moves a moment out of
+     * the quiet hours when they apply.
+     */
+    fun readyAt(pulse: ChatPulse?, autonomy: String, verdict: Verdict, pauseHours: Int, outsideQuiet: (Long) -> Long): Long? {
+        if (pulse == null || verdict in setOf(Verdict.NO_CONVERSATION, Verdict.NO_ANSWER, Verdict.DAILY_LIMIT, Verdict.ALL_DAILY_LIMIT)) return null
+        val silence = wait(pulse, autonomy, pauseHours)
+        return outsideQuiet(maxOf(pulse.lastMessageAt + silence, pulse.lastConsideredAt + silence / 2))
+    }
+
+    /** The first moment at or after [t] outside 23:00–08:00 in [zone]. */
+    fun outsideQuiet(t: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long {
+        val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = t }
+        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+        if (!quiet(h)) return t
+        if (h >= QUIET_FROM) c.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        c.set(java.util.Calendar.HOUR_OF_DAY, QUIET_TO); c.set(java.util.Calendar.MINUTE, 0)
+        c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+
+    /**
+     * Minutes until the next look: at the moment the earliest character may write ([readyIn], at least
+     * 15 min, at most 3 h so a new chat is noticed), or 40–110 min when nobody's moment is known. Irregular
+     * on purpose, so nothing arrives on a fixed beat.
+     */
+    fun nextDelayMinutes(readyIn: Long? = null, random: kotlin.random.Random = kotlin.random.Random.Default): Long =
+        if (readyIn == null) 40L + random.nextLong(71)
+        else (readyIn / MINUTE).coerceIn(15L, 180L) + random.nextLong(16)
 }

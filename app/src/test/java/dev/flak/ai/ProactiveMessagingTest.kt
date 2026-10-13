@@ -196,7 +196,7 @@ class ProactiveMessagingTest {
     }
 
     @Test fun limitsQuietHoursAndSilenceKeepItFromBecomingAReminderBot() = runBlocking {
-        character("yulia", awayHours = 2)
+        character("yulia", awayHours = 1)
         choose("yulia")
         assertEquals("too soon after the last message", ProactiveMessenger.Outcome.NobodyDue, messenger.runOnce(noon, 12))
         assertEquals("never at night", ProactiveMessenger.Outcome.NobodyDue, messenger.runOnce(noon + 20 * hour, 2))
@@ -236,17 +236,110 @@ class ProactiveMessagingTest {
     @Test fun thePolicyIsAboutSilenceNotASchedule() {
         val now = 100 * hour
         fun pulse(lastUser: Long, last: Long = lastUser, unanswered: Int = 0, today: Int = 0) = ChatPulse(lastUser, last, unanswered, today, 0)
-        assertEquals(ProactivePolicy.Verdict.CONSIDER, ProactivePolicy.verdict(pulse(now - 9 * hour), "NORMAL", now, 12, 0))
-        assertEquals(ProactivePolicy.Verdict.TOO_SOON, ProactivePolicy.verdict(pulse(now - 9 * hour), "LOW", now, 12, 0))
-        assertEquals(ProactivePolicy.Verdict.CONSIDER, ProactivePolicy.verdict(pulse(now - 5 * hour), "HIGH", now, 12, 0))
+        // The user's pause (8 h here) scales with the character's autonomy: ×2.5 reserved, ×½ outgoing.
+        assertEquals(ProactivePolicy.Verdict.CONSIDER, ProactivePolicy.verdict(pulse(now - 9 * hour), "NORMAL", now, 12, 0, pauseHours = 8))
+        assertEquals(ProactivePolicy.Verdict.TOO_SOON, ProactivePolicy.verdict(pulse(now - 9 * hour), "LOW", now, 12, 0, pauseHours = 8))
+        assertEquals(ProactivePolicy.Verdict.CONSIDER, ProactivePolicy.verdict(pulse(now - 5 * hour), "HIGH", now, 12, 0, pauseHours = 8))
         assertEquals(ProactivePolicy.Verdict.QUIET_HOURS, ProactivePolicy.verdict(pulse(now - 30 * hour), "NORMAL", now, 23, 0))
+        assertEquals("nights are the user's choice", ProactivePolicy.Verdict.CONSIDER, ProactivePolicy.verdict(pulse(now - 30 * hour), "NORMAL", now, 23, 0, quietNights = false))
         assertEquals(ProactivePolicy.Verdict.DAILY_LIMIT, ProactivePolicy.verdict(pulse(now - 30 * hour, today = 2), "NORMAL", now, 12, 2))
         assertEquals(ProactivePolicy.Verdict.ALL_DAILY_LIMIT, ProactivePolicy.verdict(pulse(now - 30 * hour), "NORMAL", now, 12, 6))
         assertEquals(ProactivePolicy.Verdict.NO_ANSWER, ProactivePolicy.verdict(pulse(now - 60 * hour, unanswered = 2), "NORMAL", now, 12, 0))
         assertEquals(ProactivePolicy.Verdict.NO_CONVERSATION, ProactivePolicy.verdict(null, "NORMAL", now, 12, 0))
-        // Irregular, never a fixed beat.
-        val delays = (1..50).map { ProactivePolicy.nextDelayMinutes(kotlin.random.Random(it)) }.toSet()
+        // Irregular, never a fixed beat; with a known moment the look comes then, never sooner than 15 min.
+        val delays = (1..50).map { ProactivePolicy.nextDelayMinutes(random = kotlin.random.Random(it)) }.toSet()
         assertTrue(delays.size > 10 && delays.all { it in 40..110 })
+        val planned = (1..50).map { ProactivePolicy.nextDelayMinutes(70 * 60_000L, kotlin.random.Random(it)) }
+        assertTrue(planned.all { it in 70..85 } && planned.toSet().size > 5)
+        assertTrue((1..20).all { ProactivePolicy.nextDelayMinutes(0L, kotlin.random.Random(it)) in 15..30 })
+    }
+
+    /**
+     * Pixel 10, 10.10–12.10 (4.0.0–4.2.0-rc.7): «Ініціативні повідомлення» on for Юля, the worker ran every
+     * 40–110 min, and no character ever wrote first: no «proactive» request, no «considered» mark in any
+     * backup. The fixed 8 h silence plus the nights never fit a user who talks every day (her longest
+     * daytime gap: 15:53 → 20:32). A 2½ h afternoon silence is enough with the default pause.
+     */
+    @Test fun aUserWhoTalksEveryDayStillHearsFromTheCharacter() = runBlocking {
+        val noon = noon
+        val yulia = character("yulia", awayHours = 0)
+        dao.history(yulia.id).forEach { dao.save(it.copy(created = noon - 150 * 60_000L)) }
+        choose("yulia")
+        val sent = messenger.runOnce(noon, 18) as ProactiveMessenger.Outcome.Sent
+        assertEquals(yulia.id, sent.conversationId)
+        assertEquals(dev.flak.ai.domain.proactive.ProactiveLook.Result.SENT, dev.flak.ai.domain.proactive.ProactiveLook.of(prefs.values.first())!!.result)
+        // The note tells the real silence, not a rounded-up hour.
+        assertTrue(chatRequests().single().body.readUtf8().contains("about 3 h ago"))
+    }
+
+    @Test fun theUserSetsTheSilenceAndTheNights() = runBlocking {
+        val noon = noon
+        character("yulia", awayHours = 3)
+        choose("yulia")
+        ProactiveSettings.setPause(prefs, 8)
+        assertEquals(ProactiveMessenger.Outcome.NobodyDue, messenger.runOnce(noon, 14))
+        ProactiveSettings.setPause(prefs, 2)
+        assertEquals("the default nights stay quiet", ProactiveMessenger.Outcome.NobodyDue, messenger.runOnce(noon, 2))
+        ProactiveSettings.setQuietNights(prefs, false)
+        assertTrue(messenger.runOnce(noon, 2) is ProactiveMessenger.Outcome.Sent)
+        // An unknown stored pause falls back to the default; the nights default to quiet.
+        prefs.set(ProactiveSettings.PAUSE_KEY, "5")
+        prefs.removeWithPrefix(ProactiveSettings.QUIET_NIGHTS_KEY)
+        val read = ProactiveSettings.of(prefs.values.first())
+        assertEquals(ProactivePolicy.DEFAULT_PAUSE_HOURS, read.pauseHours)
+        assertTrue(read.quietNights)
+    }
+
+    /** A release build has no job log: Settings shows when each character may write and what the latest look did. */
+    @Test fun eachLookIsRecordedAndTheStatusSaysWhenTheCharacterMayWrite() = runBlocking {
+        val noon = noon
+        val yulia = character("yulia", awayHours = 1)
+        choose("yulia")
+        assertEquals(ProactiveMessenger.Outcome.NobodyDue, messenger.runOnce(noon, 14))
+        val last = dev.flak.ai.domain.proactive.ProactiveLook.of(prefs.values.first())!!
+        assertEquals(dev.flak.ai.domain.proactive.ProactiveLook.Result.NOBODY_DUE, last.result)
+        assertEquals(noon, last.at)
+        val status = messenger.statuses(noon, localHour = 14).single()
+        assertEquals(yulia.id, status.conversation!!.id)
+        assertEquals(ProactivePolicy.Verdict.TOO_SOON, status.verdict)
+        val lastMessage = dao.history(yulia.id).maxOf { it.created }
+        val expected = ProactivePolicy.outsideQuiet(lastMessage + 2 * hour)
+        assertEquals(expected, status.readyAt)
+        // The next look is planned for that moment (plus up to 15 min), never on a fixed beat.
+        val delay = messenger.nextDelayMinutes(noon)
+        val minutes = (expected - noon) / 60_000L
+        assertTrue("delay $delay for a moment in $minutes min", delay in maxOf(15L, minutes)..maxOf(15L, minutes).coerceAtMost(180) + 15)
+    }
+
+    @Test fun aNewerChatWithoutTheUsersWordsIsPassedOver() = runBlocking {
+        val noon = noon
+        val yulia = character("yulia", awayHours = 12)
+        val fresh = Conversation.character(characters.character("yulia")!!).copy(updated = noon).also { dao.save(it) }
+        dao.save(Message(conversationId = fresh.id, role = "assistant", text = "Привіт!", created = noon - 60_000))
+        choose("yulia")
+        assertEquals(yulia.id, messenger.statuses(noon, localHour = 12).single().conversation!!.id)
+    }
+
+    @Test fun aFailedRequestIsALookThatFailedNotAStoppedChain() = runBlocking {
+        val noon = noon
+        character("yulia", awayHours = 12)
+        choose("yulia")
+        TestServer.handler = { MockResponse().setResponseCode(500).setBody("{\"error\":{\"message\":\"upstream\"}}") }
+        val outcome = messenger.runOnce(noon, 12)
+        assertTrue(outcome.toString(), outcome is ProactiveMessenger.Outcome.Failed)
+        assertEquals(dev.flak.ai.domain.proactive.ProactiveLook.Result.FAILED, dev.flak.ai.domain.proactive.ProactiveLook.of(prefs.values.first())!!.result)
+    }
+
+    /** «Дати шанс написати зараз»: no pause, no nights; the character still decides. */
+    @Test fun theUsersNowSkipsTheWaitButNotTheCharactersChoice() = runBlocking {
+        val noon = noon
+        val yulia = character("yulia", awayHours = 0)
+        choose("yulia")
+        assertEquals(ProactiveMessenger.Outcome.NobodyDue, messenger.runOnce(noon, 3))
+        assertTrue(messenger.runOnce(noon, 3, force = true) is ProactiveMessenger.Outcome.Sent)
+        reply = "[SKIP]"
+        assertTrue(messenger.runOnce(noon + 60_000, 3, force = true) is ProactiveMessenger.Outcome.Skipped)
+        assertEquals(3, dao.history(yulia.id).size)
     }
 
     /** First turn-on: every box empty; «Вибрати всіх» and «Готово» return the choice. */
