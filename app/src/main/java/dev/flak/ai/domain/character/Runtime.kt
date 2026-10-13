@@ -988,7 +988,11 @@ constructor(
                 val source = CharacterMemoryAuthority.source(it, material)
                 // A reading of the user's words (motives, tone, what they «really» meant) is not what they said.
                 val certainty = if (it.certainty == "CONFIRMED" && MemoryGrounding.isReading(it.content, source?.text, names)) "INFERENCE" else it.certainty
-                memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id))
+                // Dated by when it was said, not when this run stored it: a late run over an older exchange (another chat's
+                // backlog, a retried extraction) stored «живу в Києві» after «переїхав до Львова» and it read as the newer fact
+                // (MEM-04, Character System 5.0 research).
+                val at = source?.created?.takeIf { s -> s > 0 } ?: System.currentTimeMillis()
+                memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id, created = at, updated = at))
             }
             // The reply was deleted (Retry, delete) while the provider call ran: before its undo
             // existed, so forgetReplies had nothing to take back, and its state, positions and topics

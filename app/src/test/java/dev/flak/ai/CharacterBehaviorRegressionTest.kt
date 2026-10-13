@@ -666,6 +666,26 @@ class CharacterBehaviorRegressionTest {
         assertTrue(extractions.last().contains("A memory records what was said or done, not why"))
     }
 
+    /**
+     * MEM-04 (Character System 5.0 research): an extraction that runs late over an older exchange stores its fact with the time
+     * it was said. Before, «живу в Києві» stored after «переїхав до Львова» was dated later and read as the newer fact.
+     */
+    @Test fun aLateExtractionDatesItsFactWhenItWasSaid() = runBlocking {
+        val ch = character("late-city")
+        val older = chat(ch)
+        val newer = Conversation.character(ch).also { dao.save(it) }
+        dao.save(Message(conversationId = newer.id, role = "user", text = "Я переїхав до Львова минулого місяця", created = 5_000_000))
+        extraction = JSONObject().put("memories", JSONArray().put(JSONObject().put("content", "Макс живе у Львові").put("type", "LONG_TERM").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "Я переїхав до Львова")))
+        continuity.extract("CHARACTER", ch.id, ch.name, dao.conversation(newer.id)!!, provider, model, withState = false)
+        // The older chat's backlog is read afterwards.
+        dao.save(Message(conversationId = older.id, role = "user", text = "Я живу в Києві, на Подолі", created = 1_000_000))
+        extraction = JSONObject().put("memories", JSONArray().put(JSONObject().put("content", "Макс живе в Києві").put("type", "LONG_TERM").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "Я живу в Києві")))
+        continuity.extract("CHARACTER", ch.id, ch.name, dao.conversation(older.id)!!, provider, model, withState = false)
+        val stored = memory.active("CHARACTER", ch.id).associateBy { it.content }
+        assertEquals("dated by its message", 1_000_000L, stored.getValue("Макс живе в Києві").updated)
+        assertTrue("the move stays the newer fact", stored.getValue("Макс живе у Львові").updated > stored.getValue("Макс живе в Києві").updated)
+    }
+
     /** Old: a reading stored as CONFIRMED before this reaches the character as a reading, with the words said. */
     @Test fun anOldReadingStoredAsFactReachesTheCharacterAsAReading() {
         val ch = character("reading-old")
