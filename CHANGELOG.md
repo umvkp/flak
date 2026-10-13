@@ -4,7 +4,7 @@
 
 ## [4.2.0-rc.11] - 2026-10-13
 
-VERSION_CODE 108. APK SHA-256 `APK_SHA_PENDING` (GriM v2). `docs/WEB_SEARCH.md`.
+VERSION_CODE 108. APK SHA-256 `42fc06d34f3a816d3908a6a50192fc2d93535c8969c1e53f36ff0ec3a4e79fe4` (GriM v2, з `afd70f6`). `docs/WEB_SEARCH.md`.
 
 ### Додано
 - **Налаштування → «Веб-пошук»:** пошуковик (DuckDuckGo, Tavily, Serper, Brave, Firecrawl, TinyFish, Bright Data SERP API, NetNut SERP API, Custom), читання сторінок (власне, Firecrawl, Tabstack від Mozilla, TinyFish), «Де шукати в чатах» (пошук провайдера або вибраний пошуковик). Окремий зашифрований ключ для кожного сервісу (`web.<id>`), зона Bright Data, логін NetNut, «Отримати ключ», «Перевірити з'єднання». Спільний ключ `search` і `searchEndpoint` до rc.11 далі працюють для Tavily/Brave/Serper/Custom.
