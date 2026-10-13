@@ -96,7 +96,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.12)
-- **4.2.0-rc.12/109** (RC, source): main chat smooth streaming, the first Main Chat release after the Character System stage was closed (work order above).
+- **4.2.0-rc.12/109** (RC, from `7a19c79`, APK SHA-256 `6056976f60b975cf3db5e4170354f8218eda924c46a6be0f8a7d381b86aac4d4`) installed on Pixel 10 over rc.10 with data kept, launches clean: main chat smooth streaming, the first Main Chat release after the Character System stage was closed (work order above).
 - **4.2.0-rc.11/108** (RC): Settings → «Веб-пошук» (Firecrawl, TinyFish, Bright Data, NetNut, Tabstack and the rest), the style lets the moment set the length. rc.10/107 (`0179608`, APK `87cc50be…de70`) installed on Pixel 10. rc.9/106 (`1902ac7`, APK `e7558e4d…d840`) installed on Pixel 10: AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Test entities on the phone: «Юля · копія» ×4 (two full copies, a settings copy with the original instructions v2 and one with the compact v4).
 
 ### Earlier (2026-10-13, 4.2.0-rc.8)
