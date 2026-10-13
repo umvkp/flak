@@ -1,0 +1,183 @@
+package dev.flak.ai
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.github.takahirom.roborazzi.captureRoboImage
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The real chat screen, 4.2.0-rc.12: a main-chat reply streamed in throttled portions by the mock provider is
+ * shown by SmoothMarkdown and ends as the whole reply; Stop shows everything received at once and leaves the
+ * stored text; a character chat keeps its own rendering (the even pace is the main chat's only).
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class MainChatSmoothStreamingUiTest {
+    @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var session: Session
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var engine: dev.flak.ai.domain.ChatEngine
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private val app get() = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+    private val reply = "Ось **короткий** план.\n\n" + (1..6).joinToString("\n") { "$it. Крок номер $it з поясненням, що саме треба зробити і чому це важливо." } +
+        "\n\nПісля цього " + "перевірте результат на реальних даних і запишіть, що змінилося. ".repeat(6) + "Готово."
+
+    @Before fun setUp() {
+        hilt.inject()
+        AppLanguageSettings.set(app, AppLanguage.UKRAINIAN)
+        WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
+        TestServer.reset()
+        engine.networkRetryDelays = emptyList()
+        runBlocking {
+            session.awaitRestored(); session.open(null)
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("theme", "Light"); prefs.set("palette", "Default")
+            prefs.set("notificationsAsked", "true"); prefs.set("whatsNewSeen", BuildConfig.VERSION_NAME)
+        }
+    }
+
+    @After fun tearDown() {
+        scenario?.close()
+        runBlocking { listOf("theme", "palette", "notificationsAsked", "whatsNewSeen", "currentConversation").forEach { prefs.set(it, "") } }
+        AppLanguageSettings.set(app, AppLanguage.SYSTEM)
+    }
+
+    private fun waitFor(timeout: Long = 10_000, condition: () -> Boolean) = compose.waitUntil(timeout) {
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+        condition()
+    }
+
+    private fun launch() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(15_000) { compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithContentDescription("Повідомлення").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun shownText(): String {
+        val out = mutableListOf<String>()
+        scenario!!.onActivity { a ->
+            fun walk(v: android.view.View) {
+                if (v is android.widget.TextView && v.isShown && v.javaClass == android.widget.TextView::class.java) out += v.text.toString()
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(a.window.decorView)
+        }
+        return out.joinToString(" ").replace("▍", "").replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun lastAssistant(c: Conversation) = runBlocking { dao.history(c.id) }.lastOrNull { it.role == "assistant" }
+
+    private fun send(text: String) {
+        compose.onNodeWithContentDescription("Повідомлення").performTextInput(text)
+        compose.onNodeWithContentDescription("Надіслати").performClick()
+    }
+
+    private fun streamReply(text: String, bytesPerTick: Long = 512, tickMs: Long = 100) {
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) {
+                val words = text.split(Regex("(?<= )"))
+                TestServer.sse(*words.map { Fixtures.chunk(it) }.toTypedArray(), Fixtures.finish(), "[DONE]").throttleBody(bytesPerTick, tickMs, TimeUnit.MILLISECONDS)
+            } else MockResponse().setResponseCode(404)
+        }
+    }
+
+    @Test fun aMainChatReplyStreamsEvenlyAndEndsWhole() {
+        val c = runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) } }
+        streamReply(reply, bytesPerTick = 160, tickMs = 100)
+        launch()
+        send("Склади план")
+        waitFor(20_000) { lastAssistant(c)?.status == "Streaming" }
+        val samples = mutableListOf<String>()
+        val stored = mutableListOf<Int>()
+        var smooth = false
+        while (lastAssistant(c)?.status == "Streaming") {
+            smooth = smooth || compose.onAllNodesWithTag("assistant-text-smooth").fetchSemanticsNodes().isNotEmpty()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(40))
+            compose.waitForIdle()
+            samples += shownText()
+            stored += (lastAssistant(c)?.text?.length ?: -1)
+            if (samples.size == 40) compose.onRoot().captureRoboImage("build/screens/main_chat_smooth_streaming.png")
+        }
+        assertTrue("the main chat reply is shown by SmoothMarkdown", smooth)
+        waitFor(20_000) { lastAssistant(c)?.status == "Completed" }
+        assertEquals("the stored reply is the provider's text", reply, lastAssistant(c)!!.text)
+        waitFor { shownText().contains("Готово.") }
+        val whole = shownText()
+        assertTrue("the finished reply is shown whole", whole.contains("короткий план") && whole.contains("Крок номер 6") && whole.endsWith("Готово."))
+        // What was shown while it streamed was always a beginning of the finished reply (no raw Markdown, no jumps back).
+        val reply0 = whole.substringAfter("Склади план").trim()
+        samples.map { it.substringAfter("Склади план").trim() }.filter { it.isNotEmpty() }.forEach { shown ->
+            assertTrue("«$shown» is not a beginning of the reply", reply0.startsWith(shown))
+        }
+        // How evenly it grows is SmoothStreamingUiTest's (frame by frame); here Robolectric's clock and the mock
+        // server's real-time throttle do not move together, so only what was shown is checked.
+        assertTrue("a part of the reply was shown while it streamed: $stored / ${samples.map { it.length }}",
+            samples.any { it.substringAfter("Склади план").trim().let { shown -> shown.isNotEmpty() && shown.length < reply0.length } })
+    }
+
+    @Test fun stopShowsEverythingReceivedAndKeepsIt() {
+        val c = runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) } }
+        streamReply(reply + " " + "ще слово ".repeat(200), bytesPerTick = 256, tickMs = 150)
+        launch()
+        send("Склади план")
+        waitFor(20_000) { lastAssistant(c)?.status == "Streaming" && lastAssistant(c)!!.text.length > 200 }
+        compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
+        waitFor { lastAssistant(c)?.status == "Cancelled" }
+        val stored = lastAssistant(c)!!.text
+        repeat(3) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16)); compose.waitForIdle() }
+        val words = stored.replace(Regex("[*]"), "").split(Regex("\\s+")).filter { it.isNotBlank() }
+        assertTrue("everything received is shown at once after Stop", shownText().replace(Regex("\\d+\\. "), "").contains(words.takeLast(3).joinToString(" ")))
+        compose.onNodeWithContentDescription("Надіслати").assertExists()
+        val after = lastAssistant(c)!!.text
+        repeat(10) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)) }
+        assertEquals("nothing more arrives after Stop", after, lastAssistant(c)!!.text)
+    }
+
+    @Test fun aCharacterChatKeepsItsOwnRendering() {
+        val conv = runBlocking {
+            val ch = Character(id = "smooth-test", name = "Юля")
+            characters.save(ch)
+            Conversation.character(ch).also {
+                dao.save(it)
+                dao.save(Message(conversationId = it.id, role = "user", text = "Привіт", created = 1000))
+                dao.save(Message(conversationId = it.id, role = "assistant", text = "Привіт, **радий** тебе бачити.", status = "Completed", created = 1001))
+            }
+        }
+        session.open(conv.id)
+        launch()
+        waitFor { shownText().contains("радий тебе бачити") }
+        assertTrue("no even-paced text outside the main chat", compose.onAllNodesWithTag("assistant-text-smooth").fetchSemanticsNodes().isEmpty())
+    }
+}

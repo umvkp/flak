@@ -108,6 +108,26 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
         }
     }
 
+    /**
+     * Main chat: while the user reads above the end (following off) and the newest reply is partly in view, a
+     * change of its height keeps everything above it where it was. The list is laid out bottom-up, so each line
+     * the reply grew pushed the text being read up by that line. dispatchRawDelta works under the user's drag
+     * or fling and is no drag of the user's, so following stays as the user left it.
+     */
+    suspend fun holdWhileReading() {
+        var key: Any? = null
+        var size = -1
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.let { it.key to it.size } }
+            .collect { newest ->
+                val (newKey, newSize) = newest ?: (null to -1)
+                if (newKey != null && newKey == key && size >= 0 && newSize != size && !follow &&
+                    list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset > 0
+                ) list.dispatchRawDelta((newSize - size).toFloat())
+                key = newKey
+                size = newSize
+            }
+    }
+
     /** «До останнього»: back to the end and following again. */
     suspend fun jumpToLatest() {
         follow = true

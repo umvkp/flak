@@ -541,7 +541,8 @@ fun AssistantMessage(
                                 }
                             }
                         } else if (shown.isNotEmpty() || status == GenerationState.Streaming) {
-                            Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
+                            if (LocalSmoothStreaming.current) SmoothMarkdown(shown, status, meta.citations, onCitation = { source = it }, selectionId = message.id)
+                            else Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
                                 onCitation = { source = it }, selectionId = message.id)
                             // A voice still being made (or that failed) for this finished text.
                             if (!active) VoiceSection(message) {}

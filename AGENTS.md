@@ -14,6 +14,14 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 - Verify changed UI with focused interaction tests and screenshots at a reference-sized viewport, then run the full suite. A screenshot or Robolectric pass alone is not a physical-device pass.
 - Increment `version.properties` for every distributable RC. Sign release APKs with the established external GriM key (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`, alias `flak-release-v2`); never present the debug fallback as a distributable build. Keep signing files and secrets out of source archives.
 
+## Work order (user, 2026-10-13)
+
+1. **Character System — closed at 4.2.0-rc.11.** Return only for a confirmed significant defect (reproduced, with evidence). No new audits, layers or reworks of the character pipeline; model-side behaviour and the user's own instructions stay open questions in `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` §§ 6, 8, not FlaK work.
+2. **Main Chat — the main priority:** functionality, UI/UX, streaming smoothness, Markdown, scrolling, keyboard, attachments, media, models, providers, performance and stability of the main chat.
+3. **Agent System** — after the main chat, on the existing architecture (`docs/AGENT_SYSTEM_4_0.md`).
+
+No endless audits or refactors without a concrete need; do not repeat finished work.
+
 ## Content policy
 
 FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
@@ -24,6 +32,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### Main chat smooth streaming (2026-10-13, 4.2.0-rc.12)
+- The main chat shows a streamed reply through `SmoothMarkdown` (`ui/chat/StreamReveal.kt`, `LocalSmoothStreaming` = `ConversationType.MAIN`): `RevealPacer` paces the received text by the measured arrival rate, about one arrival gap behind (≤ `MAX_BEHIND` 0.6 s); a finished reply drains within 0.2 s; Stop/Failed show everything at once (`RevealMode.SNAP`). Character, project and agent chats keep `Markdown` as before.
+- A cut never splits a character, never ends right after a Markdown marker or inside a link destination, and shows words whole (`revealEnd`); `liveTail` hides a pending line, closes an open `**`/code span and never shows raw syntax. The stored reply and the finished render are the text itself.
+- In smooth mode blocks are keyed by place (`block:N`), a block that was live keeps `BREAK_STRATEGY_SIMPLE`, and the live tail parses on its own Markwon (`parseLive`, never cached) through `conflate()`. Never key smooth blocks by content ID and never cancel a parse in flight per token.
+- While the user reads above (following off) and the newest reply is partly in view, its growth keeps the text above in place (`ChatScrollController.holdWhileReading`, `dispatchRawDelta`); it never turns following on.
 
 ### Web search services (2026-10-13, 4.2.0-rc.11, `docs/WEB_SEARCH.md`)
 - Every FlaK web search and page read goes through `domain/web/WebServices` with the service the user chose (`searchBackend`, `webReader`); each service keeps its own secret (`web.<id>`); the shared `search` key and `searchEndpoint` of before still serve Tavily/Brave/Serper/Custom. A chosen service without its secret is a configuration error naming it, never a silent switch.
@@ -81,7 +95,8 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-13, 4.2.0-rc.11)
+### Current state (2026-10-13, 4.2.0-rc.12)
+- **4.2.0-rc.12/109** (RC, source): main chat smooth streaming, the first Main Chat release after the Character System stage was closed (work order above).
 - **4.2.0-rc.11/108** (RC): Settings → «Веб-пошук» (Firecrawl, TinyFish, Bright Data, NetNut, Tabstack and the rest), the style lets the moment set the length. rc.10/107 (`0179608`, APK `87cc50be…de70`) installed on Pixel 10. rc.9/106 (`1902ac7`, APK `e7558e4d…d840`) installed on Pixel 10: AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Test entities on the phone: «Юля · копія» ×4 (two full copies, a settings copy with the original instructions v2 and one with the compact v4).
 
 ### Earlier (2026-10-13, 4.2.0-rc.8)

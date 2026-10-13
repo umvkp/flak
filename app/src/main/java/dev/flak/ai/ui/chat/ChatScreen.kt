@@ -302,7 +302,12 @@ fun ChatScreen(
                 AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
                     if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp)) { Landing(state, callbacks, onSuggestion) }
                     else
-                        androidx.compose.runtime.CompositionLocalProvider(LocalChatSelectionState provides selectionState, LocalImeBottom provides imeBottom) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalChatSelectionState provides selectionState,
+                            LocalImeBottom provides imeBottom,
+                            // The even-paced reply text is the main chat's only (StreamReveal.kt).
+                            LocalSmoothStreaming provides (state.conversation?.kind == ConversationType.MAIN),
+                        ) {
                         MessageList(
                             items,
                             state,
@@ -613,6 +618,7 @@ private fun MessageList(
     // Every move of the list goes through ChatScrollController (one owner, docs/CHAT_UI_STABILIZATION.md §3).
     LaunchedEffect(scroll) { scroll.trackUser() }
     LaunchedEffect(scroll) { scroll.runGlides() }
+    if (LocalSmoothStreaming.current) LaunchedEffect(scroll) { scroll.holdWhileReading() }
     // DEVICE FAIL (dev.20 section 42): this used to force `follow = true` on ANY size change,
     // including a background tool-card/image/reply appended to the CURRENT turn while the user had
     // deliberately scrolled up to reread earlier history — yanking their viewport back down mid-read.

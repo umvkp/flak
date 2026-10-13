@@ -42,6 +42,8 @@ class ChatScrollControllerTest {
     private lateinit var scroll: ChatScrollController
     private lateinit var scope: kotlinx.coroutines.CoroutineScope
     private val items = mutableStateListOf<ChatItem>()
+    private val grown = mutableStateMapOf<Any, androidx.compose.ui.unit.Dp>()
+    private var hold = false
 
     private fun show(initial: Int = 30, follow: Boolean = true) {
         repeat(initial) { items += if (it % 2 == 0) user() else assistant() }
@@ -51,11 +53,12 @@ class ChatScrollControllerTest {
             scroll = remember { ChatScrollController(list, follow, 150) }
             LaunchedEffect(scroll) { scroll.trackUser() }
             LaunchedEffect(scroll) { scroll.runGlides() }
+            if (hold) LaunchedEffect(scroll) { scroll.holdWhileReading() }
             scroll.onNewestComposed(items.lastOrNull())?.let { apply -> SideEffect(apply) }
             val reversed = items.asReversed()
             LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("list")) {
                 items(reversed.toList(), key = { it.key }) { item ->
-                    Box(Modifier.fillMaxWidth().height(if (item is ChatItem.User) 80.dp else 240.dp).testTag("row-" + item.key)) { Text(item.key.toString()) }
+                    Box(Modifier.fillMaxWidth().height(grown[item.key] ?: if (item is ChatItem.User) 80.dp else 240.dp).testTag("row-" + item.key)) { Text(item.key.toString()) }
                 }
             }
         }
@@ -80,6 +83,47 @@ class ChatScrollControllerTest {
         compose.waitForIdle()
         assertEquals("a reply keeps the reading position", reading, firstVisibleKey())
         assertFalse(scroll.follow)
+    }
+
+    /** Reading the newest reply's beginning (it is partly in view, following off) while it grows by [by]: where item 1 goes. */
+    private fun item1MoveWhileReading(by: androidx.compose.ui.unit.Dp): Float {
+        show()
+        val newest = items.last().key
+        val previous = items[items.lastIndex - 1].key
+        // A slow, short drag: the newest reply stays the first visible item, beyond the near-end slack.
+        compose.onNodeWithTag("list").performTouchInput { swipeDown(startY = centerY - 200f, endY = centerY + 200f, durationMillis = 1200) }
+        compose.waitForIdle()
+        assertFalse("the user's drag turned following off", scroll.follow)
+        assertEquals("the newest reply is still partly in view", 0, scroll.list.firstVisibleItemIndex)
+        assertTrue(scroll.list.firstVisibleItemScrollOffset > 150)
+        val before = compose.onNodeWithTag("row-$previous").fetchSemanticsNode().boundsInRoot.top
+        grown[newest] = 240.dp + by
+        compose.waitForIdle()
+        assertFalse("growth never turns following on", scroll.follow)
+        return compose.onNodeWithTag("row-$previous").fetchSemanticsNode().boundsInRoot.top - before
+    }
+
+    /** Main chat (4.2.0-rc.12): the list is laid out bottom-up, so a growing reply pushed the text being read up. */
+    @Test fun aGrowingReplyKeepsTheTextAboveInPlaceWhileTheUserReads() {
+        hold = true
+        val moved = item1MoveWhileReading(100.dp)
+        assertEquals("the text above the growing reply stays where the user reads it", 0f, moved, 2f)
+    }
+
+    /** Control: without the hold the same growth moves the text being read by the reply's growth. */
+    @Test fun withoutTheHoldTheGrowthPushesTheTextBeingRead() {
+        hold = false
+        val moved = item1MoveWhileReading(100.dp)
+        assertTrue("moved $moved px", moved < -250f)
+    }
+
+    /** Following the end, a growing reply keeps its end in view (the hold only acts while the user reads above). */
+    @Test fun followingTheEndAGrowingReplyStaysAtTheEnd() {
+        hold = true
+        show()
+        grown[items.last().key] = 600.dp
+        compose.waitForIdle()
+        assertTrue(scroll.follow && scroll.atEnd)
     }
 
     @Test fun theUsersOwnMessageIsAtTheEndInTheFrameItAppears() {

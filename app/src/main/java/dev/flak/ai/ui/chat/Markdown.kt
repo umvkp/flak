@@ -64,13 +64,16 @@ import io.noties.markwon.syntax.Prism4jThemeDefault
 import io.noties.markwon.syntax.SyntaxHighlightPlugin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 
 /** One Markwon per theme; building it per message would dominate list scrolling cost. */
-class MarkdownRenderer(context: Context, dark: Boolean, textSizePx: Float) {
-    val markwon: Markwon =
+class MarkdownRenderer(private val context: Context, private val dark: Boolean, private val textSizePx: Float) {
+    val markwon: Markwon = build()
+
+    private fun build(): Markwon =
         Markwon.builder(context)
             .usePlugin(TablePlugin.create(context))
             .usePlugin(StrikethroughPlugin.create())
@@ -132,6 +135,32 @@ class MarkdownRenderer(context: Context, dark: Boolean, textSizePx: Float) {
     /** A streamed prefix superseded by a longer text of the same block: it only pushed finished messages out of the cache. */
     fun forget(markdown: String) { cache.remove(markdown) }
 
+    /**
+     * The main chat's streamed tail is parsed up to 60 times a second (StreamReveal). It has its own Markwon:
+     * on the shared one it held the lock that a block scrolled into view needs for its first frame. Never
+     * cached: each prefix is shown once.
+     */
+    fun parseLive(markdown: String): Spanned {
+        liveParsing.lock()
+        try {
+            return live.toMarkdown(markdown)
+        } finally {
+            liveParsing.unlock()
+        }
+    }
+
+    /** [parseLive] for the main thread's first frame: null while a background parse holds the live Markwon. */
+    fun parseLiveNow(markdown: String): Spanned? {
+        if (!liveParsing.tryLock()) return null
+        try {
+            return live.toMarkdown(markdown)
+        } finally {
+            liveParsing.unlock()
+        }
+    }
+
+    private val live by lazy { build() }
+    private val liveParsing = java.util.concurrent.locks.ReentrantLock()
     private val parsing = java.util.concurrent.locks.ReentrantLock()
 
     // Bound by source characters instead of item count: a few long streamed answers could
@@ -359,10 +388,13 @@ fun Markdown(
     streaming: Boolean = false,
     onCitation: (Int) -> Unit = {},
     selectionId: String? = null,
+    smooth: Boolean = false,
 ) {
     // The same provider-neutral block model drives completed and streaming messages. Completed
     // blocks keep their IDs and cached spans while only the unfinished tail changes.
-    val parts = remember(text, streaming) { MessageContent.parse(text, streaming).blocks }
+    val parsed = remember(text, streaming) { MessageContent.parse(text, streaming).blocks }
+    // Main chat: the caret before the first text is block 0 itself, so the first words go into the same TextView.
+    val parts = if (smooth && streaming && parsed.isEmpty()) listOf(MessageBlock.Prose("block:0", ProseKind.PARAGRAPH, "")) else parsed
     Column(modifier) {
         parts.forEachIndexed { index, part ->
             val last = index == parts.lastIndex
@@ -373,16 +405,24 @@ fun Markdown(
                 val afterMediaBlock = previous is MessageBlock.Code || previous is MessageBlock.Table
                 Spacer(Modifier.height(if (startsSection || afterMediaBlock) ChatSurfaceTokens.documentSectionGap else ChatSurfaceTokens.documentBlockGap))
             }
-            key(part.id) {
+            // Main chat (SmoothMarkdown): a block keeps its place-based identity when the next block starts
+            // and when the reply ends. With the content ID a finished tail got a new TextView, which had no
+            // text (and no height) until its parse came back, and the thread jumped.
+            val id = if (smooth) "block:$index" else part.id
+            key(id) {
                 when (part) {
-                    is MessageBlock.Prose ->
+                    is MessageBlock.Prose -> {
+                        val live = smooth && streaming && last
                         MarkdownText(
-                            linkCitations(part.markdown, citations.size) + if (streaming && last) " ▍" else "",
+                            linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size) + if (streaming && last) " ▍" else "",
                             onCitation,
-                            selectionId?.let { "$it:${part.id}" },
+                            selectionId?.let { "$it:$id" },
+                            smooth = smooth,
+                            live = live,
                         )
+                    }
                     is MessageBlock.Code -> CodeBlock(part.language, part.rawCode)
-                    is MessageBlock.Table -> MarkdownTable(part, onCitation, selectionId?.let { "$it:${part.id}" })
+                    is MessageBlock.Table -> MarkdownTable(part, onCitation, selectionId?.let { "$it:$id" })
                 }
             }
         }
@@ -390,8 +430,19 @@ fun Markdown(
     }
 }
 
+/** Where the main chat parses its text off the main thread; tests run it in place to see every frame. */
+@androidx.annotation.VisibleForTesting
+internal var smoothParseDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default
+
+/**
+ * [smooth]: the main chat. The newest text is parsed whatever arrives meanwhile, and its result is shown (a
+ * change used to cancel the parse in flight, so a long streamed block showed only when a parse finished
+ * between two saves). [live]: the streamed tail, parsed on its own Markwon and never cached. A block that was
+ * live breaks its lines greedily for as long as it is shown, so appended text never moves earlier words to
+ * another line.
+ */
 @Composable
-private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionKey: String? = null, modifier: Modifier = Modifier, textSizeSp: Float? = null, bold: Boolean = false) {
+private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionKey: String? = null, modifier: Modifier = Modifier, textSizeSp: Float? = null, bold: Boolean = false, smooth: Boolean = false, live: Boolean = false) {
     val renderer = LocalMarkdown.current ?: rememberMarkdownRenderer()
     val color = LocalContentColor.current
     val link = MaterialTheme.colorScheme.primary
@@ -407,9 +458,23 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
     // Parse off the main thread; keep the last rendered text while the next one is prepared.
     // Cached or short text renders synchronously, so an item has its final height on its first frame
     // (no pop-in while scrolling); long uncached text is parsed off the main thread.
-    var rendered by remember { mutableStateOf(renderer.cached(markdown) ?: if (markdown.length < 1500) renderer.parseNow(markdown) else null) }
+    var rendered by remember {
+        mutableStateOf(renderer.cached(markdown) ?: if (live) renderer.parseLiveNow(markdown) else if (markdown.length < 1500) renderer.parseNow(markdown) else null)
+    }
     var renderedSource by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(markdown, renderer) {
+    val wasLive = remember { booleanArrayOf(false) }
+    if (live) wasLive[0] = true
+    if (smooth) {
+        val source = rememberUpdatedState(markdown to live)
+        LaunchedEffect(renderer) {
+            // conflate: while one parse runs, only the newest text waits; every finished parse is shown.
+            snapshotFlow { source.value }.conflate().collect { (text, transient) ->
+                if (text == renderedSource) return@collect
+                rendered = renderer.cached(text) ?: withContext(smoothParseDispatcher) { if (transient) renderer.parseLive(text) else renderer.parse(text) }
+                renderedSource = text
+            }
+        }
+    } else LaunchedEffect(markdown, renderer) {
         // The synchronous small-text path above only ever runs once, for this composable's first
         // frame (so a scrolled-back item has its final height immediately, no pop-in). Every later
         // change — every token during real streaming — must never re-parse on the main thread: a
@@ -461,6 +526,9 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
             }
         },
         update = { view ->
+            // The setter drops the layout even for the same value: set it only when it changes.
+            val strategy = if (wasLive[0]) android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE else android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY
+            if (view.breakStrategy != strategy) view.breakStrategy = strategy
             view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
             view.lineHeight = lineHeightPx
             view.letterSpacing = letterSpacingEm
