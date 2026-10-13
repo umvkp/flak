@@ -29,8 +29,8 @@ import kotlinx.coroutines.launch
 /**
  * The main chat shows a streamed reply at an even pace (4.2.0-rc.12). Before, the text appeared in the portions
  * the provider sent and Room delivered (a save at most every 50 ms, then a re-query), so a burst of a whole
- * sentence showed in one frame and the next frames showed nothing. Only the main chat: character, project and
- * agent chats keep showing each portion as it arrives.
+ * sentence showed in one frame and the next frames showed nothing. Since 4.2.0-rc.14 every chat (character, project,
+ * agent) shows its reply this way too (the user: «зроби чати всюди плавними»).
  */
 val LocalSmoothStreaming = staticCompositionLocalOf { false }
 

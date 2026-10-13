@@ -305,8 +305,8 @@ fun ChatScreen(
                         androidx.compose.runtime.CompositionLocalProvider(
                             LocalChatSelectionState provides selectionState,
                             LocalImeBottom provides imeBottom,
-                            // The even-paced reply text is the main chat's only (StreamReveal.kt).
-                            LocalSmoothStreaming provides (state.conversation?.kind == ConversationType.MAIN),
+                            // Every chat shows its reply at an even pace (StreamReveal.kt): main, character, project and agent.
+                            LocalSmoothStreaming provides true,
                         ) {
                         MessageList(
                             items,

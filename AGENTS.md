@@ -16,7 +16,7 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 ## Work order (user, 2026-10-13)
 
-1. **Character System — closed at 4.2.0-rc.11.** Return only for a confirmed significant defect (reproduced, with evidence). No new audits, layers or reworks of the character pipeline; model-side behaviour and the user's own instructions stay open questions in `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` §§ 6, 8, not FlaK work.
+1. **Character System — final stabilization done in 4.2.0-rc.13 (2026-10-13).** Return only for a confirmed significant regression (reproduced, with evidence). No new audits, layers or reworks of the character pipeline; model-side behaviour and the user's own instructions stay open questions in `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` §§ 6, 8, 9, not FlaK work. Characters must stay open for live talk and adult intimate play as the user writes them: FlaK never turns a provider's refusal into the character (`declined_replies`).
 2. **Main Chat — the main priority:** functionality, UI/UX, streaming smoothness, Markdown, scrolling, keyboard, attachments, media, models, providers, performance and stability of the main chat.
 3. **Agent System** — after the main chat, on the existing architecture (`docs/AGENT_SYSTEM_4_0.md`).
 
@@ -32,6 +32,14 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### Character stabilization, service-call economy, context window (2026-10-13, 4.2.0-rc.13 → rc.14)
+- A reply that did not do what the user asked (declined, put off to a meeting or another medium, replaced with something else) stays the character's line, but nothing lasting is built on it: the extractor lists it in `declined_replies`, and a run with one applies no stance of any kind, topic, focus, mood, relationship or memory naming the character, only what the user's later turns accepted (source «user»). A PREFERENCE/LONG_TERM memory with certainty INFERENCE is never stored. Never narrow this back to BOUNDARY only: Yulia's GLM refusal came back as a DESIRE, a focus, a topic and memories (`DeclinedRequestExtractionTest`).
+- A character's service calls (extraction, summary, decision, truth check, web lookup, voice decision, web learning) go through `helperChat`: least reasoning the model allows (`HelperReasoning`), retried without the setting when the provider rejects it before answering. Character replies keep the user's reasoning choice; other chats' service calls are unchanged.
+- Do not shrink a character's instructions to save tokens: a stable prefix is cached by the provider (Yulia: 9–10k of ~10.5k prompt tokens cached). Reasoning tokens of service calls were the cost.
+- The verbatim tail is token-sized (`ContextAssembler.recentWindow`: 6 000 tokens, ≥ 8 turns, ≤ the user's limit, a reply never without its question); the incremental summary keeps the rest. Never add a parallel context system.
+- Network Inspector shows `RequestBreakdown` (System / Memory / Summary / Recent / Tools) and `ProviderUsage` (cached, reasoning, cost); the body is shown up to 200 000 characters.
+- Every chat shows its reply through `SmoothMarkdown` (rc.14); `LocalSmoothStreaming` stays as the switch.
 
 ### Main chat smooth streaming (2026-10-13, 4.2.0-rc.12)
 - The main chat shows a streamed reply through `SmoothMarkdown` (`ui/chat/StreamReveal.kt`, `LocalSmoothStreaming` = `ConversationType.MAIN`): `RevealPacer` paces the received text by the measured arrival rate, about one arrival gap behind (≤ `MAX_BEHIND` 0.6 s); a finished reply drains within 0.2 s; Stop/Failed show everything at once (`RevealMode.SNAP`). Character, project and agent chats keep `Markdown` as before.
@@ -95,7 +103,8 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - A FICTIONAL memory stays in its chat on every retrieval path (full list and word search, `otherScene`).
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
-### Current state (2026-10-13, 4.2.0-rc.12)
+### Current state (2026-10-13, 4.2.0-rc.14)
+- **4.2.0-rc.14/111** (RC): smooth reply text in every chat, token-sized history window, request make-up in Network Inspector. **rc.13/110** (`27ca020`, APK `3b9f5681…50e6bb`) installed on Pixel 10 over rc.12: declined requests leave nothing lasting, service calls without reasoning.
 - **4.2.0-rc.12/109** (RC, from `7a19c79`, APK SHA-256 `6056976f60b975cf3db5e4170354f8218eda924c46a6be0f8a7d381b86aac4d4`) installed on Pixel 10 over rc.10 with data kept, launches clean: main chat smooth streaming, the first Main Chat release after the Character System stage was closed (work order above).
 - **4.2.0-rc.11/108** (RC): Settings → «Веб-пошук» (Firecrawl, TinyFish, Bright Data, NetNut, Tabstack and the rest), the style lets the moment set the length. rc.10/107 (`0179608`, APK `87cc50be…de70`) installed on Pixel 10. rc.9/106 (`1902ac7`, APK `e7558e4d…d840`) installed on Pixel 10: AI characters keep their own lines, owner temporary chats are back (§ 8 of the audit). Test entities on the phone: «Юля · копія» ×4 (two full copies, a settings copy with the original instructions v2 and one with the compact v4).
 

@@ -165,7 +165,8 @@ class MainChatSmoothStreamingUiTest {
         assertEquals("nothing more arrives after Stop", after, lastAssistant(c)!!.text)
     }
 
-    @Test fun aCharacterChatKeepsItsOwnRendering() {
+    /** 4.2.0-rc.14: every chat shows its reply at an even pace, a character's too. */
+    @Test fun aCharacterChatShowsItsReplyTheSameWay() {
         val conv = runBlocking {
             val ch = Character(id = "smooth-test", name = "Юля")
             characters.save(ch)
@@ -178,6 +179,6 @@ class MainChatSmoothStreamingUiTest {
         session.open(conv.id)
         launch()
         waitFor { shownText().contains("радий тебе бачити") }
-        assertTrue("no even-paced text outside the main chat", compose.onAllNodesWithTag("assistant-text-smooth").fetchSemanticsNodes().isEmpty())
+        assertTrue("the character's reply is the even-paced text", compose.onAllNodesWithTag("assistant-text-smooth").fetchSemanticsNodes().isNotEmpty())
     }
 }
