@@ -4,7 +4,7 @@
 
 ## [4.2.0-rc.10] - 2026-10-13
 
-VERSION_CODE 107. APK SHA-256 `APK_SHA_PENDING` (GriM v2).
+VERSION_CODE 107. APK SHA-256 `87cc50bed5b3a15358513fd75f071ec3a9ed4accda4de2f1a7dda0172340de70` (GriM v2, з `0179608`).
 
 ### Змінено
 - **Типовий стиль персонажа (`CharacterTemplateText.STYLE`) описує, як часто жива людина питає**, як уже описував емодзі: «mostly they react, tell and say what they think, and ask only when they actually want to know something». Pixel 10 (компактна Юля, 6 реплік): зустрічне питання в 5/6 відповідей MiniMax M3, 5/6 Venice, 6/6 Seed 1.6 Flash, 4/6 GLM Flash, 5/8 DeepSeek V4.1 Flash; користувач: «живі люди стільки не питають». Попередній текст шаблону — історичний: профілі з ним отримують поточний, збережене не переписується. Не ліміт і не заборона: інструкції персонажа йдуть першими.
