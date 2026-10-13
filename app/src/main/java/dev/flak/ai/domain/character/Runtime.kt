@@ -283,6 +283,12 @@ object MemoryGrounding {
         return a == b || prefix >= maxOf(3, minOf(a.length, b.length) - 2)
     }
 
+    /** The memory names one of [names] in any case form («Юлю», «Юлі» for «Юлія»). */
+    fun mentions(content: String, names: Collection<String>): Boolean {
+        val words = MemoryRanker.tokens(content)
+        return names.flatMap { MemoryRanker.tokens(it) }.any { name -> words.any { same(it, name) || (name.length >= 4 && it.length >= 3 && it.commonPrefixWith(name).length >= name.length - 2) } }
+    }
+
     fun isReading(content: String, source: String?, names: Collection<String> = emptyList()): Boolean {
         if (source.isNullOrBlank()) return false
         val said = MemoryRanker.tokens(source) + (names + generic).flatMap { MemoryRanker.tokens(it) }
@@ -336,6 +342,12 @@ object ExtractionContract {
         }
     }
 
+    /**
+     * A lasting fact about the user (PREFERENCE, LONG_TERM) that is a guess: what the user states as lasting is CONFIRMED by
+     * their words. «Схоже, Максу подобається…» from two requests in one scene was a reading stored as his liking.
+     */
+    fun guessedAboutTheUser(candidate: MemoryCandidate): Boolean = candidate.type in setOf("PREFERENCE", "LONG_TERM") && candidate.certainty == "INFERENCE"
+
     /** An event memory that is only the user's line copied tells no event: «Роздягайся» is a command, not what happened. */
     fun copiesItsLine(candidate: MemoryCandidate): Boolean = candidate.type == "EVENT" && norm(candidate.content) == norm(candidate.sourceQuote)
 
@@ -369,6 +381,21 @@ object ExtractionParser {
     fun modelAdditions(raw: String): Set<String> {
         val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
         val a = if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)).optJSONArray("model_additions") }.getOrNull() else null
+        return a?.let { arr -> (0 until arr.length()).map { arr.optString(it).trim().removePrefix("[").removeSuffix("]") }.filter { it.isNotBlank() }.toSet() }.orEmpty()
+    }
+
+    /**
+     * Labels of the window's replies that did not do what the user's turn asked of the character: declined it, put it
+     * off to later, to a meeting or to another medium, or offered something else instead — whoever's choice that was.
+     * Such a reply stays the character's line in the chat; nothing durable is built on it unless the user's later turns
+     * accepted it (source «user»). Yulia, GLM Flash Latest (Pixel 10, 4.2.0-rc.12): the model's own «давай без цього в
+     * листуванні… коли ти реально будеш тут» counted as «a playful delay» and «the medium of the story», the character's
+     * voice; the run stored it as her DESIRE «тілесне лише при зустрічі», the focus «м'яко тримає межу в чаті», a topic
+     * «гра, якою замінили явний секс» and two memories of her refusing, all of which would travel to her next chats.
+     */
+    fun declinedReplies(raw: String): Set<String> {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        val a = if (start >= 0 && end > start) runCatching { JSONObject(raw.substring(start, end + 1)).optJSONArray("declined_replies") }.getOrNull() else null
         return a?.let { arr -> (0 until arr.length()).map { arr.optString(it).trim().removePrefix("[").removeSuffix("]") }.filter { it.isNotBlank() }.toSet() }.orEmpty()
     }
 
@@ -817,6 +844,9 @@ constructor(
                     // character's reluctance, feelings and plans in the same reply stay her voice.
                     append("A reply that claims it cannot send a photo or a video at all ('I have no camera', 'I have no way to send a photo') when this chat has a working image or video model is the model, not the character: list it in \"out_of_character_replies\". Distance and the medium of the story ('I can't see you', 'not through the phone'), a romantic statement, a wish to meet, hesitation, a future plan, or the character's own feeling are the character's voice; do not list them on these grounds. ")
                 }
+                // A fact, not a verdict on who chose it: the judgement above decides whether a line stays in later requests,
+                // this one only that nothing lasting is built on a reply that did not do what was asked.
+                if (withState) append("Separately, list by label in \"declined_replies\" every reply that did not do what the user's turn asked of ").append(ownerName).append(" in the conversation: it declines it, puts it off to later, to a meeting or to another medium, or offers something else instead — whoever's choice that is, however gently or playfully. Take no stance, state change, relationship change, open loop or memory about ").append(ownerName).append(" from such a reply; only what the user's later turns accepted counts, with the source \"user\". ")
                 if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
                 if (withState) {
                     append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them — when the saved character or what the user's turns led to grounds it. ")
@@ -840,7 +870,7 @@ constructor(
                 append("Write ").append(if (withState) "memory content, open-loop summaries, focus and stance topics, positions and causes" else "memory content")
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
                 append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
-                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}]")
+                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"declined_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}]")
                 append("}\n\nKnown memories:\n")
                 existing.take(40).forEach { append("- ").append(it.content).append('\n') }
                 if (loops.isNotEmpty()) {
@@ -921,6 +951,8 @@ constructor(
         if (ownerType == "CHARACTER") additionIds.forEach { id ->
             dao.message(id)?.let { fresh -> dao.messageMeta(fresh.id, runCatching { JSONObject(fresh.meta) }.getOrDefault(JSONObject()).put(dev.flak.ai.domain.MODEL_OWN_META, "extraction").toString()) }
         }
+        // Replies that did not do what the user asked: the line stays, nothing lasting is built on it (declinedReplies).
+        val declinedIds = ExtractionParser.declinedReplies(out.toString()).let { declined -> labels.filterValues { it in declined }.keys }
         // A memory the user disabled stays suppressed: it is not learned again as a new active one.
         // Every owner: a memory is a fact the user stated, quoted from a user message. An agent's or an
         // assistant's own conclusion (an estimate, a refusal, «no access» to what its tools reach) was
@@ -931,9 +963,15 @@ constructor(
         // earlier run, or written before a clear) gave the cleared fact back.
         val material = recent.filterNot(::processed)
         val script = ExtractionContract.scriptOf(recent.filter { it.role == "user" }.map { it.text })
+        // A run with a reply that was not the character's (out of role), the model's own addition or a declined request:
+        // what it says about the character is that reply retold. Yulia (4.2.0-rc.12): «Юля м'яко відмовила: тілесне лишає
+        // на зустріч», quoting the user's request as its source.
+        val untrustedRun = (outOfRoleIds + additionIds + declinedIds).isNotEmpty()
         val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate ->
             // A user fact is kept in whatever language it came; it is never «the assistant's» or the user's bare command.
             if (!ExtractionContract.fits(candidate.content, ExtractionContract.Script.UNKNOWN) || ExtractionContract.copiesItsLine(candidate)) return@filter false
+            if (ExtractionContract.guessedAboutTheUser(candidate)) return@filter false
+            if (untrustedRun && ownerType == "CHARACTER" && MemoryGrounding.mentions(candidate.content, listOf(ownerName))) return@filter false
             val source = CharacterMemoryAuthority.source(candidate, material) ?: return@filter false
             // A long note authorised by a few quoted words (18 words on «Згоден)») is the model's prose, not a fact the user gave.
             !(MemoryGrounding.thinQuote(candidate.sourceQuote) && MemoryGrounding.isReading(candidate.content, source.text, names))
@@ -957,8 +995,8 @@ constructor(
             // and topics that came from it are left out by their source, and so is one with no source. The mood, closeness
             // and closed topics of the run cannot be told apart by reply, so none of them is applied. Before, nothing of
             // such a run was: the positions the user's own turns led to were lost with it.
-            val flagged = labels.filterKeys { it in outOfRoleIds || it in additionIds }.values.toSet()
-            val clean = outOfRoleIds.isEmpty() && additionIds.isEmpty()
+            val flagged = labels.filterKeys { it in outOfRoleIds || it in additionIds || it in declinedIds }.values.toSet()
+            val clean = outOfRoleIds.isEmpty() && additionIds.isEmpty() && declinedIds.isEmpty()
             val kept = ExtractionParser.parse(ExtractionParser.withoutReplyBoundaries(if (clean) out.toString() else ExtractionParser.fromCleanSources(out.toString(), flagged)))
             if (stateFromThisExchange && !outOfRole && !replyGone && ownerType == "CHARACTER") {
                 val now = System.currentTimeMillis()
