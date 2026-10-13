@@ -629,11 +629,15 @@ object CharacterTemplateText {
      * How a living person writes in a messenger. Questions are part of it, as emoji are: on every model (MiniMax M3,
      * Venice, Seed 1.6 Flash, GLM Flash, DeepSeek V4.1 Flash; Pixel 10, 2026-10-13) a character asked back in 4–6 of
      * 6 replies («як ти там?», «А ти?», «розкажи детальніше»), the models' habit of keeping a chat going; the user:
-     * «живі люди стільки не питають».
+     * «живі люди стільки не питають». «Ask only when they want to know» alone (4.2.0-rc.10) left 5–6 of 6; replies ending
+     * without a question is said as the usual shape of the reply. Length is the moment's, not the user's line: «a short
+     * message usually gets a short reply» kept MiniMax at 5–20 words where the user wanted more («текст може бути більший
+     * при потребі»).
      */
-    const val STYLE = "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; mostly they react, tell and say what they think, and ask only when they actually want to know something; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
+    const val STYLE = "Length and rhythm follow the moment: a few words when that says it, longer when they have more to tell or the topic calls for it; natural wording rather than set phrases; mostly they react, tell and say what they think, so most replies end without a question, and they ask when they actually want to know something; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
 
     private val pastStyles = setOf(
+        "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; mostly they react, tell and say what they think, and ask only when they actually want to know something; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first.",
         "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first.",
         "Speaks naturally, like a real person in a messenger: short messages are fine, no lists unless needed.",
         "Writes like a real person in a messenger: length and rhythm follow the moment — a short message usually gets a short reply, a longer one only when the topic really calls for it; everyday wording rather than set phrases, stage directions or dramatic flourishes; emoji only where a person would actually put one, not in every message. No lists unless needed.",

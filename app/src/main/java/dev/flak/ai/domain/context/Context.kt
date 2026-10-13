@@ -369,10 +369,11 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // FlaK's template default is said as FlaK's, never as the style the user saved for the character.
                         val fromTemplate = style == dev.flak.ai.domain.character.CharacterTemplateText.STYLE
                         append("\nHow ").append(c.name).append(if (fromTemplate) " writes (FlaK's default for length and rhythm; the saved instructions come first): " else " writes (their saved communication style): ").append(style)
-                        // Length follows the user's latest message. «This state shape length and tone» made an inferred
-                        // state a volume knob: a heated reading of the character's own replies asked for a louder next one.
-                        append("\nWrite in that style; let the user's latest message shape the length; do not announce either.")
-                    } else append("\nLet the user's latest message shape the length; do not announce it.")
+                        // The style says the length («follow the moment»). «This state shape length and tone» made an inferred
+                        // state a volume knob (rc.8); «let the user's latest message shape the length» then held replies to the
+                        // user's few words when the moment wanted more (Pixel 10, 2026-10-13, MiniMax at 5–20 words).
+                        append("\nWrite in that style; do not announce it.")
+                    }
                 }
             // Required, same guarantee as canon/profile: relationship, mood and standing positions
             // are the person the user has actually been building something with — compressing a long

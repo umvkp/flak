@@ -135,7 +135,8 @@ class CharacterNaturalnessTest {
         val block = perTurn(body)
         assertFalse(block, loud.containsMatchIn(block))
         assertFalse(block, block.contains("this state shape"))
-        assertTrue(block, block.contains("let the user's latest message shape the length"))
+        assertFalse(block, block.contains("shape the length"))
+        assertTrue(block, block.contains("longer when they have more to tell"))
         // No limit of FlaK's own and nothing taken from her: the scene and the words stay hers.
         assertFalse(body.has("max_tokens"))
         assertTrue(everything(body).contains("Adult words are on for you"))

@@ -91,7 +91,7 @@ class CharacterStyleTest {
         assertEquals("system", perTurn.getString("role"))
         assertEquals("user", m.last().getString("role"))
         assertTrue(perTurn.getString("content").contains("How Ліра writes (their saved communication style): $style"))
-        assertTrue(perTurn.getString("content").contains("Write in that style; let the user's latest message shape the length; do not announce either."))
+        assertTrue(perTurn.getString("content").contains("Write in that style; do not announce it."))
         assertFalse(perTurn.getString("content").contains("Let this state shape tone and length; do not announce it."))
         // Moved, not repeated: once in the whole request, and the profile keeps everything else.
         assertEquals(1, body.toString().split("STYLE_MARKER").size - 1)
@@ -114,7 +114,7 @@ class CharacterStyleTest {
     @Test fun withoutAStyleTheStateLineHasNoStyle() {
         val body = turn(Character(id = "lira-none", name = "Ліра", instructions = "Ти Ліра."))
         val perTurn = messages(body).let { it[it.size - 2] }.getString("content")
-        assertTrue(perTurn.contains("Let the user's latest message shape the length; do not announce it."))
+        assertFalse(perTurn.contains("shape the length"))
         assertFalse(perTurn.contains("writes (their saved communication style)"))
     }
 
@@ -122,7 +122,7 @@ class CharacterStyleTest {
         val realistic = Templates.characters.first { it.key == "realistic" }
         val text = realistic.profile.communicationStyle
         assertTrue(text.contains("Length and rhythm follow the moment"))
-        assertTrue(text.contains("a longer one only when the topic really calls for it"))
+        assertTrue(text.contains("longer when they have more to tell or the topic calls for it"))
         // Adaptive, never a number: a long reply stays possible when the topic calls for it.
         assertFalse(text, Regex("\\d").containsMatchIn(text))
         // No framing of the conversation and no ban on scene actions: «Writes like a real person in a messenger …
@@ -143,12 +143,12 @@ class CharacterStyleTest {
      */
     @Test fun theDefaultStyleSaysALivingPersonAsksOnlyWhenTheyWantToKnow() {
         val text = dev.flak.ai.domain.character.CharacterTemplateText.STYLE
-        assertTrue(text.contains("mostly they react, tell and say what they think, and ask only when they actually want to know something"))
+        assertTrue(text.contains("mostly they react, tell and say what they think, so most replies end without a question, and they ask when they actually want to know something"))
         assertFalse(text, Regex("(?i)\\b(never|always|must|at most|no more than)\\b").containsMatchIn(text))
         val previous = "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
         val body = turn(Character(id = "lira-q", name = "Ліра", instructions = "Ти Ліра.", profile = CharacterProfile(communicationStyle = previous).toJson().toString()))
         val perTurn = messages(body).let { it[it.size - 2] }.getString("content")
-        assertTrue(perTurn, perTurn.contains("ask only when they actually want to know something"))
+        assertTrue(perTurn, perTurn.contains("most replies end without a question"))
         assertTrue(perTurn.contains("FlaK's default for length and rhythm"))
         assertEquals(previous, runBlocking { characters.character("lira-q")!! }.let { CharacterProfile.parse(it.profile).communicationStyle })
     }
@@ -172,18 +172,21 @@ class CharacterStyleTest {
     }
 
     /**
-     * Length follows the user's latest message, never the previous reply and never the inferred state: «let … this
-     * state shape length and tone» made a heated reading of the character's own replies ask for a louder next one
-     * (Pixel 10, 2026-10-12, Юля on MiniMax M3: 85 words a reply against 23–45 before).
+     * Length is the moment's, never the inferred state's or the previous reply's: «let … this state shape length and tone» made a
+     * heated reading of the character's own replies ask for a louder next one (rc.7: MiniMax M3 at 85 words), and «let the user's
+     * latest message shape the length» (rc.8–rc.10) held replies to the user's few words when the moment wanted more (MiniMax at
+     * 5–20 words; the user: «текст може бути більший при потребі»). The style says it: a few words, or longer when there is more.
      */
-    @Test fun lengthFollowsTheUsersLatestMessageNotTheStateNorThePreviousReply() {
+    @Test fun lengthFollowsTheMomentNotTheStateNorTheUsersLineNorThePreviousReply() {
         val withStyle = messages(turn(Character(id = "lira-len", name = "Ліра", instructions = "Ти Ліра.", profile = CharacterProfile(communicationStyle = style).toJson().toString())))
         val perTurn = withStyle[withStyle.size - 2].getString("content")
-        assertTrue(perTurn.contains("let the user's latest message shape the length"))
+        assertFalse(perTurn.contains("shape the length"))
         assertFalse(perTurn.contains("this state shape"))
-        val without = messages(turn(Character(id = "lira-len2", name = "Ліра", instructions = "Ти Ліра.")))
-        assertTrue(without[without.size - 2].getString("content").contains("Let the user's latest message shape the length"))
-        assertFalse(without[without.size - 2].getString("content").contains("tone"))
+        val template = messages(turn(Character(id = "lira-len2", name = "Ліра", instructions = "Ти Ліра.",
+            profile = CharacterProfile(communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE).toJson().toString())))
+        val block = template[template.size - 2].getString("content")
+        assertTrue(block.contains("a few words when that says it, longer when they have more to tell or the topic calls for it"))
+        assertFalse(block.contains("tone"))
     }
 
     // ---- Reasoning: chat, then character, then global --------------------------------------------
