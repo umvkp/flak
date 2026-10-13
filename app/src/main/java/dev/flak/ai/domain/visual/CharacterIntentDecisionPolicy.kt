@@ -14,8 +14,12 @@ object CharacterIntentDecisionPolicy {
     private val videoCue = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|clip|відеозапис|відео-файл|зніми відео|зняти відео|запиши відео|відео-повідомлення|відео-запис|video|movie)(?![\\p{L}])")
     // Voice/audio: "скажи", "озвуч", "голосове", "voice message", "audio reply".
     private val voiceCue = Regex("(?iu)(?<![\\p{L}])(голосове|голосом|озвуч|скажи|виголоси|voice|audio message|voice message|аудіо|аудіо-повідомлення|аудиозапис|мовлення|tts)(?![\\p{L}])")
-    // A request to see or receive something: it can open a media request with no earlier photo.
-    private val visualRequestCue = Regex("(?iu)(?<![\\p{L}])(скинь|скидай|покажи|намалюй|згенеруй|створи|show|send|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look)(?![\\p{L}])")
+    // A request to see or receive something: it can open a media request with no earlier photo. Asked as a question too
+    // («Скинеш?», «покажеш?» after «Я купила сукню й приміряю»): with no picture word the turn never reached the decision,
+    // which reads what it would show from the character's latest line (`current_state_quote`). The decision says whether
+    // it is a photo at all («скинеш рецепт?» is not); the router itself never starts one on these words.
+    private val visualRequestCue = Regex("(?iu)(?<![\\p{L}])(скинь|скидай|покажи|намалюй|згенеруй|створи|show|send|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look|" +
+        "скинеш|скинете|покажеш|покажете|покажешся|надішлеш|надішлете|пришлеш|кинеш|сфоткаєш\\p{L}*|сфотографуєш\\p{L}*|скинешь|покажешь|пришлёшь|пришлешь|отправишь)(?![\\p{L}])")
     // A continuation ("ще", "давай", "тепер", "інший", "again", "try"): it can only continue or
     // correct a photo that is among the recent turns. Without one, «що тепер?» or «давай поговоримо»
     // is conversation and buys no paid decision.
@@ -67,9 +71,16 @@ object CharacterIntentDecisionPolicy {
     fun requestsVideoGeneration(text: String): Boolean = text.trim().matches(Regex("(?iu)(відео|video|кліп|clip)[!. ]*")) ||
         videoRequest.containsMatchIn(text) || videoNoun.containsMatchIn(text) && dev.flak.ai.domain.VideoDuration.requested(text) != null
 
+    /**
+     * Text routes the router reached by reading the turn as talk. They buy the paid decision only with a cue of their own
+     * below: «Як минув день?», «Що ти зробиш?» — every question that opened with a question word — bought one before
+     * the reply (4.2.0-rc.17, `CharacterIntentDecisionPolicyTest`), seconds of latency on ordinary talk.
+     */
+    private val TALK_REASONS = setOf("no image request", "question about the topic", "asks for text", "how-to / definition question")
+
     fun needsModel(base: RoutedIntent, context: RouterContext, text: String, pendingClarification: Boolean,
         unresolvedFailedModification: Boolean, pendingPhotoOffer: Boolean = false): Boolean {
-        if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason != "no image request") return true
+        if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason !in TALK_REASONS) return true
         if (pendingPhotoOffer || pendingClarification || unresolvedFailedModification || context.pendingCharacterPhoto || context.pendingImageCorrection || context.attachedImages > 0) return true
         if (photoCue.containsMatchIn(text)) return true
         if (visualRequestCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true

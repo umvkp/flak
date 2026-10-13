@@ -57,7 +57,7 @@ internal enum class RevealMode {
  * Positions are in UTF-16 units of the received text; [revealEnd] keeps a cut out of a character and out of
  * Markdown syntax that is invisible once rendered.
  */
-internal class RevealPacer(start: Int) {
+internal class RevealPacer(start: Int, private val held: Boolean = false, private val drainTime: Double = DRAIN_TIME) {
     var shown = start
         private set
 
@@ -110,7 +110,7 @@ internal class RevealPacer(start: Int) {
             behindAtLastFrame = true
             return shown
         }
-        val drainOver = mode == RevealMode.DRAIN && drainStart != 0L && now - drainStart >= (DRAIN_TIME * 1e9).toLong()
+        val drainOver = mode == RevealMode.DRAIN && drainStart != 0L && now - drainStart >= (drainTime * 1e9).toLong()
         val end = if (drainOver) length else revealEnd(target, shown + step, limit)
         // A whole word may be more than this frame's share: the next frames wait for it.
         credit = max(-MAX_TOKEN.toDouble(), credit - (end - shown))
@@ -142,7 +142,9 @@ internal class RevealPacer(start: Int) {
         speed = max(speed, backlog / MAX_BEHIND)
         if (mode == RevealMode.DRAIN) {
             if (drainStart == 0L) drainStart = now
-            val left = DRAIN_TIME - (now - drainStart) / 1e9
+            val left = drainTime - (now - drainStart) / 1e9
+            // A held reply arrived in one piece: no arrival rate to follow, an even pace over its own time.
+            if (held) return max(backlog / max(left, FRAME_SECONDS), MIN_RATE)
             speed = max(speed, backlog / max(left, FRAME_SECONDS))
         } else drainStart = 0L
         return max(speed, MIN_RATE)
@@ -180,6 +182,12 @@ internal class RevealPacer(start: Int) {
         const val DRAIN_TIME = 0.2
         const val MAX_HELD = 24
         const val HOLD_NANOS = 250_000_000L
+        /** A reply held until complete (a character's checked prose) is typed out at about this pace, within [HELD_MIN]..[HELD_MAX]. */
+        const val HELD_RATE = 900.0
+        const val HELD_MIN = 0.35
+        const val HELD_MAX = 1.2
+
+        fun heldTime(length: Int) = (length / HELD_RATE).coerceIn(HELD_MIN, HELD_MAX)
     }
 }
 
@@ -342,12 +350,20 @@ private fun runLength(text: String, from: Int, c: Char): Int {
 /**
  * The received text that is shown now. Recomposes only its caller, once per shown frame; the rest of the
  * message recomposes only when Room delivers new text.
+ *
+ * [fromStart]: the row was seen waiting for this text («Пише…»), so whatever is there now is new and is revealed.
+ * A character's text turn holds its prose until the step is complete and checked (ChatEngine `guardCharacterProse`),
+ * so the whole reply arrived in one frame and the thread jumped by its height (Pixel 10, 4.2.0-rc.16). Without it
+ * (a row opened later, scrolled back) the text is shown as it is.
  */
 @Composable
-internal fun rememberRevealedText(text: String, status: GenerationState): String {
+internal fun rememberRevealedText(text: String, status: GenerationState, fromStart: Boolean = false): String {
     val mode = RevealMode.of(status)
-    val pacer = remember { RevealPacer(text.length) }
-    val shown = remember { mutableIntStateOf(text.length) }
+    val pacer = remember {
+        val held = fromStart && mode == RevealMode.DRAIN && text.isNotEmpty()
+        RevealPacer(if (fromStart) 0 else text.length, held, if (held) RevealPacer.heldTime(text.length) else RevealPacer.DRAIN_TIME)
+    }
+    val shown = remember { mutableIntStateOf(if (fromStart) 0 else text.length) }
     val target = rememberUpdatedState(text)
     val currentMode = rememberUpdatedState(mode)
     LaunchedEffect(pacer) {
@@ -366,20 +382,24 @@ internal fun rememberRevealedText(text: String, status: GenerationState): String
  * the thread above glides up by a line instead of jumping.
  */
 @Composable
-internal fun SmoothMarkdown(text: String, status: GenerationState, citations: List<Citation>, onCitation: (Int) -> Unit, selectionId: String?) {
-    val revealed = rememberRevealedText(text, status)
+internal fun SmoothMarkdown(text: String, status: GenerationState, citations: List<Citation>, onCitation: (Int) -> Unit, selectionId: String?, fromStart: Boolean = false) {
+    val revealed = rememberRevealedText(text, status, fromStart)
     val live = status == GenerationState.Streaming || revealed.length < text.length
-    Markdown(revealed, (if (live) Modifier.growingHeight() else Modifier).testTag("assistant-text-smooth"), citations, streaming = live, onCitation = onCitation, selectionId = selectionId, smooth = true)
+    Markdown(revealed, Modifier.growingHeight(live).testTag("assistant-text-smooth"), citations, streaming = live, onCitation = onCitation, selectionId = selectionId, smooth = true)
 }
 
-/** Height follows the content over a short spring; width at once. Shrinking is immediate (nothing is clipped). */
+/**
+ * Height follows the content over a short spring while [grow]; width at once. Shrinking is immediate (nothing is
+ * clipped). Always applied: added only while live, it was dropped at the reply's end with the spring still under the
+ * content, and the bubble jumped by the rest.
+ */
 @Composable
-private fun Modifier.growingHeight(): Modifier {
+private fun Modifier.growingHeight(grow: Boolean): Modifier {
     val scope = rememberCoroutineScope()
     val height = remember { GrowingHeight() }
     return clipToBounds().layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        val shown = height.of(placeable.height, scope)
+        val shown = height.of(placeable.height, scope, grow)
         layout(placeable.width, shown) { placeable.place(0, 0) }
     }
 }
@@ -388,8 +408,13 @@ private class GrowingHeight {
     private var animation: Animatable<Float, AnimationVector1D>? = null
     private var target = -1
 
-    fun of(measured: Int, scope: CoroutineScope): Int {
+    fun of(measured: Int, scope: CoroutineScope, grow: Boolean = true): Int {
         val current = animation ?: Animatable(measured.toFloat()).also { animation = it; target = measured }
+        // Not growing and settled: the height is the content's (a finished reply scrolled back, a rotation).
+        if (!grow && !current.isRunning) {
+            if (measured != target) { target = measured; scope.launch { current.snapTo(measured.toFloat()) } }
+            return measured
+        }
         if (measured != target) {
             target = measured
             scope.launch {

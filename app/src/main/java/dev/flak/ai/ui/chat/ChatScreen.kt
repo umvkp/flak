@@ -248,7 +248,8 @@ fun ChatScreen(
     // choice alongside LazyListState, or the initial size effect will snap back to the newest item.
     // The one owner of the list position (ChatScrollController): follow, pins, glide, jump, restore.
     val nearEndPx = with(density) { 56.dp.roundToPx() }
-    val scroll = remember(conversationId) { ChatScrollController(list, savedViewport?.follow ?: true, nearEndPx) }
+    val glideStepPx = with(density) { 40.dp.roundToPx() }
+    val scroll = remember(conversationId) { ChatScrollController(list, savedViewport?.follow ?: true, nearEndPx, glideStepPx) }
     var viewportRestored by remember(conversationId) { mutableStateOf(savedViewport == null || savedViewport.follow) }
     LaunchedEffect(conversationId, composerHeight, items.size) {
         if (!viewportRestored && composerHeight > 0 && items.isNotEmpty() && savedViewport != null) {

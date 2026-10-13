@@ -30,6 +30,18 @@ class CodeBlockRenderingTest {
         assertTrue(foregroundOnlyAnnotatedCode(highlighted, raw).spanStyles.all { it.item.background == androidx.compose.ui.graphics.Color.Unspecified })
     }
 
+    /** A streamed block keeps the colours of its last highlight on the part it covers (4.2.0-rc.17: they blinked off per token). */
+    @Test fun aStreamedBlockKeepsTheColoursItAlreadyHad() {
+        val renderer = MarkdownRenderer(RuntimeEnvironment.getApplication(), true, 14f)
+        val before = "fun send(text: String) {\n    println(text)"
+        val now = "$before\n}\nval more = 1"
+        val visible = foregroundOnlyCodeSpans(renderer.parse("```kotlin\n$before\n```"), now)
+        assertEquals(now, visible.toString())
+        val spans = visible.getSpans(0, visible.length, ForegroundColorSpan::class.java)
+        assertTrue("the old highlight still colours its part", spans.isNotEmpty())
+        assertTrue("and nothing past it", spans.all { visible.getSpanEnd(it) <= before.length })
+    }
+
     @Test fun longLineIsKeptIntactForOneHorizontalViewport() {
         val raw = "val result = repository.loadConversation(conversationId = currentConversation.id, provider = selectedProvider, model = selectedModel)"
         val renderer = MarkdownRenderer(RuntimeEnvironment.getApplication(), true, 14f)

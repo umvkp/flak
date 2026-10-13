@@ -642,12 +642,21 @@ fun CodeBlock(language: String, code: String) {
 internal fun foregroundOnlyCodeSpans(parsed: Spanned?, rawCode: String): SpannableString {
     val clean = SpannableString(rawCode)
     if (parsed == null || rawCode.isEmpty()) return clean
-    val offset = parsed.toString().indexOf(rawCode)
-    if (offset < 0) return clean
-    parsed.getSpans(offset, offset + rawCode.length, Any::class.java).forEach { span ->
+    val text = parsed.toString()
+    var offset = text.indexOf(rawCode)
+    var covered = rawCode.length
+    if (offset < 0) {
+        // A streamed block: the last highlight is of a shorter prefix. Its colours stay on the part they cover; with
+        // none the whole block lost its colours on every new token and got them back with the next parse (flicker).
+        offset = text.indexOf(rawCode.take(32))
+        if (offset < 0) return clean
+        covered = 0
+        while (covered < rawCode.length && offset + covered < text.length && text[offset + covered] == rawCode[covered]) covered++
+    }
+    parsed.getSpans(offset, offset + covered, Any::class.java).forEach { span ->
         if (span !is ForegroundColorSpan && span !is StyleSpan) return@forEach
-        val start = (parsed.getSpanStart(span) - offset).coerceIn(0, rawCode.length)
-        val end = (parsed.getSpanEnd(span) - offset).coerceIn(start, rawCode.length)
+        val start = (parsed.getSpanStart(span) - offset).coerceIn(0, covered)
+        val end = (parsed.getSpanEnd(span) - offset).coerceIn(start, covered)
         if (start < end) clean.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
     return clean

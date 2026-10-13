@@ -27,6 +27,19 @@ class CharacterIntentDecisionPolicyTest {
         assertTrue(needs("From overhead, tighter crop"))
     }
 
+    /**
+     * An indirect request (Multimodal Scene Continuity, 2026-10-13): «Я купила сукню й приміряю» → «Скинеш?» reaches the
+     * decision with no photo before it; the decision reads the dress from the character's line. The router never starts a
+     * photo on these words alone (TextNeverStartsAnImageTest).
+     */
+    @Test fun anAskedForSendReachesTheDecisionWithoutAnEarlierPhoto() {
+        val fresh = context.copy(hasActiveImage = false, lastTurnWasImage = false, activeImageIsCharacter = false, visualTopic = true)
+        listOf("Скинеш?", "Скинеш? Я теж гляну", "покажеш?", "А надішлеш мені?", "Покажешь?").forEach { assertTrue(it, needs(it, fresh)) }
+        listOf("Скинеш?", "покажеш?").forEach { assertFalse(it, MultimodalIntentRouter.route(it, fresh).let { r -> r.direct && r.intent != dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE }) }
+        // Ordinary talk still buys nothing.
+        listOf("Ти скучала?", "Що ти зробиш?", "Як минув день?").forEach { assertFalse(it, needs(it, fresh)) }
+    }
+
     @Test fun pendingImageOperationKeepsSemanticDecision() {
         assertTrue(needs("Добре, продовжуй", context.copy(pendingCharacterPhoto = true)))
     }

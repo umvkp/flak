@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
  * programmatic scrolls never change it.
  */
 @Stable
-class ChatScrollController(val list: LazyListState, initialFollow: Boolean, private val nearEndPx: Int) {
+class ChatScrollController(val list: LazyListState, initialFollow: Boolean, private val nearEndPx: Int, private val glideStepPx: Int = nearEndPx) {
     var follow by mutableStateOf(initialFollow)
         private set
 
@@ -49,11 +49,13 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
     val atEnd get() = isNearEnd(list, nearEndPx)
 
     /**
-     * Called during composition with the newest item. The user's own new message is pinned in this
-     * very measure pass (requestScrollToItem is meant for composition; a pin from an effect landed a
-     * frame late and the thread jumped up — Pixel 10, 2026-10-09 19:34). A reply row that appears under
-     * it while following is glided into view instead: pinned at once it lifted the whole thread by its
-     * height in one frame (rc.6 recording). Returns the state change to apply after composition.
+     * Called during composition with the newest item. The user's own new message, sent while the thread is
+     * at its end, glides up from under the composer like a reply row: pinned in this measure pass it lifted
+     * the whole thread by its height in one frame («коли я пишу моє повідомлення дьоргане», Pixel 10,
+     * 4.2.0-rc.16). Sent while reading above, it is pinned at once (requestScrollToItem is meant for
+     * composition; a pin from an effect landed a frame late and the thread jumped up — Pixel 10,
+     * 2026-10-09 19:34). A reply row that appears under it while following is glided into view too (rc.6
+     * recording). Returns the state change to apply after composition.
      */
     fun onNewestComposed(newest: ChatItem?): (() -> Unit)? {
         val key = newest?.key
@@ -63,6 +65,7 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
         observedNewest = key
         if (!inserted) return null
         if (shouldForceFollow(newest)) {
+            if (follow && isNearEnd(list, nearEndPx)) return { glideTarget = key }
             list.requestScrollToItem(0, 0)
             return { follow = true }
         }
@@ -83,20 +86,23 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
     }
 
     /**
-     * Moves the thread up to a glided row over a short tween, up to three frames of measuring. A drag
-     * cancels the scroll; the target is cleared either way (it used to stay set after a cancelled glide).
+     * Moves the thread up to a glided row over an even tween, then again while its height changed meanwhile (at
+     * most four times). The distance is the row's own place under the end: estimated (a quarter of the screen when
+     * the row was not laid out yet) a tall message stopped 320 px under the composer, and the list's own
+     * animateScrollToItem moved a short one 120 px in three frames (SendScrollUiTest, 4.2.0-rc.17). A drag cancels
+     * the scroll; the target is cleared either way (it used to stay set after a cancelled glide).
      */
     suspend fun runGlides() {
         snapshotFlow { glideTarget }.collectLatest { key ->
             if (key == null) return@collectLatest
             try {
-                repeat(3) {
+                repeat(4) {
                     withFrameNanos { }
                     if (!follow || isNearEnd(list, 0)) return@repeat
-                    val distance = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset
-                        else list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size?.plus(list.layoutInfo.mainAxisItemSpacing)
-                            ?: (list.layoutInfo.viewportSize.height / 4)
-                    list.animateScrollBy(-distance.toFloat(), androidx.compose.animation.core.tween(220))
+                    // Laid out in the bottom padding, the newest row's offset is how far it is under the end.
+                    val newest = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                    if (newest != null && newest.offset < 0) list.animateScrollBy(newest.offset.toFloat(), androidx.compose.animation.core.tween(GLIDE_MS))
+                    else list.animateScrollToItem(0, 0)
                 }
             } catch (e: CancellationException) {
                 // A drag or the jump button took the list over: this glide is done. A cancelled
@@ -109,10 +115,14 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
     }
 
     /**
-     * Main chat: while the user reads above the end (following off) and the newest reply is partly in view, a
-     * change of its height keeps everything above it where it was. The list is laid out bottom-up, so each line
-     * the reply grew pushed the text being read up by that line. dispatchRawDelta works under the user's drag
-     * or fling and is no drag of the user's, so following stays as the user left it.
+     * A change of the newest row's height. While the user reads above the end (following off) and the row is
+     * partly in view, everything above it stays where it was: the list is laid out bottom-up, so each line the
+     * reply grew pushed the text being read up by that line. While following, a step taller than [glideStepPx] in
+     * one frame — the «Пише…» bubble with its label and reserved actions after an empty «preparing» row, a photo
+     * card, an error card, a caption — is held under the end and glided up like a new row: at once it lifted the
+     * whole thread by its height in one frame (302 px, SendScrollUiTest, 4.2.0-rc.17). Smaller steps (the text
+     * growing line by line) follow as they are. dispatchRawDelta works under the user's drag or fling and is no
+     * drag of the user's, so following stays as the user left it.
      */
     suspend fun holdWhileReading() {
         var key: Any? = null
@@ -120,9 +130,15 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
         snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.let { it.key to it.size } }
             .collect { newest ->
                 val (newKey, newSize) = newest ?: (null to -1)
-                if (newKey != null && newKey == key && size >= 0 && newSize != size && !follow &&
-                    list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset > 0
-                ) list.dispatchRawDelta((newSize - size).toFloat())
+                if (newKey != null && newKey == key && size >= 0 && newSize != size) {
+                    if (!follow && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset > 0) list.dispatchRawDelta((newSize - size).toFloat())
+                    // Only while the row is the list's anchor: still under the end (index 1 first visible, a glide on
+                    // its way) it grows away from the thread, and a hold pushed the message above it down by 281 px.
+                    else if (follow && list.firstVisibleItemIndex == 0 && newSize - size > glideStepPx) {
+                        list.dispatchRawDelta((newSize - size).toFloat())
+                        glideTarget = newKey
+                    }
+                }
                 key = newKey
                 size = newSize
             }
@@ -145,6 +161,9 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
      * to item 0 on every IME frame made the list jump behind modal sheets that take focus.
      */
     fun repinIfFollowing() {
+        // Never during a glide: the composer shrinks right after a multi-line message is sent, and the pin put that
+        // message in place in one frame (893 px, SendScrollUiTest, 4.2.0-rc.17); the glide ends at the end itself.
+        if (glideTarget != null) return
         if (follow && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) list.requestScrollToItem(0, 0)
     }
 
@@ -170,5 +189,8 @@ class ChatScrollController(val list: LazyListState, initialFollow: Boolean, priv
         return ChatViewport(reversedItems.getOrNull(index)?.key, index, list.firstVisibleItemScrollOffset, follow && atEnd, anchor?.offset)
     }
 
-    private companion object { val NOT_OBSERVED = Any() }
+    private companion object {
+        val NOT_OBSERVED = Any()
+        const val GLIDE_MS = 220
+    }
 }

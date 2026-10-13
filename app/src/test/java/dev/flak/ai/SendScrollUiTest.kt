@@ -59,7 +59,8 @@ class SendScrollUiTest {
         TestServer.reset()
         engine.networkRetryDelays = emptyList()
         TestServer.handler = { r ->
-            if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Гаразд."), Fixtures.finish(), "[DONE]")
+            // A provider takes a moment: the row is seen waiting («Пише…») before the reply, as on a phone.
+            if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Гаразд."), Fixtures.finish(), "[DONE]").setHeadersDelay(250, java.util.concurrent.TimeUnit.MILLISECONDS)
             else okhttp3.mockwebserver.MockResponse().setResponseCode(404)
         }
         runBlocking {
@@ -106,15 +107,28 @@ class SendScrollUiTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Надіслати").performClick()
         var seen = false
+        var previousBottom = Float.NaN
+        val trace = StringBuilder()
         repeat(90) { frame ->
             compose.mainClock.advanceTimeByFrame()
             idle()
             val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().filter { n ->
                 n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { null } == null }
-            nodes.forEach { n ->
+            nodes.lastOrNull()?.let { n ->
                 seen = true
                 val b = n.boundsInRoot
-                assertTrue("frame $frame: «${text.take(20)}» is below the composer (bottom ${b.bottom} > ${composerTop()})", b.bottom <= composerTop() + 1f)
+                // Measured against the composer: it shrinks after a multi-line message and the thread rightly sits on it.
+                val bottom = b.bottom - composerTop()
+                trace.append(" $frame:${bottom.toInt()}")
+                // It glides up from under the composer (4.2.0-rc.17): never down, never a jump of most of its height in one
+                // frame (the late pin of 2026-10-09, the pin in the insertion's own pass and the composer repin all lifted it
+                // in one frame), and above the composer within half a second.
+                if (!previousBottom.isNaN()) {
+                    assertTrue("frame $frame: «${text.take(20)}» moved down:$trace", bottom <= previousBottom + 6f)
+                    assertTrue("frame $frame: «${text.take(20)}» jumped ${previousBottom - bottom}px of ${b.height}:$trace", previousBottom - bottom <= maxOf(b.height * 0.6f, 64f))
+                }
+                previousBottom = bottom
+                if (frame >= 30) assertTrue("frame $frame: «${text.take(20)}» is still below the composer:$trace", bottom <= 1f)
             }
         }
         compose.mainClock.autoAdvance = true

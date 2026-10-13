@@ -33,6 +33,13 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Chat smoothness, held character prose, indirect media requests (2026-10-13, 4.2.0-rc.17, `docs/CHARACTER_SYSTEM_5_PLAN.md`)
+- A character's text turn holds its prose until the step is complete and checked (`guardCharacterProse`); the row seen waiting reveals the held text over `RevealPacer.heldTime` (0.35–1.2 s), never in one frame. Never stream guarded prose to fix this.
+- Every list move stays in `ChatScrollController`. The user's message sent at the end glides (220 ms, from the row's own `offset`); `repinIfFollowing` never acts during a glide; a step of the newest row > 40 dp while following and while it is the anchor (`firstVisibleItemIndex == 0`) is held and glided (`holdWhileReading`). `SendScrollUiTest` measures every frame against the composer: never down, ≤ max(60% of the row, 64 px) per frame, above the composer within 0.5 s. A provider mock answering instantly hides the waiting row; give it a delay.
+- `growingHeight` is always applied in `SmoothMarkdown` (`grow` flag); a streamed code block keeps its last highlight on the part it covers.
+- `CharacterIntentDecisionPolicy`: question-form send verbs («скинеш», «покажеш», «надішлеш») reach the decision; talk routes (`TALK_REASONS`: no image request, question about the topic, asks for text, how-to) buy it only with a cue. The router never starts a photo on those words.
+- Unified plan for Character System 5.0 and the Chat UI audit: `docs/CHARACTER_SYSTEM_5_PLAN.md` (P0: rows of the open chat only, offer object and authorization before dispatch, epoch checks inside writes, one scene snapshot for text and media).
+
 ### Photo on a question, growing replies (2026-10-13, 4.2.0-rc.16)
 - A bare «ти»/"you" is the one who acts, not the picture: «Зай що ти зробиш?» started Seedream directly (`CHARACTER_PHOTO` 0.95). The character as the picture is `selfObject` («себе», «твоє», «своє селфі»); a bare «ти» counts only with the user's own imperative (`selfCommand`: «скинь де ти»), never with «зробиш» or an English verb after "you". An address before a question word opens a question when the turn has a picture verb (`questionAfterAddress`). Keep `TextNeverStartsAnImageTest` positives («покажи себе», «зробиш селфі?», «Зай, скинь фото»).
 - A model copies the length of the replies the history carries: Yulia (MiniMax M3, her own style «часто 1–4 речення») grew from 18–47 to 105–137 words over 25 turns of 1–11 words. The style line says each reply takes its length from the style and the moment, not from the earlier replies. Still no FlaK length rule or token limit.
@@ -108,6 +115,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
+- **4.2.0-rc.17/114** (RC): smooth chat (held character prose revealed, send glide, no one-frame jumps), indirect media requests reach the decision, questions buy no decision.
 - **4.2.0-rc.16/113** (RC, `0a0e15c`, APK `54a8d7f7…09c6`) installed on Pixel 10 over rc.15, data kept: no photo on a question, replies no longer grow from the history. **rc.15/112** (`4b956e7`, APK `bf029264…a730e0`) installed on Pixel 10: Office attachments.
 - **4.2.0-rc.14/111** (RC): smooth reply text in every chat, token-sized history window, request make-up in Network Inspector. **rc.13/110** (`27ca020`, APK `3b9f5681…50e6bb`) installed on Pixel 10 over rc.12: declined requests leave nothing lasting, service calls without reasoning.
 - **4.2.0-rc.12/109** (RC, from `7a19c79`, APK SHA-256 `6056976f60b975cf3db5e4170354f8218eda924c46a6be0f8a7d381b86aac4d4`) installed on Pixel 10 over rc.10 with data kept, launches clean: main chat smooth streaming, the first Main Chat release after the Character System stage was closed (work order above).

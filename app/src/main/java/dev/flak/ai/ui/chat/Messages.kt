@@ -430,6 +430,9 @@ fun AssistantMessage(
     // Only the user-visible reply: service blocks (<internal_state>, <thinking>…) are never shown,
     // also in messages stored before they were split off.
     val shown = remember(message.text, status) { dev.flak.ai.domain.HiddenBlocks.split(message.text, complete = status != GenerationState.Streaming).visible }
+    // Seen waiting («Пише…») in this composition: the text that comes is revealed, never put in one frame (StreamReveal).
+    val waited = remember(message.id) { booleanArrayOf(false) }
+    if (active && shown.isEmpty()) waited[0] = true
     val video = remember(message.meta) { runCatching { JSONObject(message.meta).optString("video") }.getOrDefault("") }
     val voice = remember(message.audio) { VoiceClip.of(message.audio) != null }
     var transcriptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
@@ -541,7 +544,7 @@ fun AssistantMessage(
                                 }
                             }
                         } else if (shown.isNotEmpty() || status == GenerationState.Streaming) {
-                            if (LocalSmoothStreaming.current) SmoothMarkdown(shown, status, meta.citations, onCitation = { source = it }, selectionId = message.id)
+                            if (LocalSmoothStreaming.current) SmoothMarkdown(shown, status, meta.citations, onCitation = { source = it }, selectionId = message.id, fromStart = waited[0])
                             else Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
                                 onCitation = { source = it }, selectionId = message.id)
                             // A voice still being made (or that failed) for this finished text.
