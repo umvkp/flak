@@ -92,6 +92,8 @@ class CharacterStyleTest {
         assertEquals("user", m.last().getString("role"))
         assertTrue(perTurn.getString("content").contains("How Ліра writes (their saved communication style): $style"))
         assertTrue(perTurn.getString("content").contains("Write in that style; do not announce it."))
+        // The style sets the length, not the replies above: a model copies their length and the replies grew (Yulia, MiniMax M3, rc.15).
+        assertTrue(perTurn.getString("content").contains("not from the length of the earlier replies above"))
         assertFalse(perTurn.getString("content").contains("Let this state shape tone and length; do not announce it."))
         // Moved, not repeated: once in the whole request, and the profile keeps everything else.
         assertEquals(1, body.toString().split("STYLE_MARKER").size - 1)

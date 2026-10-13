@@ -2,7 +2,9 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Current state (2026-10-13, 4.2.0-rc.14): **4.2.0-rc.13**/110 on Pixel 10 (final Character System stabilization: a declined request leaves nothing lasting of the character; a character's service calls ask for no reasoning) and **rc.14**/111 (token-sized verbatim history, request make-up in Network Inspector, smooth reply text in every chat). Blocks 4, 6, 11 gained evidence; no block changes status.
+Current state (2026-10-13, 4.2.0-rc.16): two confirmed character regressions fixed (a question started a photo; replies grew by copying the history), `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 10; Main Chat stays the priority.
+
+Previous: Current state (2026-10-13, 4.2.0-rc.14): **4.2.0-rc.13**/110 on Pixel 10 (final Character System stabilization: a declined request leaves nothing lasting of the character; a character's service calls ask for no reasoning) and **rc.14**/111 (token-sized verbatim history, request make-up in Network Inspector, smooth reply text in every chat). Blocks 4, 6, 11 gained evidence; no block changes status.
 
 Previous: Current state (2026-10-13, 4.2.0-rc.12): **4.2.0-rc.12**/109 RC source. Work order set by the user: the Character System stage is closed at 4.2.0-rc.11 (return only for a confirmed significant defect); **Main Chat is the main priority** (blocks 1, 5, 6, 8, 11 for the main chat); the Agent System (block 9) follows. rc.12 makes the main chat show a streamed reply at an even pace with whole words, no raw Markdown and no line jumps, and keeps the text being read in place while the reply grows (block 6/11 evidence: `StreamRevealTest`, `SmoothStreamingUiTest`, `MainChatSmoothStreamingUiTest`, `ChatScrollControllerTest`; no device pass yet). Blocks keep their status.
 

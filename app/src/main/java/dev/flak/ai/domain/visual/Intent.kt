@@ -293,6 +293,30 @@ object MultimodalIntentRouter {
     private val doIt = Regex("$F^\\s*(так,?\\s*)?(зроби|зробиш|зробимо|давай|згенеруй|створи|намалюй|покажи|візуалізуй|do it|make it|go ahead|generate it|draw it|show me|let'?s do it|yes,? do it)(\\s+(його|її|це|їх|цей|цю|це все|таку|такий|it|this|that|one))?[.!\\s]*$")
     private val showExisting = Regex("$F^\\s*(покажи|знайди|відкрий|show|find|open)${B}")
     private val self = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}ти${B}|${B}yourself${B}|${B}you${B}|${B}your${B}|селфі|selfie)")
+    /**
+     * The character as the picture («покажи себе», «твоє селфі»), not as the one who acts. A bare «ти»/"you" is the subject of
+     * the sentence: «Зай що ти зробиш?», "can you make me laugh" asked something of her, and with «зробиш»/"make" counted as a
+     * command they started a paid character photo (Pixel 10, 4.2.0-rc.15). The bare pronoun counts only with an imperative
+     * of its own ([selfCommand]).
+     */
+    private val selfObject = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}yourself${B}|${B}your${B}|селфі|selfie)")
+    /** A verb the user says to the character («скинь де ти»), not one asked about («що ти зробиш?», "will you show…"). */
+    private fun commands(t: String) = create.findAll(t).any { m ->
+        val v = m.value.lowercase()
+        if (v.first() in 'a'..'z') m.range.first == 0 || t.substring(0, m.range.first).trim().lowercase().let { it == "please" || it.endsWith(",") }
+        else v != "зробиш"
+    }
+    private fun selfCommand(t: String) = selfObject.containsMatchIn(t) || self.containsMatchIn(t) && commands(t)
+    /**
+     * A question after an address: «Зай що ти зробиш?». The address is one word that is no command, picture or edit of its
+     * own. Only a turn with a picture verb needs it; «Привіт, як минув день?» stays the ordinary line it was.
+     */
+    private fun questionAfterAddress(t: String): Boolean {
+        val first = t.substringBefore(' ').trimEnd(',', '!')
+        if (first.isEmpty() || first.length == t.length || create.containsMatchIn(first) || visualNoun.containsMatchIn(first) || edit.containsMatchIn(first) || textVerb.containsMatchIn(first)) return false
+        val rest = t.substringAfter(' ').trimStart()
+        return question.containsMatchIn(rest) && !create.containsMatchIn(rest.substringBefore(' '))
+    }
     private val characterPhotoNoun = Regex("$F(фот|світлин|знімок|знімк|селфі|портрет|${B}photo|${B}pic${B}|selfie|portrait|${B}snap)")
     /**
      * "На свій розсуд" / "as you see fit" — the user explicitly hands scene/pose/outfit choice to
@@ -468,7 +492,8 @@ object MultimodalIntentRouter {
             }
 
         val asksHow = howTo.containsMatchIn(t)
-        val startsAsQuestion = question.containsMatchIn(t) && !create.containsMatchIn(t.substringBefore(' '))
+        val startsAsQuestion = question.containsMatchIn(t) && !create.containsMatchIn(t.substringBefore(' ')) ||
+            imperative && questionAfterAddress(t)
         // "How do I make a logo?", "What is a selfie?" — talking about images, not asking for one.
         if (asksHow) return r(ImageIntent.TEXT_RESPONSE, 0.8, "how-to / definition question")
         // A request phrased as a question asks the assistant whether/how to share a picture;
@@ -499,7 +524,7 @@ object MultimodalIntentRouter {
         if (character && ctx.attachedImages > 0 && !imperative && !likeThis.containsMatchIn(t) && !isEdit && !isStrongContinue)
             return r(ImageIntent.TEXT_RESPONSE, 0.8, "the user shares a photo; no request for a new one")
         // An attached photo + "зроби так / як на фото": a picture from that reference.
-        val fromAttachment = ctx.attachedImages > 0 && !generic && (likeThis.containsMatchIn(t) || (imperative && (noun || self.containsMatchIn(t))))
+        val fromAttachment = ctx.attachedImages > 0 && !generic && (likeThis.containsMatchIn(t) || (imperative && (noun || selfCommand(t))))
         if (character) {
             // A short location/outfit correction after a *recorded* undelivered photo action is
             // still an image action. The pending operation comes from persisted route metadata;
@@ -530,7 +555,7 @@ object MultimodalIntentRouter {
             val lead = words.dropWhile { w -> w.lowercase().let { it in LEAD_WORDS || name.isNotBlank() && it.startsWith(name.take(3)) } }
             val opensWithNoun = lead.firstOrNull()?.let { visualNoun.containsMatchIn(it) } == true
             val nounAsks = noun && (words.size <= 3 || opensWithNoun || requestMarker.containsMatchIn(t) || style != null || isStrongContinue)
-            if (wantsCharacter && (imperative && (noun || self.containsMatchIn(t)) || nounAsks || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")
+            if (wantsCharacter && (imperative && (noun || selfCommand(t)) || nounAsks || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")
             if (!generic && isStrongContinue && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "another photo continuing the character's scene")
             if (!generic && isEdit && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_IMAGE_EDIT, 0.85, "change to the character's last photo")
             // "в купальнику", "відкритий живіт", "ззаду" after an active character photo: an outfit/

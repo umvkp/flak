@@ -33,6 +33,19 @@ class TextNeverStartsAnImageTest {
             .let { wrong -> assertTrue(wrong.joinToString("\n") { (t, c) -> "$t -> ${intent(t, c)}" }, wrong.isEmpty()) }
     }
 
+    /**
+     * A question to the character is no photo (Pixel 10, 4.2.0-rc.15: «Зай що ти зробиш?» started Seedream). A bare «ти» is the
+     * one who acts, «зробиш» asks; an address before a question word still opens a question.
+     */
+    @Test fun aQuestionWithTiAndZrobyshIsNoPhoto() {
+        listOf("Зай що ти зробиш?", "Зай, що ти зробиш?", "Юль, що ти мені покажеш?", "А ти що зробиш?", "а ти зробиш це?", "can you make me laugh?", "will you show me how?")
+            .flatMap { listOf(it to afterPhoto, it to character) }
+            .filter { (text, ctx) -> starts(text, ctx) }
+            .let { wrong -> assertTrue(wrong.joinToString("\n") { (t, c) -> "$t -> ${MultimodalIntentRouter.route(t, c)}" }, wrong.isEmpty()) }
+        // Still a photo: the character as the picture, or an imperative of the user's own with «ти».
+        listOf("покажи себе", "зроби своє селфі", "скинь де ти зараз", "зробиш селфі?", "Зай, скинь фото", "show me yourself").forEach { assertTrue(it, starts(it, character)) }
+    }
+
     @Test fun realPhotoRequestsStillRoute() {
         listOf("Юля зроби фото в бікіні на пляжі", "скинь селфі", "покажи себе", "send me a selfie", "фото в парку", "Юля, фото на кухні з кавою", "хочу твоє фото з моря").forEach {
             assertTrue(it, starts(it, character))

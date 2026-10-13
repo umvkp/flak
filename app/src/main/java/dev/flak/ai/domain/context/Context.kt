@@ -372,7 +372,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                         // The style says the length («follow the moment»). «This state shape length and tone» made an inferred
                         // state a volume knob (rc.8); «let the user's latest message shape the length» then held replies to the
                         // user's few words when the moment wanted more (Pixel 10, 2026-10-13, MiniMax at 5–20 words).
-                        append("\nWrite in that style; do not announce it.")
+                        // The earlier replies travel verbatim and a model copies their length: Yulia (MiniMax M3, her own style
+                        // «часто 1–4 речення») went from 18–47 words a reply to 105–137 over 25 turns of 1–11 words (Pixel 10,
+                        // 4.2.0-rc.15). The style sets the length, never the replies above (rc.8: never the previous reply).
+                        append("\nWrite in that style; do not announce it. Each reply takes its length from that style and the moment, not from the length of the earlier replies above.")
                     }
                 }
             // Required, same guarantee as canon/profile: relationship, mood and standing positions
