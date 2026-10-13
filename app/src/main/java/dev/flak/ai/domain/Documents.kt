@@ -144,7 +144,7 @@ internal fun officeText(kind: String, bytes: ByteArray): String {
         }
     }
     val text = when (kind) {
-        "docx" -> parts["word/document.xml"]?.let { paragraphs(it, setOf("p")) }.orEmpty()
+        "docx" -> parts["word/document.xml"]?.let(::wordText).orEmpty()
         "xlsx" -> spreadsheet(parts)
         else -> parts.keys.sortedBy { SLIDE_PART.matchEntire(it)!!.groupValues[1].toInt() }
             .joinToString("\n") { paragraphs(parts.getValue(it), setOf("p")).trim() }
@@ -156,6 +156,33 @@ private val SHEET_PART = Regex("xl/worksheets/sheet([0-9]+)\\.xml")
 private val SLIDE_PART = Regex("ppt/slides/slide([0-9]+)\\.xml")
 
 private fun pull(data: ByteArray): XmlPullParser = Xml.newPullParser().apply { setInput(data.inputStream(), "UTF-8") }
+
+/**
+ * A Word document's text: a paragraph per line, a table row per line with its cells separated by tabs (each cell's
+ * paragraphs joined by a space). Before, every cell became a line of its own and a table lost its rows.
+ */
+private fun wordText(data: ByteArray): String = buildString {
+    val parser = pull(data)
+    var cells = 0
+    var cellStarted = false
+    var event = parser.eventType
+    while (event != XmlPullParser.END_DOCUMENT) {
+        when (event) {
+            XmlPullParser.START_TAG -> when (parser.name) {
+                "tc" -> { cells++; if (cellStarted) append('\t'); cellStarted = true }
+                "tr" -> cellStarted = false
+            }
+            XmlPullParser.TEXT -> append(parser.text)
+            XmlPullParser.END_TAG -> when (parser.name) {
+                "p" -> if (cells > 0) append(' ') else appendLine()
+                "tc" -> { cells--; while (endsWith(' ')) setLength(length - 1) }
+                "tr" -> appendLine()
+                "t" -> Unit
+            }
+        }
+        event = parser.next()
+    }
+}
 
 /** Text events, a line break after each element named in [breaks]. */
 private fun paragraphs(data: ByteArray, breaks: Set<String>): String = buildString {

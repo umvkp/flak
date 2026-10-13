@@ -60,6 +60,14 @@ class OfficeDocumentTest {
         assertEquals(listOf("Перший абзац", "Другий"), officeText("docx", doc).lines().map { it.trim() }.filter { it.isNotEmpty() })
     }
 
+    @Test fun aWordTableKeepsItsRows() {
+        val w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+        fun cell(vararg paragraphs: String) = "<w:tc>" + paragraphs.joinToString("") { "<w:p><w:r><w:t>$it</w:t></w:r></w:p>" } + "</w:tc>"
+        val doc = zip("word/document.xml" to """<?xml version="1.0"?><w:document $w><w:body><w:p><w:r><w:t>Таблиця:</w:t></w:r></w:p><w:tbl>""" +
+            "<w:tr>${cell("Назва")}${cell("Ціна")}</w:tr><w:tr>${cell("Кава", "з молоком")}${cell("45")}</w:tr></w:tbl><w:p><w:r><w:t>Кінець</w:t></w:r></w:p></w:body></w:document>")
+        assertEquals(listOf("Таблиця:", "Назва\tЦіна", "Кава з молоком\t45", "Кінець"), officeText("docx", doc).lines().map { it.trim() }.filter { it.isNotEmpty() })
+    }
+
     @Test fun nothingReadableIsRefused() {
         assertThrows(IllegalArgumentException::class.java) { officeText("xlsx", zip("[Content_Types].xml" to "<Types/>")) }
     }
