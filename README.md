@@ -2,7 +2,11 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current state — 2026-10-11
+## Current state — 2026-10-14
+
+**FlaK 4.2.0-rc.23** (code 120) on `claude/laughing-mendel-j7bwnn`: APK from `b8a0564` (SHA-256 `88d0fb9f72a63a9dcd78c1c2ba535521a24dfb7430b0caa516cfcbb1b998586a`, GriM v2), installed on Pixel 10. The latest published GitHub Release is the pre-release [`v4.2.0-rc.8`](https://github.com/umvkp/flak/releases/tag/v4.2.0-rc.8); the last stable one is `v4.0.0`. Local suite 1746 (1745 + `AgentEditorUiTest`, flaky under load), lint 0. GitHub Actions has not run since 2026-10-13 (account billing). Changes: `CHANGELOG.md`; open work: `DEVELOPMENT_PLAN.md` → «Open work»; queue: `HANDOFF.md`.
+
+## Earlier — 2026-10-11
 
 **FlaK 4.0.0** (code 91) on `claude/laughing-mendel-j7bwnn`: APK from `ffe823a` (SHA-256 `82c0c25e85f0ff4aa08db65202546d5bc7ce86cac5bc0a8347cd9fa357d7c427`, GriM v2), published as GitHub Release [`v4.0.0`](https://github.com/umvkp/flak/releases/tag/v4.0.0) and installed on Pixel 10 (clean install). Character integrity, model choice in new character chats, GLM/DeepSeek fixes and a neutral realistic template: `CHANGELOG.md`, `docs/CHARACTER_INTEGRITY_AUDIT.md`, `docs/CHARACTER_PROVIDER_LIMITS_AUDIT.md`. Local suite 1518/1519 (`SendScrollUiTest` flaky under load), lint 0; CI red on 1–3 UI tests. Queue: `HANDOFF.md`.
 
