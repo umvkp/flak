@@ -166,7 +166,8 @@ class VisualRouterTest {
     @Test
     fun aGeneralPermissionToActIsNoPhotoRequest() {
         listOf("Зай ррби все на свій розсуд", "Зай роби все на свій розсуд", "Кароч проїхали. Роби на свій розсуд.",
-            "роби як сама вважаєш", "зроби на свій розсуд").forEach { text ->
+            "роби як сама вважаєш", "зроби на свій розсуд",
+            "Ми в мене вдома, ти прибираєш мою шафу. Зай роби все на свій розсуд.").forEach { text ->
             listOf(character, character.copy(visualTopic = true), characterAfterPhoto).forEach { ctx ->
                 val routed = MultimodalIntentRouter.route(text, ctx)
                 assertFalse("$text topic=${ctx.visualTopic}: ${routed.reason}", routed.intent.isImage && routed.direct)

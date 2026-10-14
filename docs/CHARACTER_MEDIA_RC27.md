@@ -46,5 +46,18 @@ These are intentional contract changes, not claims that unsolicited delivery sti
   (`app/build/outputs/rc27-alternative.png`); this is not a physical-device result.
 - One final full JVM/Robolectric run: **1781/1781 PASS**, zero failures/errors/skips (3m02s).
 - `lintDebug`: **0 errors**, 102 warnings and 2 hints (1m14s). Existing warnings are not claimed resolved.
-- Pixel 10 final audit: pending. No paid text/image/audio/video calls made in this continuation.
+- Pixel 10 final audit: pending in this document (this pass finalized code and JVM/lint only).
 - No live provider or moderation-policy compatibility claim is made from mock HTTP responses.
+
+## Final device protocol (authorized by the user)
+
+Pixel 10, 1080×2424 at 420dpi (about 411dp wide). User authorized at most three conversational messages and one photo,
+including their normal helper calls; no paid audio or video. Use a temporary character chat, not the user's ongoing chat.
+Check FlaK foreground ownership before every input; stop if the user switches apps.
+
+1. Verify GriM v2 certificate, version and hash; install the signed build in place without clearing data.
+2. General permission in a wardrobe scene must stay text; ask for a concrete photo offer without sending it;
+   then accept that specific offer with a bare consent. At most one live photo.
+3. Inspect the result, final prompt/reference information, UI and crash log. Automated HTTP tests cover refused-prompt
+   Alternative, retry/generator changes and video consent; do not deliberately buy a moderation refusal for this audit.
+4. Record the actual outcome and cost. A live model declining the scenario is not a successful media-path check.

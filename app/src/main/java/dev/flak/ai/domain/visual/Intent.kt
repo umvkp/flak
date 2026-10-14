@@ -311,7 +311,12 @@ object MultimodalIntentRouter {
         if (v.first() in 'a'..'z') m.range.first == 0 || t.substring(0, m.range.first).trim().lowercase().let { it == "please" || it.endsWith(",") }
         else v != "зробиш"
     }
-    private fun selfCommand(t: String) = selfObject.containsMatchIn(t) || self.containsMatchIn(t) && commands(t)
+    // A doing verb plus bare «ти» anywhere in a scene is not a request for a picture:
+    // «ти прибираєш мою шафу. Зай роби все на свій розсуд». Named photos and the
+    // character as an object («зроби себе…») still use their existing positive rules.
+    private val doingVerbs = setOf("зроби", "зробіть", "роби", "робіть", "make")
+    private fun selfCommand(t: String) = selfObject.containsMatchIn(t) ||
+        self.containsMatchIn(t) && commands(t) && create.findAll(t).any { it.value.lowercase() !in doingVerbs }
     /**
      * A question after an address: «Зай що ти зробиш?». The address is one word that is no command, picture or edit of its
      * own. Only a turn with a picture verb needs it; «Привіт, як минув день?» stays the ordinary line it was.
