@@ -152,7 +152,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
-- **4.2.0-rc.25/122** (RC): real local time and pauses for every chat, whose «я»/«ти» for the helpers, the held reply grows in; «ще одне» in a scene keeps her clothes, a new garment keeps the place of the scene.
+- **4.2.0-rc.25/122** (RC, `8d73411`, APK `6b5303f9…6316`, installed on Pixel 10 over rc.24, data kept; device: still chat with the keyboard 23 frames/10 s, the held reply grows over ~15 frames): real local time and pauses for every chat, whose «я»/«ти» for the helpers, the held reply grows in; «ще одне» in a scene keeps her clothes, a new garment keeps the place of the scene.
 - **4.2.0-rc.24/121** (RC, `d34a9e7`, APK `f3d6873e…7e7a`, on Pixel 10 for the device audit): photos follow the scene she described (the exchange reaches a bought brief), her words know what her photos show, «хочу бачити…»/«вдягни…» after a photo reach the decision.
 - **4.2.0-rc.23/120** (RC, `b8a0564`, APK `88d0fb9f…586a`) installed on Pixel 10 over rc.22, data kept (2026-10-14 06:44): memory found by a word in another case (MEM-08), a negated fact is an update (MEM-03), no contacts/calendar provider calls for the tool list (U13); ROUTE-11/RACE-06 scenario tests.
 - **4.2.0-rc.22/119** (RC, `be1025c`, APK `826794eb…a50c`) installed on Pixel 10 over rc.21, data kept: proactive messages read their own latest lines, user quiet window, one look at a time; FlaK marks out of the chat.
