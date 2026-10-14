@@ -120,7 +120,7 @@ class ContextClearIsolationTest {
 
     private fun assertOnlyTheSavedCharacter(request: String) {
         assertTrue("the saved definition travels", request.contains("CANON_FACT") && request.contains("Ти Юля, тепла і грайлива."))
-        for (marker in listOf("CONFLICT_MEMORY", "CONFLICT_LOOP", "CONFLICT_MOOD", "CONFLICT_STANCE", "CONFLICT_SUMMARY", "не хочу тебе більше бачити", "Я піду, якщо це повториться", "tension: ", "Time since the last exchange"))
+        for (marker in listOf("CONFLICT_MEMORY", "CONFLICT_LOOP", "CONFLICT_MOOD", "CONFLICT_STANCE", "CONFLICT_SUMMARY", "не хочу тебе більше бачити", "Я піду, якщо це повториться", "tension: ", "Time since the previous message in this chat"))
             assertFalse("$marker reached the new chat:\n$request", request.contains(marker))
     }
 

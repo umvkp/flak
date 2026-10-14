@@ -400,6 +400,9 @@ fun UserBubble(
     }
 }
 
+/** How long a reply that arrives whole takes to grow out of the writing row. */
+internal const val WHOLE_REPLY_GROWTH_MS = 260
+
 @Composable
 fun AssistantMessage(
     item: ChatItem.Assistant,
@@ -444,6 +447,23 @@ fun AssistantMessage(
     // Context preparation is internal work. Keep STOP in the composer, but do not render a
     // separate assistant status message before ordinary text or Character output exists.
     if (status == GenerationState.Preparing && meta.mode !in setOf("image", "video") && shown.isBlank()) return
+    // A reply that arrives whole (a character's prose is held until checked) grows out of the writing row instead of
+    // replacing it in one frame: on Pixel 10 (rc.24, 120 Hz) the whole conversation jumped by the reply's height in 8 ms,
+    // seen as an artefact. The size animation is on the bubble while it waits (an animation added in the frame the
+    // content changes has no size to start from) and leaves once the reply has grown; a streamed reply drops it at the
+    // first token (it grows with its text). Never keep it on a settled bubble (the rc.17 loop, HANDOFF).
+    val waitingRow = active && shown.isEmpty()
+    // Only a row seen waiting here: a settled reply of the history never carries the animation.
+    val sawWaiting = remember(message.id) { booleanArrayOf(false) }
+    if (waitingRow) sawWaiting[0] = true
+    var grown by remember(message.id) { mutableStateOf(false) }
+    if (status == GenerationState.Streaming) grown = true
+    LaunchedEffect(message.id, shown.isNotEmpty()) {
+        if (shown.isNotEmpty() && !grown) { kotlinx.coroutines.delay(WHOLE_REPLY_GROWTH_MS + 240L); grown = true }
+    }
+    val wholeReplyGrowth = if (sawWaiting[0] && !grown) Modifier.animateContentSize(
+        tween(WHOLE_REPLY_GROWTH_MS, easing = FastOutSlowInEasing),
+    ) { _, _ -> if (shown.isNotEmpty()) grown = true } else Modifier
     // Prompt inspector: only where an image prompt was built (and possibly adapted); collapsed by default.
     val inspection = remember(message.meta) {
         val raw = runCatching { JSONObject(message.meta) }.getOrDefault(JSONObject())
@@ -507,7 +527,7 @@ fun AssistantMessage(
                 // message radius and the theme's assistant colour (imported themes set both).
                 val assistantBubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
                 Surface(
-                    modifier = Modifier.assistantBubbleWidth().wrapContentHeight().testTag("assistant-bubble"),
+                    modifier = Modifier.testTag("assistant-bubble").assistantBubbleWidth().wrapContentHeight().then(wholeReplyGrowth),
                     shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble),
                     color = assistantBubble.background,
                     contentColor = assistantBubble.content,

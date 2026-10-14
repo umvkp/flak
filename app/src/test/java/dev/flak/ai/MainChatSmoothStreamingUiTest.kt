@@ -226,4 +226,62 @@ class MainChatSmoothStreamingUiTest {
         val tail = heights.takeLast(90)
         assertTrue("the last bubble settles: ${heights.joinToString(" ")}", tail.distinct().size == 1)
     }
+
+    /**
+     * Pixel 10, 4.2.0-rc.24 (screen recording 07:59, 120 Hz): a held character reply replaced «Пише… · Міркую…» in one
+     * frame (8 ms) and the whole conversation jumped up by the reply's height — the user saw it as an artefact. The bubble
+     * grows from the writing row to the reply over several frames, then stays still (no animation left on it).
+     */
+    @Test fun aHeldCharacterReplyGrowsInInsteadOfJumping() {
+        val text = "Ага, іди. Я теж очі заплющу.\nТільки телефон під подушку покладу — щоб як прокинешся, я перша побачила)\nІ не сиди там довго, чуєш."
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(org.json.JSONObject().put("choices", org.json.JSONArray().put(org.json.JSONObject().put("message", org.json.JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
+                body.contains("CHARACTER_TURN_DECISION") -> answer(Fixtures.characterDecision(body).toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("You maintain long-term memory") || body.contains("Update the earlier-conversation summary") -> answer("{}")
+                else -> TestServer.sse(Fixtures.chunk(text), Fixtures.finish(), "[DONE]").setHeadersDelay(600, TimeUnit.MILLISECONDS)
+            }
+        }
+        val conv = runBlocking {
+            val ch = Character(id = "grow-test", name = "Ксюша")
+            characters.save(ch)
+            Conversation.character(ch).also {
+                dao.save(it)
+                for (i in 1..3) {
+                    dao.save(Message(conversationId = it.id, role = "user", text = "Питання $i", created = 1000L + i * 2))
+                    dao.save(Message(conversationId = it.id, role = "assistant", text = "Відповідь $i", status = "Completed", created = 1001L + i * 2))
+                }
+            }
+        }
+        session.open(conv.id)
+        launch()
+        send("Добре, піду посплю трохи")
+        waitFor(10_000) { compose.onAllNodesWithTag("assistant-writing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.autoAdvance = false
+        fun bubble() = compose.onAllNodesWithTag("assistant-bubble", useUnmergedTree = true).fetchSemanticsNodes().maxByOrNull { it.boundsInRoot.bottom }?.size?.height ?: -1
+        fun writing() = compose.onAllNodesWithTag("assistant-writing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        val pill = bubble()
+        val heights = mutableListOf<Int>()
+        var arrived = -1
+        repeat(400) { frame ->
+            // The provider and Room run on real threads: let them work while the reply is still being written.
+            if (arrived < 0) Thread.sleep(25)
+            compose.mainClock.advanceTimeByFrame()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            heights += bubble()
+            if (arrived < 0 && !writing()) arrived = frame
+        }
+        compose.mainClock.autoAdvance = true
+        assertTrue("the reply arrived: ${heights.joinToString(" ")}", arrived >= 0)
+        val after = heights.drop(arrived)
+        val full = after.last()
+        assertTrue("the reply is taller than the writing row: $pill → $full", full > pill * 2)
+        val steps = (listOf(pill) + after).zipWithNext { a, b -> b - a }
+        assertTrue("it grows in, never one jump: pill=$pill ${after.take(30).joinToString(" ")}", steps.max() < (full - pill) * 0.6)
+        assertTrue("over several frames", after.takeWhile { it < full }.size >= 4)
+        assertTrue("then it stays still: ${after.takeLast(60).distinct()}", after.takeLast(60).distinct().size == 1)
+    }
 }

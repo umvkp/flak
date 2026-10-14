@@ -719,10 +719,22 @@ class CharacterVisualIsolationTest {
             fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
             when {
                 r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
-                body.contains("CHARACTER_TURN_DECISION") -> answer(if (Fixtures.latestUserTurn(body).contains("фото", ignoreCase = true))
+                body.contains("CHARACTER_TURN_DECISION") -> answer(if (Fixtures.latestUserTurn(body).let { it.contains("фото", ignoreCase = true) || it.contains("сорочку") })
                     JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("scene_continuation", true).toString()
                     else JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE").toString())
                 body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") && body.contains("вдягни білу сорочку") -> {
+                    synchronized(briefs) { briefs += body }
+                    // As DeepSeek answered on Pixel 10: the shirt and the view, no place.
+                    answer(JSONObject().put("photo_type", "PORTRAIT").put("shot_relation", "ANOTHER_FRAME").put("wardrobe_relation", "CHANGE")
+                        .put("location", "").put("posture", "seen from behind").put("clothing", "white shirt").put("activity", "").toString())
+                }
+                body.contains("CHARACTER_SCENE_BRIEF") && body.contains("Скинь ще одне фото") -> {
+                    synchronized(briefs) { briefs += body }
+                    // As DeepSeek answered on Pixel 10 for «Скинь ще одне фото»: another frame, wardrobe «flexible».
+                    answer(JSONObject().put("photo_type", "FULL_BODY").put("shot_relation", "ANOTHER_FRAME").put("wardrobe_relation", "FLEXIBLE")
+                        .put("location", "on her bed").put("posture", "").put("clothing", "").put("activity", "").toString())
+                }
                 body.contains("CHARACTER_SCENE_BRIEF") -> {
                     synchronized(briefs) { briefs += body }
                     val onBed = body.contains("лягла на ліжко")
@@ -751,5 +763,17 @@ class CharacterVisualIsolationTest {
         val reply = synchronized(bodies) { bodies.toList() }.last { it.contains("Яка ти гарна") && !it.contains("CHARACTER_TURN_DECISION") && !it.contains("RUNTIME_TRUTH_CHECK") && !it.contains("CHARACTER_SCENE_BRIEF") }
         assertTrue("her next words know what her photo shows", reply.contains("lying on her stomach, slightly on her side"))
         assertTrue("and what the earlier one showed", reply.contains("standing by the window"))
+        // «Ще одне» in the same scene: nobody said she changed, so she still wears it (Pixel 10, 2026-10-14: the next frame
+        // came in a grey lounge suit, because «another frame» made the wardrobe flexible and dropped what she wore).
+        val third = send(c, "Скинь ще одне фото")
+        assertEquals(1, JSONArray(third.images).length())
+        val prompt = JSONObject(third.meta).getJSONObject("visual").getString("prompt")
+        assertTrue("the next frame keeps what she wears: $prompt", prompt.contains("sheer clothing"))
+        assertFalse(prompt.contains("Wardrobe may vary naturally"))
+        val fourth = send(c, "Зай я хочу бачити тебе ззаду, вдягни білу сорочку")
+        assertEquals("right after her photo «хочу бачити… вдягни…» is a photo: ${fourth.meta}", 1, JSONArray(fourth.images).length())
+        val shirt = JSONObject(fourth.meta).getJSONObject("visual").getString("prompt")
+        assertTrue("a new shirt keeps the place: $shirt", shirt.contains("on her bed"))
+        assertTrue(shirt.contains("white shirt"))
     }
 }

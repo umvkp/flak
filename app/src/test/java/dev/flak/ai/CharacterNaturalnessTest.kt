@@ -213,7 +213,7 @@ class CharacterNaturalnessTest {
         val first = turn(conv, "Ще", modelId = "deepseek/deepseek-v4.1-flash")
         val second = turn(conv, "Ще раз", modelId = "openai/gpt-6-luna")
         fun flakText(body: JSONObject) = messages(body).filter { it.getString("role") == "system" }.joinToString("\n") { it.getString("content") }
-            .replace(Regex("Local time: [^\n]*"), "").replace(Regex("Time since the last exchange: [^\n]*"), "")
+            .replace(Regex("Local time: [^\n]*"), "").replace(Regex("Time since the previous message in this chat: [^\n]*"), "")
         assertEquals(flakText(first), flakText(second))
         assertFalse(loud.containsMatchIn(flakText(second)))
         // The first model's reply is the character's line in the second request, as said.

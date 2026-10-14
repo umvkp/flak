@@ -33,9 +33,16 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
-### The photo is the scene she described, and she knows what it shows (2026-10-14, 4.2.0-rc.24)
+### Real time, pauses, whose «я», a reply that grows in (2026-10-14, 4.2.0-rc.25)
+- Every request carries the device's local time, read from the system clock when it is built (`localTimeLine`): a character in its state, an agent and the plain chats as a per-turn `LOCAL_TIME` part, never in the cached prefix. No extra call; a zone change is read on the next request.
+- A pause of 3 h or more stands in the history where it happened, as FlaK's note with the time of the message after it (`gapNote`, `HISTORY_GAP_MS`; «[About 8 hours passed; the next message was written on Thursday at 06:28.]»): the history carries no times, and a night scene read as going on into the morning. A shorter pause is said once in the state, measured in THIS chat (`ContextRequest.previousAt`), never from the character's last exchange in any chat (a chat reopened after days read «nothing passed»). Gaps are rounded to the nearest hour or day.
+- The helpers that write about a scene (extraction, summary) are told whose «я» and «ти» each line has (`speakerPronouns`): «увімкни в мене камеру» became «Юля вмикає свою камеру» and came back as a fact. The character's own request keeps every line under its speaker's role, unchanged (`ActorAttributionTest`); in the current data (182 exchanges) the models did not swap roles. No rule for the character.
+- A reply that arrives whole (a character's held prose) grows out of the writing row in 260 ms (`WHOLE_REPLY_GROWTH_MS`, `animateContentSize` on the bubble only while it waits and until it has grown; a streamed reply drops it at the first token). Pixel 10 rc.24 at 120 Hz: «Пише…» → the whole reply in one 8 ms frame, the conversation jumped by its height. Never leave it on a settled bubble; check a still chat with the keyboard open on the device.
+
+### The photo is the scene she described, and she knows what it shows (2026-10-14, 4.2.0-rc.24 → rc.25)
 - A scene brief that is made anyway (continued scene, a request with its own details, an established world, a live quote) reads the whole exchange since the previous photo. `ExplicitAttributes` words only decide whether a bare request buys a brief: «лягла на ліжко на живіт», «прозорий одяг» are no listed word, and «Скидай фото» came standing by the window (Pixel 10, Ksyusha). Never gate the exchange of a bought brief on a word list again.
 - FlaK's note on a delivered photo says what it shows (type, place, posture, clothing, action, as the image model got them: `photoShows`, `visual.posture`), as what the user sees, never as lived state or biography. Told only «a photo was delivered», the character described its photos as other scenes. The scene never goes into the system prompt or the state.
+- In a scene that goes on, what she wears stays (KEEP) unless someone changed it (CHANGE); FLEXIBLE is for a photo of a new moment only (rc.25: «Скинь ще одне фото» came in a grey lounge suit). The place a continuing scene carries from the previous photo is grounded by that photo: a private place (bed, shower) is never dropped for not being in the last 8 messages, and no everyday action is put in for it (`ScenePlaceholders.resolve(carriedPlace)`).
 - Right after her photo, «бачити»/«подивитись»/"see" and «вдягни»/«зніми»/"put on" reach `CHARACTER_TURN_DECISION` (`afterPhotoCue`); without a photo just before they stay talk.
 - Before calling a character's line FlaK's: her mother and the door were her own story in that chat, «служба» was the user's word.
 
@@ -145,7 +152,8 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
-- **4.2.0-rc.24/121** (RC): photos follow the scene she described (the exchange reaches a bought brief), her words know what her photos show, «хочу бачити…»/«вдягни…» after a photo reach the decision.
+- **4.2.0-rc.25/122** (RC): real local time and pauses for every chat, whose «я»/«ти» for the helpers, the held reply grows in; «ще одне» in a scene keeps her clothes, a new garment keeps the place of the scene.
+- **4.2.0-rc.24/121** (RC, `d34a9e7`, APK `f3d6873e…7e7a`, on Pixel 10 for the device audit): photos follow the scene she described (the exchange reaches a bought brief), her words know what her photos show, «хочу бачити…»/«вдягни…» after a photo reach the decision.
 - **4.2.0-rc.23/120** (RC, `b8a0564`, APK `88d0fb9f…586a`) installed on Pixel 10 over rc.22, data kept (2026-10-14 06:44): memory found by a word in another case (MEM-08), a negated fact is an update (MEM-03), no contacts/calendar provider calls for the tool list (U13); ROUTE-11/RACE-06 scenario tests.
 - **4.2.0-rc.22/119** (RC, `be1025c`, APK `826794eb…a50c`) installed on Pixel 10 over rc.21, data kept: proactive messages read their own latest lines, user quiet window, one look at a time; FlaK marks out of the chat.
 - **4.2.0-rc.21/118** (RC, `d82e9ed`, APK `ddcefcc8…77e0`) installed on Pixel 10 over rc.20, data kept: video from the scene of the conversation, memories dated when said.

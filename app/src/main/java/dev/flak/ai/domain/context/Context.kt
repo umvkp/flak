@@ -29,6 +29,8 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_CANON("Character canon (fixed facts)"),
     CHARACTER_PROFILE("Character profile"),
     CHARACTER_STATE("Current state"),
+    /** The device's local date and time for chats without a character state ([localTimeLine]). */
+    LOCAL_TIME("Local time"),
     /** What this Character can really do in THIS turn (web search, Assistant mode), from runtime decisions. */
     CHARACTER_CAPABILITIES("Capabilities"),
     /**
@@ -59,7 +61,14 @@ enum class PartKind(val defaultTitle: String) {
 val PER_TURN_KINDS = setOf(
     PartKind.CHARACTER_STATE, PartKind.CHARACTER_RELEVANT, PartKind.SHARED_WORLD, PartKind.VISUAL_STATE, PartKind.VISUAL_HISTORY,
     PartKind.ACTIVE_EDIT, PartKind.OPEN_LOOPS, PartKind.PENDING_PROPOSAL, PartKind.MEMORY, PartKind.KNOWLEDGE, PartKind.CHARACTER_KNOWLEDGE,
+    PartKind.LOCAL_TIME,
 )
+
+/** The device's local date, time and zone, read from the system clock when the request is built (never from the chat). */
+fun localTimeLine(now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = java.time.Instant.ofEpochMilli(now).atZone(zone)
+    return "Local time: " + at.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)) + " (" + zone.id + ")."
+}
 
 /** The chosen model does not accept image input; images are never sent as text instead. */
 class ImageInputUnsupported(model: String) : IllegalArgumentException("Модель ${model.ifBlank { "" }} не приймає зображення (немає vision). Оберіть модель з підтримкою зображень або приберіть зображення.")
@@ -120,6 +129,8 @@ data class ContextRequest(
     val historySince: Long = 0,
     /** When this chat's last `/clear` was made (0: never): what this chat held before it is not its context. */
     val clearedAt: Long = 0,
+    /** Time of this chat's message before the one being answered (0: none): the pause in THIS chat. */
+    val previousAt: Long = 0,
 )
 
 /**
@@ -348,15 +359,17 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     val feelings = !snapshot.feelingsReadFrom(scope.conversation.id) { olderThanHistory(it, request) }
                     snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy, profile.baselineMood, feelings).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
-                    describeGap(request.now - (state?.lastInteractionAt ?: 0).let { if (it == 0L) request.now else it })?.let {
-                        append("\nTime since the last exchange: ").append(it).append(". Take it into account only if it naturally matters.")
-                    }
+                    // The pause of THIS chat, never the character's last exchange in any chat: a chat reopened after days,
+                    // while the two talked elsewhere minutes ago, read «nothing passed» and went on with its old scene. A pause
+                    // of hours stands in the history where it happened (gapNote); a shorter one is said here.
+                    request.previousAt.takeIf { it > 0 }?.let { request.now - it }?.takeIf { it < dev.flak.ai.domain.character.HISTORY_GAP_MS }
+                        ?.let { describeGap(it) }?.let {
+                            append("\nTime since the previous message in this chat: ").append(it).append(". Take it into account only if it naturally matters.")
+                        }
                     // Local device time and timezone, included so the character can talk about
                     // "now" (morning, evening, late night, weekday/weekend) without having to
                     // guess. Purely local — no network call.
-                    val now = java.time.ZonedDateTime.now()
-                    append("\nLocal time: ").append(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)))
-                        .append(" (").append(now.zone.id).append(").")
+                    append("\n").append(localTimeLine(request.now))
                     // Positions carried over from earlier turns: the reply starts from them, not from the
                     // persona card alone. Only this chat's and those the character holds in every chat
                     // (StanceBook.visible). Said as what they are, read from earlier replies: the old
@@ -1268,7 +1281,8 @@ constructor(
         val olderMessages = history.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
         val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)),
             historySince = olderMessages.firstOrNull()?.created ?: history[currentIndex].created,
-            clearedAt = dao.lastContextResetAt(c.id) ?: 0)
+            clearedAt = dao.lastContextResetAt(c.id) ?: 0,
+            previousAt = history.getOrNull(currentIndex - 1)?.created ?: 0)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val parts = providers.flatMap { provider ->
             val started = System.nanoTime()
@@ -1326,6 +1340,10 @@ constructor(
                         3, title = "Active image edit")
             }
         }
+        // The device's local time for the agent and the plain chats (a character has it in its state): without it an agent
+        // asked «яке сьогодні число?» or planning a task guessed the date. Per turn, never in the cached prefix.
+        if (scope !is ConversationScope.CharacterChat)
+            parts += ContextPart(PartKind.LOCAL_TIME, localTimeLine(o.now), 0, required = true, title = "Local time")
         // Minimal capability only (can / cannot send media now); routing and blocking stay in code.
         if (scope is ConversationScope.CharacterChat) {
             // The truth about the chat's media, in one short line each (rc.6 P1-2: without the positive one a model said
@@ -1401,9 +1419,16 @@ constructor(
         val stable = render(fitted.parts.filterNot { it.perTurn })
         val perTurn = render(fitted.parts.filter { it.perTurn })
         val system = listOf(stable, perTurn).filter { it.isNotBlank() }.joinToString("\n\n")
+        // A pause of hours stands where it happened: the history carries no times, and a night scene read as going on into
+        // the morning (the user, 2026-10-14). Fixed text at a fixed place, so the cached prefix stays the same.
+        val sentMessages = history.take(currentIndex).takeLast(older.size).takeLast(fitted.history.size) + history[currentIndex]
+        fun pause(i: Int): Turn? = sentMessages.getOrNull(i - 1)?.let { prev ->
+            dev.flak.ai.domain.character.gapNote(sentMessages[i].created - prev.created, sentMessages[i].created)?.let { Turn("system", it, note = true) }
+        }
         val out = buildList {
             if (stable.isNotBlank()) add(Turn("system", stable))
-            addAll(fitted.history)
+            fitted.history.forEachIndexed { i, turn -> pause(i)?.let(::add); add(turn) }
+            pause(sentMessages.lastIndex)?.let(::add)
             if (perTurn.isNotBlank()) add(Turn("system", perTurn, perTurn = true))
             add(current)
             if (o.throughLatest) addAll(turns.drop(currentIndex + 1))

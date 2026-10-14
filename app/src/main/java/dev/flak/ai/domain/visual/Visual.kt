@@ -1367,6 +1367,10 @@ constructor(
         // and jeans as the previous photo, and the generator was told both «grey sweater, blue
         // jeans» and «the outfit must visibly differ from the previous photo».
         if (explicit.outfit.isNotEmpty()) wardrobeRelation = WardrobeRelation.KEEP
+        // In a scene that goes on, what she wears stays unless someone changed it (CHANGE). «Flexible» is for a new moment:
+        // «Скинь ще одне фото» right after her photo in a t-shirt and panties came in a grey lounge suit, because another
+        // frame let the outfit go (Pixel 10, 2026-10-14, Ksyusha, Seedream 4.5).
+        if (continueScene && wardrobeRelation == WardrobeRelation.FLEXIBLE) wardrobeRelation = WardrobeRelation.KEEP
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
         val constraints = TurnConstraints.from(userText)
@@ -1721,7 +1725,7 @@ constructor(
                 append("never describe the face or body (identity comes from references); write values in English.\n")
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. EDIT means modify the existing image. Do not use older model-authored prose as scene truth.\n")
-                append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing; choose a materially different contextually appropriate outfit and honor any specified garment without adding coverage. FLEXIBLE for another/new frame without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
+                append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing; choose a materially different contextually appropriate outfit and honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
                 append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 if (continueScene) {
                     append(if (pendingOffer) "Offered scene: " else "Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')

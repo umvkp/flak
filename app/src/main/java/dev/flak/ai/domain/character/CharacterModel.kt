@@ -765,10 +765,25 @@ fun describeGap(elapsedMs: Long): String? {
     return when {
         minutes < 10 -> null
         minutes < 60 -> "about $minutes minutes"
-        minutes < 60 * 24 -> "about ${minutes / 60} hours"
-        minutes < 60 * 24 * 14 -> "about ${minutes / (60 * 24)} days"
+        // «About»: the nearest whole hour or day (2 days 23 h 59 min is about 3 days, not 2).
+        minutes < 60 * 24 - 30 -> "about ${(minutes + 30) / 60} hours"
+        minutes < 60 * 24 * 14 -> "about ${((minutes + 720) / (60 * 24)).coerceAtLeast(1)} days"
         else -> "more than two weeks"
     }
+}
+
+/** A pause from this long on stands in the history where it happened ([gapNote]); a shorter one is said in the state. */
+const val HISTORY_GAP_MS = 3 * 3_600_000L
+
+/**
+ * FlaK's note on a pause of hours between two messages of a chat, with the local time of the message after it: «[About 7
+ * hours passed; the next message was written on Thursday at 06:28.]». Null for a shorter pause.
+ */
+fun gapNote(elapsedMs: Long, nextAt: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
+    if (elapsedMs < HISTORY_GAP_MS) return null
+    val gap = describeGap(elapsedMs) ?: return null
+    val at = java.time.Instant.ofEpochMilli(nextAt).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("EEEE 'at' HH:mm", java.util.Locale.ENGLISH))
+    return "[" + gap.replaceFirstChar { it.uppercase() } + " passed; the next message was written on " + at + ".]"
 }
 
 fun CharacterState?.snapshot(): StateSnapshot = StateSnapshot.parse(this?.state ?: "{}")

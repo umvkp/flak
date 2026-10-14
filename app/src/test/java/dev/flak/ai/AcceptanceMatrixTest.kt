@@ -130,8 +130,9 @@ class AcceptanceMatrixTest {
             turns.forEachIndexed { i, (role, text) -> dao.save(Message(conversationId = c.id, role = role, text = text, created = 1000L + i)) }
         }
         val assembled = runBlocking { assembler.assemble(resolver.resolve(c.id), ContextAssembler.Options(model = "m")) }
-        // A system-language default precedes the unchanged history; it is not a user turn.
-        val texts = assembled.turns.map { it.text }
+        // A system-language default precedes the unchanged history and the local time rides before the latest message;
+        // neither is a turn of the conversation.
+        val texts = assembled.turns.filter { it.role != "system" }.map { it.text }
         assertEquals("every prior turn must survive, unmodified, in its original order, for the model to resolve the correction/referent itself", turns.map { it.second }, texts.takeLast(turns.size))
         assertEquals("system", assembled.turns.first().role)
     }

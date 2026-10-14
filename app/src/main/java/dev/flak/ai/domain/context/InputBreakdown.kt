@@ -43,7 +43,7 @@ object InputBreakdown {
         PartKind.CHARACTER_CANON -> CANON
         PartKind.CHARACTER_PROFILE -> PROFILE
         PartKind.CHARACTER_RELEVANT -> RELEVANT
-        PartKind.CHARACTER_STATE, PartKind.SHARED_WORLD -> STATE
+        PartKind.CHARACTER_STATE, PartKind.SHARED_WORLD, PartKind.LOCAL_TIME -> STATE
         PartKind.CHARACTER_CAPABILITIES -> CAPABILITIES
         PartKind.MEMORY, PartKind.PROJECT_MEMORY -> MEMORY
         PartKind.SUMMARY -> SUMMARY

@@ -90,18 +90,21 @@ object ScenePlaceholders {
      * tool's scene_intent); [conversation] is the recent dialogue (user and character turns).
      * Concrete values pass unchanged: this never rewrites what the user or the character said.
      */
-    fun resolve(scene: VisualScene, requested: String, conversation: String, characterLines: List<String> = emptyList(), freshScene: Boolean = false): Pair<VisualScene, String> {
+    fun resolve(scene: VisualScene, requested: String, conversation: String, characterLines: List<String> = emptyList(), freshScene: Boolean = false, carriedPlace: String = ""): Pair<VisualScene, String> {
         fun clean(v: String) = if (isUndefined(v)) "" else humanize(v)
         // The character's own lines are part of the conversation a place can be grounded in.
         val dialogue = (characterLines + conversation).joinToString("\n")
         var location = clean(scene.location)
-        if (location.isNotBlank() && ungroundedPrivatePlace(location, dialogue)) location = ""
+        // The place of the previous photo a continuing scene carries is grounded by that photo: the bed she lay down on
+        // eight messages ago was dropped from «вдягни білу сорочку» and the frame lost its place (Pixel 10, 2026-10-14).
+        val carried = location.isNotBlank() && location.equals(clean(carriedPlace), ignoreCase = true)
+        if (location.isNotBlank() && !carried && ungroundedPrivatePlace(location, dialogue)) location = ""
         // Only an undefined planner value, or a private place with no action at all, needs an action
         // filled in. A continuing shot that simply states none keeps none: continuity speaks for it.
         // An undefined value is often already dropped upstream (stored scenes never keep one), so a
         // NEW frame with a known place and no action gets one too; a continuing shot does not.
         val needsAction = isUndefined(requested) || isUndefined(scene.action) ||
-            (location.isNotBlank() && (freshScene || privatePlaces.any { it.containsMatchIn(location) }))
+            (location.isNotBlank() && !carried && (freshScene || privatePlaces.any { it.containsMatchIn(location) }))
         val action = clean(requested).ifBlank { clean(scene.action) }
             // An action that only exists to put the character somewhere private goes with that place.
             .let { if (it.isNotBlank() && location.isBlank() && ungroundedPrivatePlace(it, dialogue)) "" else it }

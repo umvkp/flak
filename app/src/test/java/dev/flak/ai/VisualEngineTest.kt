@@ -1008,7 +1008,7 @@ class VisualEngineTest {
     }
 
     @Test
-    fun wardrobeChangeAndAnotherFrameDoNotPreserveTheOldOutfitOrSeed() {
+    fun aWardrobeChangeHoldsForTheNextFrameAndNoSeedRepeats() {
         val chat = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         sceneBrief = JSONObject().put("photo_type", "PORTRAIT").put("location", "apartment").put("clothing", "green sweater")
             .put("posture", "sitting by the window")
@@ -1029,8 +1029,9 @@ class VisualEngineTest {
         sceneBrief = JSONObject().put("wardrobe_relation", "FLEXIBLE").put("shot_relation", "ANOTHER_FRAME")
         val another = send(chat, "Інший кадр")
         val anotherPrompt = runBlocking { visual.snapshotFor(another.id)!! }.prompt
-        assertFalse(anotherPrompt.contains("outfit: blue linen wrap dress"))
-        assertTrue(anotherPrompt.contains("Wardrobe may vary naturally"))
+        // The dress she changed into stays for the next frame of the same scene; «flexible» is for a new moment.
+        assertTrue(anotherPrompt.contains("outfit: blue linen wrap dress"))
+        assertFalse(anotherPrompt.contains("Wardrobe may vary naturally"))
         assertFalse("fixed character seed must not repeat another frame", anotherPrompt.contains("Seed:"))
     }
 
@@ -1152,7 +1153,7 @@ class VisualEngineTest {
     }
 
     @Test
-    fun anotherFrameKeepsIdentityAndSceneButReleasesOldShotProperties() {
+    fun anotherFrameKeepsIdentitySceneAndClothesButReleasesOldShotProperties() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         sceneBrief = JSONObject().put("photo_type", "SELFIE").put("location", "cafe").put("activity", "drinking tea")
             .put("clothing", "green sweater").put("posture", "standing beside the window").put("emotional", "smiling at the lens")
@@ -1166,8 +1167,11 @@ class VisualEngineTest {
         assertTrue(snapshot.prompt.contains("Subject: Ann"))
         assertTrue(snapshot.prompt.contains("Capture: SELFIE"))
         assertTrue(snapshot.prompt.contains("place: cafe"))
-        assertFalse("another frame must not hard-lock the old outfit", snapshot.prompt.contains("outfit: green sweater"))
-        assertTrue(snapshot.prompt.contains("Wardrobe may vary naturally"))
+        // What she wears goes on with the scene (Pixel 10, 2026-10-14: «Скинь ще одне фото» came in other clothes); it is
+        // the scene's soft continuity, not a lock. Pose and expression are released as before.
+        assertTrue("another frame of the same scene keeps what she wears", snapshot.prompt.contains("outfit: green sweater"))
+        assertFalse(snapshot.prompt.contains("Wardrobe may vary naturally"))
+        assertFalse(snapshot.prompt.contains("Locked"))
         assertTrue(snapshot.prompt.contains("Another natural moment"))
         assertFalse(snapshot.prompt.contains("pose: standing beside the window"))
         assertFalse(snapshot.prompt.contains("Expression: smiling at the lens"))

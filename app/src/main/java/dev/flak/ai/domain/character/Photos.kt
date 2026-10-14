@@ -887,7 +887,7 @@ constructor(
         val (resolvedScene, resolvedAction) = ScenePlaceholders.resolve(scene, photoRequest.scene,
             (dialogue.map { it.text } + latestUserText).joinToString("\n"),
             dialogue.filter { it.role == "assistant" }.map { dev.flak.ai.domain.HiddenBlocks.visible(it.text) },
-            freshScene = context.freshScene)
+            freshScene = context.freshScene, carriedPlace = if (context.freshScene) "" else carried.location)
         if (resolvedScene != scene || resolvedAction != photoRequest.scene)
             dev.flak.ai.domain.background.JobLog.event("PHOTO_SCENE_RESOLVED", context.trace?.requestId.orEmpty(),
                 "place=${scene.location.take(60)}->${resolvedScene.location.take(60)} action=${photoRequest.scene.take(60)}->${resolvedAction.take(80)}")
