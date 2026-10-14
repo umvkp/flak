@@ -4,7 +4,7 @@
 
 ## [4.2.0-rc.23] - 2026-10-14
 
-VERSION_CODE 120. Залишок плану Character System 5.0 (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6): кожен пункт спершу звірено з HEAD.
+VERSION_CODE 120. APK SHA-256 `88d0fb9f72a63a9dcd78c1c2ba535521a24dfb7430b0caa516cfcbb1b998586a` (GriM v2, з `b8a0564`), `releases/FlaK-4.2.0-rc.23/`. Повний прогін 1746: 1745 + `AgentEditorUiTest` (нестабільний під навантаженням, окремо проходить), lint 0. Залишок плану Character System 5.0 (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6): кожен пункт спершу звірено з HEAD.
 
 ### Виправлено
 - **MEM-08: пам'ять за словом в іншому відмінку.** Слова запиту й запису зустрічалися лише за першими п'ятьма літерами: «Львів» — «Львові» так, а «кава» — «каву», «Київ» — «Києві», «кіт» — «кота» ні, і факт не потрапляв у запит. `MemoryRanker.sameWord`: кириличні слова, що різняться двома останніми літерами, з чергуванням і/о/е/є/ї в основі; «мама» — «мамонта» лишаються різними (`CharacterBehaviorRegressionTest.aFactIsFoundByItsWordInAnotherCase`).
