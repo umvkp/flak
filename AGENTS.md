@@ -133,7 +133,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
-- **4.2.0-rc.22/119** (RC): proactive messages read their own latest lines, user quiet window, one look at a time; FlaK marks out of the chat.
+- **4.2.0-rc.22/119** (RC, `be1025c`, APK `826794eb…a50c`) installed on Pixel 10 over rc.21, data kept: proactive messages read their own latest lines, user quiet window, one look at a time; FlaK marks out of the chat.
 - **4.2.0-rc.21/118** (RC, `d82e9ed`, APK `ddcefcc8…77e0`) installed on Pixel 10 over rc.20, data kept: video from the scene of the conversation, memories dated when said.
 - **4.2.0-rc.20/117** (RC): consent to her photo offer. **rc.19/116** (`27d0335`, APK `09b35c3d…9a0b`) installed on Pixel 10: the rc.17 reply loop reverted.
 - **4.2.0-rc.18/115** (RC): scene continuity (the dress she tries on is the photo, the next frame keeps it), «Сфоткай мене» is no photo of her.
