@@ -1159,7 +1159,9 @@ constructor(
         // three words left after its verb and none of them is a scene, and the dress she had just put on never reached the
         // brief (Multimodal Scene Continuity, 4.2.0-rc.18, CharacterVisualIsolationTest).
         val describesItsOwnScene = MultimodalIntentRouter.selfContained(userText) && !TurnConstraints.from(userText).isEmpty
-        val conversation = if (scope is ConversationScope.CharacterChat && replay == null && toolArgs == null &&
+        // A replay goes out from its snapshot's scene, unless that scene was never prepared (ReplaySnapshot.BRIEF_PENDING).
+        val fromSnapshot = replay != null && !ReplaySnapshot.briefPending(replay)
+        val conversation = if (scope is ConversationScope.CharacterChat && !fromSnapshot && toolArgs == null &&
             !describesItsOwnScene && !SceneMode.continues(userText, routed.intent))
             exchangeSinceLastPhoto(scope, user, character.name)
         else ""
@@ -1184,7 +1186,7 @@ constructor(
         val canonical = characters.references(character.id).filter { !it.isDocument }
         val roles = if (attached.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = canonical.isNotEmpty()) else emptyList()
         var referenceBrief: ReferenceBrief? = null
-        if (replay != null) {
+        if (fromSnapshot && replay != null) {
             // Retry of THIS request: its own snapshot, not a new brief from newer chat context.
             source = "retry_snapshot"
             type = replay.optString("photoType").ifBlank { null }
@@ -1195,7 +1197,7 @@ constructor(
             referenceBrief = replay.optJSONObject("referenceBrief")?.let { ReferenceBrief.from(it) }
         } else {
             // Independent model calls run together (reference description ‖ scene brief).
-            val (brief, compiled) =
+            val (brief, compiled) = try {
                 coroutineScope {
                     val b = async { if (attached.isNotEmpty()) describeReference(attached, text) else null }
                     val c = async { if (toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank()))
@@ -1203,6 +1205,13 @@ constructor(
                         else null }
                     b.await() to c.await()
                 }
+            } catch (e: ScenePreparationFailed) {
+                // Nothing went out. What a retry needs: the words the photo was asked with, and that its scene is still to be made.
+                trace.snapshot = JSONObject().put("intent", routed.intent.name).put(ReplaySnapshot.REQUEST_WORDS, userText)
+                    .put("photoType", type ?: priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText))
+                    .put("sceneContinuation", continueScene).put(ReplaySnapshot.BRIEF_PENDING, true)
+                throw e
+            }
             referenceBrief = brief
             if (toolArgs == null) {
                 if (compiled != null) {
@@ -1512,20 +1521,22 @@ constructor(
         alternativeBasis(failed)?.let { suggestAlternative(target, it) }
 
     private suspend fun complete(target: Pair<ProviderEntity, ModelEntity>, prompt: String, images: List<String> = emptyList(),
-        purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER, character: Boolean = false): String? =
+        purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER, character: Boolean = false,
+        /** A call whose answer the request cannot do without: its failure is thrown, never read as «no answer». */
+        required: Boolean = false): String? =
         try {
-            dev.flak.ai.domain.metered(purpose) { withTimeoutOrNull(45_000) {
+            dev.flak.ai.domain.metered(purpose) { (withTimeoutOrNull(45_000) {
                 val out = StringBuilder()
                 val messages = turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC)
                 // A character's decision or check: the least reasoning the model allows (HelperReasoning).
                 (if (character) client.helperChat(target.first, target.second, messages) else client.chat(target.first, ChatRequest(target.second.id, messages, stream = false)))
                     .collect { if (it is StreamEvent.Text) out.append(it.value) }
                 out.toString()
-            } }
+            } ?: if (required) throw java.io.InterruptedIOException("no answer in 45 s") else null) }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            if (required) throw e else null
         }
 
     private fun json(raw: String?): JSONObject? {
@@ -1630,7 +1641,15 @@ constructor(
                 if (liveCharacterQuote.isNotBlank()) append("The user explicitly asks to depict the Character as they are now. Current visible Character action/emotion evidence (temporary, not biography or runtime fact): ").append(liveCharacterQuote).append(". Reflect its physical/emotional state in the scene unless the latest user turn corrects it. Do not import unrelated decorative details.\n")
                 append("Latest user message: ").append(user?.text.orEmpty())
             }
-        val o = json(complete(target, prompt)) ?: return null
+        // The brief is part of the request: when it cannot be had — no network, no answer in time, an empty answer — no photo is
+        // built without it (ScenePreparationFailed). An answer that is there but not what was asked for (not the JSON, an error
+        // from the provider) keeps the older plain fallback below.
+        val answer = try { complete(target, prompt, required = true) }
+            catch (e: CancellationException) { throw e }
+            catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
+            catch (_: Exception) { null }
+        if (answer != null && answer.isBlank()) throw ScenePreparationFailed(null)
+        val o = json(answer) ?: return null
         val scene = VisualScene.from(o)
         val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
         val wardrobe = runCatching { WardrobeRelation.valueOf(o.optString("wardrobe_relation")) }.getOrNull()

@@ -91,6 +91,13 @@ object ReplaySnapshot {
     const val REQUEST_WORDS = "userRequest"
     /** How that attempt ended (`ImageFailureKind`): CONTENT_POLICY for the provider's refusal. */
     const val FAILURE = "imageKind"
+    /**
+     * The attempt's scene was never prepared (its brief could not be made): a replay prepares it again from the request's words
+     * and the conversation, never sends the empty scene (Pixel 10, 2026-10-15: no network → a photo of her outdoors, not in bed).
+     */
+    const val BRIEF_PENDING = "sceneBriefPending"
+
+    fun briefPending(snapshot: JSONObject?): Boolean = snapshot?.optBoolean(BRIEF_PENDING) == true
 
     /** The payload a provider refused for its content: the same request to the same generator is not sent again (IMG-05). */
     fun refusedPayload(snapshot: JSONObject?): JSONObject? =
@@ -133,6 +140,12 @@ object ReplaySnapshot {
         remove(FAILURE)
     }
 }
+
+/**
+ * The photo's scene could not be prepared (the scene brief did not answer: no network, a timeout, a provider error). The scene is
+ * part of the request, so nothing goes to the image provider; [cause] says why (a network failure stays a network failure).
+ */
+class ScenePreparationFailed(cause: Throwable?) : IllegalStateException("Не вдалося підготувати сцену фото: " + (cause?.message ?: "немає відповіді"), cause)
 
 /** A refused photo the user asked to rework could not be rewritten (the text model gave nothing usable or declined). */
 class RevisionUnavailable : IllegalStateException(

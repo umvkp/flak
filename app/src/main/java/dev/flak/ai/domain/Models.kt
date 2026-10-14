@@ -314,6 +314,9 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
             NormalizedError(ErrorKind.ImageSerializationFailed, message ?: ErrorKind.ImageSerializationFailed.title, provider)
         is dev.flak.ai.domain.visual.RefusedRequestUnchanged ->
             NormalizedError(ErrorKind.RefusedRequestUnchanged, message ?: ErrorKind.RefusedRequestUnchanged.title, provider)
+        // The scene brief did not answer: what failed is what the user is told (a network failure, a timeout).
+        is dev.flak.ai.domain.visual.ScenePreparationFailed ->
+            cause?.normalized(provider) ?: NormalizedError(ErrorKind.Timeout, message ?: ErrorKind.Timeout.title, provider)
         // A refused photo the user asked to rework that could not be rewritten: nothing went out, the refusal stands.
         is dev.flak.ai.domain.visual.RevisionUnavailable ->
             NormalizedError(ErrorKind.RefusedRequestUnchanged, message ?: ErrorKind.RefusedRequestUnchanged.title, provider)

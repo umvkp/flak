@@ -42,6 +42,7 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | IMG-15 | «перероби фото, щоб генератор пропустив» after a refusal sends one new description to the same generator, with lineage back to the refused request. *(failed on rc.27: «Цей генератор уже відхилив саме такий запит»)* | `MediaRecoveryTest#askingToReworkARefusedPhotoSendsANewDescriptionNotTheRefusedOne` |
 | IMG-16 | After refused photos, an address («Ксюш», «Ксюнь», «зай») is talk: no media route, no provider request, no failure card. *(failed on rc.27)* | `MediaRecoveryTest#anAddressAfterTwoRefusalsIsTalkNotAMediaRetry`, `MediaLedgerTest#anAddressIsNeverTheWordsOfAMediaRequest` |
 | IMG-17 | In a character chat a video asked for in words is decided by the character's turn and keeps the length the user named; a video mentioned in talk starts nothing. | `CharacterVideoTest#aVideoAskedForInWordsIsDecidedByTheTurnAndKeepsItsLength`, `CharacterVideoTest#aVideoMentionedInTalkStartsNoVideo` |
+| IMG-18 | A photo whose scene could not be prepared (no network, no answer in time) is never sent without it: the card is that failure, and Retry prepares the scene again from the conversation. *(failed on 5.0.0-rc.1: Pixel 10, Ksyusha in bed → a photo outdoors)* | `MediaRecoveryTest#aPhotoWhoseSceneCouldNotBePreparedIsNeverSentWithoutItAndRetryPreparesItAgain` |
 
 ## RTE — Routing
 

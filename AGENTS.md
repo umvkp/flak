@@ -53,6 +53,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### The scene is part of the photo request (2026-10-15, 5.0.0-rc.2)
+- Pixel 10, rc.1, 00:35: Ksyusha in bed, «Ксюнь покажи своє фото зараз.» in image mode before Wi-Fi came up (logcat: Wi-Fi at 00:35:27). The decision and the scene brief failed on the network; the brief's failure was read as «no answer» and the photo was built with an empty scene; that request was frozen into the failed attempt, and Retry sent it — a photo outdoors.
+- A scene brief that cannot be had (an IOException, no answer in 45 s, an empty answer) fails the photo before any provider request (`ScenePreparationFailed`, normalized to its cause); the attempt's snapshot is `sceneBriefPending`, and every replay prepares the scene again. An unparsable answer or a provider error keeps the plain fallback. Never let a helper's failure turn into an empty part of a paid request.
+- Check `catch (e: Exception)` around suspend calls: it also catches `CancellationException` (a Stop became a failure in the first version of this fix).
+
 ### One media lifecycle, semantic recovery after a refusal (2026-10-15, 5.0.0-rc.1, `docs/CHARACTER_ENGINE.md`)
 - Seedream 4.5, Ksyusha, on rc.27: a refused photo, «перероби фото, щоб генератор пропустив» → the same request rebuilt from the original words, refused again; then «Ксюш» → the decision took up the stored «blocked proposal» → «Цей генератор уже відхилив саме такий запит». Two mechanisms contradicted each other: the stored retry proposal (replay the snapshot) and IMG-05 (never resend it unchanged), and a retry kept only the original words.
 - The chat's open media item is read from its rows (`MediaLedger`): her offer in her latest words; an undelivered photo typed REFUSED / FAILED / UNKNOWN; closed by a delivered photo or three user turns. `VisualState.pendingProposal` stays an empty column (dropped at the next turn); `proposeRetry`, `PHOTO_OFFER`, `IMAGE_OR_TEXT`, `RETRY_PENDING`, `ACCEPT/MODIFY/REJECT_PENDING_PHOTO`, `PhotoOfferConsent` are gone. The decision is told the item and only its own actions.

@@ -56,6 +56,8 @@ class MediaRecoveryTest {
     /** The helper model's reading of each user line, as a live model gave it. */
     @Volatile private var decision: (String) -> JSONObject = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
     @Volatile private var refuse = true
+    /** No network for the helper calls (the decision and the scene brief): the connection drops before any answer. */
+    @Volatile private var helpersOffline = false
     private var revisions = 0
 
     private val seedream = JSONObject(
@@ -86,6 +88,8 @@ class MediaRecoveryTest {
                 r.path!!.contains("/images") ->
                     if (refuse) MockResponse().setResponseCode(400).setBody("""{"error":{"message":"The request failed because the input text may contain sensitive information.","code":"InputTextSensitiveContentDetected"}}""")
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                helpersOffline && (body.contains("CHARACTER_SCENE_BRIEF") || body.contains("CHARACTER_TURN_DECISION")) ->
+                    MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain("""{"photo_type":"SELFIE","location":"bedroom","clothing":"sheer lingerie","pose":"lying on the bed"}""")
                 body.contains("CHARACTER_TURN_DECISION") -> plain(decision(body).toString())
                 // The chat's text model writes a new description that keeps the scene and changes what the refusal points to.
@@ -109,10 +113,10 @@ class MediaRecoveryTest {
         Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seedream-4.5").toJson()).also { dao.save(it) }
     }
 
-    private fun send(c: Conversation, text: String): Message = runBlocking {
+    private fun send(c: Conversation, text: String, imageMode: Boolean = false): Message = runBlocking {
         dao.save(Message(conversationId = c.id, role = "user", text = text))
         withTimeout(20_000) {
-            engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join()
+            engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(forceImage = imageMode))!!.join()
             engine.background.first { it == 0 }
         }
         dao.history(c.id).last { it.role == "assistant" }
@@ -194,5 +198,31 @@ class MediaRecoveryTest {
         assertEquals(again.diagnostics + " | " + failure(again), "Completed", again.status)
         assertEquals(2, imageBodies().size)
         assertNotEquals(imageBodies()[0].getString("prompt"), imageBodies()[1].getString("prompt"))
+    }
+
+    /**
+     * Pixel 10, 2026-10-15, Ksyusha in bed, «Ксюнь покажи своє фото зараз.» in image mode with no network yet: the decision and
+     * the scene brief failed, the request was built without its scene and frozen into the failed attempt, and Retry sent it —
+     * the generator drew her outdoors. The scene is part of the request: without it nothing is sent, the card is the network
+     * failure, and Retry prepares the scene again.
+     */
+    @Test
+    fun aPhotoWhoseSceneCouldNotBePreparedIsNeverSentWithoutItAndRetryPreparesItAgain() {
+        val c = chat()
+        refuse = false
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Де ти зараз?"))
+            dao.save(Message(conversationId = c.id, role = "assistant", status = "Completed", text = "*лежу в ліжку під ковдрою, вже майже сплю* Тут, поруч 💛"))
+        }
+        helpersOffline = true
+        val failed = send(c, "Ксюнь покажи своє фото зараз.", imageMode = true)
+        assertEquals("never sent without its scene", 0, imageBodies().size)
+        assertEquals("Failed", failed.status)
+        assertEquals("the card is the network failure", "NetworkError", failure(failed)?.optString("kind"))
+        helpersOffline = false
+        assertNull(runBlocking { engine.retryImage(failed.id) })
+        val sent = imageBodies().single()
+        assertTrue("the retried photo has the scene of the conversation: ${sent.getString("prompt")}", sent.getString("prompt").contains("bedroom"))
+        assertTrue(bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("лежу в ліжку") })
     }
 }
