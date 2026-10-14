@@ -284,4 +284,45 @@ class MainChatSmoothStreamingUiTest {
         assertTrue("over several frames", after.takeWhile { it < full }.size >= 4)
         assertTrue("then it stays still: ${after.takeLast(60).distinct()}", after.takeLast(60).distinct().size == 1)
     }
+
+    /**
+     * Pixel 10, 4.2.0-rc.25 (screen recording 11:54, main chat, DeepSeek): while a reply with a table, a code block, a list and a
+     * conclusion streamed, every ~0.4 s the whole reply lost about a screen of height in one frame and grew back over ten
+     * frames — the thread jumped back and glided forward («чат пригає дуже»). The reply's height never drops while it streams.
+     */
+    @Test fun aLongStructuredReplyNeverLosesHeightWhileItStreams() {
+        val structured = buildString {
+            append("Ось порівняння чотирьох мов.\n\n")
+            append("| Мова | Типізація | Пам'ять | Швидкість | Де найкраще |\n|---|---|---|---|---|\n")
+            listOf("Kotlin", "Swift", "Rust", "Go").forEach { append("| $it | статична | різна | висока | сервери й застосунки |\n") }
+            append("\nПриклад коду на Kotlin:\n\n```kotlin\n")
+            repeat(18) { append("val value$it = listOf(1, 2, 3).map { x -> x * $it } // рядок $it\n") }
+            append("```\n\nПояснення:\n\n")
+            repeat(6) { append("- **Пункт $it** — `suspend fun` не блокує потік, а звільняє його; `when` перевіряє гілки повністю.\n") }
+            append("\n### Висновок\n\n")
+            append("Вибір визначає не «швидкість», а тип задачі. ".repeat(12))
+        }
+        val c = runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) } }
+        streamReply(structured, bytesPerTick = 120, tickMs = 40)
+        launch()
+        send("Порівняй мови")
+        waitFor(20_000) { lastAssistant(c)?.status == "Streaming" }
+        compose.mainClock.autoAdvance = false
+        val heights = mutableListOf<Int>()
+        val trace = mutableListOf<String>()
+        var frames = 0
+        while ((lastAssistant(c)?.status == "Streaming" || frames < 30) && frames < 4000) {
+            Thread.sleep(8)
+            compose.mainClock.advanceTimeByFrame()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            heights += compose.onAllNodesWithTag("assistant-text-smooth", useUnmergedTree = true).fetchSemanticsNodes().maxByOrNull { it.boundsInRoot.bottom }?.size?.height ?: -1
+            fun h(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().joinToString("+") { it.size.height.toString() }
+            trace += "f$frames total=${heights.last()} code=${h("code-block")} table=${h("markdown-table-viewport")} len=${lastAssistant(c)?.text?.length}"
+            frames++
+        }
+        compose.mainClock.autoAdvance = true
+        val drops = heights.zipWithNext().withIndex().filter { (_, p) -> p.first > 0 && p.second in 0 until p.first - 48 }
+        drops.forEach { (i, _) -> trace.subList((i - 3).coerceAtLeast(0), (i + 4).coerceAtMost(trace.size)).forEach { println("DROP $it") } }
+        assertTrue("the reply never loses height while it streams: ${drops.take(5).map { (i, p) -> "frame $i: ${p.first}→${p.second}" }}", drops.isEmpty())
+    }
 }

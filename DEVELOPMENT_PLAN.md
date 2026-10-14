@@ -2,7 +2,9 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Current state (2026-10-14, 4.2.0-rc.25): every request carries the device's local time (agents and plain chats too) and pauses stand where they happened; the helpers know whose «я»/«ти» a line has; a held character reply grows in instead of jumping (Pixel 10, 120 Hz recording); «ще одне» keeps her clothes and a new garment keeps the place.
+Current state (2026-10-14, 4.2.0-rc.26): a streaming reply never loses its height (Pixel 10 recording: table/code/list reply jumped every ~0.4 s) — stable streamed blocks, text from a block's first frame, no clipped regrowth.
+
+Previous: Current state (2026-10-14, 4.2.0-rc.25): every request carries the device's local time (agents and plain chats too) and pauses stand where they happened; the helpers know whose «я»/«ти» a line has; a held character reply grows in instead of jumping (Pixel 10, 120 Hz recording); «ще одне» keeps her clothes and a new garment keeps the place.
 
 Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the character just described (a bought scene brief reads the whole exchange since the last photo), the character's words know what its photos show (FlaK's delivered-photo note), and «I want to see…»/«put on…» right after a photo reach the decision (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 7).
 

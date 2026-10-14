@@ -138,7 +138,9 @@ class ChatSwitchFramesUiTest {
         repeat(40) { frame ->
             compose.mainClock.advanceTimeByFrame()
             idle()
-            if (shows("Довге питання")) {
+            // The new chat's rows are on screen once the old chat's are gone and a reply bubble is there (the long reply,
+            // whole, can push its own question above the screen).
+            if (!shows("Альфа питання") && compose.onAllNodesWithTag("assistant-bubble", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
                 val reply = proseTexts().any { it.startsWith("ДОВГА-ВІДПОВІДЬ") }
                 trace.append(" $frame:${if (reply) "text" else "empty"}")
                 assertTrue("frame $frame: the long reply's row showed without its text:$trace", reply)

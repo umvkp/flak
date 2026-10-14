@@ -159,6 +159,26 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
         }
     }
 
+    /**
+     * The first frame of a block that has no parse yet (a block created while the reply streams, a long reply scrolled
+     * back): its own Markwon, used on the main thread only, so a background parse never leaves the block empty. Empty, it
+     * had no height until its parse came back: on Pixel 10 the blocks after a code block came back one by one and the
+     * reply grew back from a screen shorter (4.2.0-rc.25).
+     */
+    fun parseFirstFrame(markdown: String): Spanned? {
+        cached(markdown)?.let { return it }
+        parseNow(markdown)?.let { return it }
+        if (markdown.length > FIRST_FRAME_CHARS || !firstFrameParsing.tryLock()) return null
+        try {
+            return firstFrame.toMarkdown(markdown).also { cache.put(markdown, it) }
+        } finally {
+            firstFrameParsing.unlock()
+        }
+    }
+
+    private val firstFrame by lazy { build() }
+    private val firstFrameParsing = java.util.concurrent.locks.ReentrantLock()
+
     private val live by lazy { build() }
     private val liveParsing = java.util.concurrent.locks.ReentrantLock()
     private val parsing = java.util.concurrent.locks.ReentrantLock()
@@ -235,6 +255,9 @@ fun segments(text: String): List<Segment> {
             }
             // Joining the original lines removes only the structural newline immediately before
             // the closing fence. Intentional blank lines and indentation remain byte-for-byte.
+            // An open fence (streaming) ends on the line being typed: an empty one is no line of the code yet. Shown, the
+            // block was a line taller until the fence closed and then a line shorter (Pixel 10, 4.2.0-rc.25).
+            if (!closed && code.size > 1 && code.last().isEmpty()) code.removeAt(code.lastIndex)
             out += Segment.Code(language, code.joinToString("\n"), closed)
             i++
         } else {
@@ -430,6 +453,9 @@ fun Markdown(
     }
 }
 
+/** Up to how many characters a block is parsed on the main thread for its first frame (a few ms on Pixel 10). */
+internal const val FIRST_FRAME_CHARS = 6000
+
 /** Where the main chat parses its text off the main thread; tests run it in place to see every frame. */
 @androidx.annotation.VisibleForTesting
 internal var smoothParseDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default
@@ -459,7 +485,7 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
     // Cached or short text renders synchronously, so an item has its final height on its first frame
     // (no pop-in while scrolling); long uncached text is parsed off the main thread.
     var rendered by remember {
-        mutableStateOf(renderer.cached(markdown) ?: if (live) renderer.parseLiveNow(markdown) else if (markdown.length < 1500) renderer.parseNow(markdown) else null)
+        mutableStateOf(renderer.cached(markdown) ?: if (live) renderer.parseLiveNow(markdown) ?: renderer.parseFirstFrame(markdown) else renderer.parseFirstFrame(markdown))
     }
     var renderedSource by remember { mutableStateOf<String?>(null) }
     val wasLive = remember { booleanArrayOf(false) }

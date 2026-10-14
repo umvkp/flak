@@ -104,7 +104,8 @@ class MarkdownGapsTest {
         val code = parsed.last().last() as MessageBlock.Code
         assertEquals("python", code.language)
         assertFalse(code.closed)
-        assertEquals("print(1)\n``", code.rawCode)
+        // A closing fence being typed is no line of the code (Pixel 10, 4.2.0-rc.25: the block lost that line when the fence closed).
+        assertEquals("print(1)", code.rawCode)
         val done = blocks("Вступ.\n\n```python\nprint(1)\n```\n\nКінець.")
         assertEquals("print(1)", (done[1] as MessageBlock.Code).rawCode)
         assertTrue((done[1] as MessageBlock.Code).closed)

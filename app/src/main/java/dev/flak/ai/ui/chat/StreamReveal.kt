@@ -399,18 +399,23 @@ internal fun SmoothMarkdown(text: String, status: GenerationState, citations: Li
 private fun Modifier.growingHeight(grow: Boolean): Modifier {
     val scope = rememberCoroutineScope()
     val height = remember { GrowingHeight() }
+    val step = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.unit.Dp(GROW_STEP_DP.toFloat()).roundToPx() }
     return clipToBounds().layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        val shown = height.of(placeable.height, scope, grow)
+        val shown = height.of(placeable.height, scope, grow, step)
         layout(placeable.width, shown) { placeable.place(0, 0) }
     }
 }
 
+/** The most a reply's height grows in smoothly in one step; a taller step is shown at once (about three lines). */
+private const val GROW_STEP_DP = 96
+
 private class GrowingHeight {
     private var animation: Animatable<Float, AnimationVector1D>? = null
     private var target = -1
+    private var running: kotlinx.coroutines.Job? = null
 
-    fun of(measured: Int, scope: CoroutineScope, grow: Boolean = true): Int {
+    fun of(measured: Int, scope: CoroutineScope, grow: Boolean = true, step: Int = Int.MAX_VALUE): Int {
         val current = animation ?: Animatable(measured.toFloat()).also { animation = it; target = measured }
         // Not growing and settled: the height is the content's (a finished reply scrolled back, a rotation).
         if (!grow && !current.isRunning) {
@@ -418,8 +423,19 @@ private class GrowingHeight {
             return measured
         }
         if (measured != target) {
+            // A line or two grows in; a step taller than [step] is shown at once. Grown in, it was clipped at the bottom
+            // while the spring caught up — the newest lines hidden and the thread above sliding back for a screen (Pixel 10,
+            // 4.2.0-rc.25, after a reply lost its height for a frame). The new height is this pass's and every later one's:
+            // a fresh animatable now, never a snap launched for later (returned at once while the old value still stood,
+            // the next pass read the old height and the layout swung between the two without end).
+            if (measured - maxOf(target, current.value.roundToInt()) > step) {
+                running?.cancel()
+                animation = Animatable(measured.toFloat())
+                target = measured
+                return measured
+            }
             target = measured
-            scope.launch {
+            running = scope.launch {
                 if (measured < current.value) current.snapTo(measured.toFloat())
                 else current.animateTo(measured.toFloat(), spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium))
             }
