@@ -4,7 +4,7 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 
 ## Current state — 2026-10-14
 
-**FlaK 4.2.0-rc.23** (code 120) on `claude/laughing-mendel-j7bwnn`: APK from `b8a0564` (SHA-256 `88d0fb9f72a63a9dcd78c1c2ba535521a24dfb7430b0caa516cfcbb1b998586a`, GriM v2), installed on Pixel 10. The latest published GitHub Release is the pre-release [`v4.2.0-rc.8`](https://github.com/umvkp/flak/releases/tag/v4.2.0-rc.8); the last stable one is `v4.0.0`. Local suite 1746 (1745 + `AgentEditorUiTest`, flaky under load), lint 0. GitHub Actions has not run since 2026-10-13 (account billing). Changes: `CHANGELOG.md`; open work: `DEVELOPMENT_PLAN.md` → «Open work»; queue: `HANDOFF.md`.
+**FlaK 4.2.0-rc.25** (code 122) on `claude/laughing-mendel-j7bwnn`: APK from `8d73411` (SHA-256 `6b5303f93f4724c54a0806a6a940eee3de8e79e0c8355a81fc12d5c470576316`, GriM v2), installed on Pixel 10. The latest published GitHub Release is the pre-release [`v4.2.0-rc.8`](https://github.com/umvkp/flak/releases/tag/v4.2.0-rc.8); the last stable one is `v4.0.0`. Local suite 1757, lint 0. GitHub Actions has not run since 2026-10-13 (account billing). Changes: `CHANGELOG.md`; open work: `DEVELOPMENT_PLAN.md` → «Open work»; queue: `HANDOFF.md`.
 
 ## Earlier — 2026-10-11
 
