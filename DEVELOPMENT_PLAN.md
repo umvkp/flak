@@ -2,7 +2,9 @@
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
-Current state (2026-10-13, 4.2.0-rc.16): two confirmed character regressions fixed (a question started a photo; replies grew by copying the history), `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 10; Main Chat stays the priority.
+Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
+
+Previous: Current state (2026-10-13, 4.2.0-rc.16): two confirmed character regressions fixed (a question started a photo; replies grew by copying the history), `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 10; Main Chat stays the priority.
 
 Previous: Current state (2026-10-13, 4.2.0-rc.14): **4.2.0-rc.13**/110 on Pixel 10 (final Character System stabilization: a declined request leaves nothing lasting of the character; a character's service calls ask for no reasoning) and **rc.14**/111 (token-sized verbatim history, request make-up in Network Inspector, smooth reply text in every chat). Blocks 4, 6, 11 gained evidence; no block changes status.
 

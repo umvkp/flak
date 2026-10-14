@@ -784,7 +784,7 @@ object MemoryRanker {
             .filter { it.status == "ACTIVE" }
             .map { m ->
                 val words = relevanceTokens(m.content)
-                val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> w.startsWith(t.take(5)) } }.toDouble() / terms.size
+                val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> w.startsWith(t.take(5)) || sameWord(t, w) } }.toDouble() / terms.size
                 // Recency of the fact itself. lastUsed is set whenever a memory is injected, so ranking by
                 // it kept last turn's memories in and the rest never surfaced.
                 val ageDays = (now - m.updated).coerceAtLeast(0) / 86_400_000.0
@@ -797,6 +797,23 @@ object MemoryRanker {
             .take(limit)
             .map { it.first }
     }
+
+    /**
+     * One Cyrillic word in another case: «кава» — «каву», «Київ» — «Києві», «кіт» — «кота». The five-letter start matched
+     * «Львів» — «Львові» but never a short word whose ending changed (MEM-08, Character System 5.0 research). The words
+     * differ only in their last two letters, and the vowels that alternate in a Ukrainian stem (і, о, е, є, ї) are one
+     * letter here; «мама» — «мамонта» stays two words.
+     */
+    fun sameWord(a: String, b: String): Boolean {
+        if (!cyrillic.matches(a) || !cyrillic.matches(b)) return false
+        val x = a.map { if (it in alternating) '*' else it }.joinToString("")
+        val y = b.map { if (it in alternating) '*' else it }.joinToString("")
+        val prefix = x.commonPrefixWith(y).length
+        return prefix >= 3 && prefix >= maxOf(x.length, y.length) - 2
+    }
+
+    private val cyrillic = Regex("\\p{IsCyrillic}+")
+    private val alternating = setOf('і', 'о', 'е', 'є', 'ї')
 
     fun tokens(text: String): List<String> =
         word.findAll(text.lowercase()).map { it.value }.filter { it !in stop }.distinct().toList()
@@ -828,6 +845,8 @@ object MemoryRanker {
         setOf("the", "and", "for", "that", "this", "with", "you", "are", "was", "що", "як", "але", "мені", "тобі", "його", "вона", "він", "так", "ще", "там", "тут", "для", "про", "это", "что", "как")
 }
 
+private val negation = Regex("(?iu)(?<![\\p{L}])(не|ні|ніколи|немає|нема|нет|никогда|not|never|no)(?![\\p{L}])|\\p{L}n['’]t(?![\\p{L}])")
+
 /** Near-duplicate detection for memory candidates (token Jaccard). */
 fun isDuplicateMemory(candidate: String, existing: List<String>, threshold: Double = 0.6): Boolean {
     val a = MemoryRanker.tokens(candidate).toSet()
@@ -835,9 +854,11 @@ fun isDuplicateMemory(candidate: String, existing: List<String>, threshold: Doub
     // Tokens skip short words, so "25 years" and "26 years" met as one fact and the update was lost.
     fun numbers(t: String) = Regex("\\d+").findAll(t).map { it.value }.toSet()
     val n = numbers(candidate)
+    // So is «не»: «не любить каву» met «любить каву» as one fact, and the change was lost or consolidated away (MEM-03).
+    val negated = negation.containsMatchIn(candidate)
     return existing.any { e ->
         val b = MemoryRanker.tokens(e).toSet()
-        if (b.isEmpty() || numbers(e) != n) false else a.intersect(b).size.toDouble() / a.union(b).size >= threshold
+        if (b.isEmpty() || numbers(e) != n || negation.containsMatchIn(e) != negated) false else a.intersect(b).size.toDouble() / a.union(b).size >= threshold
     }
 }
 

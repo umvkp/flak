@@ -33,6 +33,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Memory cases and negation, device-action probe (2026-10-14, 4.2.0-rc.23)
+- A memory is found by its word in another case (`MemoryRanker.sameWord`: Cyrillic words that differ in their last two letters, the stem vowels і/о/е/є/ї as one): «кава» — «каву», «Київ» — «Києві», «кіт» — «кота». A word that only starts the same («мама» — «мамонта») is another word. Never widen it to a bare common prefix.
+- A negated fact is another fact (`isDuplicateMemory` compares the negation as it compares numbers): «не любить каву» is an update of «любить каву», never its duplicate, and consolidation never merges them.
+- Whether a device action has an app is asked with the intent's type named (`AndroidToolRegistry.contactPicker`, `calendarEditor`); a bare content address makes Android ask the contacts and calendar providers, which refused FlaK on every request's tool list (U13).
+- Before building a layer the research asks for, check HEAD: ROUTE-11 (no stored offer, no cached decision), RACE-06 (`RecoveryRequired`, `remoteJobId`) and the write epochs were already there (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6).
+
 ### Short addresses, FlaK marks, proactive messages (2026-10-13, 4.2.0-rc.22)
 - Before calling a character reply «a stale scene», read the chat and the state from a backup: «Ксюнь» → «Лежу, сопу…» continued a scene 46 s old (focus written in the same chat). Not every odd line is FlaK's.
 - FlaK's marks on a reply (out of role, the model's own addition) are diagnostics: the reply's model sheet (`ModelIdentitySheet(flakMark)`), never a caption in the chat; menu actions and memory logic unchanged.
@@ -133,6 +139,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
+- **4.2.0-rc.23/120** (RC): memory found by a word in another case (MEM-08), a negated fact is an update (MEM-03), no contacts/calendar provider calls for the tool list (U13); ROUTE-11/RACE-06 scenario tests.
 - **4.2.0-rc.22/119** (RC, `be1025c`, APK `826794eb…a50c`) installed on Pixel 10 over rc.21, data kept: proactive messages read their own latest lines, user quiet window, one look at a time; FlaK marks out of the chat.
 - **4.2.0-rc.21/118** (RC, `d82e9ed`, APK `ddcefcc8…77e0`) installed on Pixel 10 over rc.20, data kept: video from the scene of the conversation, memories dated when said.
 - **4.2.0-rc.20/117** (RC): consent to her photo offer. **rc.19/116** (`27d0335`, APK `09b35c3d…9a0b`) installed on Pixel 10: the rc.17 reply loop reverted.

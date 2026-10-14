@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -87,6 +88,7 @@ class CharacterVisualIsolationTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var owners: OwnerRepository
     @Inject lateinit var continuity: ContinuityEngine
+    @Inject lateinit var jobs: GenerationJobDao
     @Inject lateinit var visual: VisualDao
 
     private lateinit var provider: ProviderEntity
@@ -586,6 +588,9 @@ class CharacterVisualIsolationTest {
         val second = send(c, "А тепер на балконі")
         assertTrue("the next frame was made: ${second.meta}", JSONArray(second.images).length() == 1)
         assertTrue("the next brief continues from the stored dress", briefs.last().contains("red dress"))
+        val third = send(c, "Ще одне")
+        assertTrue("one more frame was made: ${third.meta}", JSONArray(third.images).length() == 1)
+        assertTrue("and keeps the dress", briefs.last().contains("red dress"))
     }
 
     /**
@@ -626,5 +631,73 @@ class CharacterVisualIsolationTest {
         assertEquals("«Давай» to tea buys no decision", 1, decisions)
         assertEquals("and makes no photo", before, images)
         assertEquals("[]", words.images)
+    }
+    /**
+     * ROUTE-11 (Character System 5.0 research): her offer A was replaced by offer B, and «Ок» answers B. FlaK keeps no stored
+     * offer and no cached decision; the decision reads the exchange with her latest line, B, last and whole. One photo.
+     */
+    @Test
+    fun aConsentAnswersHerLatestOfferNotAnEarlierOne() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val decisions = mutableListOf<String>()
+        var images = 0
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> { images++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) }
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    synchronized(decisions) { decisions += body }
+                    answer(JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("scene_continuation", false)
+                        .put("current_state_quote", "на балконі в купальнику").toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "PORTRAIT").put("clothing", "swimsuit").put("location", "balcony").toString())
+                else -> sse("Лови 🙈")
+            }
+        }
+        val c = character("offers", "Юля", "", refSeed = 41)
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Хочеш, скину фото в цій сукні? 🙈", status = "Completed", created = 1_000))
+            dao.save(Message(conversationId = c.id, role = "user", text = "Хм, а є щось цікавіше?", created = 2_000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Тоді можу скинути фото на балконі в купальнику 😏", status = "Completed", created = 3_000))
+        }
+        val photo = send(c, "Ок")
+        assertEquals("the consent reached one decision", 1, decisions.size)
+        val latest = decisions.single().substringAfterLast("Character prose: ")
+        assertTrue("her latest line is offer B: $latest", latest.startsWith("Тоді можу скинути фото на балконі в купальнику"))
+        assertEquals("one photo, for B", 1, images)
+        assertEquals(1, JSONArray(photo.images).length())
+    }
+
+    /**
+     * RACE-06 (Character System 5.0 research): her photo request reached the generator and the answer was lost. The outcome
+     * is unknown, never a failure to resend: the card says the status on the server is unknown and its Retry sends nothing.
+     */
+    @Test
+    fun herPhotoWhoseAnswerWasLostIsUnknownAndRetrySendsNothing() {
+        engine.networkRetryDelays = listOf(0L, 0L)
+        var images = 0
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> { images++; MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+                body.contains("CHARACTER_TURN_DECISION") -> answer(Fixtures.characterDecision(body).toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "SELFIE").toString())
+                else -> sse("Лови 🙈")
+            }
+        }
+        val c = character("lost", "Юля", "", refSeed = 52)
+        send(c, "Скинь своє селфі")
+        val card = runBlocking { dao.history(c.id) }.last { it.role == "assistant" && JSONObject(it.meta.ifBlank { "{}" }).has("imageFailure") }
+        val failure = JSONObject(card.meta).getJSONObject("imageFailure")
+        assertEquals("UNKNOWN", failure.getString("remoteRequestState"))
+        assertEquals("RecoveryRequired", failure.getString("kind"))
+        assertEquals(JobState.RECOVERY_REQUIRED, runBlocking { jobs.forMessage(card.id) }?.jobState)
+        assertEquals("sent once, never replayed on its own", 1, images)
+        assertTrue(runBlocking { engine.retryImage(card.id) }.orEmpty().contains(appText(R.string.retry_maybe_accepted)))
+        assertEquals("Retry sends nothing", 1, images)
     }
 }

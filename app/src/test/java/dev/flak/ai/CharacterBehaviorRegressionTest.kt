@@ -386,6 +386,29 @@ class CharacterBehaviorRegressionTest {
         assertTrue("a turn about the subject still finds it", memoryBlock(requests.last()).contains("COFFEE-MEM"))
     }
 
+    /**
+     * MEM-08 (Character System 5.0 research): a fact is found by its word in another case. The words met by their first five
+     * letters only, so a short word with another ending («кава» — «каву», «Київ» — «Києві», «кіт» — «кота») never met.
+     * A word that only starts the same («мама» — «мамонта») is another word.
+     */
+    @Test fun aFactIsFoundByItsWordInAnotherCase() {
+        val ch = character("cases")
+        val other = chat(ch)
+        remember(ch, "COFFEE-CASE Макс любить міцну каву", other.id, type = "PREFERENCE")
+        remember(ch, "KYIV-CASE Макс живе в Києві", other.id, type = "PERSONAL_FACT")
+        remember(ch, "CAT-CASE Макс годує кота щоранку", other.id, type = "PERSONAL_FACT")
+        remember(ch, "MAMMOTH-CASE Макс бачив скелет мамонта в музеї", other.id, type = "EVENT")
+        val c = chat(ch)
+        send(c, "Яка кава найкраща?")
+        assertTrue(memoryBlock(requests.last()).contains("COFFEE-CASE"))
+        send(c, "Розкажи щось про Київ")
+        assertTrue(memoryBlock(requests.last()).contains("KYIV-CASE"))
+        send(c, "Мій кіт знову спить")
+        assertTrue(memoryBlock(requests.last()).contains("CAT-CASE"))
+        send(c, "Мама приїхала")
+        assertFalse(memoryBlock(requests.last()).contains("MAMMOTH-CASE"))
+    }
+
     /** A story event of one chat stays in that scene; any other memory from elsewhere says so. */
     @Test fun aSceneEventStaysInItsChatAndOtherMemoriesSayWhereTheyCameFrom() {
         val ch = character("scene-scope")

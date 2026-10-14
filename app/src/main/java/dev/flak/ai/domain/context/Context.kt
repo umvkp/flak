@@ -514,7 +514,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             // The user's own words only bridge languages (a fact written in English from a Ukrainian talk);
             // in the same language they matched nearly every turn through the words around the fact.
             val words = if (sharesScript(own, terms)) own else own + MemoryRanker.relevanceTokens(sources[record.sourceMessageId].orEmpty())
-            return terms.any { term -> words.any { word -> word.startsWith(term.take(5)) || term.startsWith(word.take(5)) } }
+            return terms.any { term -> words.any { word -> word.startsWith(term.take(5)) || term.startsWith(word.take(5)) || MemoryRanker.sameWord(term, word) } }
         }
         // Room's FTS can miss a newly inserted record before its index catches up. Match the
         // already-loaded active set as a fallback so a relevant durable fact survives restart.

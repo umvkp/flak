@@ -284,4 +284,37 @@ class AndroidActionsTest {
         assertEquals("failed", JSONObject(tool.text).getString("status"))
         assertNull(nextStarted())
     }
+
+    /**
+     * U13 (Pixel 10 logcat: `Permission Denial … READ_CONTACTS`, `READ_CALENDAR`): whether a contact picker or a calendar
+     * editor is installed was asked with the providers' content addresses, so every request's tool list asked the contacts
+     * and calendar providers for their type without the permission. The probe names the type itself and reads no provider.
+     */
+    @Test
+    fun checkingForAContactPickerOrACalendarReadsNoProvider() {
+        TypeProbe.calls.set(0)
+        org.robolectric.Robolectric.setupContentProvider(TypeProbe::class.java, android.provider.ContactsContract.AUTHORITY)
+        org.robolectric.Robolectric.setupContentProvider(TypeProbe::class.java, android.provider.CalendarContract.AUTHORITY)
+        val pm = shadowOf(app.packageManager)
+        pm.addResolveInfoForIntent(Intent(Intent.ACTION_PICK).setDataAndType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE),
+            ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "contacts"; name = "contacts.Pick" } })
+        pm.addResolveInfoForIntent(Intent(Intent.ACTION_INSERT).setDataAndType(android.provider.CalendarContract.Events.CONTENT_URI, "vnd.android.cursor.dir/event"),
+            ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "calendar"; name = "calendar.Edit" } })
+        assertTrue(registry.supported(ActionCatalog.find("pick_contact")!!))
+        assertTrue(registry.supported(ActionCatalog.find("create_calendar_event")!!))
+        assertEquals("no provider was asked", 0, TypeProbe.calls.get())
+        // Robolectric never asks a provider for a type; on a device an intent without one does.
+        assertNotNull(AndroidToolRegistry.contactPicker.type)
+        assertNotNull(AndroidToolRegistry.calendarEditor.type)
+    }
+
+    class TypeProbe : android.content.ContentProvider() {
+        companion object { val calls = java.util.concurrent.atomic.AtomicInteger() }
+        override fun onCreate() = true
+        override fun getType(uri: Uri): String? { calls.incrementAndGet(); throw SecurityException("Permission Denial") }
+        override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?) = null
+        override fun insert(uri: Uri, values: android.content.ContentValues?) = null
+        override fun delete(uri: Uri, s: String?, a: Array<out String>?) = 0
+        override fun update(uri: Uri, values: android.content.ContentValues?, s: String?, a: Array<out String>?) = 0
+    }
 }

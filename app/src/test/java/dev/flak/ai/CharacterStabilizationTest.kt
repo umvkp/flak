@@ -152,6 +152,16 @@ class CharacterStabilizationTest {
         assertTrue("a plain rewording is still a duplicate", ExtractionParser.accept(listOf(MemoryCandidate("User is 26 years old", "LONG_TERM", "CONFIRMED", 3)), listOf("user is 26 years old.")).isEmpty())
     }
 
+    // ---- MEM-03: a negated fact is another fact ---------------------------------------------------
+    @Test fun aNegatedFactIsAnUpdateNotADuplicate() {
+        fun accepted(candidate: String, known: String) = ExtractionParser.accept(listOf(MemoryCandidate(candidate, "PREFERENCE", "CONFIRMED", 3)), listOf(known))
+        // «не» is shorter than a token, so «не любить каву» met «любить каву» as one fact and the change was lost.
+        assertEquals(1, accepted("Користувач не любить каву", "Користувач любить каву").size)
+        assertEquals(1, accepted("Користувач любить каву", "Користувач не любить каву").size)
+        assertTrue("the same negation reworded is still a duplicate", accepted("Користувач не любить каву.", "користувач не любить каву").isEmpty())
+        assertFalse(isDuplicateMemory("Користувач не любить каву", listOf("Користувач любить каву")))
+    }
+
     // ---- M2: tool rows never push user turns out of the window ------------------------------------
     @Test fun toolRowsNeverPushTheUsersTurnOutOfTheExtractionWindow() {
         val c = chat()

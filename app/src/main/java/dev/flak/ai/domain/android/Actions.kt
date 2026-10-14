@@ -341,10 +341,12 @@ class AndroidToolRegistry @Inject constructor(@ApplicationContext private val co
             "set_timer" -> resolves(Intent(AlarmClock.ACTION_SET_TIMER))
             "open_dialer" -> resolves(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1")))
             "place_call" -> pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) && resolves(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1")))
-            "pick_contact" -> resolves(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+            // The type is named: from a content address alone Android asks the provider for it, and the contacts and
+            // calendar providers refused FlaK (no permission) on every request's tool list (Pixel 10 logcat, U13).
+            "pick_contact" -> resolves(contactPicker)
             "compose_sms" -> resolves(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:1")))
             "compose_email" -> resolves(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))
-            "create_calendar_event" -> resolves(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI))
+            "create_calendar_event" -> resolves(calendarEditor)
             "take_photo" -> pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) && resolves(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE))
             "record_video" -> pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) && resolves(Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE))
             "capture_screen" -> context.getSystemService(android.media.projection.MediaProjectionManager::class.java) != null
@@ -353,6 +355,12 @@ class AndroidToolRegistry @Inject constructor(@ApplicationContext private val co
             "set_flashlight" -> pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
             else -> true
         }
+    }
+
+    companion object {
+        internal val contactPicker: Intent get() = Intent(Intent.ACTION_PICK)
+            .setDataAndType(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
+        internal val calendarEditor: Intent get() = Intent(Intent.ACTION_INSERT).setDataAndType(CalendarContract.Events.CONTENT_URI, "vnd.android.cursor.dir/event")
     }
 
     /** Tool schemas for this conversation: allowed groups ∩ supported on this device. */
