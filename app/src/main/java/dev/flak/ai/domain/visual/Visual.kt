@@ -1277,10 +1277,15 @@ constructor(
         // three words left after its verb and none of them is a scene, and the dress she had just put on never reached the
         // brief (Multimodal Scene Continuity, 4.2.0-rc.18, CharacterVisualIsolationTest).
         val describesItsOwnScene = MultimodalIntentRouter.selfContained(userText) && !TurnConstraints.from(userText).isEmpty
-        val exchange = if (scope is ConversationScope.CharacterChat && replay == null && toolArgs == null &&
+        val conversation = if (scope is ConversationScope.CharacterChat && replay == null && toolArgs == null &&
             !describesItsOwnScene && !SceneMode.continues(userText, routed.intent))
-            exchangeSinceLastPhoto(scope, user, character.name).takeUnless { TurnConstraints.from(it).isEmpty }.orEmpty()
+            exchangeSinceLastPhoto(scope, user, character.name)
         else ""
+        // The word list only decides whether a bare request buys a brief of its own. A brief made anyway reads the whole
+        // exchange: «лягла на ліжко на живіт», «прозорий одяг» name no listed garment, room or light, and after her photo by
+        // the window «Скидай фото» came standing by the window again (Pixel 10, 2026-10-14, Ksyusha, Seedream 4.5).
+        val briefAnyway = continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState
+        val exchange = if (briefAnyway) conversation else conversation.takeUnless { TurnConstraints.from(it).isEmpty }.orEmpty()
         var source = "tool"
         var change = ""
         var shotRelation = routed.shotRelation
@@ -1511,6 +1516,7 @@ constructor(
                 .put("outfit", scene.clothing)
                 .put("location", scene.location)
                 .put("activity", scene.action)
+                .put("posture", scene.posture)
                 .put("activeScene", listOf(scene.location, scene.action, scene.clothing).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "(empty)" })
                 .put("photoType", type)
                 .put("photoStyle", outcome.style)

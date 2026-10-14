@@ -700,4 +700,56 @@ class CharacterVisualIsolationTest {
         assertTrue(runBlocking { engine.retryImage(card.id) }.orEmpty().contains(appText(R.string.retry_maybe_accepted)))
         assertEquals("Retry sends nothing", 1, images)
     }
+
+    /**
+     * Pixel 10, 2026-10-14 (Ksyusha, DeepSeek V4.1 Flash, Seedream 4.5): after a photo by the window she wrote that she
+     * locked the door and lay down on the bed on her stomach; «Скидай фото» came standing by the window. The exchange
+     * since the photo reached the scene brief only with a word from a fixed list (garments, rooms, light, props): «лягла
+     * на ліжко», «прозорий одяг» were none of them. When the brief is made anyway, it reads the exchange. And the text
+     * model knew only «a photo was delivered»: she said «Стою біля вікна» of a photo in bed. It is told what the photo shows.
+     */
+    @Test
+    fun theNextPhotoIsTheSceneSheJustDescribedAndHerWordsKnowWhatItShows() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val briefs = mutableListOf<String>()
+        val bodies = mutableListOf<String>()
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            synchronized(bodies) { bodies += body }
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> answer(if (Fixtures.latestUserTurn(body).contains("фото", ignoreCase = true))
+                    JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("scene_continuation", true).toString()
+                    else JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE").toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> {
+                    synchronized(briefs) { briefs += body }
+                    val onBed = body.contains("лягла на ліжко")
+                    answer(JSONObject().put("photo_type", "FULL_BODY").put("shot_relation", "ANOTHER_FRAME").put("wardrobe_relation", if (onBed) "CHANGE" else "FLEXIBLE")
+                        .put("location", if (onBed) "on her bed" else "by the window in her room")
+                        .put("posture", if (onBed) "lying on her stomach, slightly on her side" else "standing by the window")
+                        .put("clothing", if (onBed) "sheer clothing" else "oversized t-shirt").put("activity", "").toString())
+                }
+                else -> sse("Лови 🙈")
+            }
+        }
+        val c = character("bed", "Ксюша", "", refSeed = 61)
+        val first = send(c, "Скинь своє фото біля вікна")
+        assertEquals(1, JSONArray(first.images).length())
+        runBlocking {
+            val after = dao.history(c.id).maxOf { it.created }
+            dao.save(Message(conversationId = c.id, role = "user", text = "Зай, вдягни той прозорий одяг, хочу бачити тебе ззаду", created = after + 1))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Ну добре. Двері зачинила на защіпку й лягла на ліжко на живіт трохи боком 🙈", status = "Completed", created = after + 2))
+        }
+        val second = send(c, "Скидай фото")
+        assertEquals("the photo was made: ${second.meta}", 1, JSONArray(second.images).length())
+        assertTrue("the brief reads what she just said she does: ${briefs.last().takeLast(1500)}", briefs.last().contains("лягла на ліжко на живіт"))
+        assertTrue("and what the user asked her to put on", briefs.last().contains("прозорий одяг"))
+        synchronized(bodies) { bodies.clear() }
+        send(c, "Яка ти гарна")
+        val reply = synchronized(bodies) { bodies.toList() }.last { it.contains("Яка ти гарна") && !it.contains("CHARACTER_TURN_DECISION") && !it.contains("RUNTIME_TRUTH_CHECK") && !it.contains("CHARACTER_SCENE_BRIEF") }
+        assertTrue("her next words know what her photo shows", reply.contains("lying on her stomach, slightly on her side"))
+        assertTrue("and what the earlier one showed", reply.contains("standing by the window"))
+    }
 }

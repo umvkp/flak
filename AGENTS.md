@@ -33,6 +33,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### The photo is the scene she described, and she knows what it shows (2026-10-14, 4.2.0-rc.24)
+- A scene brief that is made anyway (continued scene, a request with its own details, an established world, a live quote) reads the whole exchange since the previous photo. `ExplicitAttributes` words only decide whether a bare request buys a brief: «лягла на ліжко на живіт», «прозорий одяг» are no listed word, and «Скидай фото» came standing by the window (Pixel 10, Ksyusha). Never gate the exchange of a bought brief on a word list again.
+- FlaK's note on a delivered photo says what it shows (type, place, posture, clothing, action, as the image model got them: `photoShows`, `visual.posture`), as what the user sees, never as lived state or biography. Told only «a photo was delivered», the character described its photos as other scenes. The scene never goes into the system prompt or the state.
+- Right after her photo, «бачити»/«подивитись»/"see" and «вдягни»/«зніми»/"put on" reach `CHARACTER_TURN_DECISION` (`afterPhotoCue`); without a photo just before they stay talk.
+- Before calling a character's line FlaK's: her mother and the door were her own story in that chat, «служба» was the user's word.
+
 ### Memory cases and negation, device-action probe (2026-10-14, 4.2.0-rc.23)
 - A memory is found by its word in another case (`MemoryRanker.sameWord`: Cyrillic words that differ in their last two letters, the stem vowels і/о/е/є/ї as one): «кава» — «каву», «Київ» — «Києві», «кіт» — «кота». A word that only starts the same («мама» — «мамонта») is another word. Never widen it to a bare common prefix.
 - A negated fact is another fact (`isDuplicateMemory` compares the negation as it compares numbers): «не любить каву» is an update of «любить каву», never its duplicate, and consolidation never merges them.
@@ -139,6 +145,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - The OpenRouter upstream that served a reply is `meta.servedBy` (model sheet «Відповів провайдер»). Judge a refusal or a misreading together with it. FlaK sends no provider preference of its own; the user may set `provider` in raw parameters.
 
 ### Current state (2026-10-13, 4.2.0-rc.14)
+- **4.2.0-rc.24/121** (RC): photos follow the scene she described (the exchange reaches a bought brief), her words know what her photos show, «хочу бачити…»/«вдягни…» after a photo reach the decision.
 - **4.2.0-rc.23/120** (RC, `b8a0564`, APK `88d0fb9f…586a`) installed on Pixel 10 over rc.22, data kept (2026-10-14 06:44): memory found by a word in another case (MEM-08), a negated fact is an update (MEM-03), no contacts/calendar provider calls for the tool list (U13); ROUTE-11/RACE-06 scenario tests.
 - **4.2.0-rc.22/119** (RC, `be1025c`, APK `826794eb…a50c`) installed on Pixel 10 over rc.21, data kept: proactive messages read their own latest lines, user quiet window, one look at a time; FlaK marks out of the chat.
 - **4.2.0-rc.21/118** (RC, `d82e9ed`, APK `ddcefcc8…77e0`) installed on Pixel 10 over rc.20, data kept: video from the scene of the conversation, memories dated when said.

@@ -617,13 +617,25 @@ fun ftsTerms(text: String): String = Regex("[\\p{L}\\p{N}]{3,}").findAll(text).t
  * negative evidence, so a later reply is grounded in the real outcome instead of repeating or
  * silently reinforcing a claim the model made before the app knew whether it had succeeded.
  */
+/** The delivered photo's scene in a few words (type, place, posture, clothing, action), or null when none was recorded. */
+internal fun photoShows(visual: JSONObject?): String? {
+    if (visual == null) return null
+    val type = visual.optString("photoType").lowercase().replace('_', ' ').takeIf { it.isNotBlank() }?.let { "$it photo" }
+    val parts = listOfNotNull(type) + listOf("location", "posture", "outfit", "activity").map { visual.optString(it).trim().take(160) }.filter { it.isNotBlank() }
+    return parts.takeIf { it.size > (if (type != null) 1 else 0) }?.joinToString("; ")
+}
+
 fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next: Message?, latestFailure: Boolean = true): String {
     if (imgs.isNotEmpty()) {
         val rejected = next?.takeIf { it.role == "user" }?.let { dev.flak.ai.domain.visual.MultimodalIntentRouter.rejectsLastPhoto(it.text) } == true
         return buildString {
-            append("[FlaK delivered a successful photo in this turn. This artifact does not establish the Character's physical surroundings or biography.]")
-            // A compiler-produced visual brief describes an artifact, never the character's lived
-            // surroundings. Referent resolution supplies it separately when the user asks for it.
+            append("[FlaK delivered a successful photo in this turn.")
+            // What the photo shows, as the image model was asked for it: told only «a photo was delivered», the character
+            // described a photo in bed as «Стою біля вікна» and said of one standing by the window «я ж лягла на живіт…
+            // ракурс такий» (Pixel 10, 2026-10-14, Ksyusha, DeepSeek V4.1 Flash). It is the picture the user sees, not a
+            // biography: it never establishes where the character lives or what happened.
+            photoShows(meta.optJSONObject("visual"))?.let { append(" What it shows (what the user sees): ").append(it).append('.') }
+            append(" This artifact does not establish the Character's biography.]")
             if (rejected) append(" [The user asked to redo or rejected this photo.]")
         }
     }

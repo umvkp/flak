@@ -28,6 +28,23 @@ class CharacterIntentDecisionPolicyTest {
     }
 
     /**
+     * Right after her photo, «I want to see …» and «put on …» are about the next photo (Pixel 10, 2026-10-14, Ksyusha,
+     * DeepSeek V4.1 Flash): «Зай)) я хочу бачити твою попу більше). Вдягни той прозорий одяг)» and «Зай попи немає я хочу
+     * бачити попу» went to words with no decision, she answered «Ну добре, тримай» and no photo came. Without a photo
+     * just before, «хочу бачити тебе завтра» stays talk.
+     */
+    @Test fun seeingAndDressingRightAfterHerPhotoReachTheDecision() {
+        assertTrue("Зай)) я хочу бачити твою попу більше). Вдягни той прозорий одяг)", needs("Зай)) я хочу бачити твою попу більше). Вдягни той прозорий одяг)"))
+        assertTrue("Зай попи немає я хочу бачити попу", needs("Зай попи немає я хочу бачити попу"))
+        assertTrue("Переодягнись у ту білу сукню, будь ласка, я дуже хочу на тебе подивитись ще раз", needs("Переодягнись у ту білу сукню, будь ласка, я дуже хочу на тебе подивитись ще раз"))
+        assertTrue("Хочу видеть тебя всю, сними халат", needs("Хочу видеть тебя всю, сними халат"))
+        assertTrue("I want to see more of you, take off the robe please", needs("I want to see more of you, take off the robe please"))
+        val talk = context.copy(lastTurnWasImage = false, visualTopic = false, hasActiveImage = false)
+        assertFalse("Я так хочу бачити тебе завтра, сумую дуже сильно за тобою", needs("Я так хочу бачити тебе завтра, сумую дуже сильно за тобою", talk))
+        assertFalse("Вдягни щось тепле, бо сьогодні холодно", needs("Вдягни щось тепле, бо сьогодні холодно", talk))
+    }
+
+    /**
      * An indirect request (Multimodal Scene Continuity, 2026-10-13): «Я купила сукню й приміряю» → «Скинеш?» reaches the
      * decision with no photo before it; the decision reads the dress from the character's line. The router never starts a
      * photo on these words alone (TextNeverStartsAnImageTest).

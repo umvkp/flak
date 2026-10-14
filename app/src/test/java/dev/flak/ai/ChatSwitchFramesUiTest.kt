@@ -104,4 +104,47 @@ class ChatSwitchFramesUiTest {
             assertFalse("only «$word» stays", shows("$from питання"))
         }
     }
+
+    private fun proseTexts(): List<String> {
+        val found = mutableListOf<String>()
+        scenario!!.onActivity { activity ->
+            fun walk(v: android.view.View) {
+                if (v is android.widget.TextView && v.isShown) found += v.text.toString()
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(activity.window.decorView)
+        }
+        return found
+    }
+
+    /**
+     * U11 (Chat UI audit): a long reply not yet parsed (a chat opened after the app started) had an empty text view for
+     * its first frames and then popped to full height, moving the conversation. Its text is there in the frame its row
+     * first shows.
+     */
+    @Test fun aLongReplyHasItsTextInTheFirstFrameItShows() {
+        val long = "ДОВГА-ВІДПОВІДЬ " + "Це довге речення відповіді, щоб абзац був більшим за поріг синхронного розбору. ".repeat(40)
+        val c = Conversation(title = "Чат Довгий").also { runBlocking {
+            dao.save(it)
+            dao.save(Message(conversationId = it.id, role = "user", text = "Довге питання", created = 5000L))
+            dao.save(Message(conversationId = it.id, role = "assistant", text = long, status = "Completed", created = 5001L, model = "anthropic/claude-opus-5.5"))
+        } }
+        assertTrue(long.length > 1500)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(15_000) { idle(); shows("Альфа питання 4") }
+        compose.mainClock.autoAdvance = false
+        runBlocking { session.open(c.id) }
+        val trace = StringBuilder()
+        repeat(40) { frame ->
+            compose.mainClock.advanceTimeByFrame()
+            idle()
+            if (shows("Довге питання")) {
+                val reply = proseTexts().any { it.startsWith("ДОВГА-ВІДПОВІДЬ") }
+                trace.append(" $frame:${if (reply) "text" else "empty"}")
+                assertTrue("frame $frame: the long reply's row showed without its text:$trace", reply)
+            }
+        }
+        compose.mainClock.autoAdvance = true
+        assertTrue("its rows showed:$trace", trace.isNotEmpty())
+    }
 }

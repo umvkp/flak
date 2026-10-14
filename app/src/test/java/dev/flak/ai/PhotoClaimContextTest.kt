@@ -101,7 +101,7 @@ class PhotoClaimContextTest {
     }
 
     @Test
-    fun successfulImageGenerationEstablishesDeliveryWithoutInventedScene() {
+    fun aDeliveredPhotoSaysWhatItShowsButNeverAsLivedState() {
         val meta = JSONObject().put("visual", JSONObject().put("photoType", "SELFIE").put("activity", "drinking coffee").put("location", "the kitchen"))
         runBlocking {
             dao.save(Message(conversationId = conversation.id, role = "user", text = "скинь фото", created = 1))
@@ -120,10 +120,13 @@ class PhotoClaimContextTest {
         }
         val text = assemble().turns.joinToString("\n") { it.text }
         assertTrue("a real delivered photo must be established as fact", text.contains("FlaK delivered a successful photo in this turn"))
-        assertFalse("compiler photo type is not lived state", text.contains("selfie"))
-        assertFalse("compiler activity is not lived state", text.contains("drinking coffee"))
-        assertFalse("compiler location is not lived state", text.contains("the kitchen"))
-        assertFalse("generic compliment must not receive incidental image details", assemble().system.contains("drinking coffee"))
+        // What the photo shows travels in FlaK's note on that photo, as what the user sees (Pixel 10, 2026-10-14: told only
+        // «a photo was delivered», the character described its photo as another scene). It is never lived state.
+        val note = text.lines().single { it.contains("FlaK delivered a successful photo") }
+        assertTrue(note.contains("What it shows (what the user sees): selfie photo; the kitchen; drinking coffee"))
+        assertTrue(note.contains("does not establish the Character's biography"))
+        assertFalse("the photo's scene is never the character's state", assemble().system.contains("drinking coffee"))
+        assertEquals("nowhere else in the request", 1, text.lines().count { it.contains("the kitchen") })
     }
 
     @Test

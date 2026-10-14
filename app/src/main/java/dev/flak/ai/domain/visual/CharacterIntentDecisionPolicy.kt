@@ -23,6 +23,8 @@ object CharacterIntentDecisionPolicy {
     // A continuation ("ще", "давай", "тепер", "інший", "again", "try"): it can only continue or
     // correct a photo that is among the recent turns. Without one, «що тепер?» or «давай поговоримо»
     // is conversation and buys no paid decision.
+    private val afterPhotoCue = Regex("(?iu)(?<![\\p{L}])(бачит\\p{L}*|подивит\\p{L}*|видеть|увидеть|посмотреть|see|look at|" +
+        "вдягни\\p{L}*|одягни\\p{L}*|надінь\\p{L}*|переодягни\\p{L}*|зніми|роздягни\\p{L}*|надень\\p{L}*|оденься|переоденься|сними|разденься|put on|take off|wear)(?![\\p{L}])")
     private val continuationCue = Regex("(?iu)(?<![\\p{L}])(ще|давай|зроби|спробуй|тепер|інший|інше|такий|таку|зроби-бо|роби|same|again|another|make|try)(?![\\p{L}])")
     // A physical place the user establishes. The decision's world_update also feeds the text context
     // (SHARED_WORLD), so it stays available without an image route. A state idiom («ти в порядку?»,
@@ -100,6 +102,11 @@ object CharacterIntentDecisionPolicy {
         // 16 messages after one photo, and the decision read the photo into them). The character's model
         // reads it with the whole conversation and has the photo tool (semantic audit, 2026-10-12).
         if (!context.lastTurnWasImage) return false
+        // Right after her photo, wanting to see more of her or asking her to put something on or take it off is about the
+        // next photo: «Зай)) я хочу бачити твою попу більше). Вдягни той прозорий одяг)» and «Зай попи немає я хочу бачити
+        // попу» went to words without a decision, she wrote «Ну добре, тримай» and no photo came (Pixel 10, 2026-10-14).
+        // The decision says whether it is a photo; without a photo just before these words stay talk.
+        if (afterPhotoCue.containsMatchIn(text)) return true
         if (continuationCue.containsMatchIn(text)) return true
         if (words <= 6 && text.trim().lastOrNull() !in listOf('.', '?', '!') && !greeting.containsMatchIn(text)) return true
         return words <= 3 && !greeting.containsMatchIn(text)
