@@ -37,3 +37,20 @@
 Кожен сервіс має свій секрет у зашифрованому сховищі (`web.<сервіс>`). Ключ, який до rc.11 був один для Tavily, Brave, Serper і Custom (`search`), і далі працює для них, доки не збережено власний. Бракує ключа — це помилка налаштування з назвою сервісу, без тихого переходу на DuckDuckGo. Ключ ніколи не потрапляє в текст помилки. Кнопка «Перевірити з'єднання» робить один невеликий пошук; запиту до моделі вона не робить.
 
 Код: `domain/web/WebServices.kt`, `domain/web/PublicUrl.kt`, `LocalTools` (`web_search`, `url_reader`), `research/Search.kt`. Тести: `WebServicesTest` (13), `WebSearchChoiceTest` (3), `WebSearchSettingsUiTest`.
+
+## Звірка з документацією сервісів (2026-10-14)
+
+Живих запитів із ключами не було ні в rc.11, ні тепер (ключів сервісів у розробника немає; «Перевірити з'єднання» в налаштуваннях робить один такий запит). Формати звірено з офіційною документацією:
+
+| Сервіс | Стан |
+|---|---|
+| Firecrawl (пошук і читання) | збігається: `POST /v2/search` `{query, limit, sources}` → `data.web[].url/title/description` |
+| TinyFish (пошук) | збігається: `GET api.search.tinyfish.ai?query=` + `X-API-Key` → `results[].title/url/snippet` (дати в загальному пошуку немає) |
+| TinyFish (читання) | збігається: `POST api.fetch.tinyfish.ai` `{urls, format}` → `results[].text`, `final_url`; помилки — `errors[].error` |
+| Tabstack | збігається: `POST /v1/extract/markdown` `{url, metadata}` + Bearer → `content` |
+| Bright Data | запит збігається з quickstart (`/request`, `zone`, Google URL з `brd_json=1`, `format: raw`); форма відповіді в документації подвійна (`organic[]` з `link/title/description` або `results[]` з `type`) — читаються обидві |
+| NetNut | запит збігається (`/search?q=`, Basic); приклад відповіді закритий (GitBook), за описом обгорнутий у `data` — читаються `organic` на верхньому рівні й у `data` |
+| Tavily, Serper, Brave | без змін з rc.11 (усталені API) |
+
+Відповідь SERP-сервісу без результатів у жодному відомому місці — помилка з назвою сервісу й ключами відповіді (без секрету), а не тихе «нічого не знайдено»; порожній список результатів — «нічого не знайдено» (`WebServicesTest.serpAnswersAreReadWhereverTheServiceDocumentsThem`, `anAnswerInAnUnknownShapeIsAnErrorNotNothingFound`).
+

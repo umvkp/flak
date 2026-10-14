@@ -41,6 +41,33 @@ class WebServicesTest {
 
     @After fun tearDown() { WebServices.endpoints.clear(); TestServer.reset() }
 
+    /**
+     * The SERP services were written from their docs and never met a live answer (rc.11). NetNut documents its answer
+     * inside «data», Bright Data's parsed preview lists «results» with a «type»; under another key than the one read, a
+     * search came back empty with no word of why — «nothing found» for every question.
+     */
+    @Test fun serpAnswersAreReadWhereverTheServiceDocumentsThem() = runBlocking {
+        answer(JSONObject().put("data", JSONObject().put("organic", JSONArray().put(hit("title" to "N", "link" to "https://n.example", "description" to "nd")))))
+        assertEquals("NetNut inside «data»", "https://n.example", web.search(WebService.NETNUT, "q", 5, WebSecret(key = "pass", user = "u")).single().url)
+        answer(JSONObject().put("results", JSONArray()
+            .put(hit("type" to "ads", "title" to "Ad", "url" to "https://ad.example"))
+            .put(hit("type" to "organic", "title" to "BD", "url" to "https://bd.example", "description" to "d"))))
+        assertEquals("Bright Data «results» of type organic", listOf("https://bd.example"), web.search(WebService.BRIGHT_DATA, "q", 5, WebSecret(key, zone = "z")).map { it.url })
+        answer(JSONObject().put("organic_results", JSONArray().put(hit("title" to "S", "link" to "https://s.example", "snippet" to "s"))))
+        assertEquals("https://s.example", web.search(WebService.SERPER, "q", 5, WebSecret(key)).single().url)
+    }
+
+    @Test fun anAnswerInAnUnknownShapeIsAnErrorNotNothingFound() = runBlocking {
+        answer(JSONObject().put("status", "ok").put("payload", JSONObject().put("items", JSONArray())))
+        val failure = runCatching { web.search(WebService.NETNUT, "q", 5, WebSecret(key = "pass", user = "u")) }.exceptionOrNull()
+        assertNotNull("an unknown shape is no «nothing found»", failure)
+        val raw = (failure as ApiFailure).raw
+        assertTrue(raw, raw.startsWith("NetNut") && raw.contains("payload"))
+        assertFalse(raw.contains("pass"))
+        answer(JSONObject().put("organic", JSONArray()))
+        assertTrue("an empty list is «nothing found»", web.search(WebService.NETNUT, "q", 5, WebSecret(key = "pass", user = "u")).isEmpty())
+    }
+
     private fun answer(body: JSONObject, check: (RecordedRequest) -> Unit = {}) {
         TestServer.handler = { r -> check(r); MockResponse().setBody(body.toString()).setHeader("Content-Type", "application/json") }
     }

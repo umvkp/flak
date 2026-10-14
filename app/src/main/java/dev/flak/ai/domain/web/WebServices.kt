@@ -132,13 +132,21 @@ class WebServices(
             WebService.DUCKDUCKGO, WebService.TABSTACK -> error("${service.label} does not search")
         }
         val body = call(service, request.build(), secret)
+        // The SERP services were written from their docs and never met a live answer: NetNut documents its answer inside
+        // «data», Bright Data's parsed preview lists «results» with a «type». Read every documented place; an answer with
+        // none of them is an error naming the service, never a silent «nothing found» for every question.
+        fun organic(o: JSONObject?): JSONArray? = o?.let {
+            it.optJSONArray("organic") ?: it.optJSONArray("organic_results")
+                ?: it.optJSONArray("results")?.let { all -> JSONArray((0 until all.length()).mapNotNull(all::optJSONObject).filter { r -> r.optString("type", "organic") == "organic" }) }
+        }
         val items: JSONArray = when (service) {
             WebService.TAVILY, WebService.CUSTOM, WebService.TINYFISH -> body.optJSONArray("results")
-            WebService.SERPER, WebService.BRIGHT_DATA, WebService.NETNUT -> body.optJSONArray("organic")
+            WebService.SERPER, WebService.BRIGHT_DATA, WebService.NETNUT -> organic(body) ?: organic(body.optJSONObject("data"))
             WebService.BRAVE -> body.optJSONObject("web")?.optJSONArray("results")
             WebService.FIRECRAWL -> body.optJSONObject("data")?.optJSONArray("web") ?: body.optJSONArray("data")
             else -> null
-        } ?: JSONArray()
+        } ?: throw ApiFailure(errorKind(502, ""), "${service.label}: the answer has no results in a known format (" +
+            body.keys().asSequence().take(8).joinToString() + ")", 502, service.label)
         return (0 until items.length()).mapNotNull { items.optJSONObject(it) }.map { o ->
             WebHit(
                 title = o.optString("title"),
