@@ -53,7 +53,7 @@
     <string name="char_video_use_references">Use the character’s reference photos</string>
     <string name="char_video_use_references_hint">The video keeps the character’s look from their references.</string>
     <string name="char_video_autonomous">Own initiative</string>
-    <string name="char_video_autonomous_hint">The character may start a video itself during a conversation. A length named in the request always wins.</string>
+    <string name="char_video_autonomous_hint">The character may offer a video during a conversation. Generation starts only when you ask or agree to that offer. A length named in the request always wins.</string>
     <string name="char_video_autonomous_on_request">Media is set to «On request only» in the Photos tab, so the character never starts a video itself.</string>
     <string name="video_acceptance_unknown">The earlier request may have been accepted. It cannot be repeated automatically; submit a new prompt only if you accept a possible second charge.</string>
     <string name="video_generating">Generating video…</string>
@@ -83,7 +83,7 @@
     <string name="video_open_external">Open in another app</string>
     <string name="chat_suggest_alternative">Alternative</string>
     <string name="chat_alternative_title">Alternative request</string>
-    <string name="chat_alternative_hint">The provider refused the original request. Edit this wording if you like — a new request is sent only when you confirm.</string>
+    <string name="chat_alternative_hint">Edit the wording of the prompt the generator refused. Nothing is sent until you confirm.</string>
     <string name="chat_alternative_loading">Preparing an alternative…</string>
     <string name="chat_alternative_send">Create</string>
     <string name="chat_alternative_cancel">Cancel</string>

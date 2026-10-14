@@ -338,17 +338,18 @@ class CharacterPipelineStabilizationTest {
         // Turn 1: a delivered photo establishes history (kitchen scene).
         chat(c, "скинь фото")
         assertEquals(1, imagePrompts.size)
+        val deliveredImage = JSONArray(lastAssistant(c).images).getString(0)
         // Turn 2: ordinary conversation discussing "те фото з гори" — nothing mountain-like was
         // ever delivered; the model still decides on its own to send a photo.
         chat(c, "розкажи про те фото з гори")
         val answer = lastAssistant(c)
         assertEquals("Completed", answer.status)
-        assertEquals("the autonomous photo is delivered, not killed at the resolver", 2, imagePrompts.size)
+        assertEquals("IMG-10: the impulse is held for user agreement, not delivered", 1, imagePrompts.size)
         assertFalse("no autonomous failure may be recorded", JSONObject(answer.meta).has("autonomousImageFailure"))
-        val inspector = JSONObject(answer.meta).getJSONObject("visual")
-        assertFalse("the discussed old photo is not silently used as the new base", inspector.optBoolean("previousShotUsedAsReference"))
-        assertTrue("the photo follows the character's own tool scene", imagePrompts.last().contains("climbing gym"))
-        assertFalse(imagePrompts.last().contains("kitchen"))
+        assertFalse("no invented completed photo", JSONObject(answer.meta).has("visual"))
+        assertEquals("no phantom delivered artifact", "[]", answer.images)
+        assertEquals("the offer never substitutes the previously delivered reference", deliveredImage,
+            runBlocking { visual.state(c.id)!!.activeImage })
     }
 
     // ---------------------------------------------------------------- section 3: references
@@ -461,13 +462,14 @@ class CharacterPipelineStabilizationTest {
             characters.save(Character(id = "tax1", name = "Юлі", memoryMode = "OFF", photoAutonomy = "NATURAL"))
             Conversation.character(characters.character("tax1")!!).also { dao.save(it) }
         }
-        chat(c, "як минув день?")
-        var failure = JSONObject(lastAssistant(c).meta).getJSONObject("autonomousImageFailure")
+        // IMG-10: exercise real service failures on authorized requests, not unsolicited photos.
+        chat(c, "Скинь фото")
+        var failure = JSONObject(lastAssistant(c).meta).getJSONObject("imageFailure")
         assertEquals("a real provider empty response is EmptyResponse", ErrorKind.EmptyResponse.name, failure.getString("kind"))
 
         mode = "moderation"
-        chat(c, "як минув день?")
-        failure = JSONObject(lastAssistant(c).meta).getJSONObject("autonomousImageFailure")
+        chat(c, "Скинь нове фото")
+        failure = JSONObject(lastAssistant(c).meta).getJSONObject("imageFailure")
         assertEquals("moderation is a provider content-policy rejection", "CONTENT_POLICY", failure.optString("imageKind"))
         assertNotEquals("never an internal FlaK bug", ErrorKind.InternalError.name, failure.getString("kind"))
     }

@@ -40,6 +40,7 @@ object CharacterIntentDecisionPolicy {
 
     /** The text itself asks about a photo or a video (not merely a consent word). */
     fun namesMedia(text: String): Boolean = photoCue.containsMatchIn(text) || videoCue.containsMatchIn(text)
+    fun namesVideo(text: String): Boolean = videoCue.containsMatchIn(text)
 
     private val offerCue = Regex("(?iu)(?<![\\p{L}])(хочеш|хочете|скину|скинути|покажу|показати|надішлю|надіслати|пришлю|сфоткаюсь|сфоткаю|зніму|можу|хочешь|скину|покажу|пришлю|want|shall i|should i|can send|could send)(?![\\p{L}])")
 
@@ -93,6 +94,7 @@ object CharacterIntentDecisionPolicy {
         if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason !in TALK_REASONS) return true
         if (pendingPhotoOffer || pendingClarification || unresolvedFailedModification || context.pendingCharacterPhoto || context.pendingImageCorrection || context.attachedImages > 0) return true
         if (photoCue.containsMatchIn(text)) return true
+        if (videoCue.containsMatchIn(text)) return true
         if (visualRequestCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true
         val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
         // Right after an image, a short fragment can be a pose/crop/wardrobe correction even without

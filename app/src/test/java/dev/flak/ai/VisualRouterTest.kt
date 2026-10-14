@@ -148,11 +148,41 @@ class VisualRouterTest {
             assertEquals(it, ImageIntent.CHARACTER_PHOTO, intent(it, character))
             assertTrue(it, direct(it, character))
         }
-        // A bare follow-up after a photo-related exchange: no noun of its own, still unambiguous.
-        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("на свій розсуд", characterAfterPhoto))
-        assertTrue(direct("на свій розсуд", characterAfterPhoto))
+        // IMG-01/10, user 2026-10-14: the bare permission does not authorize a purchase.
+        // Contextual consent is still interpreted, rather than silently dropped.
+        val bare = MultimodalIntentRouter.route("на свій розсуд", characterAfterPhoto)
+        assertFalse(bare.direct)
+        assertTrue(dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy.needsModel(bare, characterAfterPhoto, "на свій розсуд", false, false))
         // The same bare phrase with no visual context at all must not be hijacked into a photo.
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("на свій розсуд", character))
+    }
+
+    /**
+     * Contract IMG-01. Pixel 10, 2026-10-14, Ksyusha («Лише на прохання»): she talked about clearing out his wardrobe, the
+     * previous turn was text, and «Зай ррби все на свій розсуд» started Seedream 4.5 (0.95, "leaves … to the character's own
+     * discretion"): a photo anywhere in the chat (its visual topic) or any verb made the phrase a photo request. A general
+     * permission to act asks for no picture. (Right after a photo the bare phrase stays a photo: BUG8, test above.)
+     */
+    @Test
+    fun aGeneralPermissionToActIsNoPhotoRequest() {
+        listOf("Зай ррби все на свій розсуд", "Зай роби все на свій розсуд", "Кароч проїхали. Роби на свій розсуд.",
+            "роби як сама вважаєш", "зроби на свій розсуд").forEach { text ->
+            listOf(character, character.copy(visualTopic = true), characterAfterPhoto).forEach { ctx ->
+                val routed = MultimodalIntentRouter.route(text, ctx)
+                assertFalse("$text topic=${ctx.visualTopic}: ${routed.reason}", routed.intent.isImage && routed.direct)
+            }
+        }
+    }
+
+    /** Contract IMG-02: what asked for a photo still does, with or without the discretion phrase. */
+    @Test
+    fun photoRequestsStillStartAPhoto() {
+        listOf("зроби селфі", "зроби фото де ти", "зроби себе в червоній сукні", "скинь де ти", "скинь фото на свій розсуд",
+            "зроби селфі на свій розсуд", "покажи себе", "Зай, скинь фото").forEach { text ->
+            val routed = MultimodalIntentRouter.route(text, character.copy(visualTopic = true))
+            assertEquals("$text: ${routed.reason}", ImageIntent.CHARACTER_PHOTO, routed.intent)
+            assertTrue("$text: ${routed.reason}", routed.direct)
+        }
     }
 
     @Test

@@ -335,7 +335,7 @@
     <string name="e9_character_what_photo_shows">Що показує фото</string>
     <string name="e9_character_notes_optional">Нотатки (необов’язково)</string>
     <string name="e9_character_in_default_set">У наборі за замовчуванням (для чатів без власного вибору)</string>
-    <string name="e9_character_photo_hint">Персонаж може надсилати фото, коли ви просите, або з власної ініціативи — у межах цих лімітів (вони захищають від спаму й витрат, а не обмежують зміст).</string>
+    <string name="e9_character_photo_hint">Персонаж може пропонувати фото в межах цих лімітів ініціативи. Генерація почнеться лише на ваше прохання або після згоди на конкретну пропозицію; загальний дозвіл на дії не запускає медіа.</string>
     <string name="e9_character_photo_on_request">Лише на прохання</string>
     <string name="e9_character_photo_rare">Рідко</string>
     <string name="e9_character_photo_natural">Природно</string>

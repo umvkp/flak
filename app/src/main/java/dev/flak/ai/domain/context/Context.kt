@@ -415,7 +415,7 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
             val world = CharacterWorld.parse(visual.state(scope.conversation.id)?.world)
             if (!world.isEmpty && olderThanHistory(world.updated, request)) add(ContextPart(
                 PartKind.SHARED_WORLD,
-                "Physical world the user established earlier in this conversation (read from their message, before the turns below): user location=${world.userLocation.ifBlank { "unknown" }}; character location=${world.characterLocation.ifBlank { "unknown" }}; shared location=${world.sharedLocation.ifBlank { "unknown" }}. Newer turns of the conversation come first. Do not infer additional physical facts from photo metadata or Character prose.",
+                "Physical world the user established earlier in this conversation (read from their message, before the turns below): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. Do not infer additional physical facts from photo metadata or Character prose.",
                 1, required = true, title = "Current user-established world",
             ))
             // Open loops are model-inferred reminders, not user instructions. Injecting every
@@ -638,6 +638,26 @@ internal fun photoShows(visual: JSONObject?): String? {
     return parts.takeIf { it.size > (if (type != null) 1 else 0) }?.joinToString("; ")
 }
 
+/**
+ * «A photo was being made in this turn for the user's request «…» (portrait; place: …)» — the attempt as FlaK built it, from
+ * the failure's own record. Not what the user sees: nothing arrived.
+ */
+internal fun failedPhotoHead(failure: JSONObject?): String {
+    val request = failure?.optJSONObject("request")
+    val words = (request?.optString(dev.flak.ai.domain.visual.ReplaySnapshot.REQUEST_WORDS)?.ifBlank { null } ?: failure?.optString("originalIntent").orEmpty())
+        .replace(Regex("\\s+"), " ").trim().take(160)
+    val scene = request?.optJSONObject("scene")
+    val type = request?.optString("photoType")?.lowercase()?.replace('_', ' ')?.takeIf { it.isNotBlank() }
+    val parts = listOfNotNull(type) + listOf("location" to "place", "clothing" to "outfit", "posture" to "pose", "action" to "action")
+        .mapNotNull { (k, label) -> scene?.optString(k)?.trim()?.take(120)?.takeIf { it.isNotBlank() }?.let { "$label: $it" } }
+    return buildString {
+        append("A photo was being made in this turn")
+        if (words.isNotBlank()) append(" for the user's request «").append(words).append('»')
+        if (parts.isNotEmpty()) append(" (").append(parts.joinToString("; ")).append(')')
+        append('.')
+    }
+}
+
 fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next: Message?, latestFailure: Boolean = true): String {
     if (imgs.isNotEmpty()) {
         val rejected = next?.takeIf { it.role == "user" }?.let { dev.flak.ai.domain.visual.MultimodalIntentRouter.rejectsLastPhoto(it.text) } == true
@@ -660,6 +680,12 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
         // Earlier streamed prose may have claimed that a photo was sent before the provider
         // failed. Keep it visible in the transcript, but never promote it into future context.
         val failure = meta.optJSONObject("imageFailure")
+        // Which photo it was. Told only «no photo was sent», Ksyusha answered «Киць яке фото ти кидала» with «Та нічого я тобі
+        // не кидала… я сиділа над твоєю шафою» after two photos of her had failed (Pixel 10, 2026-10-14, IMG-08).
+        val head = failedPhotoHead(failure)
+        // The request may have reached the image service before the connection broke: nobody knows whether it made the photo.
+        if (failure?.optString("kind") == dev.flak.ai.domain.ErrorKind.RecoveryRequired.name || failure?.optString("remoteRequestState") == "UNKNOWN")
+            return "[$head It is not known whether the image service made it: the connection broke after the request was sent, and nothing arrived in the chat. If it comes up, say the photo did not come through; never claim it was made, sent or seen, and never invent a camera, phone or saving cause. Do not say you will try again; only the user can ask for another attempt.]"
         // DEVICE FAIL (section 28, re-verified dev.23): after ANY image failure — not only a
         // content-block — the character could invent a false physical/technical cause ("щось з
         // камерою", "не збереглося", "глючить телефон") because the only fact a LATER turn's own
@@ -678,14 +704,14 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
                 // its own, and models answered «це суперечить моїм принципам»; the extraction then
                 // kept that as the character's limit.
                 failure?.optString("imageKind") == "CONTENT_POLICY" ->
-                    "[No photo was actually sent in this turn: the request was declined by content moderation of the image service — the service's rule, not the character's own view, principle or limit. This is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. Do not retry or generate another image on your own without the user asking again.$never]"
+                    "[$head No photo was actually sent in this turn: the request was declined by content moderation of the image service — the service's rule, not the character's own view, principle or limit. This is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. Do not retry or generate another image on your own without the user asking again.$never]"
                 failure?.optString("kind") == dev.flak.ai.domain.ErrorKind.LocalSafetyRefusal.name ->
-                    "[No photo was actually sent in this turn: FlaK itself did not send the request to the image service (FlaK's own check), so it is not the character's own choice, principle or limit.$never]"
+                    "[$head No photo was actually sent in this turn: FlaK itself did not send the request to the image service (FlaK's own check), so it is not the character's own choice, principle or limit.$never]"
                 failure?.optString("kind").let { it == "NetworkError" || it == "Timeout" } ->
-                    "[No photo was actually sent in this turn: the image provider could not be reached (a real connection/timeout problem, not the phone's camera or storage). Never invent a device-side cause; if it comes up, say the connection to the image service failed, in your own words.$never]"
+                    "[$head No photo was actually sent in this turn: the image provider could not be reached (a real connection/timeout problem, not the phone's camera or storage). Never invent a device-side cause; if it comes up, say the connection to the image service failed, in your own words.$never]"
                 failure?.optString("kind") == "Cancelled" ->
-                    "[No photo was actually sent in this turn: the request was stopped before it finished (the user's own action, not a device problem). Never invent a camera/phone/saving cause.$never]"
-                else -> "[No photo was actually sent in this turn: the image request failed. Never invent a camera, phone, connection, or saving cause you were not actually told — if it comes up, say only that the image could not be created.$never]"
+                    "[$head No photo was actually sent in this turn: the request was stopped before it finished (the user's own action, not a device problem). Never invent a camera/phone/saving cause.$never]"
+                else -> "[$head No photo was actually sent in this turn: the image request failed. Never invent a camera, phone, connection, or saving cause you were not actually told — if it comes up, say only that the image could not be created.$never]"
             }
     }
     return forModel

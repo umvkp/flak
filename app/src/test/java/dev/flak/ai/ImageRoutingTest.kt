@@ -386,7 +386,9 @@ class ImageRoutingTest {
     @Test
     fun explicitRetryUsesFailedJobSnapshotAndFreshRequestIdentity() = runBlocking {
         val c = chat().copy(chatConfig = ChatConfig(imageModel = "or|x-ai/grok-imagine-image-quality", adaptation = "SAFE").toJson()).also { dao.save(it) }
-        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""") }
+        // A provider's technical failure. (Until 4.2.0-rc.27 a content refusal here was resent unchanged and succeeded; the
+        // user ruled that out on 2026-10-14 — contract IMG-05, aRefusedRequestIsNotSentAgainUnchanged.)
+        imageAnswer = { MockResponse().setResponseCode(500).setBody("""{"error":{"message":"upstream error"}}""") }
         val failed = send(c, "Зроби фото на кухні")
         assertEquals("Failed", failed.status)
         val failedRequest = failure(failed).getString("imageRequestId")
@@ -974,7 +976,7 @@ class ImageRoutingTest {
             else TestServer.sse(Fixtures.chunk("Не вийшло."), Fixtures.finish(), "[DONE]")
         }
         val answer = send(chat(), "розкажи, що ти зараз робиш")
-        assertEquals("a blocked autonomous photo is not reworded or called again", 1, imageBodies().size)
+        assertEquals("IMG-10: even repeated unsolicited tool calls send no image request", 0, imageBodies().size)
         assertEquals("Completed", answer.status)
         assertFalse(JSONObject(answer.meta).has("imageFailure"))
     }
@@ -1199,6 +1201,153 @@ class ImageRoutingTest {
         assertTrue(sent.getString("prompt").contains("kitchen"))
         assertTrue(notices.isEmpty())
         assertEquals(1, JSONArray(dao.message(failed.id)!!.images).length())
+    }
+
+    @Test
+    fun anEditedAlternativeKeepsTheFailedGeneratorsReferencesAndParameters() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c) // also switches the chat to another generator
+        val original = imageBodies().last()
+        val edited = "The same character in the kitchen by the open window"
+        val before = imageBodies().size
+        assertNull(engine.retryImage(failed.id, editedPrompt = edited))
+        val sent = imageBodies().drop(before).single()
+        assertEquals("the failed generator, not the current picker", original.getString("model"), sent.getString("model"))
+        assertEquals("the edited final prompt, without recompilation", edited, sent.getString("prompt"))
+        assertEquals("the original face bytes, not a newly selected reference", references(original), references(sent))
+        assertEquals("one repaired card", 1, JSONArray(dao.message(failed.id)!!.images).length())
+        assertEquals("no synthetic dialogue", 1, dao.history(c.id).count { it.role == "user" })
+    }
+
+    // ---- Contracts IMG-03..06, 09, 13 (docs/BEHAVIOR_CONTRACTS.md). Pixel 10, 2026-10-14, Ksyusha: a photo with unknown
+    // status, «Фото не пішло.» on another generator, a refused photo, whose place it is. ----
+
+    private fun maybeDelivered(failed: Message) = runBlocking {
+        val meta = JSONObject(failed.meta)
+        meta.getJSONObject("imageFailure").put("remoteRequestState", "UNKNOWN").put("kind", "RecoveryRequired")
+        dao.save(failed.copy(meta = meta.toString()))
+    }
+
+    private fun useChatGenerator(c: Conversation, ref: String) = runBlocking {
+        dao.save(dao.conversation(c.id)!!.let { it.copy(chatConfig = it.config.copy(imageModel = ref).toJson()) })
+    }
+
+    /**
+     * IMG-03. Seedream 4.5 timed out after the request went out (status unknown), the chat's generator became Seedream 5.0 Pro,
+     * «Фото не пішло.» was read as a retry of the failed photo, and FlaK stopped at «Збережений генератор цього запиту
+     * відрізняється від поточного маршруту» before any request. The user gets the photo from the chat's generator, made from
+     * what the failed photo was asked with — the retry line is no part of the picture.
+     */
+    @Test
+    fun aRetryAskedInWordsAfterAnUnknownAttemptGoesToTheCurrentGeneratorWithTheOriginalRequest() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c)
+        maybeDelivered(failed)
+        decisionAnswer = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER") }
+        val before = imageBodies().size
+        val again = send(c, "Фото не пішло.")
+        assertEquals(again.diagnostics + " | " + JSONObject(again.meta).optJSONObject("imageFailure")?.optString("message"), "Completed", again.status)
+        val sent = imageBodies().drop(before).single()
+        assertEquals("the chat's generator of this turn", alternateId, sent.getString("model"))
+        val prompt = sent.getString("prompt")
+        assertFalse("the retry line is no part of the picture: $prompt", prompt.contains("не пішло"))
+        assertTrue("the words the photo was asked with: $prompt", prompt.contains("фото на кухні"))
+        assertTrue("the failed photo's scene", prompt.contains("kitchen"))
+        assertTrue("the character's face goes with it", faceDataUri() in references(sent))
+    }
+
+    /** IMG-04. An attempt that never left the device, retried in words on the same generator, goes out exactly as built. */
+    @Test
+    fun aRetryAskedInWordsOfAnUnsentAttemptOnTheSameGeneratorReplaysItExactly() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c)
+        val original = failure(failed).getJSONObject("request").getJSONObject("providerPayload").getString("prompt")
+        useChatGenerator(c, "or|x-ai/grok-imagine-image-quality")
+        decisionAnswer = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER") }
+        val before = imageBodies().size
+        val again = send(c, "Фото не пішло.")
+        assertEquals(again.diagnostics, "Completed", again.status)
+        val sent = imageBodies().drop(before).single()
+        assertEquals("x-ai/grok-imagine-image-quality", sent.getString("model"))
+        assertEquals("the same request, unchanged", original, sent.getString("prompt"))
+    }
+
+    private fun refused(c: Conversation): Message {
+        imageAnswer = { MockResponse().setResponseCode(400).setBody("""{"error":{"message":"xAI blocked this request through content moderation."}}""") }
+        val failed = send(c, "фото на кухні")
+        assertEquals("Failed", failed.status)
+        assertEquals("CONTENT_POLICY", failure(failed).optString("imageKind"))
+        imageAnswer = { null }
+        return failed
+    }
+
+    /**
+     * IMG-05. After the provider refused a photo for its content, agreeing to try again on the same generator with nothing
+     * changed sends nothing (it would be refused the same way; docs/CONTENT_POLICY.md: a block is never resent unchanged),
+     * and the card says so and offers «Альтернатива» and «Змінити генератор».
+     */
+    @Test
+    fun aRefusedRequestIsNotSentAgainUnchanged() = runBlocking {
+        val c = chat()
+        refused(c)
+        val before = imageBodies().size
+        decisionAnswer = { JSONObject().put("action", "RETRY_PENDING").put("depicts", "CHARACTER") }
+        val same = send(c, "ну добре, спробуй ще раз")
+        assertEquals("nothing is sent again", before, imageBodies().size)
+        assertEquals("Failed", same.status)
+        val f = failure(same)
+        assertEquals("RefusedRequestUnchanged", f.optString("kind"))
+        val view = FailurePresenter.present(NormalizedError.from(f)!!, FailureOperation.IMAGE)
+        assertTrue("«Альтернатива» is offered", dev.flak.ai.ui.chat.alternativeOffered(view, imageFailure = true))
+    }
+
+    /**
+     * IMG-06. The user switches the chat's generator after the refusal and writes «давай, спробуй іншим»: one new request
+     * goes to the generator they chose, with lineage back to the refused one — never «Збережений генератор…».
+     */
+    @Test
+    fun consentAfterSwitchingTheGeneratorSendsOneNewRequestToIt() = runBlocking {
+        val c = chat()
+        val failed = refused(c)
+        dao.saveModels(listOf(ModelEntity(provider.id, alternateId, "Alternate", JSONObject(grok.toString()).put("id", alternateId).toString(), true)))
+        useChatGenerator(c, "${provider.id}|$alternateId")
+        val before = imageBodies().size
+        decisionAnswer = { body -> if (body.contains("Latest user turn: давай, спробуй іншим")) JSONObject().put("action", "RETRY_PENDING").put("depicts", "CHARACTER") else Fixtures.characterDecision(body) }
+        val other = send(c, "давай, спробуй іншим")
+        assertEquals(other.diagnostics + " | " + JSONObject(other.meta).optJSONObject("imageFailure")?.optString("message"), "Completed", other.status)
+        val sent = imageBodies().drop(before).single()
+        assertEquals(alternateId, sent.getString("model"))
+        assertFalse(sent.getString("prompt").contains("спробуй"))
+        assertEquals("lineage back to the refused request", failure(failed).getString("imageRequestId"),
+            JSONObject(other.meta).getJSONObject("visual").getJSONObject("trace").getString("retryOf"))
+    }
+
+    /** IMG-09. «Ти вдома. Ми живемо разом»: whose place it is comes from the user's words and reaches the photo brief. */
+    @Test
+    fun whosePlaceItIsTravelsFromTheUsersWordsToThePhotoBrief() = runBlocking {
+        val c = chat()
+        var decisionPrompt = ""
+        decisionAnswer = { body ->
+            if (body.contains("Latest user turn: Ти вдома. Ми живемо разом")) {
+                decisionPrompt = body
+                JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE")
+                    .put("world_update", JSONObject().put("subject", "CHARACTER").put("location", "дома").put("owner", "SHARED").put("source_quote", "Ти вдома"))
+            } else Fixtures.characterDecision(body)
+        }
+        send(c, "Ти вдома. Ми живемо разом")
+        assertTrue("the decision is asked whose place it is", decisionPrompt.contains("\\\"owner\\\""))
+        send(c, "Скинь фото")
+        val brief = briefBodies().last()
+        assertTrue("the brief knows the home is shared: $brief", brief.contains("дома") && brief.contains("share"))
+    }
+
+    /** IMG-13. A failed photo's details name the face reference that went out (a refusal pattern can follow one reference). */
+    @Test
+    fun aFailedPhotoNamesTheReferencesItSent() = runBlocking {
+        val failed = refused(chat())
+        val sent = failure(failed).optJSONArray("referencesSent")
+        assertNotNull("the references sent are recorded", sent)
+        assertEquals("face.png", sent!!.getString(0))
     }
 
     // ---- A delivered photo's runtime fact never becomes a visible or stored assistant message ----

@@ -44,6 +44,7 @@ class CharacterVideoTest {
 
     /** Text answers for the character's own turn; null = default plain reply. */
     @Volatile private var chatAnswer: (String) -> MockResponse? = { null }
+    @Volatile private var decisionAnswer: (String) -> JSONObject = { Fixtures.characterDecision(it) }
 
     private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
         .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
@@ -68,7 +69,7 @@ class CharacterVideoTest {
             val body = r.body.clone().readUtf8()
             when {
                 r.path!!.contains("/videos") -> video(r)
-                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.characterDecision(body).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(decisionAnswer(body).toString())
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
                 r.path!!.endsWith("/chat/completions") -> chatAnswer(body) ?: TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")
                 else -> MockResponse().setResponseCode(404)
@@ -193,18 +194,24 @@ class CharacterVideoTest {
         val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "NATURAL")
         var offered = false
         chatAnswer = { body ->
-            if (body.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) && !offered) { offered = true; toolCall("waves from the rooftop garden in the rain") }
+            if (body.contains("\"role\":\"tool\"")) TestServer.sse(Fixtures.chunk("Хочеш, зніму відео з даху?"), Fixtures.finish(), "[DONE]")
+            else if (body.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) && !offered) { offered = true; toolCall("waves from the rooftop garden in the rain") }
             else null
         }
         textTurn(c, "розкажи, що ти зараз робиш")
         assertTrue("the tool was offered", offered)
+        // IMG-10 (user 2026-10-14): initiative now offers; only explicit consent starts video.
+        assertTrue(TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
+        decisionAnswer = { JSONObject().put("action", "GENERATE_VIDEO").put("depicts", "CHARACTER")
+            .put("video_request", "waves from the rooftop garden in the rain") }
+        textTurn(c, "Давай")
         withTimeout(15_000) { while (TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") }) delay(20) }
         withTimeout(15_000) { while (engine.active.value.isNotEmpty()) delay(20) }
         val body = JSONObject(TestServer.requests.single { it.method == "POST" && it.path!!.endsWith("/videos") }.body.clone().readUtf8())
         assertTrue(body.getString("prompt").contains("waves from the rooftop garden"))
         assertTrue(body.getString("prompt").contains("short silver hair"))
         val history = dao.history(c.id)
-        assertEquals("no stored user message for the character's own video", 1, history.count { it.role == "user" })
+        assertEquals("the request and explicit consent, no synthetic user message", 2, history.count { it.role == "user" })
         val video = history.last { it.role == "assistant" }
         assertEquals(GenerationState.Completed.name, video.status)
         assertTrue(JSONObject(video.meta).has("video"))
@@ -217,12 +224,9 @@ class CharacterVideoTest {
     @Test fun theCharactersOwnVideoKeepsRenderingWhenTheUserWritesNext() = runBlocking {
         val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "NATURAL")
         videoStatus = "in_progress"
-        var offered = false
-        chatAnswer = { body ->
-            if (body.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) && !offered) { offered = true; toolCall("waves from the rooftop garden in the rain") }
-            else null
-        }
-        textTurn(c, "розкажи, що ти зараз робиш")
+        // Preserve X4b's independent-job invariant without restoring unsolicited generation.
+        val request = Message(conversationId = c.id, role = "user", text = "Зніми відео, як махаєш з даху").also { dao.save(it) }
+        engine.generateVideo(c, videoProvider, wan, request, own = true)!!
         val own = dev.flak.ai.domain.ChatEngine.ownVideoKey(c.id)
         withTimeout(15_000) { while (own !in engine.active.value) delay(20) }
         // ChatViewModel stops «the previous request» only when the chat itself is busy.
@@ -265,6 +269,61 @@ class CharacterVideoTest {
         delay(500)
         assertEquals(GenerationState.Failed.name, dao.history(c.id).last { it.role == "assistant" }.status)
         assertTrue("no video for a reply that failed", TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
+    }
+
+    /**
+     * Contract IMG-10 (video). With the own-initiative switch on, the character's video tool starts nothing: the video is
+     * made when the user agrees to her offer, from the scene she offered.
+     */
+    @Test fun theCharactersOwnVideoIsAnOfferNotAStartedVideo() = runBlocking {
+        val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "NATURAL")
+        var offered = false
+        chatAnswer = { body ->
+            if (body.contains(ToolRegistry.CHARACTER_VIDEO_TOOL) && !body.contains("\"role\":\"tool\"") && !offered) { offered = true; toolCall("waves from the rooftop garden in the rain") }
+            else if (body.contains("\"role\":\"tool\"")) TestServer.sse(Fixtures.chunk("Хочеш, зніму відео, як я махаю тобі з даху?"), Fixtures.finish(), "[DONE]")
+            else null
+        }
+        textTurn(c, "розкажи, що ти зараз робиш")
+        assertTrue("the tool is still offered: she may offer a video", offered)
+        withTimeout(15_000) { while (engine.active.value.isNotEmpty()) delay(20) }
+        delay(500)
+        assertTrue("no video before the user agrees", TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
+        val reply = dao.history(c.id).last { it.role == "assistant" }
+        assertEquals(GenerationState.Completed.name, reply.status)
+        assertEquals("the offered scene is kept with her line", "waves from the rooftop garden in the rain", JSONObject(reply.meta).optString("videoOffer"))
+    }
+
+    @Test fun consentingToTheVideoOfferMakesOneVideoNotAPhoto() = runBlocking { assertVideoConsent() }
+
+    @Test fun videoConsentDoesNotRequireThePhotoModule() = runBlocking {
+        val previous = prefs.values.first()[MediaModule.PHOTO.key]
+        try {
+            prefs.set(MediaModule.PHOTO.key, "false")
+            assertVideoConsent()
+        } finally { prefs.set(MediaModule.PHOTO.key, previous ?: "true") }
+    }
+
+    private suspend fun assertVideoConsent() {
+        val (_, c) = character(photoAutonomy = "OFF")
+        dao.save(Message(conversationId = c.id, role = "assistant", status = "Completed",
+            text = "Хочеш, зніму відео, як махаю тобі з даху?",
+            meta = JSONObject().put("videoOffer", "waves from the rooftop garden in the rain").toString()))
+        decisionAnswer = { body ->
+            assertTrue("the offer reaches the semantic model", body.contains("Хочеш, зніму відео"))
+            JSONObject().put("action", "GENERATE_VIDEO").put("depicts", "CHARACTER")
+                .put("video_request", "waves from the rooftop garden in the rain")
+        }
+        textTurn(c, "Давай")
+        val sent = TestServer.requests.filter { it.method == "POST" && it.path!!.endsWith("/videos") }
+        assertEquals("one request on consent", 1, sent.size)
+        val body = JSONObject(sent.single().body.clone().readUtf8())
+        assertEquals(wan.id, body.getString("model"))
+        assertTrue(body.getString("prompt"), body.getString("prompt").contains("waves from the rooftop garden"))
+        assertTrue("no image generator", TestServer.requests.none { it.path!!.contains("/images") })
+        val history = dao.history(c.id)
+        assertEquals("the user's words stay unchanged", "Давай", history.single { it.role == "user" }.text)
+        assertEquals("one answer, no abandoned Preparing row", 2, history.count { it.role == "assistant" })
+        assertTrue(JSONObject(history.last().meta).has("video"))
     }
 
     /**

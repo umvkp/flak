@@ -220,6 +220,7 @@
     <string name="chat_detail_first_rejection">First provider refusal: %1$s</string>
     <string name="chat_detail_flak_adjustment">FlaK adjustment: %1$s</string>
     <string name="chat_detail_reference_roles">Reference roles: %1$s</string>
+    <string name="chat_detail_references_sent">References sent: %1$s</string>
     <string name="chat_detail_adaptation_attempt">Adjustment attempt: %1$s</string>
     <string name="chat_detail_adapted_prompt">Adjusted prompt: %1$s</string>
     <string name="chat_detail_provider_attempts">Provider attempts: %1$d</string>

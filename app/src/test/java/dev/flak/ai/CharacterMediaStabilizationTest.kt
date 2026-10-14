@@ -133,7 +133,11 @@ class CharacterMediaStabilizationTest {
         val c = chat()
         textAnswer = { body -> if (body.contains("\"role\":\"tool\"")) TestServer.sse(Fixtures.chunk("Тримай."), Fixtures.finish(), "[DONE]") else photoCall("sunset walk in the city park") }
         val answer = send(c, "що робиш?")
-        assertEquals("the photo is not held as 'sent recently' or 'nothing new'", 1, JSONArray(answer.images).length())
+        // IMG-10: the character first offers, rather than sending an unsolicited photo.
+        assertEquals(0, JSONArray(answer.images).length())
+        val tool = TestServer.requests.last { it.body.clone().readUtf8().contains("\"role\":\"tool\"") }.body.clone().readUtf8()
+        assertTrue("the offer waits only for consent, not the other chat's cooldown", tool.contains("waiting for the user's agreement"))
+        assertFalse(tool.contains("a photo was sent recently") || tool.contains("no new visual information"))
     }
 
     // ---- C3 / R1: Retry takes back what the replaced reply changed ---------------------------------

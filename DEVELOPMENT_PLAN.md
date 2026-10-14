@@ -1,5 +1,7 @@
 # FlaK development roadmap
 
+2026-10-14, rc.27 continuation (blocks 4, 5, 7, 12): preserve Claude's existing worktree diff and finish Alternative, media consent and generator-change replay. Evidence: `docs/CHARACTER_MEDIA_RC27.md`; contract barrier: `docs/BEHAVIOR_CONTRACTS.md`. No block is marked DONE; final suite/lint/device results must be recorded before a completion claim. Other priorities unchanged.
+
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.
 
 Current state (2026-10-14, 4.2.0-rc.26): a streaming reply never loses its height (Pixel 10 recording: table/code/list reply jumped every ~0.4 s) — stable streamed blocks, text from a block's first frame, no clipped regrowth.

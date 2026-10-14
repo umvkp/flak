@@ -327,6 +327,8 @@
     <string name="fail_photo_policy">Photo held by the character’s policy</string>
     <string name="fail_local_safety">FlaK did not send the request</string>
     <string name="fail_local_safety_body">The request was sent to no provider: sexual or nude content where a minor may be involved.</string>
+    <string name="fail_refused_unchanged">Same request not sent again</string>
+    <string name="fail_refused_unchanged_body">The generator already refused exactly this request. Change the request («Alternative») or the generator: FlaK does not send the same refused request twice.</string>
     <string name="fail_unknown">The request could not be completed</string>
     <string name="fail_policy_limit">The photo limit for this conversation is reached. The next photo comes when the character offers one again or you ask explicitly later.</string>
     <string name="fail_policy_disabled">This kind of photo is off in the character’s settings. Turn it on in the character’s profile: repeating the request alone will not help.</string>
@@ -387,6 +389,7 @@
     <string name="err_kind_serialize">Could not save the image</string>
     <string name="err_kind_internal">FlaK internal error</string>
     <string name="err_kind_local_refusal">FlaK did not send this request</string>
+    <string name="err_kind_refused_unchanged">Same refused request</string>
     <string name="err_kind_unknown">Unknown error</string>
     <string name="diag_version">FlaK version</string>
     <string name="diag_build">Build</string>

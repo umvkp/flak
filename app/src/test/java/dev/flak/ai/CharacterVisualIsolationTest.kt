@@ -624,6 +624,10 @@ class CharacterVisualIsolationTest {
         val photo = send(offer, "Давай")
         assertEquals("her offer reached the decision", 1, decisions)
         assertTrue("and the consent made the offered photo: ${photo.meta}", JSONArray(photo.images).length() == 1)
+        val delivered = images
+        send(offer, "Давай")
+        assertEquals("a delivered photo consumed the old offer; no extra decision", 1, decisions)
+        assertEquals("a second acknowledgement never replays that offer", delivered, images)
         val tea = character("tea", "Юля", "", refSeed = 34)
         runBlocking { dao.save(Message(conversationId = tea.id, role = "assistant", text = "Зробимо чай?", status = "Completed")) }
         val before = images

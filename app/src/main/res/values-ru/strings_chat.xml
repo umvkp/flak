@@ -221,6 +221,7 @@
     <string name="chat_detail_first_rejection">Первый отказ провайдера: %1$s</string>
     <string name="chat_detail_flak_adjustment">Корректировка FlaK: %1$s</string>
     <string name="chat_detail_reference_roles">Роли референсов: %1$s</string>
+    <string name="chat_detail_references_sent">Отправленные референсы: %1$s</string>
     <string name="chat_detail_adaptation_attempt">Корректирующая попытка: %1$s</string>
     <string name="chat_detail_adapted_prompt">Скорректированный промпт: %1$s</string>
     <string name="chat_detail_provider_attempts">Попыток к провайдеру: %1$d</string>

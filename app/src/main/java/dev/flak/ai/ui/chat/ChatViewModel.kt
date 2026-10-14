@@ -1431,8 +1431,8 @@ constructor(
     sealed interface Alternative {
         val messageId: String
         data class Loading(override val messageId: String) : Alternative
-        data class Ready(override val messageId: String, val text: String, val rejected: String = "") : Alternative
-        data class Manual(override val messageId: String, val text: String, val reason: String, val rejected: String = "") : Alternative
+        data class Ready(override val messageId: String, val text: String, val rejected: String = "", val inPlace: Boolean = false) : Alternative
+        data class Manual(override val messageId: String, val text: String, val reason: String, val rejected: String = "", val inPlace: Boolean = false) : Alternative
     }
 
     val alternative = MutableStateFlow<Alternative?>(null)
@@ -1453,7 +1453,8 @@ constructor(
             catch (e: kotlinx.coroutines.CancellationException) { alternative.compareAndSet(Alternative.Loading(message.id), null); throw e }
             catch (_: Exception) { null }
         alternative.compareAndSet(Alternative.Loading(message.id),
-            if (text != null) Alternative.Ready(message.id, text, basis.rejectedPrompt) else Alternative.Manual(message.id, basis.request, basis.reason, basis.rejectedPrompt))
+            if (text != null) Alternative.Ready(message.id, text, basis.rejectedPrompt, basis.inPlace)
+            else Alternative.Manual(message.id, basis.rejectedPrompt.ifBlank { basis.request }, basis.reason, basis.rejectedPrompt, basis.inPlace))
     }
 
     /**
@@ -1469,6 +1470,16 @@ constructor(
             else -> false
         }
         if (text.isBlank() || unchanged) { notices.post(str(R.string.chat_alternative_unchanged)); return@launch }
+        val inPlace = when (current) {
+            is Alternative.Ready -> current.inPlace
+            is Alternative.Manual -> current.inPlace
+            else -> false
+        }
+        if (inPlace) {
+            val failed = dao.message(current.messageId) ?: return@launch
+            engine.retryImageAsync(failed.id, failed.conversationId, editedPrompt = text.trim()) { notices.post(it) }
+            return@launch
+        }
         sendImage(text.trim(), emptyList())
     }
 

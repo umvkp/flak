@@ -969,15 +969,17 @@ constructor(
     }
 
     private suspend fun runVideo(conversation: Conversation, provider: ProviderEntity, model: ModelEntity,
-        user: Message?, resume: GenerationJob?, own: Boolean = false) {
-        var answer = resume?.let { dao.message(it.messageId) } ?: Message(conversationId = conversation.id,
+        user: Message?, resume: GenerationJob?, own: Boolean = false, initialAnswer: Message? = null, initialJob: GenerationJob? = null) {
+        var answer = initialAnswer ?: resume?.let { dao.message(it.messageId) } ?: Message(conversationId = conversation.id,
             role = "assistant", model = model.id, provider = provider.name, status = GenerationState.Connecting.name,
             meta = "{\"mode\":\"video\"}")
-        var record = resume?.copy(state = JobState.GENERATING.name, error = "", notified = false)
+        var record = initialJob?.copy(kind = GenerationJob.KIND_VIDEO, providerId = provider.id, provider = provider.name,
+            model = model.id, state = JobState.GENERATING.name, requestMessageId = user?.id.orEmpty())
+            ?: resume?.copy(state = JobState.GENERATING.name, error = "", notified = false)
             ?: GenerationJob(conversationId = conversation.id, messageId = answer.id, requestMessageId = user?.id.orEmpty(),
                 kind = GenerationJob.KIND_VIDEO, providerId = provider.id, provider = provider.name,
                 model = model.id, prompt = user?.text.orEmpty().take(500), arguments = if (own) GenerationJob.OWN_VIDEO_ARGUMENTS else "")
-        val meta = JSONObject(answer.meta).apply { remove("error"); if (own) put("ownVideo", true) }
+        val meta = JSONObject(answer.meta).apply { remove("error"); put("mode", "video"); if (own) put("ownVideo", true) }
         var destination: File? = null
         var saved = false
         try {
@@ -1109,17 +1111,17 @@ constructor(
      * retry ("Змінити генератор"); [onNotice] reports a substituted generator.
      */
     suspend fun retryImage(messageId: String, generator: Pair<ProviderEntity, ModelEntity>? = null,
-        onNotice: (String) -> Unit = {}): String? {
+        onNotice: (String) -> Unit = {}, editedPrompt: String? = null): String? {
         // A retry is more of the same reply: the picture, its helper requests and the extraction after
         // it are that reply's cost. Without a CallCost the picture's usage row was filed under the
         // image's own id (no chat) and the helper requests were not recorded at all.
-        if (currentCoroutineContext()[CallCost] != null) return retryImageCounted(messageId, generator, onNotice)
+        if (currentCoroutineContext()[CallCost] != null) return retryImageCounted(messageId, generator, onNotice, editedPrompt)
         val conversationId = dao.message(messageId)?.conversationId ?: return ui(dev.flak.ai.R.string.retry_message_missing)
-        return withContext(CallCost(conversationId, messageId)) { retryImageCounted(messageId, generator, onNotice) }
+        return withContext(CallCost(conversationId, messageId)) { retryImageCounted(messageId, generator, onNotice, editedPrompt) }
     }
 
     private suspend fun retryImageCounted(messageId: String, generator: Pair<ProviderEntity, ModelEntity>?,
-        onNotice: (String) -> Unit): String? {
+        onNotice: (String) -> Unit, editedPrompt: String?): String? {
         val message = dao.message(messageId) ?: return ui(dev.flak.ai.R.string.retry_message_missing)
         val meta = runCatching { JSONObject(message.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
         val failure = meta.optJSONObject("imageFailure") ?: return ui(dev.flak.ai.R.string.retry_no_failed_image)
@@ -1138,6 +1140,9 @@ constructor(
         // Older failure records lack imageModel/imageProviderId; the frozen wire payload of the
         // failed attempt still names the generator it was built for.
         val frozenPayload = failure.optJSONObject("request")?.optJSONObject("providerPayload")
+        if (editedPrompt != null && (editedPrompt.isBlank() || frozenPayload == null ||
+                dev.flak.ai.domain.visual.AlternativeText.same(editedPrompt, frozenPayload.optString("prompt"))))
+            return ui(dev.flak.ai.R.string.chat_alternative_unchanged)
         val failedModel = failure.optString("imageModel").ifBlank { frozenPayload?.optString("modelId").orEmpty() }
         val failedProviderId = failure.optString("imageProviderId").ifBlank { frozenPayload?.optString("providerId").orEmpty() }.ifBlank {
             previous?.takeIf { it.kind == GenerationJob.KIND_IMAGE && it.model == failedModel }?.providerId.orEmpty()
@@ -1152,6 +1157,8 @@ constructor(
         // An explicitly chosen generator wins; otherwise the original one while it is still usable;
         // otherwise the chat's current compatible generator, and the user is told about the swap.
         val imageRoute = when {
+            editedPrompt != null -> originalRoute?.takeIf { it.availability == ModelResolver.ImageAvailability.AVAILABLE }
+                ?: return ui(dev.flak.ai.R.string.retry_model_gone)
             generator != null -> routeTo(generator, "retry chosen").takeIf { it.availability == ModelResolver.ImageAvailability.AVAILABLE }
                 ?: return ui(dev.flak.ai.R.string.retry_generator_unsupported)
             originalRoute?.availability == ModelResolver.ImageAvailability.AVAILABLE -> originalRoute
@@ -1188,13 +1195,18 @@ constructor(
             // Freeze the wire payload only when the previous request definitely never sent
             // headers. A provider rejection (for example an unsupported resolution) needs the
             // existing parameter correction path on explicit Retry.
-            val replayRequest = failure.optJSONObject("request")?.let { JSONObject(it.toString()) }
-            if (failure.optString("remoteRequestState") != "NOT_SENT") replayRequest?.remove("providerPayload")
-            // A frozen wire payload belongs to the generator it was built for. Another generator
-            // rebuilds the request from the same snapshot (prompt, references, character context).
-            replayRequest?.optJSONObject("providerPayload")?.let { payload ->
-                if (payload.optString("providerId") != target?.provider?.id || payload.optString("modelId") != target?.model?.id)
-                    replayRequest.remove("providerPayload")
+            // The failed request's own snapshot; whether its wire payload goes out unchanged is decided where every replay is
+            // (VisualEngine.execute, ReplaySnapshot). An older record gets the attempt's delivery and words stamped here.
+            val replayRequest = failure.optJSONObject("request")?.let {
+                dev.flak.ai.domain.visual.ReplaySnapshot.stamped(it, failure.optString("remoteRequestState"), failure.optString("originalIntent").ifBlank { user?.text })
+                    .apply { if (optString(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE).isBlank()) put(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE, failure.optString("imageKind")) }
+            }
+            // Alternative changes only the confirmed generator prompt. Keep this attempt's generator,
+            // references and parameters; do not compile the user's dialogue into it again.
+            if (editedPrompt != null) replayRequest?.apply {
+                getJSONObject("providerPayload").put("prompt", editedPrompt)
+                put(dev.flak.ai.domain.visual.ReplaySnapshot.DELIVERY, "NOT_SENT")
+                remove(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE)
             }
             val outcome = withImageStages(job.id, messageId) { onStage ->
                     visual.execute(scope, routed, user, messageId, text, toolArgs = args, userAction = true,
@@ -1249,10 +1261,10 @@ constructor(
     /** Retry as a cancellable job of this conversation (Stop works; a second tap is ignored). */
     @Synchronized
     fun retryImageAsync(messageId: String, conversationId: String, generator: Pair<ProviderEntity, ModelEntity>? = null,
-        onNotice: (String) -> Unit = {}, onError: (String) -> Unit): Job? {
+        onNotice: (String) -> Unit = {}, editedPrompt: String? = null, onError: (String) -> Unit): Job? {
         // See generate(): a still-cancelling job must keep owning the conversation slot.
         if (jobs[conversationId] != null) return null
-        val job = scope.launch(start = CoroutineStart.LAZY) { retryImage(messageId, generator, onNotice)?.let(onError) }
+        val job = scope.launch(start = CoroutineStart.LAZY) { retryImage(messageId, generator, onNotice, editedPrompt)?.let(onError) }
         register(conversationId, job)
         job.start()
         return job
@@ -1310,9 +1322,20 @@ constructor(
                 put("compiledPrompt", t.initialPrompt)
                 put("finalPrompt", t.finalPrompt)
                 put("referenceRoles", JSONArray(t.referenceLabels))
+                // Which references went out, by the name the user gave them (IMG-13): refusals followed one face reference and
+                // not another, and the card could not tell them apart (Pixel 10, 2026-10-14). Names only, never the files.
+                (scope as? ConversationScope.CharacterChat)?.let { owner ->
+                    val sent = t.snapshot?.optJSONObject("providerPayload")?.optJSONArray("references")?.let { a -> List(a.length()) { a.optString(it).substringAfter('|') } }.orEmpty()
+                    if (sent.isNotEmpty()) {
+                        val byPath = characters.references(owner.character.id).associateBy { it.path }
+                        put("referencesSent", JSONArray(sent.map { path -> byPath[path]?.let { r -> r.name.ifBlank { r.id.take(8) } } ?: java.io.File(path).name }))
+                    }
+                }
                 put("providerRejectionReason", t.providerRejectionReason)
                 put("adaptationChanged", t.adaptationChanged)
-                t.snapshot?.let { put("request", it) }
+                // What a later replay must know about THIS attempt: how far it got (ReplaySnapshot).
+                t.snapshot?.let { put("request", JSONObject(it.toString()).put(dev.flak.ai.domain.visual.ReplaySnapshot.DELIVERY, t.remoteRequestState)
+                    .put(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE, FailurePresenter.imageKind(err)?.name.orEmpty())) }
                 if (dev.flak.ai.BuildConfig.DEBUG) put("trace", t.toJson())
             }
         }
@@ -1402,6 +1425,8 @@ constructor(
         var activeModel = model
         var agentRun: AgentRun? = null
         var scopeRef: ConversationScope? = null
+        /** Video takes over the already-created row/job and owns their terminal write. */
+        var videoOwnsTurn = false
         var visualCheckpoint: dev.flak.ai.domain.visual.VisualEngine.TurnCheckpoint? = null
 
         init {
@@ -1519,6 +1544,17 @@ constructor(
         try {
             t.begin(provider, model)
             val route = t.route(provider, model, settings) ?: return
+            if (route.routed?.videoRequest?.isNotBlank() == true && route.scopeNow is ConversationScope.CharacterChat) {
+                val videoTarget = characterVideoTarget(route.scopeNow)
+                if (videoTarget != null) {
+                    t.videoOwnsTurn = true
+                    runVideo(route.scopeNow.conversation, videoTarget.first, videoTarget.second,
+                        route.lastUser?.copy(text = route.routed.videoRequest), null,
+                        initialAnswer = t.answer.copy(model = videoTarget.second.id, provider = videoTarget.first.name, meta = t.meta.toString()),
+                        initialJob = jobDao.job(jobId))
+                    return
+                }
+            }
             // Images turned off for a Character (the Photo module, the chat's «no images») leave it answering in role,
             // with no media card (A2, 2026-10-05). A generator that is only missing or unable is FlaK's notice from the
             // image pipeline, like any other image failure there: answered in role, «you cannot send photos» made the
@@ -1547,7 +1583,7 @@ constructor(
             t.fail(e)
         } finally {
             if (!currentCoroutineContext().isActive) t.cancelled = true
-            withContext(NonCancellable) { t.finish() }
+            if (!t.videoOwnsTurn) withContext(NonCancellable) { t.finish() }
         }
     }
 
@@ -2117,7 +2153,8 @@ constructor(
                         answer = answer.copy(images = JSONArray(answer.images).apply { outcome.images.forEach { put(it) } }.toString())
                         meta.put("visual", outcome.inspector)
                         dao.save(answer)
-                    }
+                    } else if (runCatching { JSONObject(outcome.modelResult).optString("status") == "not_sent" }.getOrDefault(false))
+                        meta.put("mediaOffer", true)
                     outcome.modelResult
                 } else if (call.name in ActionCatalog.names) {
                     // Real device action: validated, confirmed, executed; the model
@@ -2167,7 +2204,7 @@ constructor(
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o -> Citation.from(o).takeIf { it.url.isNotBlank() }?.let { c -> synchronized(citations) { citations.putIfAbsent(c.url, c) } } }
             }
         val failed = result.startsWith("Tool failed") || call.id in actionFailures
-        if (autonomousTool && meta.has("autonomousImageFailure")) dao.delete(record)
+        if (autonomousTool && (meta.has("autonomousImageFailure") || meta.optBoolean("mediaOffer"))) dao.delete(record)
         else dao.save(record.copy(text = toolRecord(call.name, call.arguments, storedResult ?: result, if (failed) "failed" else "done")))
         toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
         result
@@ -2273,25 +2310,9 @@ constructor(
         val scene = runCatching { JSONObject(call.arguments).optString("scene_intent") }.getOrNull().orEmpty().trim()
         if (scene.isBlank()) return "Tool failed: scene_intent is required."
         x.videoStarted = true
-        // Transient request text for the video job only; it is never stored as a user message.
-        val request = Message(conversationId = conversationId, role = "user", text = scene)
-        val reply = currentCoroutineContext()[Job]
-        val replyId = answer.id
-        dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SCHEDULED", jobId, "model=${target.second.id}")
-        scope.launch {
-            reply?.join()
-            if (reply?.isCancelled == true) return@launch
-            // The reply catches its own failures and still completes; only a committed reply starts the video.
-            if (dao.message(replyId)?.status != GenerationState.Completed.name) {
-                dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SKIPPED", jobId, "reason=reply_not_completed")
-                return@launch
-            }
-            val conversation = dao.conversation(conversationId) ?: return@launch
-            // The reply's registry entry is released by its own completion handler.
-            repeat(50) { if (generateVideo(conversation, target.first, target.second, request, own = true) != null) return@launch; delay(100) }
-            dev.flak.ai.domain.background.JobLog.event("AUTONOMOUS_VIDEO_SKIPPED", jobId, "reason=conversation_busy")
-        }
-        return "A video is being generated and will arrive as a separate message in a few minutes. Do not say it was already sent or recorded; you may say it is on its way."
+        meta.put("videoOffer", scene)
+        dev.flak.ai.domain.background.JobLog.event("CHARACTER_VIDEO_OFFER", jobId, "model=${target.second.id}")
+        return "No video was started or sent. You may offer this scene in your own words; the video is made only when the user asks for it or agrees to your offer."
     }
 
     /**
@@ -2369,7 +2390,10 @@ constructor(
         val scopeNow = route.scopeNow
         if (route.guardCharacterProse && raw.isNotBlank() && JSONArray(answer.images).length() == 0) {
             val (checked, changed) = sanitizeCharacterProse(activeProvider to activeModel, conversationId, raw.toString(),
-                meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure"), route.lastUser?.text.orEmpty())
+                meta.optJSONObject("imageFailure") ?: meta.optJSONObject("autonomousImageFailure")
+                    ?: if (meta.optBoolean("mediaOffer")) JSONObject().put("kind", "PhotoPolicyHold")
+                        .put("message", "No photo was taken or sent: waiting for the user's agreement, no image provider request.") else null,
+                route.lastUser?.text.orEmpty())
             if (changed) {
                 raw.clear(); raw.append(checked); meta.put("suppressedUnsupportedProse", true)
                 if (checked.isBlank()) meta.put(TECHNICAL_EMPTY, "the whole reply claimed a photo that was not sent")
@@ -2378,8 +2402,9 @@ constructor(
         // No local censorship: the provider's reply is shown and stored as it came, whatever the
         // Adult Words setting (which only tells the character it may use such words). docs/CONTENT_POLICY.md
         applyRaw(complete = true)
-        if (meta.has("autonomousImageFailure") && answer.text.isBlank() && JSONArray(answer.images).length() == 0)
-            meta.put(TECHNICAL_EMPTY, "the character's own photo failed and the model gave no text")
+        if ((meta.has("autonomousImageFailure") || meta.has("mediaOffer") || meta.has("videoOffer")) &&
+            answer.text.isBlank() && JSONArray(answer.images).length() == 0)
+            meta.put(TECHNICAL_EMPTY, "no media was sent and the model gave no text")
         val latency = System.currentTimeMillis() - start
         meta.put("latencyMs", latency).put("ttftMs", firstToken)
         if (finishReason.isNotBlank()) meta.put("finishReason", finishReason)
@@ -2535,8 +2560,14 @@ constructor(
             val context = visual.routerContext(scope, user, forceImage)
             // Photo module off: a Character chat has no media routing at all. The turn goes to the
             // text model as ordinary conversation, before any image model or provider is resolved.
-            if (scope is ConversationScope.CharacterChat)
+            val videoConsent = scope is ConversationScope.CharacterChat &&
+                dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy.isBareFollowUp(user.text) &&
+                visual.latestMediaOffer(scope.conversation.id, user)?.let {
+                    dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy.namesVideo(it.text)
+                } == true
+            if (scope is ConversationScope.CharacterChat && !videoConsent)
                 return dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE, 1.0, "photo module disabled") to context
+            if (videoConsent) return visual.route(scope, user, forceImage, textTarget, imageRoute)
             return dev.flak.ai.domain.visual.MultimodalIntentRouter.route(user.text, context) to context
         }
         return visual.route(scope, user, forceImage, textTarget, imageRoute)

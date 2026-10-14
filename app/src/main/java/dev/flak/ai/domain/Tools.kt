@@ -581,6 +581,14 @@ constructor(
                 .put("referenceLabels", JSONArray(labelsToSend)).put("parameters", JSONObject(params.toString()))
                 .put("raw", rawToSend))
         }
+        // A request the provider refused for its content goes out again only changed (IMG-05): another generator, prompt,
+        // reference or parameter. The identical one would be refused the same way.
+        trace?.refusedPayload?.let { refused ->
+            if (dev.flak.ai.domain.visual.ReplaySnapshot.same(refused, provider.id, model.id, outgoingPrompt, refsToSend, params)) {
+                dev.flak.ai.domain.background.JobLog.event("IMAGE_REFUSED_REQUEST_UNCHANGED", trace.requestId, "provider=${provider.name} model=${model.id}")
+                throw dev.flak.ai.domain.visual.RefusedRequestUnchanged()
+            }
+        }
         if (!ephemeral && normalized != null && normalized.dropped.length() > 0) dev.flak.ai.domain.visual.ImageDebug.line("PARAMETERS OMITTED", normalized.dropped.toString())
         val started = System.currentTimeMillis()
         // Each reference is read and encoded once (cached per file version), all of them in parallel.

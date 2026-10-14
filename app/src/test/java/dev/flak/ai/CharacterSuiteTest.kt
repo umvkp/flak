@@ -311,10 +311,20 @@ class CharacterSuiteTest {
      */
     @Test
     fun aBlockedPhotoProposalIsAcceptedThroughOrdinaryConversationWithExactlyOneRetryAndCorrectLineage() {
+        // The old shared mock recognized only «спробуй ще раз», not this scenario's wording.
+        // Script the semantic model's answer independently of the production router; exercise the
+        // actual decision -> replay -> serialized HTTP -> persisted result path below.
+        TestServer.semanticFixture = false
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         var imagesCalls = 0
         serve { r, body ->
             when {
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    val retry = Fixtures.latestUserTurn(body) == "давай, спробуй іншим"
+                    if (retry) assertTrue("the decision sees the pending operation", body.contains("Live blocked-image proposal: true"))
+                    MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant")
+                        .put("content", if (retry) "{\"action\":\"RETRY_PENDING\",\"depicts\":\"CHARACTER\"}" else Fixtures.characterDecision(body).toString())))).toString())
+                }
                 r.path!!.contains("/images") -> {
                     imagesCalls++
                     // The request is blocked (never reworded and resent); the proposal follows.
@@ -347,8 +357,14 @@ class CharacterSuiteTest {
         assertEquals("the proposal must reference the failed message", failedAnswer.id, pending.getString("failedMessageId"))
         assertEquals(failedRequestId, pending.getString("imageRequestId"))
 
-        // Paraphrased acceptance — not the literal wording anywhere in production routing.
-        chat(c, "ну добре, спробуй ще раз")
+        // Contract IMG-05 (the user, 2026-10-14): the refused request is not sent again unchanged. The user switches the chat's
+        // generator, as on the device, and then agrees — in their own words, not the literal wording of production routing.
+        runBlocking {
+            val flare = dao.catalog(provider.id).first { it.id == "openai/gpt-image-2.5-flare" }
+            dao.saveModels(listOf(flare.copy(id = "openai/alt-image", name = "Alt", raw = JSONObject(flare.raw).put("id", "openai/alt-image").toString())))
+            dao.save(dao.conversation(c.id)!!.let { it.copy(chatConfig = it.config.copy(imageModel = "or|openai/alt-image").toJson()) })
+        }
+        chat(c, "давай, спробуй іншим")
         assertEquals("exactly one NEW request reaches the image provider on consent", 2, imagesCalls)
         val retried = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
         assertEquals(1, JSONArray(retried.images).length())
@@ -509,8 +525,11 @@ class CharacterSuiteTest {
         val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
         assertEquals("[]", answer.images)
         assertEquals(1, toolResults.size)
-        assertTrue("autonomous failure must request a natural text fallback",
-            toolResults.single().contains("No photo was sent") && toolResults.single().contains("Continue the conversation naturally in text"))
+        // IMG-10 supersedes autonomous execution: the same tool call is now held for agreement,
+        // so a backend failure cannot occur before the user requests the photo.
+        assertTrue("the model knows nothing was sent", toolResults.single().contains("No photo was actually taken or sent"))
+        assertTrue("the model may offer it", toolResults.single().contains("agrees to that offer"))
+        assertTrue("no backend was contacted", TestServer.requests.none { it.path!!.contains("/images") })
     }
 
     /**
@@ -701,16 +720,49 @@ class CharacterSuiteTest {
         assertEquals("Completed", answer.status)
         assertEquals("Розповідай, як у тебе минув день.", answer.text)
         assertFalse(JSONObject(answer.meta).has("imageFailure"))
-        assertTrue("diagnostics retain the actual failure", JSONObject(answer.meta).has("autonomousImageFailure"))
+        // IMG-10: a service configured to fail is not contacted for an unsolicited photo.
+        assertFalse("do not fabricate a backend failure", JSONObject(answer.meta).has("autonomousImageFailure"))
+        assertTrue(TestServer.requests.none { it.path!!.contains("/images") })
         val executions = runBlocking { generationJobs.forConversation(c.id) }
         val parent = executions.single { it.parentJobId.isBlank() }
         val child = executions.single { it.parentJobId == parent.id }
         assertEquals(GenerationJob.KIND_CHAT, parent.kind)
         assertEquals(GenerationJob.KIND_IMAGE, child.kind)
         assertEquals(child.id, parent.childJobId)
-        assertEquals("FAILED", child.state)
+        assertEquals("COMPLETED", child.state)
         assertEquals("COMPLETED", parent.state)
         assertTrue(runBlocking { dao.history(c.id).none { it.role == "tool" } })
+    }
+
+    /**
+     * Contracts IMG-10 and IMG-11. The character's own photo (here NATURAL) reaches no generator: the model learns nothing was
+     * taken and may offer it in its own words; an ordinary conversation in a character chat makes no media request at all.
+     */
+    @Test
+    fun theCharactersOwnPhotoIsAnOfferAndOrdinaryTalkStaysText() {
+        var imageCalls = 0
+        val toolResults = mutableListOf<String>()
+        serve { r, body ->
+            when {
+                r.path!!.contains("/images") -> { imageCalls++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", java.util.Base64.getEncoder().encodeToString(png())))).toString()) }
+                body.contains("\"role\":\"tool\"") -> { synchronized(toolResults) { toolResults += body }; sse("Хочеш, скину фото, як я сиджу біля вікна?") }
+                body.contains("Котра година") -> sse("Майже восьма.")
+                else -> toolCall("""{"photo_type":"SELFIE","scene_intent":"sitting by the window","purpose":"share this quiet moment","user_requested":false}""")
+            }
+        }
+        val c = runBlocking {
+            characters.save(Character(id = "own-offer", name = "Yulia", memoryMode = "OFF", photoAutonomy = "NATURAL"))
+            Conversation.character(characters.character("own-offer")!!).also { dao.save(it) }
+        }
+        chat(c, "як минув день?")
+        val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
+        assertEquals("no photo nobody asked for", 0, imageCalls)
+        assertEquals("Completed", answer.status)
+        assertEquals("Хочеш, скину фото, як я сиджу біля вікна?", answer.text)
+        assertTrue(synchronized(toolResults) { toolResults.single().contains("not_sent") })
+        chat(c, "Котра година?")
+        assertEquals("ordinary talk", "Майже восьма.", runBlocking { dao.history(c.id).last { it.role == "assistant" } }.text)
+        assertEquals(0, imageCalls)
     }
 
     @Test
@@ -765,9 +817,8 @@ class CharacterSuiteTest {
             Conversation.character(characters.character("autosafety")!!).also { dao.save(it) }
         }
         chat(c, "як минув день?")
-        assertEquals(1, prompts.size)
-        assertTrue(prompts[0].contains("warm, private, affectionate snapshot"))
-        assertFalse(prompts[0].contains("opaque everyday clothing"))
+        // IMG-10 changed by the user: not even the first unsolicited request is authorized.
+        assertTrue("no initial request and no softened retry", prompts.isEmpty())
     }
 
     @Test
@@ -790,14 +841,14 @@ class CharacterSuiteTest {
         }
         chat(c, "як минув день?")
         val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
-        assertEquals(1, imageCalls)
+        assertEquals("IMG-10: no request before agreement", 0, imageCalls)
         assertEquals("Completed", answer.status)
         assertEquals("[]", answer.images)
         assertEquals("Я рада побути з тобою.", answer.text)
         assertFalse(JSONObject(answer.meta).has("imageFailure"))
-        assertTrue(JSONObject(answer.meta).has("autonomousImageFailure"))
+        assertFalse("no invented provider failure", JSONObject(answer.meta).has("autonomousImageFailure"))
         val jobs = runBlocking { generationJobs.forConversation(c.id) }
-        assertEquals("FAILED", jobs.single { it.parentJobId.isNotBlank() }.state)
+        assertEquals("COMPLETED", jobs.single { it.parentJobId.isNotBlank() }.state)
         assertEquals("COMPLETED", jobs.single { it.parentJobId.isBlank() }.state)
         assertTrue(engine.active.value.isEmpty())
     }
@@ -842,7 +893,7 @@ class CharacterSuiteTest {
         chat(c, "як пройшов твій день?")
         val answer = runBlocking { dao.history(c.id).last { it.role == "assistant" } }
         assertEquals("Completed", answer.status)
-        assertEquals(1, JSONArray(answer.images).length())
+        assertEquals("IMG-10: a successful service still needs user agreement", 0, JSONArray(answer.images).length())
         val jobs = runBlocking { generationJobs.forConversation(c.id) }
         val parent = jobs.single { it.parentJobId.isBlank() }
         val child = jobs.single { it.parentJobId == parent.id }
@@ -851,7 +902,7 @@ class CharacterSuiteTest {
         assertEquals("COMPLETED", parent.state)
         assertEquals("COMPLETED", child.state)
         assertEquals(child.id, parent.childJobId)
-        assertTrue(child.imageRequestId.isNotBlank())
+        assertTrue("IMG-10: an offer has no provider execution identity", child.imageRequestId.isBlank())
     }
 
     /**
@@ -1065,7 +1116,7 @@ class CharacterSuiteTest {
         val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertFalse("tool planning must never become a visible reply", answer.text.contains("Let me call the image tool"))
         assertTrue("the later, genuine reactive reply must still be appended, not replace the earlier text", answer.text.contains("Ой, не вийшло."))
-        assertTrue(JSONObject(answer.meta).has("autonomousImageFailure"))
+        assertFalse("IMG-10: this offer contacted no image provider", JSONObject(answer.meta).has("autonomousImageFailure"))
         assertFalse(JSONObject(answer.meta).has("imageFailure"))
     }
 
@@ -1117,10 +1168,14 @@ class CharacterSuiteTest {
         // tool call below is genuinely the MODEL's own decision (as with an autonomous NATURAL-mode
         // offer) — its own text and the tool call arrive in the same step, then the failure, then the
         // character's own reactive next words. Matches the real-device shape exactly.
+        // IMG-10: unsolicited attempts no longer reach the provider. Establish a real failed
+        // user-requested photo first, then retain the original conversational/tool-prose scenario.
+        chat(c, "Скинь фото")
+        assertTrue(JSONObject(runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.meta).has("imageFailure"))
         chat(c, "як пройшов твій день?")
         val failed = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
         assertEquals("[]", failed.images)
-        assertTrue(JSONObject(failed.meta).has("autonomousImageFailure"))
+        assertFalse(JSONObject(failed.meta).has("autonomousImageFailure"))
         assertFalse(JSONObject(failed.meta).has("imageFailure"))
         assertFalse("unsupported physical excuse is held back before display", failed.text.contains("Wi-Fi", ignoreCase = true))
         assertTrue(JSONObject(failed.meta).optBoolean("suppressedUnsupportedProse"))

@@ -146,6 +146,7 @@ fun dev.flak.ai.domain.ModelAvailability.text(): String = when (this) {
     dev.flak.ai.domain.ErrorKind.ImageSerializationFailed -> R.string.err_kind_serialize
     dev.flak.ai.domain.ErrorKind.InternalError -> R.string.err_kind_internal
     dev.flak.ai.domain.ErrorKind.LocalSafetyRefusal -> R.string.err_kind_local_refusal
+    dev.flak.ai.domain.ErrorKind.RefusedRequestUnchanged -> R.string.err_kind_refused_unchanged
     dev.flak.ai.domain.ErrorKind.Unknown -> R.string.err_kind_unknown
 }
 

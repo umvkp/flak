@@ -297,7 +297,9 @@ object PhotoDecisionEngine {
         if (last != null && now - last.created < policy.minIntervalMinutes * 60_000L) return PhotoDecision.NoPhoto("a photo was sent recently", offerable = true)
         if (request.scene.isBlank() || request.purpose.isBlank()) return PhotoDecision.NoPhoto("no clear reason to show a photo")
         if (recent.take(3).any { similarity(it.scene, request.scene) > 0.85 && it.photoType == request.type }) return PhotoDecision.NoPhoto("no new visual information")
-        return PhotoDecision.Generate(request, "character")
+        // Initiative is an offer, not authorization to spend on a photo. The router's
+        // accepted offer comes back through userAction, above (IMG-10, user 2026-10-14).
+        return PhotoDecision.NoPhoto("waiting for the user's agreement to this photo", offerable = true)
     }
 }
 
@@ -831,7 +833,7 @@ constructor(
                     // step, to see the real outcome and correct itself — never leave an
                     // already-written false claim standing uncorrected.
                     .put("note", if (offerable)
-                        "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it. The offered photo is saved: when the user confirms, it will be sent exactly as offered. Invite that confirmation; do not claim you will retry by yourself."
+                        "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it. You may offer this photo in your own words; it is made when the user asks for it or agrees to that offer."
                     else "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it.")
                     .toString(),
             )

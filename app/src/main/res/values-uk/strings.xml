@@ -53,7 +53,7 @@
     <string name="char_video_use_references">Використовувати референс-фото персонажа</string>
     <string name="char_video_use_references_hint">Відео зберігає зовнішність персонажа за його референсами.</string>
     <string name="char_video_autonomous">Власна ініціатива</string>
-    <string name="char_video_autonomous_hint">Персонаж може сам створити відео під час розмови. Тривалість, названа в запиті, завжди має пріоритет.</string>
+    <string name="char_video_autonomous_hint">Персонаж може запропонувати відео під час розмови. Генерація почнеться лише на ваше прохання або після згоди на цю пропозицію. Тривалість, названа в запиті, завжди має пріоритет.</string>
     <string name="char_video_autonomous_on_request">У вкладці «Фото» вибрано «Лише на прохання», тому персонаж ніколи не створює відео сам.</string>
     <string name="video_acceptance_unknown">Попередній запит міг бути прийнятий. Автоматичний повтор заборонено; надішліть новий запит лише якщо згодні на можливе повторне списання.</string>
     <string name="video_generating">Генерую відео…</string>
@@ -83,7 +83,7 @@
     <string name="video_open_external">Відкрити в іншому застосунку</string>
     <string name="chat_suggest_alternative">Альтернатива</string>
     <string name="chat_alternative_title">Альтернативний запит</string>
-    <string name="chat_alternative_hint">Провайдер відхилив початковий запит. За бажання відредагуйте формулювання — новий запит буде надіслано лише після підтвердження.</string>
+    <string name="chat_alternative_hint">Відредагуйте формулювання промпту, який відхилив генератор. Нічого не надсилається до вашого підтвердження.</string>
     <string name="chat_alternative_loading">Готую альтернативу…</string>
     <string name="chat_alternative_send">Створити</string>
     <string name="chat_alternative_cancel">Скасувати</string>

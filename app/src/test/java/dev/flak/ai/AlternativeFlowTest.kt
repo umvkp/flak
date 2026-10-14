@@ -99,7 +99,7 @@ class AlternativeFlowTest {
                     if (refuseImages) MockResponse().setResponseCode(400).setBody(refusal.raw)
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", png()))).toString())
                 }
-                body.contains("An image provider refused the request below") -> {
+                body.contains("An image provider refused the request below") || body.contains("An image generator refused the prompt below") -> {
                     textCalls.incrementAndGet()
                     if (textDelayMs > 0) Thread.sleep(textDelayMs)
                     suggestion?.let { MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", it)))).toString()) }
@@ -162,7 +162,8 @@ class AlternativeFlowTest {
         vm.suggestAlternative(failed)
         vm.waitFor { it is ChatViewModel.Alternative.Manual }
         val manual = vm.alternative.value as ChatViewModel.Alternative.Manual
-        assertEquals("Намалюй пару на даху вночі", manual.text)
+        // IMG-07: edit the actual rejected prompt, even for a legacy failure without a payload.
+        assertEquals("Couple kissing on a Kyiv rooftop at night, REFUSED", manual.text)
         assertTrue(manual.reason.contains("SensitiveContentDetected"))
         vm.confirmAlternative(manual.text)
         withTimeout(5_000) { while (posted.isEmpty()) delay(20) }
@@ -190,5 +191,49 @@ class AlternativeFlowTest {
         val again = dao.history(c.id).last { it.role == "assistant" }
         val view = dev.flak.ai.domain.FailurePresenter.present(NormalizedError.from(JSONObject(again.meta).getJSONObject("imageFailure"))!!, dev.flak.ai.domain.FailureOperation.IMAGE)
         assertTrue(dev.flak.ai.ui.chat.alternativeOffered(view, imageFailure = true))
+    }
+
+    /**
+     * Contract IMG-07 (the user, 2026-10-14: «у вікні «Альтернативний запит» FlaK показує фактично початкову репліку
+     * користувача, а не сформований промпт»). A refusal recorded with the request as it went out: the dialog edits the
+     * prompt the generator got, and the confirmed wording goes to that generator in place of the refused card, with the same
+     * references and parameters — no new user message, nothing compiled again from the chat.
+     */
+    @Test fun anAlternativeEditsTheGeneratorPromptAndGoesToTheSameGeneratorInPlace() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        val c = Conversation.main().also { dao.save(it) }
+        val user = Message(conversationId = c.id, role = "user", text = "Намалюй пару на даху вночі", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+        val prompt = "Couple kissing on a Kyiv rooftop at night, REFUSED"
+        val payload = JSONObject().put("providerId", "or").put("modelId", "openai/gpt-image-2.5-flare").put("prompt", prompt)
+            .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject().put("size", "1024x1024")).put("raw", "")
+        val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+            meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("intent", "GENERATE_IMAGE")
+                .put("imageModel", "openai/gpt-image-2.5-flare").put("imageProviderId", "or").put("remoteRequestState", "PROVIDER_RESPONSE")
+                .put("imageKind", "CONTENT_POLICY").put("originalIntent", user.text).put("finalPrompt", prompt)
+                .put("request", JSONObject().put("intent", "GENERATE_IMAGE").put("providerPayload", payload))).toString()).also { dao.save(it) }
+        session.open(c.id)
+        val vm = vm()
+        // Nothing suggested: what the user edits is the prompt the generator refused.
+        suggestion = null
+        vm.suggestAlternative(failed)
+        vm.waitFor { it is ChatViewModel.Alternative.Manual }
+        assertEquals(prompt, (vm.alternative.value as ChatViewModel.Alternative.Manual).text)
+        vm.dismissAlternative()
+        suggestion = "Couple on a Kyiv rooftop at night, silhouettes against city lights"
+        vm.suggestAlternative(failed)
+        vm.waitFor { it is ChatViewModel.Alternative.Ready }
+        val ready = vm.alternative.value as ChatViewModel.Alternative.Ready
+        assertEquals("a wording of the prompt the generator got", prompt, ready.rejected)
+        refuseImages = false
+        vm.confirmAlternative(ready.text)
+        withTimeout(15_000) { while (dao.message(failed.id)?.status != "Completed") delay(20) }
+        withTimeout(5_000) { while (c.id in engine.active.value) delay(20) }
+        val sent = JSONObject(imageCalls.single())
+        assertEquals("the same generator", "openai/gpt-image-2.5-flare", sent.getString("model"))
+        assertEquals("the confirmed wording exactly", ready.text, sent.getString("prompt"))
+        assertEquals("the same parameters", "1024x1024", sent.optString("size"))
+        assertEquals("no new user message", 1, dao.history(c.id).count { it.role == "user" })
+        assertTrue("in place of the refused card", JSONArray(dao.message(failed.id)!!.images).length() > 0)
     }
 }

@@ -134,6 +134,8 @@ data class RoutedIntent(
     val webLookup: Boolean? = null,
     /** When absent, the legacy intent maps to one canonical media operation. */
     val resolvedAction: MediaAction? = null,
+    /** A video request resolved by the same semantic decision; never sent to the image generator. */
+    val videoRequest: String = "",
 ) {
     val action: MediaAction get() = resolvedAction ?: when (intent) {
         ImageIntent.TEXT_RESPONSE -> MediaAction.TEXT_ONLY
@@ -148,7 +150,7 @@ data class RoutedIntent(
 
     fun toJson(): JSONObject =
         JSONObject().put("intent", intent.name).put("confidence", confidence).put("reason", reason).put("count", count).put("style", style ?: "").put("selfContained", selfContained)
-            .put("shotRelation", shotRelation.name).put("action", action.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; photoOfferResponse?.let { put("photoOfferResponse", it.name) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote) }
+            .put("shotRelation", shotRelation.name).put("action", action.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; photoOfferResponse?.let { put("photoOfferResponse", it.name) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote); if (videoRequest.isNotBlank()) put("videoRequest", videoRequest) }
 
     companion object {
         const val DIRECT = 0.8
@@ -466,9 +468,9 @@ object MultimodalIntentRouter {
         val generic = genericSubject.containsMatchIn(t)
         val imperative = create.containsMatchIn(t)
         val noun = visualNoun.containsMatchIn(t)
-        // Requires a visual cue of its own (an imperative/noun) or a recent photo context — a bare
-        // "на свій розсуд" answering an unrelated question ("Kyiv or Lviv?") must not be hijacked.
-        val discretionary = discretion.containsMatchIn(t) && (imperative || noun || ctx.lastTurnWasImage || ctx.visualTopic)
+        // A discretion phrase chooses the details of a named picture, not permission to buy one.
+        // Without a picture noun even a recent photo is only context for the semantic decision.
+        val discretionary = discretion.containsMatchIn(t) && noun
         val wantsCharacter = character && !generic && (self.containsMatchIn(t) || characterPhotoNoun.containsMatchIn(t) || discretionary)
         val contained = selfContained(t)
         fun r(i: ImageIntent, c: Double, why: String) = RoutedIntent(i, c, why, n, style, contained && !i.isFollowUp)

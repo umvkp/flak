@@ -77,6 +77,61 @@ class ImageParameterUnsupported(val key: String, val value: String, val model: S
 class ImageRequestFailed(val trace: ImageTrace, cause: Throwable) : Exception(cause.message, cause)
 
 /**
+ * A request snapshot replayed later (Retry, «спробуй ще» after a failed photo, consent to a blocked one). Its wire payload —
+ * the prompt, references and parameters exactly as they went out — is sent again only when that attempt never left the device
+ * ([DELIVERY] = NOT_SENT) and this one goes to the generator it was built for; any other replay is built again from the
+ * snapshot's scene and the request's own words ([REQUEST_WORDS]). Pixel 10, 2026-10-14: «Фото не пішло.» replayed the payload
+ * of a Seedream 4.5 attempt that may have reached the provider on the chat's Seedream 5.0 Pro and stopped at «Збережений
+ * генератор цього запиту відрізняється від поточного маршруту»; only the Retry button applied this rule (IMG-03, IMG-06).
+ */
+object ReplaySnapshot {
+    /** How far the attempt the snapshot belongs to got: NOT_SENT, UNKNOWN, PROVIDER_RESPONSE, COMPLETED. */
+    const val DELIVERY = "deliveryState"
+    /** The user's words the photo was made for; a replay never takes the line that asked for it again. */
+    const val REQUEST_WORDS = "userRequest"
+    /** How that attempt ended (`ImageFailureKind`): CONTENT_POLICY for the provider's refusal. */
+    const val FAILURE = "imageKind"
+
+    /** The payload a provider refused for its content: the same request to the same generator is not sent again (IMG-05). */
+    fun refusedPayload(snapshot: JSONObject?): JSONObject? =
+        snapshot?.takeIf { it.optString(FAILURE) == "CONTENT_POLICY" }?.optJSONObject("providerPayload")
+
+    /** True when a request would go out exactly as the refused one: the same generator, prompt, references and parameters. */
+    fun same(refused: JSONObject, providerId: String, modelId: String, prompt: String, references: List<String>, parameters: JSONObject): Boolean {
+        val refs = refused.optJSONArray("references")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
+        val params = refused.optJSONObject("parameters") ?: JSONObject()
+        return refused.optString("providerId") == providerId && refused.optString("modelId") == modelId &&
+            refused.optString("prompt").trim() == prompt.trim() && refs == references &&
+            params.keys().asSequence().toSet() == parameters.keys().asSequence().toSet() &&
+            params.keys().asSequence().all { params.opt(it)?.toString() == parameters.opt(it)?.toString() }
+    }
+
+    /** Stamps what a replay needs to know about the attempt; values already there stay. */
+    fun stamped(snapshot: JSONObject, delivery: String?, requestWords: String?): JSONObject =
+        JSONObject(snapshot.toString()).apply {
+            if (optString(DELIVERY).isBlank() && !delivery.isNullOrBlank()) put(DELIVERY, delivery)
+            if (optString(REQUEST_WORDS).isBlank() && !requestWords.isNullOrBlank()) put(REQUEST_WORDS, requestWords)
+        }
+
+    /** The wire payload this attempt may send exactly as it was, or null when the request is to be built again. */
+    fun exactPayload(snapshot: JSONObject?, providerId: String?, modelId: String?): JSONObject? {
+        val payload = snapshot?.optJSONObject("providerPayload") ?: return null
+        if (snapshot.optString(DELIVERY) != "NOT_SENT") return null
+        if (providerId.isNullOrBlank() || payload.optString("providerId") != providerId || payload.optString("modelId") != modelId) return null
+        return payload
+    }
+
+    fun withoutPayload(snapshot: JSONObject): JSONObject = JSONObject(snapshot.toString()).apply { remove("providerPayload") }
+}
+
+/**
+ * The provider refused exactly this request for its content, and nothing changed: the same prompt, references and parameters
+ * to the same generator. FlaK does not send it again (docs/CONTENT_POLICY.md: a block is never resent unchanged).
+ */
+class RefusedRequestUnchanged : IllegalStateException(
+    "Цей генератор уже відхилив саме такий запит. Змініть запит («Альтернатива») або генератор — той самий запит FlaK не надсилає вдруге.")
+
+/**
  * Route-level parameter rejections learned from the provider itself ("No provider for X supports
  * the requested parameter(s): resolution \"2K\""). Model metadata can list a parameter that no
  * route actually serves for this request; once a provider said so, FlaK stops sending that
@@ -279,8 +334,10 @@ class ImageTrace(@Volatile var requestId: String = dev.flak.ai.data.uid(),
     var adaptationChanged = ""
     /** Replay data for Retry: photo type, scene, change and scene mode of THIS request. */
     var snapshot: JSONObject? = null
-    /** Exact provider payload from that snapshot, used only by an explicit safe Retry. */
+    /** Exact provider payload of an earlier attempt that may go out unchanged ([ReplaySnapshot.exactPayload]). */
     var replayPayload: JSONObject? = null
+    /** The payload a provider refused for its content, when this request replays it ([ReplaySnapshot.refusedPayload]). */
+    var refusedPayload: JSONObject? = null
     /** Lineage (section 23): set when this request is a consent-based retry of a pending proposal —
      *  the failed action's own imageRequestId and the message it failed on. Empty for an ordinary request. */
     var retryOf = ""

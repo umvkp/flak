@@ -212,6 +212,8 @@ enum class ErrorKind(val title: String) {
     InternalError("Внутрішня помилка FlaK"),
     /** FlaK's own check stopped the request before any provider call; never a provider's decision. */
     LocalSafetyRefusal("FlaK не надіслав цей запит"),
+    /** The provider already refused exactly this image request for its content; FlaK did not send it again (IMG-05). */
+    RefusedRequestUnchanged("Той самий відхилений запит не надіслано вдруге"),
     Unknown("Невідома помилка");
 
     companion object {
@@ -310,6 +312,8 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
             NormalizedError(ErrorKind.ImageDecodeFailed, message ?: ErrorKind.ImageDecodeFailed.title, provider)
         is dev.flak.ai.domain.visual.ImageSerializationFailed ->
             NormalizedError(ErrorKind.ImageSerializationFailed, message ?: ErrorKind.ImageSerializationFailed.title, provider)
+        is dev.flak.ai.domain.visual.RefusedRequestUnchanged ->
+            NormalizedError(ErrorKind.RefusedRequestUnchanged, message ?: ErrorKind.RefusedRequestUnchanged.title, provider)
         is dev.flak.ai.domain.visual.PromptTooLong ->
             NormalizedError(ErrorKind.PromptTooLong, message ?: ErrorKind.PromptTooLong.title, provider)
         is dev.flak.ai.domain.visual.ImageEmptyResult ->

@@ -670,6 +670,8 @@ fun AssistantMessage(
                     when {
                         running -> null
                         view.category == dev.flak.ai.domain.FailureCategory.CONTENT_BLOCKED -> null
+                        // The same refused request again would be refused again: «Альтернатива» or another generator.
+                        view.category == dev.flak.ai.domain.FailureCategory.REFUSED_UNCHANGED -> null
                         // A photo-policy hold (limit / disabled photo type) is a FlaK-side decision:
                         // repeating the same request cannot lift it, so no Retry is offered.
                         view.category == dev.flak.ai.domain.FailureCategory.PHOTO_POLICY -> null
@@ -1022,7 +1024,8 @@ fun ToolCard(message: Message) {
 
 /** «Запропонувати альтернативу»: only for an image the provider itself refused, never FlaK's own checks. */
 internal fun alternativeOffered(view: dev.flak.ai.domain.FailureView, imageFailure: Boolean): Boolean =
-    imageFailure && view.category == dev.flak.ai.domain.FailureCategory.CONTENT_BLOCKED && view.source == dev.flak.ai.domain.FailureSource.PROVIDER
+    imageFailure && (view.category == dev.flak.ai.domain.FailureCategory.CONTENT_BLOCKED && view.source == dev.flak.ai.domain.FailureSource.PROVIDER ||
+        view.category == dev.flak.ai.domain.FailureCategory.REFUSED_UNCHANGED)
 
 @Composable
 internal fun failureSourceLabel(view: dev.flak.ai.domain.FailureView): String = when (view.source) {
@@ -1126,6 +1129,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                                 imageDetails?.optString("providerRejectionReason")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_first_rejection, it) },
                                 imageDetails?.optString("adaptationChanged")?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_detail_flak_adjustment, it) },
                                 imageDetails?.optJSONArray("referenceRoles")?.takeIf { it.length() > 0 }?.let { stringResource(R.string.chat_detail_reference_roles, it.toString()) },
+                                imageDetails?.optJSONArray("referencesSent")?.takeIf { it.length() > 0 }?.let { a -> stringResource(R.string.chat_detail_references_sent, List(a.length()) { a.optString(it) }.joinToString(", ")) },
                                 imageDetails?.optBoolean("adaptationTried")?.let { stringResource(R.string.chat_detail_adaptation_attempt, stringResource(if (it) R.string.chat_yes else R.string.chat_no)) },
                                 imageDetails?.optString("finalPrompt")?.takeIf { it.isNotBlank() && it != imageDetails.optString("compiledPrompt") }?.let { stringResource(R.string.chat_detail_adapted_prompt, it) },
                                 imageDetails?.optInt("providerAttempts")?.takeIf { it > 0 }?.let { stringResource(R.string.chat_detail_provider_attempts, it) },

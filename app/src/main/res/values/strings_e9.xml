@@ -335,7 +335,7 @@
     <string name="e9_character_what_photo_shows">What the photo shows</string>
     <string name="e9_character_notes_optional">Notes (optional)</string>
     <string name="e9_character_in_default_set">In the default set (for chats without their own selection)</string>
-    <string name="e9_character_photo_hint">The character can send photos when you ask, or on its own initiative — within these limits (they protect against spam and costs; they don’t restrict content).</string>
+    <string name="e9_character_photo_hint">The character may offer a photo within these initiative limits. Generation starts only when you ask or agree to that specific offer; general permission to act does not start media.</string>
     <string name="e9_character_photo_on_request">On request only</string>
     <string name="e9_character_photo_rare">Rarely</string>
     <string name="e9_character_photo_natural">Naturally</string>

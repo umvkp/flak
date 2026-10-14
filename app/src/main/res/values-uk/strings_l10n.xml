@@ -327,6 +327,8 @@
     <string name="fail_photo_policy">Фото обмежено політикою персонажа</string>
     <string name="fail_local_safety">FlaK не надіслав запит</string>
     <string name="fail_local_safety_body">Запит не надіслано жодному провайдеру: сексуальний або оголений контент там, де може йтися про неповнолітню особу.</string>
+    <string name="fail_refused_unchanged">Той самий запит не надіслано вдруге</string>
+    <string name="fail_refused_unchanged_body">Генератор уже відхилив саме такий запит. Змініть запит («Альтернатива») або генератор: той самий відхилений запит FlaK удруге не надсилає.</string>
     <string name="fail_unknown">Не вдалося виконати запит</string>
     <string name="fail_policy_limit">Досягнуто ліміт фото для цієї розмови. Наступне фото — коли персонаж знову запропонує або ви явно попросите пізніше.</string>
     <string name="fail_policy_disabled">Цей тип фото вимкнено в налаштуваннях персонажа. Увімкніть його в профілі персонажа — повтор запиту сам по собі не допоможе.</string>
@@ -387,6 +389,7 @@
     <string name="err_kind_serialize">Не вдалося зберегти зображення</string>
     <string name="err_kind_internal">Внутрішня помилка FlaK</string>
     <string name="err_kind_local_refusal">FlaK не надіслав цей запит</string>
+    <string name="err_kind_refused_unchanged">Той самий відхилений запит</string>
     <string name="err_kind_unknown">Невідома помилка</string>
     <string name="diag_version">Версія FlaK</string>
     <string name="diag_build">Збірка</string>

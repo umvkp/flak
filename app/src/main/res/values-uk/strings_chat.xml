@@ -221,6 +221,7 @@
     <string name="chat_detail_first_rejection">Перша відмова провайдера: %1$s</string>
     <string name="chat_detail_flak_adjustment">Коригування FlaK: %1$s</string>
     <string name="chat_detail_reference_roles">Ролі референсів: %1$s</string>
+    <string name="chat_detail_references_sent">Надіслані референси: %1$s</string>
     <string name="chat_detail_adaptation_attempt">Коригувальна спроба: %1$s</string>
     <string name="chat_detail_adapted_prompt">Коригувальний промпт: %1$s</string>
     <string name="chat_detail_provider_attempts">Спроб до провайдера: %1$d</string>

@@ -14,6 +14,17 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 - Verify changed UI with focused interaction tests and screenshots at a reference-sized viewport, then run the full suite. A screenshot or Robolectric pass alone is not a physical-device pass.
 - Increment `version.properties` for every distributable RC. Sign release APKs with the established external GriM key (`/Users/grim/.config/flak/signing/FlaK-release-v2.jks`, alias `flak-release-v2`); never present the debug fallback as a distributable build. Keep signing files and secrets out of source archives.
 
+## Contract-driven changes (user, 2026-10-14)
+
+- Continue the existing diff and unfinished task; do not automatically expand scope. The rc.27 continuation is authorized in `flak-repo-sync-context-29bab2`; do not transfer it to the canonical branch before verification.
+- `docs/BEHAVIOR_CONTRACTS.md` is the regression barrier: reproduce, add the failing behavior test, trace dependencies, make the smallest cause-level change, check positive, negative and adjacent scenarios.
+- Never replace a failing user phrase with an easier one. A mock semantic model is a scripted dependency, not evidence of live understanding; keep its script independent of production routing and inspect final serialized requests.
+- Change expectations only for a documented user contract change; retain coverage of the original invariant. On 2026-10-14 unsolicited media execution became offers followed by agreement (IMG-10), not a restriction on character personality or dialogue.
+- Focused tests during development; full suite and lint after all code changes; one final device audit. Inspect Gradle reports, not just a shell pipeline's exit code.
+- Photo/video generation requires a user request or agreement to a specific current offer. General permission to act is not permission to generate. A delivered result consumes the old offer. Video consent never becomes a photo.
+- Alternative edits the generator's actual prompt. A stored payload keeps its generator, references and parameters; confirmation changes the prompt only. Retry keeps the ambiguous-delivery guard.
+- rc.27 evidence and remaining verification: `docs/CHARACTER_MEDIA_RC27.md`. A version number alone is no full-suite/device pass.
+
 ## Work order (user, 2026-10-13)
 
 1. **Character System — final stabilization done in 4.2.0-rc.13 (2026-10-13).** Return only for a confirmed significant regression (reproduced, with evidence). No new audits, layers or reworks of the character pipeline; model-side behaviour and the user's own instructions stay open questions in `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` §§ 6, 8, 9, not FlaK work. Characters must stay open for live talk and adult intimate play as the user writes them: FlaK never turns a provider's refusal into the character (`declined_replies`).

@@ -213,7 +213,10 @@ class CharacterEngineTest {
     fun naturalAutonomyNeedsReasonCooldownAndNewVisualInfo() {
         val natural = Character(name = "A", photoAutonomy = "NATURAL")
         val req = PhotoRequest("OUTFIT", "show the new jacket", "trying on a green jacket", null, null, false)
-        assertTrue(PhotoDecisionEngine.decide(natural, req, "cool", emptyList(), 0) is PhotoDecision.Generate)
+        // IMG-10 (user 2026-10-14): initiative offers a photo, execution needs agreement.
+        val offer = PhotoDecisionEngine.decide(natural, req, "cool", emptyList(), 0)
+        assertTrue(offer is PhotoDecision.NoPhoto && offer.offerable)
+        assertTrue(PhotoDecisionEngine.decide(natural, req, "Скинь", emptyList(), 0, userAction = true) is PhotoDecision.Generate)
         assertTrue(PhotoDecisionEngine.decide(natural, req, "cool", listOf(photo("OUTFIT", "different", 5)), 1) is PhotoDecision.NoPhoto)
         assertTrue(PhotoDecisionEngine.decide(natural, req, "cool", listOf(photo("OUTFIT", "trying on a green jacket", 90)), 1) is PhotoDecision.NoPhoto)
         assertTrue(PhotoDecisionEngine.decide(natural, req.copy(purpose = ""), "cool", emptyList(), 0) is PhotoDecision.NoPhoto)
