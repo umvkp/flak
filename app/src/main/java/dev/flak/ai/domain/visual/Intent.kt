@@ -41,37 +41,6 @@ enum class MediaAction {
  * outfit and place seen from another viewpoint (only the camera changes). */
 enum class ShotRelation { UNSPECIFIED, ANOTHER_FRAME, SAME_SHOT, EDIT, ANOTHER_ANGLE }
 
-/**
- * Semantic resolution of a user follow-up to the Character's own pending photo offer. The decision
- * model classifies the follow-up against the stored offer; no phrase dictionary participates.
- */
-enum class PhotoOfferResponse { ACCEPT, MODIFY }
-
-/**
- * Bounded deterministic consent check for a LIVE character photo offer — a fallback, never the
- * primary mechanism. The primary acceptance path is semantic: the decision model classifies the
- * user's turn against the stored offer in any natural wording (ACCEPT_PENDING_PHOTO). This check
- * runs only when that decision is unavailable (timeout/provider failure) and a live offer exists,
- * so a bare natural confirmation ("так", "давай", "давай зай", "скидай", "ага", "хочу", "роби",
- * "надсилай", "го", "yes"…) still executes the offered photo instead of dying as a clarification
- * while the offer's one-turn window closes. Deliberately narrow: short messages only, explicit
- * negation never consents, and anything that modifies the offer (a condition, a contrast) is left
- * to the semantic path — a wrong ACCEPT there would drop the user's stated change.
- */
-object PhotoOfferConsent {
-    private val consent = Regex("(?iu)(?<![\\p{L}])(так|авжеж|давай|скидай|скинь|надсилай|надішли|кидай|го|ок|добре|ага|хочу|роби|зроби|поїхали|yes|yeah|yep|sure|ok|okay|go ahead|send it|do it)(?![\\p{L}])")
-    private val decline = Regex("(?iu)(?<![\\p{L}])(не|ні|без|скасуй|відміни|забудь|передума|not now|don.?t|no[,! ]|no thanks|stop|cancel)(?![\\p{L}])")
-    /** A condition or contrast means the user is changing the offer, not plainly accepting it. */
-    private val modifies = Regex("(?iu)(але|тільки|замість|навпаки|краще|інш\\p{L}*|but|instead|rather|without)")
-
-    fun matches(text: String): Boolean {
-        val t = text.trim()
-        if (t.isEmpty() || t.length > 60) return false
-        if (decline.containsMatchIn(t) || modifies.containsMatchIn(t)) return false
-        return consent.containsMatchIn(t)
-    }
-}
-
 /** Wardrobe continuity is independent of identity, place and shot composition. */
 enum class WardrobeRelation { KEEP, CHANGE, FLEXIBLE }
 
@@ -120,10 +89,6 @@ data class RoutedIntent(
     val sceneContinuation: Boolean? = null,
     /** A local clarification is required; no Character prose or provider action is started. */
     val clarify: Boolean = false,
-    /** This turn accepts the one live blocked-image proposal; execution consumes its snapshot. */
-    val acceptPendingProposal: Boolean = false,
-    /** This turn accepts/modifies the Character's own pending photo offer; execution consumes it. */
-    val photoOfferResponse: PhotoOfferResponse? = null,
     /** Exact current-state phrase from the latest successful Character prose, only when the user
      * explicitly refers to how the Character is now. Never a durable world or memory mutation. */
     val liveCharacterQuote: String = "",
@@ -150,7 +115,7 @@ data class RoutedIntent(
 
     fun toJson(): JSONObject =
         JSONObject().put("intent", intent.name).put("confidence", confidence).put("reason", reason).put("count", count).put("style", style ?: "").put("selfContained", selfContained)
-            .put("shotRelation", shotRelation.name).put("action", action.name).put("clarify", clarify).put("acceptPendingProposal", acceptPendingProposal).apply { sceneContinuation?.let { put("sceneContinuation", it) }; photoOfferResponse?.let { put("photoOfferResponse", it.name) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote); if (videoRequest.isNotBlank()) put("videoRequest", videoRequest) }
+            .put("shotRelation", shotRelation.name).put("action", action.name).put("clarify", clarify).apply { sceneContinuation?.let { put("sceneContinuation", it) }; if (liveCharacterQuote.isNotBlank()) put("liveCharacterQuote", liveCharacterQuote); if (videoRequest.isNotBlank()) put("videoRequest", videoRequest) }
 
     companion object {
         const val DIRECT = 0.8
@@ -446,6 +411,9 @@ object MultimodalIntentRouter {
     /** Reuse the existing subject grammar when deciding whether a bare Character photo request
      * has an explicit Character subject. No new language-specific trigger list is introduced. */
     fun explicitlyNamesCharacterAsSubject(text: String) = self.containsMatchIn(text)
+
+    /** The character herself as the picture («покажи себе», «твоє фото», «селфі»); a bare «ти»/"you" is the one who acts, not the picture. */
+    fun namesCharacterAsPicture(text: String) = selfObject.containsMatchIn(text)
 
     private val LEAD_WORDS = setOf("а", "і", "й", "и", "ну", "тепер", "теперь", "ось", "от", "вот", "ще", "ещё", "еще", "так", "ок", "окей", "ok", "okay", "now", "and", "so", "then", "also", "та", "також", "тоже")
 

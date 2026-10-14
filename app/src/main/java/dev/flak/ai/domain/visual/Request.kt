@@ -122,7 +122,21 @@ object ReplaySnapshot {
     }
 
     fun withoutPayload(snapshot: JSONObject): JSONObject = JSONObject(snapshot.toString()).apply { remove("providerPayload") }
+
+    /**
+     * The same attempt with only its generator prompt changed (a confirmed «Альтернатива», a photo the user asked to rework
+     * after a refusal): it keeps its generator, references and parameters and goes out as built, never compiled again.
+     */
+    fun edited(snapshot: JSONObject, prompt: String): JSONObject = JSONObject(snapshot.toString()).apply {
+        getJSONObject("providerPayload").put("prompt", prompt)
+        put(DELIVERY, "NOT_SENT")
+        remove(FAILURE)
+    }
 }
+
+/** A refused photo the user asked to rework could not be rewritten (the text model gave nothing usable or declined). */
+class RevisionUnavailable : IllegalStateException(
+    "Не вдалося переписати відхилений запит. Змініть його вручну («Альтернатива») або оберіть інший генератор.")
 
 /**
  * The provider refused exactly this request for its content, and nothing changed: the same prompt, references and parameters

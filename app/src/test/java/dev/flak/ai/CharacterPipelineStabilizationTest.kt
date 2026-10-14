@@ -110,8 +110,10 @@ class CharacterPipelineStabilizationTest {
     private fun storeOffer(c: Conversation, scene: String = "walking by the river", photoType: String = "PORTRAIT") = runBlocking {
         val trigger = Message(conversationId = c.id, role = "user", text = "Як справи?")
         dao.save(trigger)
-        visualEngine.proposePhotoOffer(c.id, trigger.id, JSONObject()
-            .put("photoType", photoType).put("scene", scene).put("outfit", "blue jacket").put("location", "riverside"))
+        // An offer stored by a build before the rows became its one record (MediaLedger, docs/CHARACTER_ENGINE.md § 4.1):
+        // such data must never make a photo and is dropped at the next turn.
+        visual.save(dev.flak.ai.data.VisualState(conversationId = c.id, pendingProposal = JSONObject().put("kind", "PHOTO_OFFER").put("afterUserMessageId", trigger.id)
+            .put("photoType", photoType).put("scene", scene).put("outfit", "blue jacket").put("location", "riverside").toString()))
         assertEquals("PHOTO_OFFER", JSONObject(visual.state(c.id)!!.pendingProposal).getString("kind"))
     }
 
@@ -488,11 +490,16 @@ class CharacterPipelineStabilizationTest {
             Conversation.character(characters.character("isoB")!!).also { dao.save(it) }
         }
         runBlocking { dao.save(Message(conversationId = b.id, role = "user", text = "привіт")) }
-        storeOffer(a, scene = "SECRET_OFFER_SCENE_RIVERSIDE")
-        val systemA = runBlocking { assembler.assemble(resolver.resolve(a.id), ContextAssembler.Options(model = "test")).system }
-        val systemB = runBlocking { assembler.assemble(resolver.resolve(b.id), ContextAssembler.Options(model = "test")).system }
-        assertTrue("the owner chat sees its own live offer", systemA.contains("SECRET_OFFER_SCENE_RIVERSIDE"))
-        assertFalse("another character's chat must never see the offer", systemB.contains("SECRET_OFFER_SCENE_RIVERSIDE"))
-        assertFalse(systemB.contains("offered a"))
+        // Her offer is her line in her chat (docs/CHARACTER_ENGINE.md § 4.1), not a stored proposal.
+        runBlocking {
+            dao.save(Message(conversationId = a.id, role = "user", text = "Як справи?"))
+            dao.save(Message(conversationId = a.id, role = "assistant", status = "Completed", text = "Хочеш, скину фото SECRET_OFFER_SCENE_RIVERSIDE?"))
+            dao.save(Message(conversationId = a.id, role = "user", text = "Почекай"))
+        }
+        val requestA = runBlocking { assembler.assemble(resolver.resolve(a.id), ContextAssembler.Options(model = "test")) }
+        val requestB = runBlocking { assembler.assemble(resolver.resolve(b.id), ContextAssembler.Options(model = "test")) }
+        assertTrue("the owner chat sees its own offer", requestA.turns.any { it.text.contains("SECRET_OFFER_SCENE_RIVERSIDE") })
+        assertFalse("another character's chat must never see the offer", requestB.system.contains("SECRET_OFFER_SCENE_RIVERSIDE") ||
+            requestB.turns.any { it.text.contains("SECRET_OFFER_SCENE_RIVERSIDE") })
     }
 }

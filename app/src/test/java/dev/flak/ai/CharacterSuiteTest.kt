@@ -51,6 +51,7 @@ class CharacterSuiteTest {
     @Inject lateinit var runtime: GenerationRuntime
     @Inject lateinit var generationJobs: GenerationJobDao
     @Inject lateinit var visual: VisualDao
+    @Inject lateinit var visualEngine: dev.flak.ai.domain.visual.VisualEngine
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -89,6 +90,14 @@ class CharacterSuiteTest {
     }
 
     private fun sse(text: String) = TestServer.sse(Fixtures.chunk(text), Fixtures.finish(), "[DONE]")
+
+    /**
+     * The chat's open media item as its rows say (docs/CHARACTER_ENGINE.md § 4.1): the stored proposal these tests read before
+     * is gone; what they check — which failed photo a consent can take up, and only on the next turn — is read here.
+     */
+    private fun openItem(c: Conversation): dev.flak.ai.domain.visual.MediaItem? = runBlocking {
+        visualEngine.mediaItem(dev.flak.ai.domain.context.ConversationScope.CharacterChat(c, characters.character(c.ownerId!!)!!, null, null), null)
+    }
 
     @Test
     fun test1_memorySurvivesLongConversationAndRestart() {
@@ -321,9 +330,10 @@ class CharacterSuiteTest {
             when {
                 body.contains("CHARACTER_TURN_DECISION") -> {
                     val retry = Fixtures.latestUserTurn(body) == "давай, спробуй іншим"
-                    if (retry) assertTrue("the decision sees the pending operation", body.contains("Live blocked-image proposal: true"))
+                    if (retry) assertTrue("the decision sees the refused photo", body.contains("Open media item: the latest photo attempt"))
+                    // RETRY_PENDING and RETRY_FAILED are one action since the open media item replaced the stored proposal.
                     MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant")
-                        .put("content", if (retry) "{\"action\":\"RETRY_PENDING\",\"depicts\":\"CHARACTER\"}" else Fixtures.characterDecision(body).toString())))).toString())
+                        .put("content", if (retry) "{\"action\":\"RETRY_FAILED\",\"depicts\":\"CHARACTER\"}" else Fixtures.characterDecision(body).toString())))).toString())
                 }
                 r.path!!.contains("/images") -> {
                     imagesCalls++
@@ -353,9 +363,9 @@ class CharacterSuiteTest {
         assertEquals("CONTENT_POLICY", failure.getString("imageKind"))
         val failedRequestId = failure.getString("imageRequestId")
         assertTrue("the failed request must carry its own id forward", failedRequestId.isNotBlank())
-        val pending = runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal) }
-        assertEquals("the proposal must reference the failed message", failedAnswer.id, pending.getString("failedMessageId"))
-        assertEquals(failedRequestId, pending.getString("imageRequestId"))
+        val pending = openItem(c) as dev.flak.ai.domain.visual.MediaItem.Undelivered
+        assertEquals("the open item is the failed message", failedAnswer.id, pending.message.id)
+        assertEquals(failedRequestId, pending.failure.getString("imageRequestId"))
 
         // Contract IMG-05 (the user, 2026-10-14): the refused request is not sent again unchanged. The user switches the chat's
         // generator, as on the device, and then agrees — in their own words, not the literal wording of production routing.
@@ -372,8 +382,8 @@ class CharacterSuiteTest {
         assertEquals("RETRY_CONSENT", outcome.getString("requestKind"))
         assertEquals("lineage must point back to the exact failed request", failedRequestId, outcome.getString("retryOf"))
         assertEquals(failedAnswer.id, outcome.getString("derivedFromMessageId"))
-        // The one-turn window is now closed, consumed or not.
-        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+        // The delivered photo closes it.
+        assertNull(openItem(c))
     }
 
     /**
@@ -407,12 +417,12 @@ class CharacterSuiteTest {
         }
         chat(c, "Покажи фото на пляжі")
         assertEquals("one request; a block is never reworded and resent", 1, imagesCalls)
-        assertTrue(runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
+        assertTrue((openItem(c) as? dev.flak.ai.domain.visual.MediaItem.Undelivered)?.latest == true)
 
         chat(c, "ну добре, не треба, іншим разом")
         assertTrue("the decline turn must actually have been reached", sawSecondToolCall)
         assertEquals("declining must never spend another provider request", 1, imagesCalls)
-        assertEquals("the window closes whether or not the proposal was used", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+        assertFalse("a bare consent can no longer take it up", (openItem(c) as? dev.flak.ai.domain.visual.MediaItem.Undelivered)?.latest == true)
     }
 
     /**
@@ -444,12 +454,12 @@ class CharacterSuiteTest {
         }
         chat(c, "Покажи фото на пляжі")
         assertEquals("one request; a block is never reworded and resent", 1, imagesCalls)
-        assertTrue("sanity: the proposal is live right after the block", runBlocking { JSONObject(visual.state(c.id)!!.pendingProposal).length() > 0 })
+        assertTrue("sanity: the refused photo is open right after the block", (openItem(c) as? dev.flak.ai.domain.visual.MediaItem.Undelivered)?.latest == true)
 
         // Turn 2: unrelated small talk — never accepts, never declines; the window closes anyway.
         chat(c, "Як пройшов твій день?")
         assertEquals("an unrelated turn must never itself spend a provider request", 1, imagesCalls)
-        assertEquals("moving on to something unrelated closes the window even without an explicit decline", "{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+        assertFalse("moving on to something unrelated closes it even without an explicit decline", (openItem(c) as? dev.flak.ai.domain.visual.MediaItem.Undelivered)?.latest == true)
 
         // Turn 3: a bare, ambiguous "давай" — on its own exactly the kind of word real consent could
         // use. With no live proposal left, the router may still (correctly, on its own separate
@@ -462,7 +472,7 @@ class CharacterSuiteTest {
         val turnThreeVisual = runCatching { JSONObject(turnThree.meta).optJSONObject("visual") }.getOrNull()
         assertNotEquals("RETRY_CONSENT", turnThreeVisual?.optString("requestKind"))
         assertTrue("must never carry the stale request's own lineage", turnThreeVisual?.optString("retryOf").orEmpty().isBlank())
-        assertEquals("{}", runBlocking { visual.state(c.id)!!.pendingProposal })
+        assertEquals("nothing is stored next to the rows", "{}", runBlocking { visual.state(c.id)?.pendingProposal ?: "{}" })
     }
 
     /**

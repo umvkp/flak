@@ -164,9 +164,8 @@ constructor(
             "action=${routed?.action?.name ?: "TEXT_ONLY"} intent=${routed?.intent?.name ?: "TEXT_RESPONSE"} reason=${routed?.reason.orEmpty().take(90)} execution=${if (direct) GenerationJob.KIND_IMAGE else GenerationJob.KIND_CHAT}")
     }
 
-    private suspend fun clarifiedAnswer(conversationId: String, userId: String?, routed: dev.flak.ai.domain.visual.RoutedIntent, answer: Message, meta: JSONObject): Message {
+    private fun clarifiedAnswer(routed: dev.flak.ai.domain.visual.RoutedIntent, answer: Message, meta: JSONObject): Message {
         meta.put("route", routed.toJson())
-        if (userId != null) visual.rememberImageClarification(conversationId, userId)
         return answer.copy(text = ui(dev.flak.ai.R.string.engine_clarify_photo_or_text),
             status = GenerationState.Completed.name, meta = meta.toString())
     }
@@ -570,8 +569,6 @@ constructor(
         val n = imageError(e, owner)
         val failure = imageFailureJson(e, owner, intent, userId, call.arguments, null)
         meta.put("imageFailure", failure)
-        if (owner is ConversationScope.CharacterChat && FailurePresenter.imageKind(n) == ImageFailureKind.CONTENT_POLICY)
-            visual.proposeRetry(owner.conversation.id, answerId, failure.optString("imageRequestId"), failure.optJSONObject("request"), userId)
         val correction =
             "If your reply already said or implied a photo was taken/sent, that was incorrect — say so plainly now instead of repeating or confirming it. " +
                 "Do not invent a cause beyond the reason given above (no Wi-Fi/network/camera/phone/upload problem, no \"I pressed send\", no claim the photo sent/arrived/didn't save, no asking whether the user received it) unless this reason actually says so. " +
@@ -640,7 +637,7 @@ constructor(
         val result = try {
             val outcome = withImageStages(jobId, answerId) { onStage ->
                 visual.execute(scopeNow, route, user, answerId, textTarget,
-                    userAction = !route.acceptPendingProposal, imageRoute = imageRoute, onStage = onStage)
+                    userAction = true, imageRoute = imageRoute, onStage = onStage)
             }
             if (outcome.images.isEmpty()) {
                 // Section 4 error taxonomy: a not_sent modelResult is FlaK's own photo-policy
@@ -668,15 +665,8 @@ constructor(
             // while resolving a field with that exception already pending.
             DirectImageExecution(cancelled = true)
         } catch (e: Throwable) {
-            val failure = imageFailureJson(e, scopeNow, route.intent.name, user?.id, "", route)
-            if (scopeNow is ConversationScope.CharacterChat && FailurePresenter.imageKind(imageError(e, scopeNow)) == ImageFailureKind.CONTENT_POLICY)
-                visual.proposeRetry(scopeNow.conversation.id, answerId, failure.optString("imageRequestId"), failure.optJSONObject("request"), user?.id)
-            DirectImageExecution(failure = failure)
+            DirectImageExecution(failure = imageFailureJson(e, scopeNow, route.intent.name, user?.id, "", route))
         }
-        // This turn returns before the ordinary end-of-turn continuity call, so the one-turn
-        // photo-offer window must close here: an image turn that did not consume the offer
-        // (an unrelated generator request) may not leave it standing.
-        visual.expirePendingProposalIfWindowClosed(scopeNow.conversation.id, user?.id)
         return result
     }
 
@@ -969,7 +959,9 @@ constructor(
     }
 
     private suspend fun runVideo(conversation: Conversation, provider: ProviderEntity, model: ModelEntity,
-        user: Message?, resume: GenerationJob?, own: Boolean = false, initialAnswer: Message? = null, initialJob: GenerationJob? = null) {
+        user: Message?, resume: GenerationJob?, own: Boolean = false, initialAnswer: Message? = null, initialJob: GenerationJob? = null,
+        /** The user's own words for the length («відео на 10 секунд»), when [user] carries the decision's scene description instead. */
+        durationWords: String? = null) {
         var answer = initialAnswer ?: resume?.let { dao.message(it.messageId) } ?: Message(conversationId = conversation.id,
             role = "assistant", model = model.id, provider = provider.name, status = GenerationState.Connecting.name,
             meta = "{\"mode\":\"video\"}")
@@ -1026,7 +1018,7 @@ constructor(
                         ?: dev.flak.ai.domain.character.videoReferenceTransport(info, references.size)
                     // The length the user asked for travels as the API's own `duration` parameter.
                     val prepared = client.prepareVideoBody(provider, model.id, prompt, info, references,
-                        transport, VideoDuration.requested(rawPrompt),
+                        transport, VideoDuration.requested(durationWords ?: rawPrompt),
                         ProviderClient.VideoPreferences(videoSettings?.defaultDuration, videoSettings?.resolution, videoSettings?.aspectRatio))
                     meta.put("videoPrompt", prompt).put("videoRequest", rawPrompt).put("videoReferenceCount", references.size)
                         .put("videoTransport", transport)
@@ -1200,13 +1192,10 @@ constructor(
             val replayRequest = failure.optJSONObject("request")?.let {
                 dev.flak.ai.domain.visual.ReplaySnapshot.stamped(it, failure.optString("remoteRequestState"), failure.optString("originalIntent").ifBlank { user?.text })
                     .apply { if (optString(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE).isBlank()) put(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE, failure.optString("imageKind")) }
-            }
-            // Alternative changes only the confirmed generator prompt. Keep this attempt's generator,
-            // references and parameters; do not compile the user's dialogue into it again.
-            if (editedPrompt != null) replayRequest?.apply {
-                getJSONObject("providerPayload").put("prompt", editedPrompt)
-                put(dev.flak.ai.domain.visual.ReplaySnapshot.DELIVERY, "NOT_SENT")
-                remove(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE)
+            }?.let {
+                // Alternative changes only the confirmed generator prompt. Keep this attempt's generator,
+                // references and parameters; do not compile the user's dialogue into it again.
+                if (editedPrompt != null) dev.flak.ai.domain.visual.ReplaySnapshot.edited(it, editedPrompt) else it
             }
             val outcome = withImageStages(job.id, messageId) { onStage ->
                     visual.execute(scope, routed, user, messageId, text, toolArgs = args, userAction = true,
@@ -1551,7 +1540,7 @@ constructor(
                     runVideo(route.scopeNow.conversation, videoTarget.first, videoTarget.second,
                         route.lastUser?.copy(text = route.routed.videoRequest), null,
                         initialAnswer = t.answer.copy(model = videoTarget.second.id, provider = videoTarget.first.name, meta = t.meta.toString()),
-                        initialJob = jobDao.job(jobId))
+                        initialJob = jobDao.job(jobId), durationWords = route.lastUser?.text)
                     return
                 }
             }
@@ -2542,7 +2531,7 @@ constructor(
         // A Character never steps out of the conversation to ask "photo or text?": an ambiguous
         // turn is answered in role by the text model, which gets no media tool for it.
         if (routed?.clarify == true && scope !is ConversationScope.CharacterChat)
-            return clarifiedAnswer(scope.conversation.id, user?.id, routed, answer, meta)
+            return clarifiedAnswer(routed, answer, meta)
         if (routed?.action == dev.flak.ai.domain.visual.MediaAction.FIND_EXISTING_MEDIA && user != null)
             return existingMediaAnswer(scope, user, answer).copy(meta = meta.toString())
         return if (imageRequested && scope !is ConversationScope.CharacterChat && route.availability == ModelResolver.ImageAvailability.DISABLED &&
@@ -2558,16 +2547,16 @@ constructor(
         Pair<dev.flak.ai.domain.visual.RoutedIntent, dev.flak.ai.domain.visual.RouterContext> {
         if (!MediaModule.PHOTO.enabled(preferences.values.first())) {
             val context = visual.routerContext(scope, user, forceImage)
-            // Photo module off: a Character chat has no media routing at all. The turn goes to the
-            // text model as ordinary conversation, before any image model or provider is resolved.
-            val videoConsent = scope is ConversationScope.CharacterChat &&
-                dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy.isBareFollowUp(user.text) &&
-                visual.latestMediaOffer(scope.conversation.id, user)?.let {
-                    dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy.namesVideo(it.text)
-                } == true
-            if (scope is ConversationScope.CharacterChat && !videoConsent)
-                return dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE, 1.0, "photo module disabled") to context
-            if (videoConsent) return visual.route(scope, user, forceImage, textTarget, imageRoute)
+            if (scope is ConversationScope.CharacterChat) {
+                // Photo module off: no photo routing in a Character chat; the turn is ordinary conversation. A video is its own
+                // module: one the user names, or her video offer the user answers, still reaches the decision — and only a
+                // video it reads there leaves this turn as media.
+                val videoAsked = MediaModule.VIDEO.enabled(preferences.values.first()) &&
+                    (dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy.namesVideo(user.text) ||
+                        (visual.mediaItem(scope, user) as? dev.flak.ai.domain.visual.MediaItem.Offered)?.kind == dev.flak.ai.domain.visual.MediaItem.Kind.VIDEO)
+                val video = if (videoAsked) visual.route(scope, user, forceImage, textTarget, imageRoute).takeIf { it.first.videoRequest.isNotBlank() } else null
+                return video ?: (dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE, 1.0, "photo module disabled") to context)
+            }
             return dev.flak.ai.domain.visual.MultimodalIntentRouter.route(user.text, context) to context
         }
         return visual.route(scope, user, forceImage, textTarget, imageRoute)
@@ -2614,7 +2603,6 @@ constructor(
                         // This reply declined (registered above), even when the user's next message is already in.
                         mediaAware && continuity.followsMediaFailure(rows, user), afterDecline = mediaAware && (judging || continuity.awaitsJudgement(rows)))
                 }
-                if (scope is ConversationScope.CharacterChat) visual.expirePendingProposalIfWindowClosed(scope.conversation.id, lastUser?.id)
                 when (scope) {
                     is ConversationScope.CharacterChat -> {
                         continuity.afterAnswer(scope, lastUser?.created ?: System.currentTimeMillis())

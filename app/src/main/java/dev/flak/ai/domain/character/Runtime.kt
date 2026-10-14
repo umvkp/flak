@@ -764,9 +764,12 @@ constructor(
                 val before = history.take(index)
                 val priorUser = before.lastOrNull { it.role == "user" }
                 val hasPhoto = before.any { it.role == "assistant" && runCatching { JSONArray(it.images).length() > 0 }.getOrDefault(false) }
-                val answersImage = ownerType == "CHARACTER" && priorUser?.let { user ->
+                // How that turn was routed is recorded on the reply itself (`meta.route`): the one reading of the turn, not a second
+                // pass of the word rules (docs/CHARACTER_ENGINE.md § 4.5). A row from before routes were recorded is read as before.
+                val recorded = runCatching { JSONObject(message.meta).optJSONObject("route")?.optString("intent") }.getOrNull()?.takeIf { it.isNotBlank() }
+                val answersImage = ownerType == "CHARACTER" && (recorded?.let { dev.flak.ai.domain.visual.ImageIntent.of(it).isImage } ?: (priorUser?.let { user ->
                     MultimodalIntentRouter.route(user.text, RouterContext(conversation.kind, hasActiveImage = hasPhoto, activeImageIsCharacter = hasPhoto, visualTopic = hasPhoto)).intent.isImage
-                } == true
+                } == true))
                 // A short visual delta can be misrouted as text by the legacy keyword router.
                 // After a delivered Character photo, the model's prose is never evidence for
                 // physical scene extraction, even if no imageFailure marker was recorded.

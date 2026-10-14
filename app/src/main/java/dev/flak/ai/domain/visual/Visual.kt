@@ -355,114 +355,10 @@ constructor(
     }
     private fun meta(m: Message) = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
 
-    private data class FailedImageContext(val message: Message, val failure: JSONObject)
-
-    /** The latest image event in this conversation must itself be a failed delivery. A later
-     * successful photo closes recovery, and prose after the failure does not erase it. */
-    private suspend fun latestFailedImage(scope: ConversationScope): FailedImageContext? {
-        val history = dao.recentHistory(scope.conversation.id, 24)
-        val event = history.lastOrNull { m ->
-            m.role == "assistant" && (hasImageFailure(m) || imagesOf(m).isNotEmpty())
-        } ?: return null
-        if (history.dropWhile { it.id != event.id }.count { it.role == "user" } > 3) return null
-        if (event.status != GenerationState.Failed.name || !hasImageFailure(event)) return null
-        val failure = meta(event).optJSONObject("imageFailure") ?: return null
-        if (scope is ConversationScope.CharacterChat && !ImageIntent.of(failure.optString("intent")).isCharacter) return null
-        return FailedImageContext(event, failure)
-    }
-
-    /**
-     * Records a blocked-image proposal awaiting the user's consent (section 20-21): the failed
-     * request's own replayable snapshot, keyed to the user turn that triggered it. Live for exactly
-     * the ONE user turn that follows — [expirePendingProposalIfWindowClosed] closes the window every
-     * turn, consumed or not, so a much later, unrelated "давай" can never resurrect it.
-     */
-    suspend fun proposeRetry(conversationId: String, failedMessageId: String, imageRequestId: String, snapshot: JSONObject?, afterUserMessageId: String?) {
-        if (snapshot == null || afterUserMessageId == null) return
-        val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
-        visual.save(
-            state.copy(
-                pendingProposal = JSONObject().put("failedMessageId", failedMessageId).put("imageRequestId", imageRequestId).put("snapshot", snapshot).put("afterUserMessageId", afterUserMessageId).toString(),
-                updated = System.currentTimeMillis(),
-            )
-        )
-    }
-
-    /** A local clarification is a one-turn operation state, never a line of Character dialogue
-     * that later needs to be guessed from transcript text. */
-    suspend fun rememberImageClarification(conversationId: String, afterUserMessageId: String, failedMessageId: String? = null) {
-        val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
-        visual.save(state.copy(
-            pendingProposal = JSONObject().put("kind", "IMAGE_OR_TEXT").put("afterUserMessageId", afterUserMessageId)
-                .put("failedMessageId", failedMessageId.orEmpty()).toString(),
-            updated = System.currentTimeMillis(),
-        ))
-    }
-
-    /**
-     * Records the Character's own concrete photo offer (the model called the photo tool, the
-     * spontaneous-photo policy held it back): the offered scene/type is stored the same one-turn
-     * way as a blocked-image proposal. The NEXT user turn is semantically classified against it
-     * (accept / modify / reject / unrelated) by the decision model — never by a phrase list.
-     */
-    suspend fun proposePhotoOffer(conversationId: String, afterUserMessageId: String?, offer: JSONObject) {
-        if (afterUserMessageId == null || offer.length() == 0) return
-        val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
-        visual.save(
-            state.copy(
-                pendingProposal = JSONObject().put("kind", "PHOTO_OFFER").put("afterUserMessageId", afterUserMessageId)
-                    .put("created", System.currentTimeMillis())
-                    .put("photoType", offer.optString("photoType", "PORTRAIT"))
-                    .put("scene", offer.optString("scene"))
-                    .put("outfit", offer.optString("outfit"))
-                    .put("location", offer.optString("location"))
-                    .toString(),
-                updated = System.currentTimeMillis(),
-            )
-        )
-        // Offer-state telemetry (section 7): metadata only — never the offered scene text.
-        dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_STORED", detail = "conversation=$conversationId photoType=${offer.optString("photoType", "PORTRAIT")} afterUserMessageId=$afterUserMessageId")
-    }
-
-    /**
-     * Non-consuming read: is there a live proposal for the turn now being answered (i.e. a NEW user
-     * message has arrived since it was made)? Used to surface the offer in context; never mutates.
-     */
-    suspend fun pendingProposal(conversationId: String, currentUserMessageId: String?): JSONObject? {
-        val raw = runCatching { JSONObject(visual.state(conversationId)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        if (raw.length() == 0) return null
-        val after = raw.optString("afterUserMessageId").ifBlank { null } ?: return null
-        if (currentUserMessageId == null || after == currentUserMessageId) return null
-        // Live for the very next user turn only, however that turn ended. Expiry used to run only
-        // after a completed, non-temporary turn, so a failed or stopped turn (or any turn of a
-        // temporary chat) left it standing, and a later «давай» replayed the blocked request.
-        val users = dao.recentHistory(conversationId, 80).filter { it.role == "user" }.map { it.id }
-        val i = users.indexOf(after)
-        return if (i >= 0 && users.getOrNull(i + 1) == currentUserMessageId) raw else null
-    }
-
-    /** Consuming read: the caller is about to act on it (retry), so it is cleared here and now. */
-    suspend fun consumePendingProposal(conversationId: String, currentUserMessageId: String?): JSONObject? {
-        val found = pendingProposal(conversationId, currentUserMessageId) ?: return null
-        clearPendingProposal(conversationId)
-        return found
-    }
-
     suspend fun clearPendingProposal(conversationId: String) {
         val state = visual.state(conversationId) ?: return
         if (state.pendingProposal == "{}" || state.pendingProposal.isBlank()) return
         visual.save(state.copy(pendingProposal = "{}", updated = System.currentTimeMillis()))
-    }
-
-    /** Closes the one-turn window regardless of whether it was consumed (called once per completed turn). */
-    suspend fun expirePendingProposalIfWindowClosed(conversationId: String, currentUserMessageId: String?) {
-        val raw = runCatching { JSONObject(visual.state(conversationId)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        if (raw.length() == 0) return
-        if (raw.optString("afterUserMessageId").ifBlank { null } != currentUserMessageId) {
-            clearPendingProposal(conversationId)
-            // Offer-state telemetry (section 7): the window closed unused — kind + disposition only.
-            dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_EXPIRED", detail = "conversation=$conversationId kind=${raw.optString("kind")} photoType=${raw.optString("photoType")}")
-        }
     }
 
     /**
@@ -559,14 +455,10 @@ constructor(
         // newer photo replaces `active`, since activeIsCharacter/active then reflect the new one.
         val lastUserBefore = before.lastOrNull { it.role == "user" }
         val pendingCorrection = activeIsCharacter && lastUserBefore != null && MultimodalIntentRouter.rejectsLastPhoto(lastUserBefore.text)
-        val pendingCharacterPhoto =
-            scope is ConversationScope.CharacterChat && lastAssistant != null &&
-                before.indexOfLast { it.id == lastAssistant.id } > before.indexOfLast { it.role == "user" } &&
-                imagesOf(lastAssistant).isEmpty() &&
-                lastAssistant.status != dev.flak.ai.domain.GenerationState.Cancelled.name &&
-                meta(lastAssistant).let { m ->
-                    ImageIntent.of(m.optJSONObject("route")?.optString("intent") ?: m.optJSONObject("imageFailure")?.optString("intent")).isCharacter
-                }
+        // The photo right before this turn did not deliver: the chat's open media item says so (MediaLedger), one reading
+        // for the router, the decision and the execution.
+        val pendingCharacterPhoto = scope is ConversationScope.CharacterChat &&
+            (MediaLedger.read(history, user, characterChat = true) as? MediaItem.Undelivered)?.latest == true
         return RouterContext(
             type = scope.conversation.kind,
             characterName = (scope as? ConversationScope.CharacterChat)?.character?.name,
@@ -586,14 +478,6 @@ constructor(
         return shotCommand(scope, user, routed, ctx) to ctx
     }
 
-    /** Only the immediately preceding completed line can offer media; never search past a result. */
-    internal suspend fun latestMediaOffer(conversationId: String, user: Message): Message? {
-        val latest = dao.recentHistory(conversationId, 8).filter { it.id != user.id }
-            .lastOrNull { it.role == "user" || it.role == "assistant" && it.status in setOf("Completed", "Failed", "Cancelled") }
-        return latest?.takeIf { it.role == "assistant" && it.status == "Completed" && imagesOf(it).isEmpty() &&
-            !hasImageFailure(it) && !dev.flak.ai.domain.outOfRole(it) && CharacterIntentDecisionPolicy.offersMedia(HiddenBlocks.visible(it.text)) }
-    }
-
     /**
      * «зроби так само», «повтори позу», «залиш позу, зміни одяг», «інший ракурс» about the active
      * character photo: the user's words fix how the new frame relates to it (ShotCommands); the
@@ -609,7 +493,7 @@ constructor(
         if (scope !is ConversationScope.CharacterChat || user == null || !ctx.activeImageIsCharacter || ctx.attachedImages > 0) return routed
         val relation = ShotCommands.relation(user.text) ?: return routed
         // A retry, an accepted proposal or an offer keeps its own operation.
-        if (routed.resolvedAction != null || routed.acceptPendingProposal || routed.photoOfferResponse != null) return routed
+        if (routed.resolvedAction != null) return routed
         // «ти так само гарна» is conversation: prose becomes a photo only on an explicit command.
         val actsOnPhoto = routed.intent.isCharacter || routed.intent == ImageIntent.TEXT_RESPONSE && !routed.clarify &&
             !MultimodalIntentRouter.cancelsImageAction(user.text, true) && ShotCommands.commands(user.text)
@@ -620,62 +504,71 @@ constructor(
         else RoutedIntent(intent, 0.95, reason, style = MultimodalIntentRouter.style(user.text), shotRelation = relation, sceneContinuation = true)
     }
 
+    /** The open media item of this character chat as its rows say (MediaLedger); [user] is the turn being answered. */
+    internal suspend fun mediaItem(scope: ConversationScope, user: Message?): MediaItem? =
+        if (scope !is ConversationScope.CharacterChat) null
+        else MediaLedger.read(dao.recentHistory(scope.conversation.id, 24).filter { it.role != "tool" }, user, characterChat = true)
+
+    /** The latest undelivered photo of this chat, for a retry or a change of it ([MediaItem.Undelivered]). */
+    private suspend fun undelivered(scope: ConversationScope, user: Message?): MediaItem.Undelivered? =
+        MediaLedger.read(dao.recentHistory(scope.conversation.id, 24).filter { it.role != "tool" }, user,
+            characterChat = scope is ConversationScope.CharacterChat).let { it as? MediaItem.Undelivered }
+
+    /** What the decision is told about the open media item, and which of its own actions it may take (§ 4.1). */
+    private fun describe(item: MediaItem?): String = when (item) {
+        null -> "Open media item: none."
+        is MediaItem.Offered ->
+            if (item.kind == MediaItem.Kind.VIDEO) "Open media item: the Character's latest line offers a video" + (if (item.scene.isNotBlank()) " (${item.scene.take(300)})" else "") +
+                ". The user's agreement to it, in any wording, is GENERATE_VIDEO of what was offered with the user's changes; never a photo."
+            else "Open media item: the Character's latest line offers a photo of herself. The user's agreement to it, in any wording, is GENERATE_NEW " +
+                "(depicts CHARACTER) of what she offered, with any changes the user adds; declining or moving on is TEXT_RESPONSE."
+        is MediaItem.Undelivered -> {
+            val what = "the latest photo attempt (asked as «" + item.failure.optString("originalIntent").take(200) + "») "
+            when (item.outcome) {
+                MediaItem.Outcome.REFUSED -> "Open media item: " + what + "was refused by the image service for its content; no photo was made. " +
+                    "RETRY_FAILED when the user asks, in any wording, to try that photo again or to rework it so it can be made (FlaK writes a changed description itself; the refused request is never sent again). "
+                MediaItem.Outcome.FAILED -> "Open media item: " + what + "failed for a technical reason; no photo was made. RETRY_FAILED when the user asks, in any wording, to try it again. "
+                MediaItem.Outcome.UNKNOWN -> "Open media item: " + what + "went out, and whether the image service made it is unknown. RETRY_FAILED when the user asks, in any wording, to try it again. "
+            } + "CONTINUE_FAILED when the user asks for that photo with content of their own that differs from it. An address, a remark, a feeling or another topic is TEXT_RESPONSE: the photo is not taken up again unless the user asks."
+        }
+    }
+
     private suspend fun routeTurn(scope: ConversationScope, user: Message?, force: Boolean, textTarget: Pair<ProviderEntity, ModelEntity>?, imageRoute: ModelResolver.ImageResolution?): Pair<RoutedIntent, RouterContext> {
         val ctx = routerContext(scope, user, force)
         val base = MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
-        // Ordinary chats keep their existing router. Character actions always receive the same
-        // semantic decision before prose or tool calls: explicit image words and short visual deltas
-        // are interpreted by the same path. Image capability affects execution, not intent.
+        // Ordinary chats keep their existing router. A character's media action is decided by the semantic decision
+        // (docs/CHARACTER_ENGINE.md § 4.3): the word rules only say whether to ask it, and act alone only when it cannot answer.
         if (scope !is ConversationScope.CharacterChat || user == null || user.text.isBlank()) return base to ctx
         val earlyState = visual.state(scope.conversation.id)
-        val earlyPending = runCatching { JSONObject(earlyState?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        // The Character's own offer or prose never creates a pending media intent (an older build
-        // stored one; it is dropped here). Only the user's own explicit request can be confirmed.
-        if (earlyPending.optString("kind") == "PHOTO_OFFER") clearPendingProposal(scope.conversation.id)
-        val photoOffer = false
-        val clarification = pendingProposal(scope.conversation.id, user.id)?.takeIf { it.optString("kind") == "IMAGE_OR_TEXT" }
-        // "Давай" / "так" / "ок" / "зай" after Character prose ("…Ти готовий?") is conversation.
-        // It may confirm media only when the user's own previous turn explicitly asked for a
-        // photo or video that is still awaiting confirmation (a blocked request the user can
-        // accept, a rejected photo to redo, or the user's undelivered request).
-        var characterOffered = false
+        // The rows are the one record of offers and undelivered photos (MediaLedger). A proposal an older build stored next
+        // to them is dropped once, here.
+        if (earlyState?.pendingProposal.orEmpty().let { it.isNotBlank() && it != "{}" }) clearPendingProposal(scope.conversation.id)
+        val item = mediaItem(scope, user)
+        val offered = item as? MediaItem.Offered
+        val failedImage = item as? MediaItem.Undelivered
+        // "Давай" / "так" / "ок" / "зай" is conversation unless it answers the open media item right before it: her offer
+        // («Хочеш фото цієї сукні?» → «Давай», ROUTE-01; «Зробимо чай?» → «Давай» stays words, ROUTE-02), the photo that
+        // just failed, or the user's own rejection of her last photo.
         if (CharacterIntentDecisionPolicy.isBareFollowUp(user.text) && !ctx.forceImage && ctx.attachedImages == 0) {
-            val previousUser = dao.recentHistory(scope.conversation.id, 10)
-                .lastOrNull { it.role == "user" && it.id != user.id && it.created <= user.created }
-            val userAskedMedia = previousUser != null && CharacterIntentDecisionPolicy.namesMedia(previousUser.text)
-            val awaitingUserMedia = earlyPending.length() > 0 && earlyPending.optString("kind") !in setOf("IMAGE_OR_TEXT", "PHOTO_OFFER") ||
-                ctx.pendingImageCorrection || ctx.pendingCharacterPhoto && userAskedMedia
-            // «Хочеш фото цієї сукні?» → «Давай» is the user's consent to that photo (ROUTE-01): the decision reads it with
-            // the offer. Only her latest line counts, and only when it offers a photo or a video: «Зробимо чай?» → «Давай»
-            // stays words without a call (ROUTE-02), as does «Фото щойно надсилала — давай трохи згодом?)». Before, every bare
-            // consent was conversation and the offer was lost.
-            // Do not search past a delivered photo, a failed/cancelled reply or an intervening
-            // user turn to resurrect an older offer. Ignore only this turn's Preparing row.
-            characterOffered = latestMediaOffer(scope.conversation.id, user) != null
-            if (!awaitingUserMedia && !characterOffered) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "bare follow-up continues the conversation") to ctx
+            val answersMedia = offered != null || failedImage?.latest == true || ctx.pendingImageCorrection
+            if (!answersMedia) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "bare follow-up continues the conversation") to ctx
         }
-        val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
+        // Operations on an artifact the user pointed at themselves (an attached image to edit, an earlier result to reuse
+        // or find) and a turn the router reads as plain talk need no decision.
+        val explicit = MediaAuthorization.explicitPhotoRequest(user.text, base)
         val locallyFinal = base.intent == ImageIntent.IMAGE_LOOKUP || base.reason == "edits the attached image" ||
             base.reason == "explicit successful-image reference" ||
-            base.intent == ImageIntent.TEXT_RESPONSE && base.confidence >= RoutedIntent.DIRECT && !photoOffer ||
-            clarification != null && base.direct ||
-            base.intent == ImageIntent.CHARACTER_PHOTO && !ctx.hasActiveImage && !ctx.pendingCharacterPhoto &&
-                MultimodalIntentRouter.explicitlyNamesCharacterAsSubject(user.text) && !ctx.visualTopic
-        // Current explicit intent has first priority. A model is useful for contextual visual
-        // fragments; it must not veto an already executable new/edit action or reclassify it as
-        // lookup. Conversely, an ordinary address after a failed photo is still ordinary chat.
-        if (locallyFinal && !unresolvedFailedModification) {
-            if (clarification != null) clearPendingProposal(scope.conversation.id)
-            val carryScene = base.intent == ImageIntent.CHARACTER_PHOTO &&
-                (!base.selfContained || clarification != null && TurnConstraints.from(user.text).isEmpty) &&
-                (ctx.activeImageIsCharacter || latestFailedImage(scope) != null)
-            return (if (base.intent.isImage) base.copy(
-                sceneContinuation = SceneMode.continues(user.text, base.intent) || carryScene,
-                selfContained = base.selfContained && !carryScene,
-                shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO && base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation,
-            ) else base) to ctx
+            base.intent == ImageIntent.TEXT_RESPONSE && base.confidence >= RoutedIntent.DIRECT ||
+            // A first photo of HER asked for in so many words («покажи себе», «твоє селфі»), with nothing before it to continue:
+            // no decision is needed. «Згенеруй фото міста» names a photo but not of her: the decision says whose.
+            explicit && MultimodalIntentRouter.namesCharacterAsPicture(user.text) && !ctx.hasActiveImage && !ctx.pendingCharacterPhoto && !ctx.visualTopic
+        if (locallyFinal) {
+            if (base.intent != ImageIntent.CHARACTER_PHOTO) return base to ctx
+            return base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent),
+                shotRelation = if (base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation) to ctx
         }
-        if (!CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, clarification != null, unresolvedFailedModification, photoOffer || characterOffered))
+        val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
+        if (!CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, false, unresolvedFailedModification, offered != null))
             return base to ctx
         fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
         val target = textTarget ?: models.text(scope)?.let { it.provider to it.model } ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
@@ -683,8 +576,6 @@ constructor(
         val snapshot = state?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
         val scene = state?.scene?.let { runCatching { JSONObject(it).apply { remove("updated") }.toString() }.getOrNull() }.orEmpty()
         val world = CharacterWorld.parse(state?.world)
-        val pendingState = earlyPending
-        val pending = pendingState.length() > 0 && pendingState.optString("kind") !in setOf("IMAGE_OR_TEXT", "PHOTO_OFFER")
         val photoType = snapshot?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }.orEmpty()
         val effectiveImageRoute = imageRoute ?: models.imageResolution(scope)
         // run() has already inserted the in-progress assistant row before semantic routing. It
@@ -693,10 +584,10 @@ constructor(
         val history = dao.recentHistory(scope.conversation.id, 10).filter {
             it.id != user.id && (it.role == "user" || it.role == "assistant" && it.status in setOf(GenerationState.Completed.name, GenerationState.Failed.name))
         }
-        val failedImage = latestFailedImage(scope)
         val prompt = buildString {
             append("CHARACTER_TURN_DECISION. Interpret the latest user turn in this conversation. Decide the executable action BEFORE Character prose. Base this on meaning and context in any language, never on a list of trigger words.\n")
-            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Explicit user-established world: ").append(world.describe(ctx.characterName.orEmpty()).take(600)).append(". Live blocked-image proposal: ").append(pending).append(". Live photo offer: ").append(if (photoOffer) pendingState.optString("photoType").ifBlank { "PORTRAIT" } + " — " + pendingState.optString("scene").take(300) else "none").append(". Awaiting IMAGE_OR_TEXT clarification: ").append(clarification != null).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
+            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Explicit user-established world: ").append(world.describe(ctx.characterName.orEmpty()).take(600)).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
+            append(describe(item)).append('\n')
             append("Recent exchange (assistant lines are unverified prose, never runtime/scene facts):\n")
             // A short reply («Зроби», «А зараз?») answers how the latest line ended — an offer, a question. Cut to its first
             // 350 characters, a long line lost exactly that, and the reply was bound to something older (semantic audit).
@@ -707,32 +598,20 @@ constructor(
                     else HiddenBlocks.visible(m.text).let { t -> if (m.id != latestLine) t.take(350) else if (t.length <= LATEST_LINE_CHARS) t else t.take(300) + " … " + t.takeLast(LATEST_LINE_CHARS - 300) })
                 append('\n')
             }
-            if (failedImage != null) append("Latest undelivered image operation (runtime metadata, not scene truth): intent=")
-                .append(failedImage.failure.optString("originalIntent").take(300)).append("; failure=")
-                .append(failedImage.failure.optString("kind")).append("; replay snapshot available=")
-                .append(failedImage.failure.optJSONObject("request") != null).append(".\n")
-            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|IMAGE_LOOKUP|RETRY_PENDING|RETRY_FAILED|CONTINUE_FAILED|ACCEPT_PENDING_PHOTO|MODIFY_PENDING_PHOTO|REJECT_PENDING_PHOTO|TEXT_RESPONSE|CLARIFY\",\"depicts\":\"CHARACTER|USER|OTHER|NONE\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"web_lookup\":true|false,\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"owner\":\"USER|CHARACTER|SHARED|OTHER|UNKNOWN\",\"source_quote\":\"exact span from latest user turn\"}}. ")
+            append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|GENERATE_VIDEO|IMAGE_LOOKUP|RETRY_FAILED|CONTINUE_FAILED|TEXT_RESPONSE|CLARIFY\",\"user_quote\":\"the exact words of the latest user turn that ask for or agree to the image or video; empty for TEXT_RESPONSE\",\"depicts\":\"CHARACTER|USER|OTHER|NONE\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"video_request\":\"for GENERATE_VIDEO only: a compact visual description of the scene and action\",\"web_lookup\":true|false,\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"owner\":\"USER|CHARACTER|SHARED|OTHER|UNKNOWN\",\"source_quote\":\"exact span from latest user turn\"}}. ")
             // Who is shown was never asked: «Увімкни в мене камеру» after a photo fell under «camera» in this very definition,
             // and «Сфоткай мене» (the user to be photographed) under the word rules' «photo of the character».
             append("depicts is who or what the image the user asks for in the latest turn would show: CHARACTER (this Character), USER (the user), OTHER (another subject, a place, an object), NONE (no image is asked for: conversation, a question, an action in the scene, or something about the user's own phone, camera or other device). The latest turn is the user's own words: the first person is the user, the second person is the Character. ")
-            append("GENERATE_NEW means a new photo of THIS Character (depicts CHARACTER), or one the Character takes of their surroundings (depicts OTHER), including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera angle after an established photo of the Character.EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. IMAGE_LOOKUP retrieves an older successful result. RETRY_PENDING only when the latest user explicitly accepts the live blocked-image proposal as the same request; a new scene, subject or materially different request is GENERATE_NEW, never a replay. ACCEPT_PENDING_PHOTO when the live photo offer exists and the latest user turn agrees to it, asks to send it, or otherwise consents — in any natural wording. MODIFY_PENDING_PHOTO when the user consents to the offered photo but adds or changes conditions (place, outfit, mood, framing, count) — the offered photo stays the base and the stated changes apply. REJECT_PENDING_PHOTO when the user declines the offered photo. With a live photo offer, an unrelated message is TEXT_RESPONSE and the offer simply expires. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Its owner is whose place it is, from the user's words only («у мене», «в тебе», «у нас», «ми живемо разом»): the first person is the user, the second person is the Character; SHARED when both live there; UNKNOWN when the words do not say. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
-            append("For a video the user requests or unambiguously accepts from the latest Character offer, return action GENERATE_VIDEO, depicts CHARACTER, and video_request: a compact visual scene/action description preserving the offered scene and the user's changes. A video offer is not a photo offer: never GENERATE_NEW for consent to a video. General permission to act in the scene requests no media.\n")
+            append("An image or a video is made only when the latest user turn asks for it or agrees to the Character's offer of it; user_quote is those words. Addressing the Character by name or with a pet name, a remark, a feeling, a question or general permission to act in the scene asks for no media and is TEXT_RESPONSE. ")
+            append("GENERATE_NEW means a new photo of THIS Character (depicts CHARACTER), or one the Character takes of their surroundings (depicts OTHER), including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera angle after an established photo of the Character. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. GENERATE_VIDEO is a video of the Character the user asks for or agrees to; video_request then describes its scene and action from the conversation and the user's changes. IMAGE_LOOKUP retrieves an older successful result. RETRY_FAILED and CONTINUE_FAILED only for the open media item above. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Its owner is whose place it is, from the user's words only («у мене», «в тебе», «у нас», «ми живемо разом»): the first person is the user, the second person is the Character; SHARED when both live there; UNKNOWN when the words do not say. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             append("Latest user turn: ").append(user.text)
         }
         val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) } ?: run {
             dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_UNAVAILABLE", "local route: ${base.reason}")
-            // A delayed/failed optional classifier must never turn ordinary Character prose into
-            // a failed turn. Strong local image actions also remain executable. An ambiguous
-            // image hint receives a clarification instead of a speculative paid generation.
-            // Section 1 (photo offer): with a LIVE offer, a short natural consent must still
-            // execute the offered photo even while the semantic decision is unavailable — the
-            // offer's one-turn window would otherwise close on this very clarification and the
-            // user's plain "давай" would strand. Bounded fallback (PhotoOfferConsent), never the
-            // primary mechanism; anything that modifies the offer stays with the semantic path.
+            // A delayed/failed decision must never turn ordinary Character prose into a failed turn. Without it the word rules
+            // act alone for an explicit request (degraded mode); an ambiguous image hint stays conversation.
             return when {
                 force -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx
-                photoOffer && PhotoOfferConsent.matches(user.text) ->
-                    RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user accepted the character's photo offer (semantic decision unavailable)", photoOfferResponse = dev.flak.ai.domain.visual.PhotoOfferResponse.ACCEPT) to ctx
                 base.intent == ImageIntent.TEXT_RESPONSE || base.confidence >= 0.8 -> base to ctx
                 else -> clarify("semantic action decision unavailable") to ctx
             }
@@ -745,8 +624,16 @@ constructor(
         // Who the requested image would show, as the decision read it (null: not said, as older answers). An image of the
         // Character, or one it takes, is never made for a turn that asks for none or for one of the user.
         val depicts = decision.optString("depicts").uppercase().takeIf { it in setOf("CHARACTER", "USER", "OTHER", "NONE") }
-        val action = decision.optString("action").let { a ->
+        val requested = decision.optString("action")
+        // The user's own words give a media action, never an address (MediaAuthorization). Explicit image mode is the user's own
+        // choice in the interface. A decision that names no words (an older answer, a model that left the field out) stands on
+        // the whole turn: «Ксюш» alone is still no request.
+        val quote = decision.optString("user_quote").trim().ifEmpty { user.text }
+        val grounded = force || requested !in MEDIA_ACTIONS || MediaAuthorization.grounded(quote, user.text, ctx.characterName)
+        if (!grounded) dev.flak.ai.domain.background.JobLog.event("MEDIA_NOT_GROUNDED", detail = "action=$requested conversation=${scope.conversation.id}")
+        val action = requested.let { a ->
             when {
+                !grounded -> "TEXT_RESPONSE"
                 a in setOf("GENERATE_NEW", "EDIT_EXISTING") && depicts in setOf("USER", "NONE") -> "TEXT_RESPONSE"
                 a in setOf("GENERATE_GENERIC", "EDIT_GENERIC") && depicts == "NONE" -> "TEXT_RESPONSE"
                 // A turn that does not ask for an image in its own words («Зроби», «Ти маєш доступ до камери») gets one
@@ -770,21 +657,10 @@ constructor(
         val continued = (if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation")
             else ctx.hasActiveImage && ctx.activeImageIsCharacter) || underspecifiedNewFrame || sceneDelta
         val semantic = when (action) {
-            "GENERATE_VIDEO" -> decision.optString("video_request").trim().take(1000).takeIf { it.isNotBlank() && depicts == "CHARACTER" }
+            "GENERATE_VIDEO" -> (decision.optString("video_request").trim().ifBlank { offered?.scene.orEmpty() }).take(1000).takeIf { it.isNotBlank() && depicts in setOf("CHARACTER", null) }
                 ?.let { RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "user requested or accepted a video", videoRequest = it) }
                 ?: clarify("video request has no scene or subject")
             "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image action", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, liveCharacterQuote = liveQuote)
-            "RETRY_PENDING" -> if (pending) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic pending image retry", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, acceptPendingProposal = true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no live image proposal to retry")
-            "ACCEPT_PENDING_PHOTO" -> if (photoOffer) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user accepted the character's photo offer", count, style, false, ShotRelation.UNSPECIFIED, sceneContinuation = false, photoOfferResponse = dev.flak.ai.domain.visual.PhotoOfferResponse.ACCEPT) else clarify("no live photo offer to accept")
-            "MODIFY_PENDING_PHOTO" -> if (photoOffer) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user modified the character's photo offer", count, style, false, ShotRelation.UNSPECIFIED, sceneContinuation = false, photoOfferResponse = dev.flak.ai.domain.visual.PhotoOfferResponse.MODIFY) else clarify("no live photo offer to modify")
-            "REJECT_PENDING_PHOTO" -> {
-                if (photoOffer) {
-                    clearPendingProposal(scope.conversation.id)
-                    // Offer-state telemetry (section 7): declined by the user's own turn.
-                    dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_REJECTED", detail = "conversation=${scope.conversation.id} photoType=${pendingState.optString("photoType")}")
-                }
-                RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "user declined the offered photo")
-            }
             "RETRY_FAILED" -> if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "explicit retry of undelivered image", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no failed image operation to retry")
             "CONTINUE_FAILED" -> if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user changes undelivered image intent", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.CONTINUE_IMAGE) else clarify("no failed image operation to continue")
             "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", count, style, false, ShotRelation.EDIT, true)
@@ -792,20 +668,20 @@ constructor(
             "EDIT_GENERIC" -> RoutedIntent(ImageIntent.EDIT_IMAGE, 0.95, "semantic generic image edit", count, style, false, ShotRelation.EDIT, true)
             // Read-only media retrieval requires an explicit retrieval request. A model decision
             // alone cannot turn a new-photo or contextual answer into a search query.
-            "IMAGE_LOOKUP" -> if (base.intent == ImageIntent.IMAGE_LOOKUP) RoutedIntent(ImageIntent.IMAGE_LOOKUP, 1.0, "explicit successful image lookup") else if (unresolvedFailedModification) base else RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "unrequested media lookup ignored")
-            "TEXT_RESPONSE" -> if (unresolvedFailedModification) base else RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic ordinary conversation")
-            "CLARIFY" -> if (unresolvedFailedModification) base else if (ctx.pendingCharacterPhoto && base.reason == "no image request") RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "ordinary conversation after failed photo") else clarify("semantic visual action unclear")
+            "IMAGE_LOOKUP" -> if (base.intent == ImageIntent.IMAGE_LOOKUP) RoutedIntent(ImageIntent.IMAGE_LOOKUP, 1.0, "explicit successful image lookup")
+                else if (base.intent.isImage && grounded && MediaAuthorization.grounded(decision.optString("user_quote"), user.text, ctx.characterName))
+                    // The decision read an image request but took it for a search; the user asked for a picture and the word rules
+                    // say which one (a new photo «Нове фото звісно!»).
+                    base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent), shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO) ShotRelation.ANOTHER_FRAME else base.shotRelation)
+                else RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "unrequested media lookup ignored")
+            "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, if (grounded) "semantic ordinary conversation" else "media action not grounded in the user's words")
+            "CLARIFY" -> if (ctx.pendingCharacterPhoto && base.reason == "no image request") RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "ordinary conversation after failed photo") else clarify("semantic visual action unclear")
             else -> clarify("visual action decision unavailable")
         }
-        if (clarification != null && !semantic.clarify) clearPendingProposal(scope.conversation.id)
-        // The classifier may refine a contextual image operation (new frame vs edit vs retry),
-        // but it cannot turn an explicit executable image request into ordinary prose or lookup.
-        // The word rules take any photo verb in a character chat for a photo of the character; once the decision has read
-        // who would be shown — the user («Сфоткай мене»), no one, something else — that reading stands, unless the user
-        // named the Character as the subject («себе», «твоє», «селфі»).
-        val subjectRead = depicts != null && depicts != "CHARACTER" && !MultimodalIntentRouter.explicitlyNamesCharacterAsSubject(user.text)
-        val executable = if (base.direct && !subjectRead && semantic.action in setOf(MediaAction.TEXT_ONLY, MediaAction.FIND_EXISTING_MEDIA) &&
-            (base.intent == ImageIntent.CHARACTER_PHOTO || unresolvedFailedModification))
+        // An unmistakable request for her photo is not vetoed by a decision that read it as talk; the decision's reading of who
+        // the picture shows still stands («Сфоткай мене» is the user's photo).
+        val subjectRead = depicts != null && depicts != "CHARACTER" && !MultimodalIntentRouter.namesCharacterAsPicture(user.text)
+        val executable = if (explicit && !subjectRead && semantic.action in setOf(MediaAction.TEXT_ONLY, MediaAction.FIND_EXISTING_MEDIA) && semantic.videoRequest.isBlank())
             base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent), shotRelation = ShotRelation.ANOTHER_FRAME)
         else semantic
         val webLookup = decision.opt("web_lookup") as? Boolean
@@ -946,9 +822,9 @@ constructor(
             state.copy(context = selection.primary.context, activeImage = referent.orEmpty(), activeSnapshotId = selection.primary.snapshotId)
         else state
         val recovery = if (scope is ConversationScope.CharacterChat && replay == null &&
-            (routed.action in setOf(MediaAction.RETRY_IMAGE, MediaAction.CONTINUE_IMAGE) || routed.action == MediaAction.NEW_IMAGE && routed.sceneContinuation == true && !routed.selfContained)) latestFailedImage(scope) else null
+            (routed.action in setOf(MediaAction.RETRY_IMAGE, MediaAction.CONTINUE_IMAGE) || routed.action == MediaAction.NEW_IMAGE && routed.sceneContinuation == true && !routed.selfContained)) undelivered(scope, user) else null
         val recoveredSnapshot = recovery?.failure?.optJSONObject("request")
-        if (routed.action == MediaAction.RETRY_IMAGE && replay == null && !routed.acceptPendingProposal && recoveredSnapshot == null)
+        if (routed.action == MediaAction.RETRY_IMAGE && replay == null && recoveredSnapshot == null)
             throw ImageReferentMissing("Немає попередньої невдалої генерації для повтору")
         // A continuation may read the failed operation's typed scene for THIS turn. It is never
         // written into successful visual state unless the new provider request really succeeds.
@@ -957,59 +833,45 @@ constructor(
         // Section 49: which resolution path actually produced [referent], for the debug inspector —
         // never re-derived from the model's own words, always this same lookup the request itself used.
         val referentResolutionSource = if (referent == null) "NONE" else selection.source
-        // Sections 20-21: an explicit replay (Retry button) always wins on its own terms; otherwise,
-        // if the user's own next turn is consenting to a still-live blocked-image proposal, this
-        // model/router-driven call IS that consent — replay the failed request's own snapshot (same
-        // identity/scene/composition, changed only where the accepted proposal's own delta already
-        // asked) and carry real retryOf/derivedFrom lineage, rather than treating it as a fresh request.
-        // Only a call the MODEL itself decided to make (userAction=false — no explicit photo keyword
-        // routed it here directly) can be an implicit acceptance of a pending proposal: an explicit,
-        // self-contained new request (the deterministic router's own direct fast path, userAction=true)
-        // states its own scene and must never silently inherit an old blocked one instead.
-        // A pending PHOTO_OFFER is the mirror case: the user's turn explicitly accepted/modified the
-        // Character's own offer, so the stored offer becomes this turn's request and the confirmation
-        // authorizes it as a user-requested photo.
-        val consumedOffer = if (routed.photoOfferResponse != null && replay == null && scope is ConversationScope.CharacterChat)
-            pendingProposal(scope.conversation.id, user?.id)?.takeIf { it.optString("kind") == "PHOTO_OFFER" }
-                ?.also {
-                    clearPendingProposal(scope.conversation.id)
-                    // Offer-state telemetry (section 7): consumed exactly once, with the response kind.
-                    dev.flak.ai.domain.background.JobLog.event("PHOTO_OFFER_CONSUMED", detail = "conversation=${scope.conversation.id} response=${routed.photoOfferResponse} photoType=${it.optString("photoType")}")
-                } else null
-        if (routed.photoOfferResponse != null && consumedOffer == null)
-            throw ImageReferentMissing("Пропозиція фото вже недійсна — попросіть персонажа надіслати фото ще раз")
-        val offerArgs = consumedOffer?.let { o ->
-            JSONObject()
-                .put("photo_type", o.optString("photoType", "PORTRAIT"))
-                .put("scene_intent", o.optString("scene"))
-                .put("outfit", o.optString("outfit"))
-                .put("location", o.optString("location"))
-                .put("purpose", "user confirmed the character's offered photo")
-                .put("user_requested", true)
-        }
-        val effectiveToolArgs = offerArgs ?: toolArgs
-        // Only a turn the router judged as accepting the proposal takes it. A spontaneous photo call in
-        // an ordinary text turn also arrives with userAction=false, and it replayed the user's earlier
-        // blocked request past the character's photo limits.
-        val consumedProposal = if (replay == null && !userAction && routed.acceptPendingProposal && scope is ConversationScope.CharacterChat)
-            pendingProposal(scope.conversation.id, user?.id)?.takeIf { it.optString("kind") !in setOf("IMAGE_OR_TEXT", "PHOTO_OFFER") }
-                ?.also { clearPendingProposal(scope.conversation.id) } else null
-        // A snapshot recorded before its attempt's delivery and words were stamped on it: the failure record has them.
-        val recoveredReplay = recoveredSnapshot?.takeIf { replay == null && routed.action == MediaAction.RETRY_IMAGE && !routed.acceptPendingProposal }
-            ?.let { ReplaySnapshot.stamped(it, recovery?.failure?.optString("remoteRequestState"), recovery?.failure?.optString("originalIntent"))
-                .apply { if (optString(ReplaySnapshot.FAILURE).isBlank()) put(ReplaySnapshot.FAILURE, recovery?.failure?.optString("imageKind").orEmpty()) } }
-        val effectiveReplay = replay ?: recoveredReplay ?: consumedProposal?.optJSONObject("snapshot")
-        // One rule for every replay: the earlier wire payload goes out unchanged only when that attempt never left the device and
-        // this one goes to the same generator; otherwise the request is built again for the generator of THIS turn.
+        // A retry asked in words replays the undelivered attempt's own snapshot (its scene and the words it was asked with);
+        // the Retry button brings its own [replay]. The failure record stamps what the snapshot of an older build lacks.
+        val recoveredReplay = recoveredSnapshot?.takeIf { replay == null && routed.action == MediaAction.RETRY_IMAGE }
+            ?.let { snapshot -> val failure = recovery!!.failure
+                ReplaySnapshot.stamped(snapshot, failure.optString("remoteRequestState"), failure.optString("originalIntent"))
+                    .apply { if (optString(ReplaySnapshot.FAILURE).isBlank()) put(ReplaySnapshot.FAILURE, failure.optString("imageKind")) } }
         val replayTarget = (imageRoute ?: models.imageResolution(scope)).target
-        val exactPayload = ReplaySnapshot.exactPayload(effectiveReplay, replayTarget?.provider?.id, replayTarget?.model?.id)
-        val replaySnapshot = effectiveReplay?.let { if (exactPayload == null) ReplaySnapshot.withoutPayload(it) else it }
+        // The provider refused this request for its content and the user asks for it again on the same generator: the same
+        // request would be refused the same way, so it is revised — a new description that keeps the scene and changes what
+        // the refusal points to, sent with the same references and parameters (docs/CHARACTER_ENGINE.md § 4.2). Another
+        // generator gets the request built again for it.
+        val refused = recovery?.takeIf { it.outcome == MediaItem.Outcome.REFUSED && recoveredReplay != null }
+        val refusedPayload = recoveredReplay?.let { ReplaySnapshot.refusedPayload(it) ?: it.optJSONObject("providerPayload")?.takeIf { refused != null } }
         // A replay retains the scene, never the execution identity. Late results from the failed
         // attempt must not be indistinguishable from this new provider request.
         val trace = ImageTrace(dev.flak.ai.data.uid(), onStage)
         trace.start()
+        val revised = if (refused != null && refusedPayload != null && refusedPayload.optString("providerId") == replayTarget?.provider?.id &&
+            refusedPayload.optString("modelId") == replayTarget?.model?.id) {
+            val basis = alternativeBasis(refused.message)
+            val reviser = text ?: models.text(scope)?.let { it.provider to it.model }
+            val prompt = if (basis != null && reviser != null) suggestAlternative(reviser, basis, instruction = user?.text.orEmpty()) else null
+            if (prompt == null) {
+                // Nothing went out; the refused attempt stays what a later retry starts from.
+                trace.snapshot = recoveredReplay
+                trace.retryOf = refused.failure.optString("imageRequestId")
+                trace.derivedFromMessageId = refused.message.id
+                throw ImageRequestFailed(trace, RevisionUnavailable())
+            }
+            dev.flak.ai.domain.background.JobLog.event("IMAGE_REQUEST_REVISED", detail = "conversation=${scope.conversation.id} retryOf=${refused.failure.optString("imageRequestId")}")
+            ReplaySnapshot.edited(recoveredReplay, prompt)
+        } else null
+        val effectiveReplay = replay ?: revised ?: recoveredReplay
+        // One rule for every replay: the earlier wire payload goes out unchanged only when that attempt never left the device and
+        // this one goes to the same generator; otherwise the request is built again for the generator of THIS turn.
+        val exactPayload = ReplaySnapshot.exactPayload(effectiveReplay, replayTarget?.provider?.id, replayTarget?.model?.id)
+        val replaySnapshot = effectiveReplay?.let { if (exactPayload == null) ReplaySnapshot.withoutPayload(it) else it }
         trace.replayPayload = exactPayload
-        trace.refusedPayload = ReplaySnapshot.refusedPayload(effectiveReplay)
+        trace.refusedPayload = refusedPayload ?: ReplaySnapshot.refusedPayload(effectiveReplay)
         trace.turnId = answerId
         trace.userRequest = replaySnapshot?.optString(ReplaySnapshot.REQUEST_WORDS)?.ifBlank { null } ?: user?.text.orEmpty()
         if (!retryOf.isNullOrBlank()) {
@@ -1022,15 +884,8 @@ constructor(
         }
         trace.referentResolutionSource = referentResolutionSource
         if (referent != null) trace.referentOwnerConversationId = scope.conversation.id
-        // Consenting to a pending proposal IS the user asking again, even without repeating a photo
-        // keyword — the character's own spontaneous-photo policy (which this would otherwise be
-        // subject to, since the model — not the router — is the one deciding to call the tool here)
-        // must not block a retry the user just agreed to.
-        val effectiveUserAction = userAction || consumedProposal != null || consumedOffer != null
-        if (consumedProposal != null) {
-            trace.retryOf = consumedProposal.optString("imageRequestId")
-            trace.derivedFromMessageId = consumedProposal.optString("failedMessageId")
-        }
+        val effectiveToolArgs = toolArgs
+        val effectiveUserAction = userAction
         return try {
             (if (intent.isCharacter && scope is ConversationScope.CharacterChat) character(scope, routed, user, answerId, text, effectiveToolArgs, executionState, selection, effectiveUserAction, trace, replaySnapshot, imageRoute)
             else generic(scope, routed, user, answerId, text, effectiveToolArgs, executionState, selection, trace, imageRoute, replaySnapshot)).also { if (!scope.conversation.incognito) trace.log() }
@@ -1329,7 +1184,6 @@ constructor(
         val canonical = characters.references(character.id).filter { !it.isDocument }
         val roles = if (attached.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = canonical.isNotEmpty()) else emptyList()
         var referenceBrief: ReferenceBrief? = null
-        val modifyingOffer = routed.photoOfferResponse == dev.flak.ai.domain.visual.PhotoOfferResponse.MODIFY && toolArgs != null && replay == null
         if (replay != null) {
             // Retry of THIS request: its own snapshot, not a new brief from newer chat context.
             source = "retry_snapshot"
@@ -1344,22 +1198,16 @@ constructor(
             val (brief, compiled) =
                 coroutineScope {
                     val b = async { if (attached.isNotEmpty()) describeReference(attached, text) else null }
-                    val c = async { if (modifyingOffer || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank()))
-                        text?.let { compileScene(character, user, if (modifyingOffer) update ?: VisualScene() else stored,
-                            if (modifyingOffer) CharacterWorld() else world, it, modifyingOffer || continueScene,
-                            if (modifyingOffer) type else priorPhotoType, routed.liveCharacterQuote, pendingOffer = modifyingOffer, exchange = if (modifyingOffer) "" else exchange) }
+                    val c = async { if (toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank()))
+                        text?.let { compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote, exchange = exchange) }
                         else null }
                     b.await() to c.await()
                 }
             referenceBrief = brief
-            if (modifyingOffer && compiled == null) throw ImageReferentMissing("Не вдалося уточнити умови запропонованого фото — повторіть запит")
-            if (modifyingOffer && compiled != null && compiled.scene.isEmpty && compiled.change.isBlank() &&
-                TurnConstraints.from(userText).isEmpty && routed.style == null && routed.count == 1)
-                throw ImageReferentMissing("Не вдалося застосувати зміни до запропонованого фото — уточніть умови")
-            if (toolArgs == null || modifyingOffer) {
+            if (toolArgs == null) {
                 if (compiled != null) {
-                    source = if (modifyingOffer) "offer+request" else if (continueScene) "stored+request" else "request"
-                    update = if (modifyingOffer) (update ?: VisualScene()).apply(compiled.scene) else compiled.scene
+                    source = if (continueScene) "stored+request" else "request"
+                    update = compiled.scene
                     change = compiled.change
                     type = compiled.type ?: type ?: priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText)
                     if (shotRelation == ShotRelation.UNSPECIFIED) shotRelation = compiled.shotRelation
@@ -1629,16 +1477,31 @@ constructor(
      * the user edits and confirms. Null when the model gave nothing usable: empty, the refused prompt
      * again, or a refusal of its own (shown before as if it were the suggestion).
      */
-    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, basis: AlternativeBasis): String? {
+    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, basis: AlternativeBasis, instruction: String = ""): String? {
         val prompt = buildString {
             append("An image provider refused the request below")
             if (basis.reason.isNotBlank()) append(". Its stated reason: ").append(basis.reason)
-            append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
-            append("mood and style — reaching it through permissible alternatives (implication, artistic framing, another angle or wording) ")
-            append("instead of dropping what the user wanted, and change what the reason points to. Never involve minors. ")
-            append("Reply with the request text only, in the language of the original request.\n\nRequest: ").append(basis.request.take(2000))
-            if (basis.rejectedPrompt.isNotBlank() && basis.rejectedPrompt != basis.request)
-                append("\n\nThe prompt the generator received and refused: ").append(basis.rejectedPrompt.take(2000))
+            if (basis.inPlace) {
+                // The generator's own prompt is rewritten and goes back to that generator with the same references and
+                // parameters (docs/CHARACTER_ENGINE.md § 4.2): its lines about the reference images, identity, camera and
+                // style are what makes it the same photo of the same person.
+                append(".\nRewrite the generator prompt below so it can be made: keep the same person, scene, clothing, mood and style, ")
+                append("and every line about the reference images, identity, camera and style as it is; change only what the reason points to, ")
+                append("through permissible alternatives (implication, artistic framing, another angle or wording) instead of dropping what the user wanted. ")
+                append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
+                if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
+                append("\n\nRequest: ").append(basis.request.take(1000))
+                append("\n\nThe prompt the generator received and refused:\n").append(basis.rejectedPrompt.take(6000))
+            } else {
+                append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
+                append("mood and style — reaching it through permissible alternatives (implication, artistic framing, another angle or wording) ")
+                append("instead of dropping what the user wanted, and change what the reason points to. Never involve minors. ")
+                append("Reply with the request text only, in the language of the original request.")
+                if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
+                append("\n\nRequest: ").append(basis.request.take(2000))
+                if (basis.rejectedPrompt.isNotBlank() && basis.rejectedPrompt != basis.request)
+                    append("\n\nThe prompt the generator received and refused: ").append(basis.rejectedPrompt.take(2000))
+            }
         }
         val text = complete(target, prompt)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
             ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() } ?: return null
@@ -1742,12 +1605,11 @@ constructor(
      * photo ([exchangeSinceLastPhoto]); nothing older (earlier roleplay, memory and refused requests never leak into a
      * new photo). For a continuation it also gets the typed successful visual scene to keep.
      */
-    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, world: CharacterWorld, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, liveCharacterQuote: String, pendingOffer: Boolean = false, exchange: String = ""): SceneBrief? {
+    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, world: CharacterWorld, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, liveCharacterQuote: String, exchange: String = ""): SceneBrief? {
         val prompt =
             buildString {
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
-                if (pendingOffer) append("Rules: the character offered the scene below, but no photo was made yet. Preserve the offered details except where the latest user message changes them. Return only changed scene fields; leave the others empty. ")
-                else if (continueScene && !stored.isEmpty) append("Rules: the user continues the previous successful photo. Preserve identity and relevant place, but treat clothing and exact shot properties separately; ")
+                if (continueScene && !stored.isEmpty) append("Rules: the user continues the previous successful photo. Preserve identity and relevant place, but treat clothing and exact shot properties separately; ")
                     .append(if (exchange.isNotBlank()) "what the latest message refers to in the recent exchange since that photo (a garment, a place, a moment they talked about) changes the stored scene; " else "")
                 else if (exchange.isNotBlank()) append("Rules: this is a NEW photo — use what the latest message asks for and what it refers to in the recent exchange below (a garment, a place or a moment the two were just talking about, what ").append(character.name).append(" just said they wear or would show); the latest message wins where they differ; anything neither states stays empty or plain and everyday; ")
                 else append("Rules: this is a NEW photo — use only what the latest message asks for; anything it does not state stays empty or plain and everyday (no details from elsewhere); ")
@@ -1757,8 +1619,8 @@ constructor(
                 append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing; choose a materially different contextually appropriate outfit and honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
                 append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 if (continueScene) {
-                    append(if (pendingOffer) "Offered scene: " else "Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
-                    if (!priorPhotoType.isNullOrBlank()) append(if (pendingOffer) "Offered photo capture type: " else "Previous successful photo capture type: ").append(priorPhotoType).append("; keep it unless the latest user message changes it.\n")
+                    append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
+                    if (!priorPhotoType.isNullOrBlank()) append("Previous successful photo capture type: ").append(priorPhotoType).append("; keep it unless the latest user message changes it.\n")
                 }
                 if (!world.isEmpty) append("User-established world state (more authoritative than the previous photo): ").append(world.describe(character.name)).append(". User location is not automatically the Character's location.\n")
                 // Whose place it is comes only from the user-established world: the brief wrote «own apartment» (hers) for a scene
@@ -1819,6 +1681,9 @@ private const val SCENE_EXCHANGE_MESSAGES = 6
 
 /** How much of the latest line before the user's turn the action decision reads: its start and, above all, its end. */
 private const val LATEST_LINE_CHARS = 1200
+
+/** Decision actions that spend on an image or a video; each needs the user's own words (MediaAuthorization). */
+private val MEDIA_ACTIONS = setOf("GENERATE_NEW", "EDIT_EXISTING", "GENERATE_GENERIC", "EDIT_GENERIC", "GENERATE_VIDEO", "RETRY_FAILED", "CONTINUE_FAILED")
 
 /** Whether an alternative's text is no alternative: the refused prompt again, or the text model declining. */
 object AlternativeText {

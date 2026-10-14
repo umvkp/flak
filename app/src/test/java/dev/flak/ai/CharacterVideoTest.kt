@@ -295,6 +295,32 @@ class CharacterVideoTest {
 
     @Test fun consentingToTheVideoOfferMakesOneVideoNotAPhoto() = runBlocking { assertVideoConsent() }
 
+    /**
+     * In a character chat a video asked for in words is the character's turn: the semantic decision says it is a video and
+     * describes it from the scene; the user's own words keep the length (docs/CHARACTER_ENGINE.md § 4.4).
+     */
+    @Test fun aVideoAskedForInWordsIsDecidedByTheTurnAndKeepsItsLength() = runBlocking {
+        val (_, c) = character(photoAutonomy = "OFF")
+        decisionAnswer = { JSONObject().put("action", "GENERATE_VIDEO").put("depicts", "CHARACTER").put("user_quote", "Зніми відео")
+            .put("video_request", "waves from the rooftop garden in the rain") }
+        textTurn(c, "Зніми відео на 10 секунд, як ти махаєш мені з даху")
+        val sent = TestServer.requests.filter { it.method == "POST" && it.path!!.endsWith("/videos") }
+        assertEquals("one video", 1, sent.size)
+        val body = JSONObject(sent.single().body.clone().readUtf8())
+        assertTrue(body.getString("prompt"), body.getString("prompt").contains("waves from the rooftop garden"))
+        assertEquals("the length the user asked for", 10, body.optInt("duration"))
+        assertTrue("no image generator", TestServer.requests.none { it.path!!.contains("/images") })
+    }
+
+    /** A video named in talk («покажи відео, яке ти бачила») starts nothing: the words alone never buy a video. */
+    @Test fun aVideoMentionedInTalkStartsNoVideo() = runBlocking {
+        val (_, c) = character(photoAutonomy = "OFF")
+        decisionAnswer = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+        textTurn(c, "Покажи відео, яке ти бачила вчора")
+        assertTrue("no video", TestServer.requests.none { it.method == "POST" && it.path!!.endsWith("/videos") })
+        assertEquals(GenerationState.Completed.name, dao.history(c.id).last { it.role == "assistant" }.status)
+    }
+
     @Test fun videoConsentDoesNotRequireThePhotoModule() = runBlocking {
         val previous = prefs.values.first()[MediaModule.PHOTO.key]
         try {

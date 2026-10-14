@@ -98,16 +98,24 @@ class CharacterMediaStabilizationTest {
         dao.history(c.id).last { it.role == "assistant" }
     }
 
-    // ---- X2: the retry offer lives for the next user turn only -------------------------------------
-    @Test fun aBlockedPhotoOfferLivesForTheNextUserTurnOnly() = runBlocking {
+    // ---- X2: a bare consent takes up a blocked photo only on the very next turn ------------------
+    // The stored retry offer is gone (docs/CHARACTER_ENGINE.md § 4.1); the invariant is what the user gets: after a turn that
+    // failed or was stopped in between, «давай» is conversation and never sends the blocked request.
+    @Test fun aBlockedPhotoIsTakenUpByABareConsentOnlyOnTheNextTurn() {
         val c = chat()
-        val u1 = Message(conversationId = c.id, role = "user", text = "скинь фото").also { dao.save(it) }
-        visual.proposeRetry(c.id, "failed", "req-1", JSONObject().put("prompt", "blocked scene"), u1.id)
-        val u2 = Message(conversationId = c.id, role = "user", text = "як день?").also { dao.save(it) }
-        assertNotNull("the next turn may accept it", visual.pendingProposal(c.id, u2.id))
-        // Turn 2 failed or was stopped: nothing expired the offer. Turn 3 must not see it.
-        val u3 = Message(conversationId = c.id, role = "user", text = "давай").also { dao.save(it) }
-        assertNull(visual.pendingProposal(c.id, u3.id))
+        blockImages = true
+        val failed = send(c, "скинь фото")
+        assertTrue(JSONObject(failed.meta).has("imageFailure"))
+        val item = runBlocking { visual.mediaItem(dev.flak.ai.domain.context.ConversationScope.CharacterChat(c, characters.character("yu")!!, null, null), null) }
+        assertTrue("the refused photo is the chat's open item", item is dev.flak.ai.domain.visual.MediaItem.Undelivered && item.latest)
+        // Turn 2 failed or was stopped: only the user's line is left.
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "як день?")) }
+        blockImages = false
+        val before = imageBodies.size
+        val answer = send(c, "давай")
+        assertEquals("«давай» two turns later is conversation", before, imageBodies.size)
+        assertEquals("[]", answer.images)
+        assertFalse(JSONObject(answer.meta).has("imageFailure"))
     }
 
     // ---- X1: a spontaneous photo never takes the blocked request's offer -------------------------
@@ -116,7 +124,7 @@ class CharacterMediaStabilizationTest {
         blockImages = true
         val failed = send(c, "скинь фото в купальнику на пляжі")
         assertTrue(JSONObject(failed.meta).has("imageFailure"))
-        assertNotNull("the block left an offer", runBlocking { visualDao.state(c.id) }?.pendingProposal?.takeIf { it.isNotBlank() && it != "{}" })
+        assertTrue("the block is the chat's open media item", runBlocking { visual.mediaItem(dev.flak.ai.domain.context.ConversationScope.CharacterChat(c, characters.character("yu")!!, null, null), null) } is dev.flak.ai.domain.visual.MediaItem.Undelivered)
         blockImages = false
         val before = imageBodies.size
         textAnswer = { body -> if (body.contains("\"role\":\"tool\"")) TestServer.sse(Fixtures.chunk("Ось я в парку."), Fixtures.finish(), "[DONE]") else photoCall("sunset walk in the city park") }

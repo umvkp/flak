@@ -1172,8 +1172,11 @@ constructor(
         // An ordinary chat message is shown and the composer emptied in the frame of the tap; the slower
         // preparation below runs after. Commands, media modes and a cancel of a pending image keep their
         // own paths (they write different rows).
+        // In a character chat a video asked for in words is an ordinary turn: the character's turn decides it (docs/CHARACTER_ENGINE.md § 4.4).
+        // Read from the state already on screen: nothing may stand between the tap and the shown message (SendEchoTest).
+        val characterChat = state.value.conversation?.kind == ConversationType.CHARACTER
         val sent = if (mode.value == ComposerMode.CHAT && !(files.isEmpty() && isClearCommand(text)) &&
-            !CharacterIntentDecisionPolicy.requestsVideoGeneration(text) && !MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true))
+            (characterChat || !CharacterIntentDecisionPolicy.requestsVideoGeneration(text)) && !MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true))
             Message(conversationId = session.current.value.orEmpty(), role = "user", text = text,
                 images = JSONArray(files.filter { it.isImage }.map { it.value }).toString()).also { m ->
                 clearComposer()
@@ -1225,11 +1228,12 @@ constructor(
         }
         if (mode.value != ComposerMode.RESEARCH) offerNotifications()
         val videoAsked = mode.value == ComposerMode.CHAT && files.isEmpty() && CharacterIntentDecisionPolicy.requestsVideoGeneration(text)
-        // In a Character chat an unavailable video (the Video module off, or this character's own
-        // video off) is answered in role by the text model: no notice, no system message.
         val characterChat = owner.first().type == ConversationType.CHARACTER
-        val videoOff = videoAsked && (characterVideoOff() || characterChat && !MediaModule.VIDEO.enabled(prefs.values.first()))
-        val requestedMode = if (videoAsked && !videoOff) ComposerMode.VIDEO else mode.value
+        // In a Character chat the words never start a video by themselves: the turn goes to the character, whose semantic
+        // decision says whether it asks for one («покажи відео, яке ти бачила» does not; docs/CHARACTER_ENGINE.md § 4.4).
+        // Only a missing or unusable video model is FlaK's notice here, as before; video turned off is answered in role.
+        if (videoAsked && characterChat && !characterVideoOff() && MediaModule.VIDEO.enabled(prefs.values.first()) && !videoModelUsable()) return false
+        val requestedMode = if (videoAsked && !characterChat) ComposerMode.VIDEO else mode.value
         when (requestedMode) {
             ComposerMode.CHAT -> return sendChat(text, files, sent)
             ComposerMode.IMAGE -> sendImage(text, files)
@@ -1294,6 +1298,18 @@ constructor(
         if (info.type != ConversationType.CHARACTER) return false
         val character = info.id?.let { characters.character(it) } ?: return false
         return !dev.flak.ai.domain.character.CharacterVideoSettings.of(character).enabled
+    }
+
+    /** A usable video model for this chat; otherwise the notice that asks for one has been posted. */
+    private suspend fun videoModelUsable(): Boolean {
+        val video = state.value.videoModel
+        if (video == null) {
+            notices.post(str(R.string.chat_vm_no_video_model), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            return false
+        }
+        val provider = dao.provider(video.entity.providerId) ?: return false
+        if (dialect(provider) != Dialect.OPENROUTER || !video.info.executableVideo) { notices.post(str(R.string.video_provider_unsupported)); return false }
+        return true
     }
 
     /** Explicit text-to-video; never silently drop attachments or use a text fallback. */

@@ -113,7 +113,8 @@ class ModelSwitchContextTest {
         assertEquals(first.system, second.system)
         assertEquals(first.turns, second.turns)
         assertTrue(second.system.contains("MEMORY_FACT_731"))
-        assertTrue(second.system.contains("Pending photo proposal"))
+        // A stored proposal no longer reaches the context: offers and undelivered photos are told by FlaK's notes on their own
+        // rows (docs/CHARACTER_ENGINE.md § 4.1). What a model switch must keep here is the rest: files, scene, memory.
         assertTrue(second.system.contains("kitchen") && second.system.contains("shirt"))
         assertFalse(second.system.substringBefore("## Recent successful images").contains("wool sweater"))
         assertTrue(second.turns.last().documents.any { it.second.contains("FILE_FACT_423") })

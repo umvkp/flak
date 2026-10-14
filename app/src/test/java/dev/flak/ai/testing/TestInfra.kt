@@ -230,20 +230,10 @@ object Fixtures {
             dev.flak.ai.domain.visual.ImageIntent.IMAGE_LOOKUP -> "IMAGE_LOOKUP"
             else -> "TEXT_RESPONSE"
         }
-        val pending = prompt.contains("Live blocked-image proposal: true")
+        // The undelivered photo the decision is told about (MediaLedger); «спробуй ще раз» takes it up again.
+        val pending = prompt.contains("Open media item: the latest photo attempt")
         val acceptedPending = pending && userText.contains("спробуй ще раз", ignoreCase = true) && !dev.flak.ai.domain.visual.MultimodalIntentRouter.cancelsImageAction(userText, true)
-        // Test-side stand-in for the model's semantic classification of a follow-up to the
-        // Character's pending photo offer. Production classifies by meaning in the decision prompt;
-        // the fixture only needs representative accept/modify/reject wording coverage.
-        val offer = Regex("Live photo offer: (.+)\\. Awaiting IMAGE_OR_TEXT").find(prompt)?.groupValues?.get(1)?.takeIf { it != "none" }
-        val offerConsent = Regex("(?iu)(?<![\\p{L}])(давай|кидай|скидай|надсилай|надішли|го|ок|добре|хочу|так|авжеж|ще раз|повтори|знову|yes|send|go ahead|sure)(?![\\p{L}])").containsMatchIn(userText)
-        val offerResponse = when {
-            offer == null -> null
-            Regex("(?iu)(не треба|не надсилай|не надішли|не хоч|не потрібно|скасуй|не зараз|don'?t send|not now)").containsMatchIn(userText) -> "REJECT_PENDING_PHOTO"
-            offerConsent && Regex("(?iu)(але|тільки|замість|навпаки|краще)").containsMatchIn(userText) -> "MODIFY_PENDING_PHOTO"
-            offerConsent -> "ACCEPT_PENDING_PHOTO"
-            else -> null
-        }
+        val offerResponse: String? = null
         val lastProse = prompt.substringBefore("Return JSON only").lineSequence().lastOrNull { it.startsWith("Character prose: ") && it.removePrefix("Character prose: ").isNotBlank() }?.removePrefix("Character prose: ").orEmpty()
         // The decision says who the image would show (depicts): the stand-in reads it off the route it took.
         val depicts = when {
@@ -251,9 +241,12 @@ object Fixtures {
             route.intent.isImage -> "OTHER"
             else -> "NONE"
         }
+        val chosen = offerResponse ?: if (acceptedPending) "RETRY_FAILED" else action
         return JSONObject()
-            .put("action", offerResponse ?: if (acceptedPending) "RETRY_PENDING" else action)
+            .put("action", chosen)
             .put("depicts", depicts)
+            // A live model quotes the words that ask for the media (MediaAuthorization); this stand-in quotes the whole turn.
+            .put("user_quote", if (chosen == "TEXT_RESPONSE") "" else userText)
             .put("scene_continuation", dev.flak.ai.domain.visual.SceneMode.continues(userText, route.intent))
             .put("current_state_quote", if (lastProse.isNotBlank() && prompt.contains("Що ти зараз робиш?")) lastProse else "")
     }
@@ -262,11 +255,17 @@ object Fixtures {
      * A scripted action decision in the current schema: an image action also says who it shows (`depicts`). Scripts
      * written before the field existed answered with the action alone; a model reading the schema names the subject.
      */
-    fun withSubject(decision: JSONObject): JSONObject = decision.apply {
+    /**
+     * A scripted decision as a live model writes it: it names who the image shows and quotes the user's words that ask for
+     * it. Scripts written before those fields existed get them here; a script that sets them is kept as written.
+     */
+    fun withSubject(decision: JSONObject, requestBody: String? = null): JSONObject = decision.apply {
         if (!has("depicts")) when (optString("action")) {
             "GENERATE_NEW", "EDIT_EXISTING" -> put("depicts", "CHARACTER")
             "GENERATE_GENERIC", "EDIT_GENERIC" -> put("depicts", "OTHER")
         }
+        if (!has("user_quote") && requestBody != null && optString("action") !in setOf("", "TEXT_RESPONSE", "CLARIFY"))
+            put("user_quote", latestUserTurn(requestBody))
     }
 
     fun resource(name: String): String =

@@ -41,6 +41,7 @@ object CharacterIntentDecisionPolicy {
     /** The text itself asks about a photo or a video (not merely a consent word). */
     fun namesMedia(text: String): Boolean = photoCue.containsMatchIn(text) || videoCue.containsMatchIn(text)
     fun namesVideo(text: String): Boolean = videoCue.containsMatchIn(text)
+    fun namesPhoto(text: String): Boolean = photoCue.containsMatchIn(text)
 
     private val offerCue = Regex("(?iu)(?<![\\p{L}])(хочеш|хочете|скину|скинути|покажу|показати|надішлю|надіслати|пришлю|сфоткаюсь|сфоткаю|зніму|можу|хочешь|скину|покажу|пришлю|want|shall i|should i|can send|could send)(?![\\p{L}])")
 
@@ -50,12 +51,14 @@ object CharacterIntentDecisionPolicy {
      */
     fun offersMedia(text: String): Boolean = namesMedia(text) && offerCue.containsMatchIn(text)
 
+    /** Terms of endearment and fillers: an address, never a request or a consent of its own. */
+    val endearments = setOf("зай", "зая", "зайка", "зайчик", "сонце", "сонечко", "кохана", "коханий", "люба", "любий", "мила", "милий", "мась", "ну", "і", "а")
+
     /** Acknowledgements, consents and terms of endearment that carry no request of their own. */
     private val acknowledgement = setOf(
         "так", "ага", "угу", "ок", "окей", "ok", "okay", "давай", "давайте", "добре", "гаразд", "звісно", "авжеж", "згода",
         "скидай", "скинь", "надсилай", "надішли", "кидай", "го", "yes", "yeah", "yep", "sure", "da", "да", "хорошо", "ладно",
-        "зай", "зая", "зайка", "зайчик", "сонце", "сонечко", "кохана", "коханий", "люба", "любий", "мила", "милий", "мась", "ну", "і", "а",
-    )
+    ) + endearments
 
     /**
      * A bare follow-up: a reply made only of acknowledgements, consents or endearments ("так",

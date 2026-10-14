@@ -1188,9 +1188,9 @@ class AppUiTest {
             chatId = c.id
             val trigger = Message(conversationId = c.id, role = "user", text = "Як справи?")
             dao.save(trigger)
-            visualEngine.proposePhotoOffer(c.id, trigger.id, JSONObject()
-                .put("photoType", "PORTRAIT").put("scene", "walking by the river")
-                .put("outfit", "blue jacket").put("location", "riverside"))
+            // An offer stored by a build before the rows became its one record (docs/CHARACTER_ENGINE.md § 4.1).
+            visual.save(dev.flak.ai.data.VisualState(conversationId = c.id, pendingProposal = JSONObject().put("kind", "PHOTO_OFFER").put("afterUserMessageId", trigger.id)
+                .put("photoType", "PORTRAIT").put("scene", "walking by the river").put("outfit", "blue jacket").put("location", "riverside").toString()))
             session.open(c.id)
         }
         launch()

@@ -80,6 +80,8 @@ class ImageRoutingTest {
     /** Chat answer for a normal turn (default: plain text). */
     @Volatile private var chatAnswer: () -> MockResponse = { TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]") }
     @Volatile private var decisionAnswer: (String) -> JSONObject = { Fixtures.characterDecision(it) }
+    /** The chat model's rewrite of a refused photo (MediaRevision); null: the ordinary chat answer. */
+    @Volatile private var reviseAnswer: ((String) -> MockResponse)? = null
 
     /** Real OpenRouter images-API metadata of the model from the device repro (captured 2026-09). */
     private val grok =
@@ -122,9 +124,10 @@ class ImageRoutingTest {
             when {
                 r.path!!.contains("/images") -> imageAnswer(body) ?: MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> sceneBrief(body)
-                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.withSubject(JSONObject(decisionAnswer(body).toString())).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.withSubject(JSONObject(decisionAnswer(body).toString()), body).toString())
                 body.contains("REFERENCE_BRIEF") -> plain("{}")
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
+                body.contains("An image provider refused") && reviseAnswer != null -> reviseAnswer!!(body)
                 r.path!!.endsWith("/chat/completions") -> chatAnswer()
                 else -> MockResponse().setResponseCode(404)
             }
@@ -618,7 +621,7 @@ class ImageRoutingTest {
                     .put("location", "home kitchen")
                     .put("clothing", if (body.contains("біл")) "a white tank top" else "a red dress")
                     .toString())
-                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.withSubject(JSONObject(decisionAnswer(body).toString())).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(Fixtures.withSubject(JSONObject(decisionAnswer(body).toString()), body).toString())
                 body.contains("REFERENCE_BRIEF") -> plain("{}")
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
                 else -> TestServer.sse(Fixtures.chunk("Добре."), Fixtures.finish(), "[DONE]")
@@ -1282,16 +1285,20 @@ class ImageRoutingTest {
     }
 
     /**
-     * IMG-05. After the provider refused a photo for its content, agreeing to try again on the same generator with nothing
-     * changed sends nothing (it would be refused the same way; docs/CONTENT_POLICY.md: a block is never resent unchanged),
-     * and the card says so and offers «Альтернатива» and «Змінити генератор».
+     * IMG-05. After the provider refused a photo for its content, the same request never goes to that generator again. Asked
+     * to try again, FlaK writes a new description (docs/CHARACTER_ENGINE.md § 4.2; contract changed 2026-10-14 by the user:
+     * «Не повторюй відхилений промпт без змін… змінюючи проблемні елементи»). When the rewrite gives nothing new — here the
+     * text model returns the refused prompt itself — nothing is sent, and the card says so and offers «Альтернатива».
+     * The successful rewrite: `MediaRecoveryTest`.
      */
     @Test
     fun aRefusedRequestIsNotSentAgainUnchanged() = runBlocking {
         val c = chat()
         refused(c)
+        val refusedPrompt = imageBodies().last().getString("prompt")
+        reviseAnswer = { plain(refusedPrompt) }
         val before = imageBodies().size
-        decisionAnswer = { JSONObject().put("action", "RETRY_PENDING").put("depicts", "CHARACTER") }
+        decisionAnswer = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER") }
         val same = send(c, "ну добре, спробуй ще раз")
         assertEquals("nothing is sent again", before, imageBodies().size)
         assertEquals("Failed", same.status)
@@ -1312,7 +1319,9 @@ class ImageRoutingTest {
         dao.saveModels(listOf(ModelEntity(provider.id, alternateId, "Alternate", JSONObject(grok.toString()).put("id", alternateId).toString(), true)))
         useChatGenerator(c, "${provider.id}|$alternateId")
         val before = imageBodies().size
-        decisionAnswer = { body -> if (body.contains("Latest user turn: давай, спробуй іншим")) JSONObject().put("action", "RETRY_PENDING").put("depicts", "CHARACTER") else Fixtures.characterDecision(body) }
+        // The decision's action for taking up the undelivered photo again (RETRY_PENDING and RETRY_FAILED are one action since
+        // the open media item replaced the stored proposal, docs/CHARACTER_ENGINE.md § 4.1).
+        decisionAnswer = { body -> if (body.contains("Latest user turn: давай, спробуй іншим")) JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER") else Fixtures.characterDecision(body) }
         val other = send(c, "давай, спробуй іншим")
         assertEquals(other.diagnostics + " | " + JSONObject(other.meta).optJSONObject("imageFailure")?.optString("message"), "Completed", other.status)
         val sent = imageBodies().drop(before).single()

@@ -101,7 +101,7 @@ class VisualEngineTest {
                 body.contains("\"modalities\"") && body.contains("\"image\"") -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("images", JSONArray().put(JSONObject().put("image_url", JSONObject().put("url", "data:image/png;base64,$b64"))))))).toString())
                 body.contains("CHARACTER_TURN_DECISION") -> {
                     val default = Fixtures.characterDecision(body)
-                    plain(Fixtures.withSubject(JSONObject((worldDecision ?: if (body.contains("Successful active Character photo: true")) continuationDecision ?: default else default).toString())).toString())
+                    plain(Fixtures.withSubject(JSONObject((worldDecision ?: if (body.contains("Successful active Character photo: true")) continuationDecision ?: default else default).toString()), body).toString())
                 }
                 body.contains("CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION") -> plain(uploadDecision.toString())
                 body.contains("RUNTIME_TRUTH_CHECK") -> plain(JSONObject().put("unsupported_runtime_claim", runtimeClaim).toString())
@@ -143,9 +143,10 @@ class VisualEngineTest {
     private fun pendingPhotoOffer(c: Conversation, scene: String = "walking by the river") = runBlocking {
         val trigger = Message(conversationId = c.id, role = "user", text = "Як справи?")
         dao.save(trigger)
-        visualEngine.proposePhotoOffer(c.id, trigger.id, JSONObject()
-            .put("photoType", "PORTRAIT").put("scene", scene)
-            .put("outfit", "blue jacket").put("location", "riverside"))
+        // An offer stored by a build before the rows became its one record (MediaLedger, docs/CHARACTER_ENGINE.md § 4.1):
+        // such data must never make a photo and is dropped at the next turn.
+        visual.save(dev.flak.ai.data.VisualState(conversationId = c.id, pendingProposal = JSONObject().put("kind", "PHOTO_OFFER").put("afterUserMessageId", trigger.id)
+            .put("photoType", "PORTRAIT").put("scene", scene).put("outfit", "blue jacket").put("location", "riverside").toString()))
         assertEquals("PHOTO_OFFER", JSONObject(visual.state(c.id)!!.pendingProposal).getString("kind"))
     }
 
@@ -166,16 +167,6 @@ class VisualEngineTest {
         assertEquals(before, imageBodies().size)
         // The Character's own offer is never stored as a pending media intent.
         assertFalse(visual.state(c.id)?.pendingProposal.orEmpty().contains("PHOTO_OFFER"))
-    }
-
-    @Test
-    fun pendingPhotoOfferIsFactualContextNotASecondToolInstruction() {
-        val c = chat(Conversation.character(runBlocking { characters.character("A")!! }))
-        pendingPhotoOffer(c)
-        val system = runBlocking { assembler.assemble(c.id, ContextAssembler.Options()).system }
-        assertTrue(system.contains("No photo has been generated or sent"))
-        assertFalse(system.contains("call the photo tool now"))
-        assertFalse(system.contains("earlier blocked photo"))
     }
 
     /** The Character's own offer never creates a pending media intent: a confirmation stays conversation. */

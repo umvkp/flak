@@ -25,6 +25,15 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 - Alternative edits the generator's actual prompt. A stored payload keeps its generator, references and parameters; confirmation changes the prompt only. Retry keeps the ambiguous-delivery guard.
 - rc.27 evidence and remaining verification: `docs/CHARACTER_MEDIA_RC27.md`. A version number alone is no full-suite/device pass.
 
+## Systemic method (user, 2026-10-15)
+
+- No reactive point fixes of symptoms. Read the problem in the turn's whole chain (`docs/CHARACTER_ENGINE.md` § 2): who reads the input, who decides, who writes state, who reads it next turn.
+- One question, one owner. Two components answering the same question («does the user ask for media?», «what is in the scene?», «is the offer live?») is an architectural defect even without a symptom: keep one owner, never add a third check.
+- No new condition, exception or guard on top of an old one before finding the mechanism already responsible for the case; change or remove that mechanism.
+- State that can be read from the conversation's rows is read from them (a projection), never stored as a second copy.
+- Words never authorize a paid action: word rules only decide whether to ask the semantic decision. Only a request that names the picture stands against a decision that read it as talk (`MediaAuthorization.explicitPhotoRequest`).
+- Before a change: its effect on every dependent subsystem (`docs/CHARACTER_ENGINE.md` § 5). After it: the whole suite, then end-to-end on the device.
+
 ## Work order (user, 2026-10-13)
 
 1. **Character System — final stabilization done in 4.2.0-rc.13 (2026-10-13).** Return only for a confirmed significant regression (reproduced, with evidence). No new audits, layers or reworks of the character pipeline; model-side behaviour and the user's own instructions stay open questions in `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` §§ 6, 8, 9, not FlaK work. Characters must stay open for live talk and adult intimate play as the user writes them: FlaK never turns a provider's refusal into the character (`declined_replies`).
@@ -43,6 +52,14 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### One media lifecycle, semantic recovery after a refusal (2026-10-15, 5.0.0-rc.1, `docs/CHARACTER_ENGINE.md`)
+- Seedream 4.5, Ksyusha, on rc.27: a refused photo, «перероби фото, щоб генератор пропустив» → the same request rebuilt from the original words, refused again; then «Ксюш» → the decision took up the stored «blocked proposal» → «Цей генератор уже відхилив саме такий запит». Two mechanisms contradicted each other: the stored retry proposal (replay the snapshot) and IMG-05 (never resend it unchanged), and a retry kept only the original words.
+- The chat's open media item is read from its rows (`MediaLedger`): her offer in her latest words; an undelivered photo typed REFUSED / FAILED / UNKNOWN; closed by a delivered photo or three user turns. `VisualState.pendingProposal` stays an empty column (dropped at the next turn); `proposeRetry`, `PHOTO_OFFER`, `IMAGE_OR_TEXT`, `RETRY_PENDING`, `ACCEPT/MODIFY/REJECT_PENDING_PHOTO`, `PhotoOfferConsent` are gone. The decision is told the item and only its own actions.
+- A retry of a photo refused on the same generator is a revision (`suggestAlternative(instruction)` → `ReplaySnapshot.edited`): a new description, same generator, references and parameters, lineage to the refused one; nothing new → nothing sent, «Альтернатива». The «Альтернатива» suggestion rewrites the generator's whole prompt (keeps the reference legend). Another generator gets the request rebuilt.
+- A media decision quotes the user's words (`user_quote`); an address alone («Ксюш», «Ксюнь», «зай») never grounds one (`MediaAuthorization`). The broad `base.direct` override is gone; only a request that names the picture («Скинь фото», «Покажи себе») stands against a «talk» decision.
+- A character chat's video asked in words goes through the turn decision (`ChatViewModel` no longer jumps to `sendVideo` there); the user's words keep the length (`runVideo(durationWords)`). The extraction reads a reply's recorded route (`meta.route`), not the router again.
+- Never bring back a stored copy of an offer or a failure next to the rows, and never let a decision replay a refused request to the generator that refused it.
 
 ### A streaming reply never loses its height (2026-10-14, 4.2.0-rc.26)
 - Pixel 10, rc.25, main chat (DeepSeek, table + Kotlin code + list + conclusion), 120 Hz recording: every ~0.4 s the reply lost about a screen of height in one frame and grew it back over ten frames («чат пригає дуже»). Three causes, one chain: (1) a streamed prefix sometimes had fewer blocks or another kind at a place — a table row with fewer cells than the header («| Kotlin | с») was a paragraph after the table, a closing fence being typed («`», «``») a line of the code, an open fence's empty last line a line of the code — and the main chat keys blocks by place, so blocks were disposed and created again; (2) a new block started empty when its parse waited for a background one (`parseNow` lost the lock); (3) `growingHeight` snapped down at once and grew back over a spring that clipped the bottom, turning each one-frame loss into a slide.

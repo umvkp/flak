@@ -1,5 +1,7 @@
 # FlaK development roadmap
 
+2026-10-15, **5.0.0-rc.1/125** (user: «повна перебудова Character System», then «зміни сам підхід до розробки»): the Character Engine consolidation of the media lifecycle — one open media item read from the rows (`MediaLedger`), semantic recovery after a refusal, one authority over media actions (`MediaAuthorization`), character video through the turn, the extraction on the recorded route; the instruction hierarchy fixed as a contract. Architecture, root causes, impact and what was deliberately not changed: `docs/CHARACTER_ENGINE.md`; contracts: `docs/BEHAVIOR_CONTRACTS.md`. Method for all further work: `AGENTS.md` → «Systemic method». Device audit on Pixel 10 pending until recorded in `HANDOFF.md`.
+
 2026-10-14, rc.27 continuation (blocks 4, 5, 7, 12): preserve Claude's existing worktree diff and finish Alternative, media consent and generator-change replay. Evidence: `docs/CHARACTER_MEDIA_RC27.md`; contract barrier: `docs/BEHAVIOR_CONTRACTS.md`. No block is marked DONE; final suite/lint/device results must be recorded before a completion claim. Other priorities unchanged.
 
 This is the canonical project roadmap. Work through the blocks in the priority order below. A block is `DONE` only after its acceptance criteria have been verified; a working implementation, an old release note, or a passing compile alone is insufficient. `plan.md` and `HANDOFF.md` retain release history and the immediate handoff, not competing priorities.

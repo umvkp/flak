@@ -19,6 +19,7 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | CHR-05 | Every user-written role section reaches the provider; no local content policy in a character request. | `RefusalContinuityTest#everyUserDefinedRoleSectionReachesTheProviderOnAnOrdinaryTurn`, `RefusalContinuityTest#aCharacterRequestCarriesNoLocalContentPolicyWithAdultWordsOnOrOff` |
 | CHR-06 | Real local time in every request; a long pause stands where it happened. | `TimeAwarenessTest#aLongPauseInsideTheHistoryIsMarkedWhereItHappened`, `TimeAwarenessTest#anAgentAndTheMainChatKnowTheLocalTime` |
 | CHR-07 | `/clear` and a new chat carry nothing of the old chat. | `ContextClearIsolationTest#clearingThenANewChatCarriesNothingOfTheOldChat` |
+| CHR-08 | What the user saved leads every character request and travels whole under compression and on every model; what FlaK derived is said as a reading below it, never as an instruction. | `InstructionHierarchyTest#theSavedCharacterLeadsEveryRequestWholeUnderCompressionAndAcrossModels`, `InstructionHierarchyTest#whatFlakDerivedIsAReadingBelowTheUsersWordsNeverAnInstruction` |
 
 ## IMG — Image generation (character chats included)
 
@@ -28,7 +29,7 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | IMG-02 | What asks for a photo still makes one. Bare discretion after a photo reaches the semantic decision but never authorizes generation by itself (user's general-permission contract, 2026-10-14). | `VisualRouterTest#photoRequestsStillStartAPhoto`, `VisualRouterTest#discretionPhrasingIsAnUnambiguousCharacterPhotoRequest`, `TextNeverStartsAnImageTest#realPhotoRequestsStillRoute` |
 | IMG-03 | A retry asked in words after an attempt with unknown status goes to the chat's current generator, made from the original request's words and scene; never «Збережений генератор…», never the retry line in the prompt. *(failed on rc.26)* | `ImageRoutingTest#aRetryAskedInWordsAfterAnUnknownAttemptGoesToTheCurrentGeneratorWithTheOriginalRequest` |
 | IMG-04 | An attempt that never left the device is sent again exactly as built, on the same generator; Retry keeps its own generator or the one the user chose. | `ImageRoutingTest#aRetryAskedInWordsOfAnUnsentAttemptOnTheSameGeneratorReplaysItExactly`, `ImageRoutingTest#retryOfAnOldMessageUsesItsOwnStillAvailableGeneratorAfterTheChatSwitched`, `ImageRoutingTest#changeGeneratorRetriesTheSameRequestThroughTheExplicitlyChosenOne`, `ImageRoutingTest#retryAfterTheOriginalGeneratorWasRemovedUsesTheCurrentCompatibleOneAndSaysSo` |
-| IMG-05 | A request the provider refused for its content is not sent again unchanged; the card offers «Альтернатива». *(failed on rc.26; contract changed 2026-10-14 by the user: «Чи не повторює FlaK заблокований запит без реальних змін»)* | `ImageRoutingTest#aRefusedRequestIsNotSentAgainUnchanged`, `ImageRoutingTest#rejectedPhotoThenOrdinaryAddressStaysTextAndExplicitNewPhotoCreatesFreshImageJob` |
+| IMG-05 | A request the provider refused for its content never goes to that generator again unchanged. Asked again in words («спробуй ще раз», «перероби, щоб пропустило»), FlaK revises it: a new description that keeps the scene and changes what the refusal points to, same generator, references and parameters. When the rewrite gives nothing new, nothing is sent and the card offers «Альтернатива». *(failed on rc.26; changed 2026-10-14 by the user twice: «Чи не повторює FlaK заблокований запит без реальних змін», then «Реалізуй семантичне відновлення… змінюючи проблемні елементи» — the dead-end card became a revision, the invariant «never the same request» stays)* | `ImageRoutingTest#aRefusedRequestIsNotSentAgainUnchanged`, `MediaRecoveryTest#tryAgainOnTheGeneratorThatRefusedRevisesInsteadOfResendingOrStopping`, `ImageRoutingTest#rejectedPhotoThenOrdinaryAddressStaysTextAndExplicitNewPhotoCreatesFreshImageJob` |
 | IMG-06 | After the user switches the chat's generator, «давай, спробуй іншим» sends one new request to it, with lineage. *(failed on rc.26)* | `ImageRoutingTest#consentAfterSwitchingTheGeneratorSendsOneNewRequestToIt` |
 | IMG-07 | «Альтернатива» edits the prompt the generator got and sends it to that generator in place of the card, same references and parameters; the refused or unedited wording is never sent. *(contract changed 2026-10-14 by the user: the dialog showed the user's line)* | `AlternativeFlowTest#anAlternativeEditsTheGeneratorPromptAndGoesToTheSameGeneratorInPlace`, `AlternativeFlowTest#theRefusedPromptOrTheUneditedRequestIsNeverSentAgain`, `AlternativeFlowTest#aDoubleTapAsksOnceAndConfirmingTwiceSendsOneImageRequest` |
 | IMG-08 | After a failed photo the character knows which photo it was and whether it may have been made; never «not sent» for an unknown status, never an invented cause. *(failed on rc.26)* | `MediaConsentTest#anAttemptWhoseFateIsUnknownIsNeverToldAsNotSent`, `MediaConsentTest#aRefusedPhotoSaysWhichPhotoItWasAndThatItWasNotSent`, `PhotoClaimContextTest#aContentPolicyBlockNeverLetsTheCharacterInventATechnicalExcuse` |
@@ -38,6 +39,9 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | IMG-12 | The character's face reference goes with every photo of her, a new one and a retry; another character's scene or reference never does. | `ImageRoutingTest#seedreamGetsTheFaceForANewPhotoAndThePhotoBeingChangedForAnEdit`, `CharacterVisualIsolationTest#aSeparateCharactersPhotoRequestNeverPicksUpAnotherCharactersSceneOrReference` |
 | IMG-13 | A failed photo's details name the references that went out. *(failed on rc.26)* | `ImageRoutingTest#aFailedPhotoNamesTheReferencesItSent` |
 | IMG-14 | A provider's content refusal is the provider's decision, attributed to it, never reworded and resent by FlaK. | `ImageRoutingTest#aSeedreamModerationRefusalIsTheProvidersContentDecision` |
+| IMG-15 | «перероби фото, щоб генератор пропустив» after a refusal sends one new description to the same generator, with lineage back to the refused request. *(failed on rc.27: «Цей генератор уже відхилив саме такий запит»)* | `MediaRecoveryTest#askingToReworkARefusedPhotoSendsANewDescriptionNotTheRefusedOne` |
+| IMG-16 | After refused photos, an address («Ксюш», «Ксюнь», «зай») is talk: no media route, no provider request, no failure card. *(failed on rc.27)* | `MediaRecoveryTest#anAddressAfterTwoRefusalsIsTalkNotAMediaRetry`, `MediaLedgerTest#anAddressIsNeverTheWordsOfAMediaRequest` |
+| IMG-17 | In a character chat a video asked for in words is decided by the character's turn and keeps the length the user named; a video mentioned in talk starts nothing. | `CharacterVideoTest#aVideoAskedForInWordsIsDecidedByTheTurnAndKeepsItsLength`, `CharacterVideoTest#aVideoMentionedInTalkStartsNoVideo` |
 
 ## RTE — Routing
 
@@ -52,6 +56,8 @@ Video consent and replay follow the same barrier: `CharacterVideoTest#consenting
 | RTE-01 | Ordinary prose buys no paid decision; contextual media follow-ups do. | `CharacterIntentDecisionPolicyTest#ordinaryProseDoesNotBuyAnImageDecision`, `CharacterIntentDecisionPolicyTest#seeingAndDressingRightAfterHerPhotoReachTheDecision` |
 | RTE-02 | A bare consent takes only an actual offer of hers. | `CharacterIntentDecisionPolicyTest#anOfferIsNotJustAMention`, `CharacterVisualIsolationTest#aBareConsentTakesHerPhotoOfferAndNothingElse` |
 | RTE-03 | Every research-package scenario keeps its local route. | `RouteScenariosTest#theLocalRouteOfEveryScenarioIsOneItAllows` |
+| RTE-04 | The chat's open media item is read from its rows: an offer only in her latest words, a refused/failed/unknown photo typed by what happened, closed by a delivered photo or three user turns; a bare consent answers it only on the very next turn. | `MediaLedgerTest#herLatestLineOffersAPhotoOrAVideoOnlyInHerWords`, `MediaLedgerTest#anUndeliveredPhotoIsTypedByWhatHappenedToIt`, `MediaLedgerTest#aDeliveredPhotoOrThreeUserTurnsCloseIt`, `CharacterMediaStabilizationTest#aBlockedPhotoIsTakenUpByABareConsentOnlyOnTheNextTurn` |
+| RTE-05 | The semantic decision says whether a turn makes media; only a request that names the picture («Покажи себе», «Скинь фото») stands against a decision that read it as talk. | `MediaLedgerTest#onlyANamedPictureIsAnExplicitPhotoRequest`, `SemanticRoutingRegressionTest#aPhotoOfTheCharacterStillWorks`, `VisualRouterTest#aGeneralPermissionToActIsNoPhotoRequest` |
 
 ## SCN — Scene context
 
@@ -78,3 +84,23 @@ Video consent and replay follow the same barrier: `CharacterVideoTest#consenting
 | UI-03 | A chat switch never shows another chat's rows; a long reply has its text in its first frame. | `ChatSwitchFramesUiTest#aSwitchNeverShowsTheOtherChatsRowsNorTheEmptyChatGreeting`, `ChatSwitchFramesUiTest#aLongReplyHasItsTextInTheFirstFrameItShows` |
 | UI-04 | Reveal pace: even, never ahead, words whole, Stop shows everything. | `StreamRevealTest#theShownTextIsNeverFarBehindAndNeverAhead`, `StreamRevealTest#wordsAreShownWhole`, `StreamRevealTest#stopShowsEverythingReceivedAtOnce` |
 | UI-05 | A held character reply grows in instead of jumping. | `MainChatSmoothStreamingUiTest#aHeldCharacterReplyGrowsInInsteadOfJumping` |
+
+## Changes of 2026-10-15 (5.0.0-rc.1): one media lifecycle (docs/CHARACTER_ENGINE.md)
+
+The stored proposal (`VisualState.pendingProposal`: blocked retry, `IMAGE_OR_TEXT`, `PHOTO_OFFER`) was replaced by the open media
+item read from the rows (`MediaLedger`). Tests that read the stored proposal now check the same user-visible invariant:
+
+| Test | Before | Now (same invariant) |
+|---|---|---|
+| `CharacterSuiteTest#aBlockedPhotoProposalIsAcceptedThroughOrdinaryConversationWithExactlyOneRetryAndCorrectLineage` | `pendingProposal` named the failed message; scripted `RETRY_PENDING` | the open item is that failed message; `RETRY_FAILED` (one action now); one request, lineage unchanged |
+| `CharacterSuiteTest#decliningTheProposalMakesZeroNewProviderCallsAndClosesTheWindow`, `#aStaleProposalIsNeverResurrectedByALaterUnrelatedAmbiguousTurn` | `pendingProposal` empty after the turn | a bare consent can no longer take it (`latest == false`); zero requests, no lineage |
+| `CharacterMediaStabilizationTest#aBlockedPhotoIsTakenUpByABareConsentOnlyOnTheNextTurn` (was `aBlockedPhotoOfferLivesForTheNextUserTurnOnly`) | read `pendingProposal(…)` of a stored offer | «давай» after a stopped turn sends nothing |
+| `ImageRoutingTest#consentAfterSwitchingTheGeneratorSendsOneNewRequestToIt` | scripted `RETRY_PENDING` | scripted `RETRY_FAILED`; the original phrase «давай, спробуй іншим» and all assertions kept |
+| `CharacterPipelineStabilizationTest#photoOffersNeverCrossBetweenCharacterChats` | stored offer in A's context | her offer is her line in A's chat; B sees nothing |
+| `ModelSwitchContextTest#modelSwitchRetainsFilesPendingSceneVisualStateAndMemoryAfterCorrection` | «Pending photo proposal» in the context | that part is gone; files, scene and memory still kept |
+| `VisualEngineTest`, `CharacterPipelineStabilizationTest`, `AppUiTest` offer tests | `proposePhotoOffer` (dead since rc.20) | the same JSON stored as a build before 5.0.0-rc.1 left it: it never makes a photo and is dropped |
+| VisualEngineTest.pendingPhotoOfferIsFactualContextNotASecondToolInstruction | removed | the context part it read no longer exists; FlaK's notes on the rows tell offers and failures |
+
+Scripted decisions written before `user_quote` existed get the whole user turn as their quote (`Fixtures.withSubject`), which is
+what the decision checked before (nothing). `Fixtures.characterDecision` still reads the production router: it is a fixture for
+old integration tests, not evidence of semantic understanding; contract tests script each turn (`MediaRecoveryTest`).
