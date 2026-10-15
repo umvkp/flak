@@ -1316,8 +1316,9 @@ constructor(
                 (scope as? ConversationScope.CharacterChat)?.let { owner ->
                     val sent = t.snapshot?.optJSONObject("providerPayload")?.optJSONArray("references")?.let { a -> List(a.length()) { a.optString(it).substringAfter('|') } }.orEmpty()
                     if (sent.isNotEmpty()) {
-                        val byPath = characters.references(owner.character.id).associateBy { it.path }
-                        put("referencesSent", JSONArray(sent.map { path -> byPath[path]?.let { r -> r.name.ifBlank { r.id.take(8) } } ?: java.io.File(path).name }))
+                        // A face reference goes as a prepared copy (IdentityImage): it names its reference.
+                        val bySource = characters.references(owner.character.id).associateBy { java.io.File(it.path).nameWithoutExtension }
+                        put("referencesSent", JSONArray(sent.map { path -> bySource[dev.flak.ai.domain.character.IdentityImage.sourceName(path)]?.let { r -> r.name.ifBlank { r.id.take(8) } } ?: java.io.File(path).name }))
                     }
                 }
                 put("providerRejectionReason", t.providerRejectionReason)

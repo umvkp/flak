@@ -53,6 +53,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### The shot asked for, her face only when asked, the person not the screen (2026-10-15, 5.0.0-rc.5)
+- Regression of rc.4 (Pixel 10, Seedream 4.5, Ksyusha): «покажи всю попу», «Я хочу бачити сідниці без одягу», «зроби фото ззаду» came as her back, her face or a side selfie; the day before the same requests came as asked. rc.4 told the brief «activity/posture never how this photo is taken» — the composition the briefs had written there went with it; «she takes it» became an arm's-length selfie; the word «фото» still overrode the brief's photo type; the expression line asked for a face.
+- The brief returns `composition` (angle, framing, focus, explicit, never softened; a correction replaces it) and `face_in_frame`; the prompt's «Composition» line outranks the defaults; no expression line when her face is not in the frame (the user: the face only when asked for). The capture has one owner: the brief's `taken_by` when given; SELF is a selfie only for a SELFIE shot.
+- A face reference goes as the person (`IdentityImage`: head and shoulders around the face found, a copy in `cacheDir`, the user's file unchanged): Ksyusha's only enabled face reference was a Grok screen capture, and Seedream drew its interface, the old prompt and the thumbnails into her photo.
+- Before calling a semantic rule an improvement, compare yesterday's and today's actual prompts for the same request.
+
 ### Who is in her photo and whose eyes it is from (2026-10-15, 5.0.0-rc.4, `PhotoCast`)
 - Pixel 10, Ksyusha: «Ксюш скинь фото зараз» while she made breakfast → a man frying eggs at the stove, her in front (the scene said «making breakfast at the stove» without whose action it was); «Зай зроби фото себе на кухні» → the scene said «holding the phone for a front-camera self-capture» and the capture line «not a selfie, no phone».
 - The scene brief reads the cast (`others_in_frame`) and the point of view (`taken_by`) from the request and the conversation; activity/posture/held objects are hers, never the camera. The capture follows `taken_by` (word rules only without a brief; a selfie the user named stays one). The prompt says who is in the frame and from whose eyes only when the brief said it; the replay snapshot and `photoShows` carry it, so her next lines tell the photo the user sees.

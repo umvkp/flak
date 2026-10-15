@@ -30,6 +30,9 @@ constructor(
 ) {
     class Rejected(message: String) : IllegalArgumentException(message)
 
+    /** What an image model gets for a face reference: the person, cut from a wider picture (IdentityImage); the file stays. */
+    fun identityImage(value: String): String = IdentityImage.forFace(value, context.cacheDir)
+
     /** Stores [bytes] as a new reference (or in place of [replacing], keeping its id, tags and order). */
     suspend fun add(characterId: String, name: String, bytes: ByteArray, declaredMime: String?, role: String = "OTHER", replacing: CharacterReference? = null, tags: List<ReferenceTag>? = null): CharacterReference =
         withContext(Dispatchers.IO) {

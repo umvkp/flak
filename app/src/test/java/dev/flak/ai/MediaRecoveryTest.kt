@@ -264,7 +264,8 @@ class MediaRecoveryTest {
         assertTrue(alone, alone.contains("are Ксюша's own; no one else is in the frame"))
         assertTrue(alone, alone.contains("the user takes this photo of Ксюша; the user is behind the camera, not in the frame"))
         // Another person the scene places there is in the photo, with what they do: no fixed rule on how many people.
-        briefAnswer = """{"photo_type":"PORTRAIT","location":"home kitchen","activity":"hugging him from behind","clothing":"a t-shirt","others_in_frame":"the user, a young man in a grey t-shirt, frying eggs at the stove","taken_by":"SELF"}"""
+        // A selfie is the shot's own type (5.0.0-rc.5: «she takes it» alone is no front-camera selfie).
+        briefAnswer = """{"photo_type":"SELFIE","location":"home kitchen","activity":"hugging him from behind","clothing":"a t-shirt","others_in_frame":"the user, a young man in a grey t-shirt, frying eggs at the stove","taken_by":"SELF"}"""
         assertEquals("Completed", send(c, "Скинь фото, як ти мене обіймаєш на кухні").status)
         val together = imageBodies().last().getString("prompt")
         assertTrue(together, together.contains("also in the frame: the user, a young man in a grey t-shirt, frying eggs at the stove"))
@@ -274,6 +275,69 @@ class MediaRecoveryTest {
         val note = dev.flak.ai.domain.context.photoShows(shown).orEmpty()
         assertTrue(note, note.contains("also in the frame: the user") && note.contains("taken by the Character herself"))
         assertTrue("the brief is asked who is in the photo and whose eyes it is from",
-            bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("others_in_frame") && it.second.contains("never how this photo is taken") })
+            bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("others_in_frame") && it.second.contains("are the composition") })
+    }
+
+    /**
+     * IMG-20. Pixel 10, 2026-10-15 07:25–07:37, Seedream 4.5, on 5.0.0-rc.4: «покажи мені всю попу», «Я хочу бачити сідниці без
+     * одягу», «зроби фото ззаду» came as her back, her face or a side selfie; the day before the same requests came as asked. rc.4
+     * kept the camera out of the pose — and with it the composition the briefs had written there («photographed from behind at a
+     * low angle so her rounded backside is the focus»); «she takes it» became an arm's-length selfie; the expression line asked for
+     * a face. The composition is its own field, the face is in the photo only when asked for, and her own shot of her back is no
+     * selfie.
+     */
+    @Test
+    fun theShotAskedForIsTheShotSentAndHerFaceOnlyWhenAsked() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        // As on the device: her photo just before («хочу бачити…» right after a photo reaches the decision).
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"home kitchen","activity":"making breakfast","clothing":"a t-shirt","composition":"waist-up from the front","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Скинь фото").status)
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"home kitchen","activity":"standing at the counter","clothing":"t-shirt lifted at the back, nothing below","emotional":"playful, teasing","composition":"from behind and slightly below, centred on her bare buttocks, head out of the frame","face_in_frame":false,"others_in_frame":"","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Не ховай попу. Я хочу бачити сідниці без одягу").status)
+        val rear = imageBodies().last().getString("prompt")
+        assertTrue(rear, rear.contains("Composition: from behind and slightly below, centred on her bare buttocks, head out of the frame"))
+        assertFalse("no expression asks for a face nobody asked for: $rear", rear.contains("Expression:"))
+        assertTrue(rear, rear.contains("Her face is not in this photo"))
+        // Her own photo of her back: set up, not an arm's-length selfie.
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"home kitchen","clothing":"nothing","composition":"full body from behind","face_in_frame":false,"others_in_frame":"","taken_by":"SELF"}"""
+        assertEquals("Completed", send(c, "А зараз роздягнися і зроби фото ззаду").status)
+        val own = imageBodies().last().getString("prompt")
+        assertFalse(own, own.contains("Capture: SELFIE"))
+        assertTrue(own, own.contains("with the phone set up for it"))
+        assertTrue("the brief is asked for the composition and the face",
+            bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("face_in_frame") && it.second.contains("never softened") })
+    }
+
+    /**
+     * IMG-21. Ksyusha's face reference was a full screen capture of a video app; sent whole, Seedream drew its interface, the
+     * user's old prompt and the thumbnails into her photo. A face reference goes as the person: the head and shoulders around the
+     * face; the user's file stays as it is.
+     */
+    @Test
+    fun aFaceReferenceGoesAsThePersonNotTheWholeScreen() {
+        val bitmap = android.graphics.Bitmap.createBitmap(600, 1300, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }
+        val screen = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val saved = runBlocking {
+            characters.save(Character(id = "ksy2", name = "Ксюша", memoryMode = "OFF"))
+            referenceStore.add("ksy2", "3988.png", screen, "image/png", tags = listOf(ReferenceTag.FACE))
+        }
+        val before = java.io.File(saved.path).readBytes()
+        val detector = dev.flak.ai.domain.character.IdentityImage.detector
+        dev.flak.ai.domain.character.IdentityImage.detector = { b -> dev.flak.ai.domain.character.IdentityImage.Face(b.width / 2f, b.height * 0.3f, b.width / 7f) }
+        try {
+            val c = runBlocking { Conversation.character(characters.character("ksy2")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seedream-4.5").toJson()).also { dao.save(it) } }
+            refuse = false
+            decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Скинь фото") }
+            assertEquals("Completed", send(c, "Скинь фото").status)
+            val sent = imageBodies().last().getJSONArray("input_references").getJSONObject(0).getJSONObject("image_url").getString("url")
+            val bytes = java.util.Base64.getDecoder().decode(sent.substringAfter("base64,"))
+            val shown = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            assertTrue("the person, not the whole screen: ${shown.width}x${shown.height}", shown.height < 1300 * 0.6 && shown.width <= 600)
+            assertArrayEquals("the user's file is unchanged", before, java.io.File(saved.path).readBytes())
+        } finally {
+            dev.flak.ai.domain.character.IdentityImage.detector = detector
+        }
     }
 }

@@ -631,7 +631,8 @@ internal fun photoShows(visual: JSONObject?): String? {
         "UNSEEN" -> "taken from outside the scene"
         else -> null
     }
-    val parts = listOfNotNull(type) + listOf("location", "posture", "outfit", "activity").map { visual.optString(it).trim().take(160) }.filter { it.isNotBlank() } + listOfNotNull(people, eyes)
+    val composition = visual.optString("composition").trim().take(200).takeIf { it.isNotBlank() }?.let { "shot: $it" }
+    val parts = listOfNotNull(type, composition) + listOf("location", "posture", "outfit", "activity").map { visual.optString(it).trim().take(160) }.filter { it.isNotBlank() } + listOfNotNull(people, eyes)
     return parts.takeIf { it.size > (if (type != null) 1 else 0) }?.joinToString("; ")
 }
 

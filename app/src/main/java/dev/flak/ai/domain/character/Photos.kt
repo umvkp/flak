@@ -184,8 +184,17 @@ data class PhotoRequest(
  * OTHER (someone else present), UNSEEN (an unseen photographer). Pixel 10, 2026-10-15 06:17: «making breakfast at the stove»
  * with nobody named came back as a man at the stove and her in front.
  */
-data class PhotoCast(val others: String, val takenBy: String, val takenByWho: String = "") {
+data class PhotoCast(val others: String, val takenBy: String, val takenByWho: String = "",
+    /**
+     * Where the camera is and what the picture is centred on, in the request's own terms: angle, framing and focus («from behind
+     * and slightly below, centred on her bare buttocks»). Its own field since 5.0.0-rc.5: rc.4 kept the camera out of the pose
+     * and with it the composition yesterday's photos had there, and «покажи всю попу» came as her back, her face or a selfie.
+     */
+    val composition: String = "",
+    /** Whether her face is in this photo: only when the request or the composition shows it; null when not said. */
+    val faceInFrame: Boolean? = null) {
     fun toJson(): JSONObject = JSONObject().put("others", others).put("takenBy", takenBy).put("takenByWho", takenByWho)
+        .put("composition", composition).apply { faceInFrame?.let { put("faceInFrame", it) } }
 
     companion object {
         private val CAMERAS = setOf("SELF", "USER", "OTHER", "UNSEEN")
@@ -196,8 +205,11 @@ data class PhotoCast(val others: String, val takenBy: String, val takenByWho: St
             val hasOthers = o.has("others_in_frame") || o.has("others")
             val others = (o.optString("others_in_frame").ifBlank { o.optString("others") }).trim().takeUnless { it.equals("null", true) || it.equals("none", true) }.orEmpty()
             val taken = (o.optString("taken_by").ifBlank { o.optString("takenBy") }).trim().uppercase().takeIf { it in CAMERAS }.orEmpty()
-            if (!hasOthers && taken.isBlank()) return null
-            return PhotoCast(others, taken, (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim())
+            val composition = o.optString("composition").trim().takeUnless { it.equals("null", true) }.orEmpty()
+            val face = when { o.has("face_in_frame") -> o.opt("face_in_frame"); o.has("faceInFrame") -> o.opt("faceInFrame"); else -> null }
+                ?.let { it as? Boolean ?: it.toString().trim().lowercase().takeIf { s -> s == "true" || s == "false" }?.toBoolean() }
+            if (!hasOthers && taken.isBlank() && composition.isBlank() && face == null) return null
+            return PhotoCast(others, taken, (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim(), composition, face)
         }
     }
 }
@@ -838,7 +850,9 @@ constructor(
         // Whose eyes the photo is taken from is the brief's semantic reading of the request and the scene; the word rules decide
         // only without one. A selfie the user named stays a selfie.
         val capture = when (context.cast?.takenBy) {
-            "SELF" -> if (resolved == PhotoCapture.PHOTO_OF_CHARACTER && offered.type != "MIRROR") PhotoCapture.SELFIE else resolved
+            // She takes it herself: a front-camera selfie only when the shot is one. «Зроби фото ззаду» is her own photo of her back
+            // (a propped phone, a timer, a mirror) — as an arm's-length selfie it showed her face (Pixel 10, 5.0.0-rc.4, 07:37).
+            "SELF" -> if (resolved == PhotoCapture.PHOTO_OF_CHARACTER && offered.type == "SELFIE") PhotoCapture.SELFIE else resolved
             "USER", "OTHER", "UNSEEN" -> if (resolved == PhotoCapture.SELFIE && !(userAction && PhotoCapture.namesSelfie(latestUserText))) PhotoCapture.PHOTO_OF_CHARACTER else resolved
             else -> resolved
         }
@@ -1055,7 +1069,13 @@ constructor(
         }
         val sent = buildList {
             if (previous != null && context.edit) add(previous to "PREVIOUS_SHOT_TO_EDIT")
-            refs.forEach { add("${it.mime}|${it.path}" to if (it == identitySet.primaryFace) "IDENTITY_PRIMARY_FACE" else if (it in identitySet.faces) "IDENTITY_FACE" else if (it in identitySet.body) "IDENTITY_BODY" else CharacterImagePromptCompiler.label(it)) }
+            refs.forEach {
+                val label = if (it == identitySet.primaryFace) "IDENTITY_PRIMARY_FACE" else if (it in identitySet.faces) "IDENTITY_FACE" else if (it in identitySet.body) "IDENTITY_BODY" else CharacterImagePromptCompiler.label(it)
+                // A face reference goes as the person only: a screen capture whole sent its interface, text and thumbnails into
+                // the photo (Pixel 10, 2026-10-15). The user's file is kept as it is.
+                val value = "${it.mime}|${it.path}"
+                add((if (label == "IDENTITY_PRIMARY_FACE" || label == "IDENTITY_FACE") referenceStore.identityImage(value) else value) to label)
+            }
             userRefs.forEach { add(it to "USER_REFERENCE:" + roles.joinToString("+") { r -> r.name }) }
             if (previous != null && !context.edit) add(previous to "PREVIOUS_SHOT_SCENE_ONLY")
         }
@@ -1068,7 +1088,7 @@ constructor(
             "Use $field only from reference image $index; preserve the base for other features."
         } else ""
         context.trace?.let { t ->
-            t.referenceIds = sent.map { (value, label) -> refs.firstOrNull { "${it.mime}|${it.path}" == value }?.id ?: if (label.startsWith("USER_REFERENCE")) "user_reference" else "previous_shot" }
+            t.referenceIds = sent.map { (value, label) -> refs.firstOrNull { "${it.mime}|${it.path}" == value || IdentityImage.sourceName(value.substringAfter('|')) == java.io.File(it.path).nameWithoutExtension && label.startsWith("IDENTITY") }?.id ?: if (label.startsWith("USER_REFERENCE")) "user_reference" else "previous_shot" }
             t.identityContext =
                 listOf(
                     "name: ${character.name}",
@@ -1323,6 +1343,10 @@ internal fun characterPhotoInput(
         }.joinToString(", ")).append(".\n")
     }
     if (change.isNotBlank()) append("Requested for this photo: ").append(change.trim()).append('\n')
+    // The shot the request asks for: where the camera is and what the picture is centred on (PhotoCast.composition).
+    cast?.composition?.takeIf { it.isNotBlank() && !environment }?.let {
+        append("Composition: ").append(it.trim().take(400)).append(". This is what the photo shows and from where; it outranks the defaults below.\n")
+    }
     val summary = visualSceneSummary(scene)
     if (summary.isNotBlank()) append(if (freshScene) "Current scene: " else "Scene continuity: ")
         .append(summary).append(". Latest request overrides these defaults.\n")
@@ -1359,14 +1383,19 @@ internal fun characterPhotoInput(
             "USER" -> append("Point of view: the user takes this photo of ").append(subject).append("; the user is behind the camera, not in the frame.\n")
             "OTHER" -> append("Point of view: ").append(cast.takenByWho.ifBlank { "someone else present" }).append(" takes this photo; they are behind the camera, not in the frame.\n")
             "UNSEEN" -> append("Point of view: an unseen photographer; nobody in the frame holds the camera.\n")
-            "SELF" -> append("Point of view: ").append(subject).append(" takes this photo herself.\n")
+            "SELF" -> append("Point of view: ").append(subject).append(
+                if (request.capture == PhotoCapture.SELFIE) " takes this photo herself.\n"
+                else " takes this photo herself with the phone set up for it (propped up, on a timer or in a mirror, as the composition needs); not held at arm's length.\n")
         }
     }
     // "phone photo, selfie" under a SELFIE capture says nothing the capture line did not.
     val framingRepeatsCapture = request.capture == PhotoCapture.SELFIE &&
         framing.lowercase().replace("phone photo", "").replace(",", "").trim() in setOf("", "selfie")
     if (framing.isNotBlank() && !framingRepeatsCapture) append("Camera: ").append(framing.trim()).append(".\n")
-    if (!environment) {
+    // Her face is in the photo only when the request or its composition shows it: an expression line asked for a face, and a
+    // request for her back came with her face turned to the camera (the user, 2026-10-15: «це не обов'язково, якщо я цього не прошу»).
+    if (!environment && cast?.faceInFrame == false) append("Her face is not in this photo unless the composition shows it.\n")
+    if (!environment && cast?.faceInFrame != false) {
         val shown = expression.trim()
         if (shown.isNotBlank()) append("Expression: ").append(shown)
             .append(if (expressionLocked) " (expression only; it does not change the outfit, place or light)" else "").append('\n')
