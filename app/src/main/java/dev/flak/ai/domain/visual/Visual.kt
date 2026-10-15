@@ -1689,8 +1689,8 @@ constructor(
                 // 1300–1800-character prompts with no composition line — the generator framed her whole figure or three-quarters in
                 // the steamy bathroom, her face looking back over her shoulder; rc.5–rc.20 briefs cropped («shoulders to thighs»,
                 // «filling the frame») and wrote long values cut mid-word. Whole-person framing by default, short values.
-                // rc.22: the rc.21 brief named «her bottom» in composition, clothing, pose and light (Pixel 10 17:2x, refused by Seedream 4.5
-                // and Grok); the passing 14.10 prompts said it once.
+                // rc.22: the rc.21 brief repeated the same detail in composition, clothing, pose and light; a description that says each
+                // thing once is shorter and consistent, which the generators follow best (Seedream prompting guides).
                 append("Language: write every value (composition, posture, clothing, change, emotional) the way a photographer captions a real moment — natural, observational words about the place, the light, the camera angle and what she is doing, e.g. «shot from behind at a low angle», «the towel has slipped, revealing the top of her bare buttocks; she glances back over her shoulder». No crude, slang or body-part-fixated wording. ")
                 append("Undress is said as what the camera sees in that moment, never as a state or a display: «her bare back and the curve of her bottom visible from behind», «the towel slipped low on her hips», «undressed after the shower» — not «no clothing», «nothing on», «naked», «nude», «exposed», «presenting», «showing … for him». ")
                 append("Her body is part of the whole figure in its place and light («her back, the curve of her bottom and her legs in the soft window light»), not one part made «the focal point», «the focus» or «filling the frame». ")

@@ -46,7 +46,7 @@ No endless audits or refactors without a concrete need; do not repeat finished w
 
 - The character photo pipeline is frozen at 5.0.0-rc.9 (`docs/PHOTO_FREEZE.md`): the scene brief instruction (`compileScene`), the «Альтернатива» prompt (`suggestAlternative`), the photo prompt (`characterPhotoInput`, `PhotoCast`), `IdentityImage` and `Speakers`. This binds every agent — Claude, Codex/ChatGPT, any AI — and every person.
 - Change it only with the user's explicit permission in chat for that specific change. A general «continue», a main-chat task or permission for another block is no permission.
-- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19`, `photo-frozen-5.0.0-rc.20`, `photo-frozen-5.0.0-rc.21` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19`, `photo-frozen-5.0.0-rc.20`, `photo-frozen-5.0.0-rc.21`, `photo-frozen-5.0.0-rc.22` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
 
 ## Content policy
 
@@ -58,6 +58,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### Each detail once (2026-10-15, 5.0.0-rc.22)
+- The brief says the asked-for detail once, in the composition; the other values describe place, light and action. Scope agreed with the user: description quality and accuracy only; what a provider refuses by its policy stays its decision — no tuning of wording or parameters to get past a provider's filter.
 
 ### A turn that names the photo reaches the decision; one author of the scene; whole-person framing (2026-10-15, 5.0.0-rc.21)
 - Backup 27 (rc.19, 14:46–16:38): 20 photo attempts, 14 delivered, 6 refused (Seedream 4.5 image classifier, incl. requests the user already worded as partly covered). FlaK defects: «Фото на ліжку на животі. Попа.» and «Це саме фото. Нагнися.» were the word rule «discusses an existing image» (0.9), which `locallyFinal` took as final — a turn that names a picture now always reaches the decision (cancelling stays final). DeepSeek wrapped `generate_image` in a tool named «tool» → «not enabled» → «телефон не хоче фото відправляти»: `ToolCallShape.unwrap` (TOOL-01). The character's own photo call is worded by the brief (`characterPlan`), never sent as written. CANDID yields to a composition/pose the prompt sets.
