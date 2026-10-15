@@ -318,6 +318,30 @@ class BackupTest {
     }
 
     @Test
+    fun originalOfficeFilesInMessagesAndDraftsSurviveRestoreWithoutALibraryRow() = runBlocking {
+        val chat = Conversation(title = "Original documents")
+        dao.save(chat)
+        fun media(name: String) = File(context.filesDir, "media/$name").apply { parentFile!!.mkdirs(); writeText(name) }
+        val text = media("extracted.txt")
+        val original = media("original.docx")
+        val draftOriginal = media("draft.xlsx")
+        val draft = JSONArray().put(JSONObject().put("name", "draft.xlsx").put("value", "text/plain|${text.path}").put("originalPath", draftOriginal.path))
+        dao.draftAttachments(chat.id, draft.toString())
+        dao.save(Message(conversationId = chat.id, role = "user", text = "read",
+            meta = JSONObject().put("files", JSONArray().put(JSONObject().put("name", "original.docx").put("path", text.path).put("originalPath", original.path))).toString()))
+        val archive = File(context.cacheDir, "original-documents.zip")
+        backup.export(Uri.fromFile(archive))
+        ZipFile(archive).use { z -> listOf(text, original, draftOriginal).forEach { assertNotNull(it.name, z.getEntry("media/${it.name}")) } }
+        restore.restore(Uri.fromFile(archive))
+        listOf(text, original, draftOriginal).forEach { it.delete() }
+        val restored = dao.conversations().first().single { it.id != chat.id }
+        val file = JSONObject(dao.history(restored.id).single().meta).getJSONArray("files").getJSONObject(0)
+        assertEquals("extracted.txt", File(file.getString("path")).readText())
+        assertEquals("original.docx", File(file.getString("originalPath")).readText())
+        assertEquals("draft.xlsx", File(JSONArray(restored.draftAttachments).getJSONObject(0).getString("originalPath")).readText())
+    }
+
+    @Test
     fun backupContainsOnlyMediaReferencedByExportedRows() = runBlocking {
         val normal = Conversation(title = "Normal")
         val temporary = Conversation(title = "Private", incognito = true)

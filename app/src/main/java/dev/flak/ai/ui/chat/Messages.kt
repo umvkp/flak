@@ -196,7 +196,9 @@ val LocalReadAloud = staticCompositionLocalOf<((Message, String) -> Unit)?> { nu
 /** The assistant message currently being read aloud, if any. */
 val LocalReadingMessageId = staticCompositionLocalOf<String?> { null }
 
-data class FileRef(val name: String, val mime: String, val size: Long) {
+data class FileRef(val name: String, val mime: String, val size: Long,
+    /** The text the model read ("path") and the document as the user picked it ("originalPath"; older messages have none). */
+    val path: String = "", val originalPath: String = "") {
     /** Type and size with localized units. */
     @Composable
     fun displayLabel(): String = listOfNotNull(typeLabel(), size.takeIf { it > 0 }?.let { formatSizeLocalized(it) }).joinToString(" · ")
@@ -240,7 +242,7 @@ class MessageMeta(raw: String) {
         o.optJSONArray("files")?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
                 when (val v = arr.opt(i)) {
-                    is JSONObject -> FileRef(v.optString("name"), v.optString("mime"), v.optLong("size"))
+                    is JSONObject -> FileRef(v.optString("name"), v.optString("mime"), v.optLong("size"), v.optString("path"), v.optString("originalPath"))
                     is String -> FileRef(v, "", 0)
                     else -> null
                 }
@@ -352,8 +354,15 @@ fun UserBubble(
             }
         if (meta.files.isNotEmpty())
             Column(Modifier.padding(bottom = 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val fileContext = LocalContext.current
+                val openWith = stringResource(R.string.chat_file_open_with)
+                val unavailable = stringResource(R.string.lib_file_unavailable)
+                val noApp = stringResource(R.string.chat_file_no_app)
+                val openLabel = stringResource(R.string.chat_file_open)
                 meta.files.forEach { f ->
-                    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.testTag("user-file").clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail))
+                            .clickable(onClickLabel = openLabel) { openAttachedFile(fileContext, f, openWith, unavailable, noApp) }) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 280.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(if (f.typeLabel() == "PDF") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(10.dp))
@@ -1497,4 +1506,28 @@ private fun ContextInspector(r: dev.flak.ai.domain.context.ContextReport, meta: 
     if (r.droppedParts.isNotEmpty()) Text(stringResource(R.string.chat_ci_not_fit, r.droppedParts.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     if (r.memoryIds.isNotEmpty()) Text(stringResource(R.string.chat_ci_memory_ids, r.memoryIds.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (meta.quality.isNotEmpty()) Text(stringResource(R.string.chat_ci_quality, meta.quality.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+}
+
+/**
+ * Opens a file the user attached in an app on the phone, through the system's chooser: the document as it was picked
+ * (`originalPath`) when it is still there, else the text FlaK read from it. The app gets a read grant on a copy named as
+ * the user's file (FlaK keeps its files under generated names), never FlaK's private path.
+ */
+internal fun openAttachedFile(context: android.content.Context, file: FileRef, chooserTitle: String, unavailable: String, noApp: String) {
+    val original = java.io.File(file.originalPath).takeIf { file.originalPath.isNotBlank() && it.isFile }
+    val source = original ?: java.io.File(file.path).takeIf { file.path.isNotBlank() && it.isFile }
+    if (source == null) { android.widget.Toast.makeText(context, unavailable, android.widget.Toast.LENGTH_SHORT).show(); return }
+    val mime = if (original != null) file.mime.ifBlank { "application/octet-stream" } else "text/plain"
+    val name = (if (original != null) file.name else file.name.substringBeforeLast('.') + ".txt")
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { source.name }
+    runCatching {
+        val shown = java.io.File(context.cacheDir, "exports/open/${dev.flak.ai.data.uid()}/$name").apply { parentFile!!.mkdirs() }
+        source.copyTo(shown, overwrite = true)
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", shown)
+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, mime)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(android.content.Intent.createChooser(view, chooserTitle).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { e ->
+        android.widget.Toast.makeText(context, if (e is android.content.ActivityNotFoundException) noApp else unavailable, android.widget.Toast.LENGTH_SHORT).show()
+    }
 }

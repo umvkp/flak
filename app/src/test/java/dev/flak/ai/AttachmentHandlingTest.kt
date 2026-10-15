@@ -178,6 +178,12 @@ class AttachmentHandlingTest {
         assertEquals("text/plain", md.getString("value").substringBefore('|'))
         assertEquals("# Нотатки\nРядок з емодзі 🙂 і עברית", File(md.getString("value").substringAfter('|')).readText())
         assertTrue(File(report.getString("value").substringAfter('|')).readText().contains("Квартальний звіт: дохід зріс"))
+        val original = File(report.getString("originalPath"))
+        assertNotEquals(report.getString("value").substringAfter('|'), original.path)
+        assertArrayEquals(docx("Квартальний звіт: дохід зріс"), original.readBytes())
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", report.getString("mime"))
+        assertEquals("reuse the one durable original", original.path,
+            runBlocking { dao.libraryItems().first().single { it.displayName == "Звіт.docx" }.path })
 
         assertRefused(picked("backup.zip", zip("a.txt" to "секрет")), "Binary document")
         assertRefused(picked("tool.bin", byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 0, 0, 1)), "Binary document")
@@ -230,6 +236,9 @@ class AttachmentHandlingTest {
         assertEquals("Підсумуй", parts.getJSONObject(2).getString("text"))
         // The original document's bytes (a ZIP) never travel.
         assertFalse(body.toString().contains("UEsDB"))
+        val file = runBlocking { JSONObject(dao.history(chat.id).single { it.role == "user" }.meta).getJSONArray("files").getJSONObject(0) }
+        assertArrayEquals(docx("ТЕКСТ_ДОКУМЕНТА"), File(file.getString("originalPath")).readBytes())
+        assertFalse("local original path is UI metadata only", body.toString().contains(file.getString("originalPath")))
     }
 
     /**

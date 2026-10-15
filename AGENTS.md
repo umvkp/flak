@@ -59,6 +59,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Attached documents open in an app (2026-10-15, 5.0.0-rc.14)
+- A document attachment carries `originalPath`: the Library's own file (from `attach` or `Library.attachToChat`), never a copy; draft JSON, message `meta.files`, `Backup` (allow-list) and `BackupRestore` (path rewrite) carry it. Only the extracted text reaches a model; the original path never enters a request body.
+- The user's file card opens it (`openAttachedFile`): a copy under the user's file name in `cache/exports/open`, `ACTION_VIEW` with its MIME and a read grant through the chooser; an older message opens its text, a missing file says so. `mimeFor` names the Office types.
+- Robolectric: `FileProvider` keeps its roots from its first call and every test has its own data directory — keep FileProvider scenarios in one test.
+
 ### Letters fade in as a reply streams (2026-10-15, 5.0.0-rc.13)
 - `LetterFade` (the user: «як наче літери виникають … як в чат гпт»): each new letter of a streamed block gets a `CharacterStyle`+`UpdateAppearance` span scaling its alpha over 220 ms, each 9 ms after the one before (≤ 140 ms); the view is only redrawn while letters fade (`postOnAnimation`), never laid out again. A new parse keeps the fading letters by place on the same beginning; a rewritten end is not new letters (no blink). Spans are added after Markwon's, so code and links fade too. A block that never streamed and the system's «animations off» show the text at once. `LetterFadeTest` checks frame by frame that no letter ever gets fainter and every letter ends whole. Never fade by layout, size or recomposition.
 

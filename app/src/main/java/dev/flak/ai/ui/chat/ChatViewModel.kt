@@ -35,9 +35,10 @@ enum class ComposerMode(@StringRes val labelRes: Int) {
 
 /**
  * A composer attachment. Images keep their real bytes ("mime|path"); documents are stored as their
- * extracted text ("text/plain|path.txt") with the original [sourceMime] and [size] for display.
+ * extracted text ("text/plain|path.txt") with the original [sourceMime] and [size] for display, and [originalPath]: the
+ * document as the user picked it (its Library file), for opening it in an app on the phone. Only the text goes to a model.
  */
-data class Attachment(val name: String, val value: String, val size: Long = 0, val sourceMime: String = "") {
+data class Attachment(val name: String, val value: String, val size: Long = 0, val sourceMime: String = "", val originalPath: String = "") {
     val mime
         get() = if (value.startsWith("data:")) value.substringAfter("data:").substringBefore(';') else value.substringBefore('|')
 
@@ -523,12 +524,13 @@ constructor(
     }
 
     private fun encodeAttachments(list: List<Attachment>) =
-        JSONArray(list.map { JSONObject().put("name", it.name).put("value", it.value).put("size", it.size).put("mime", it.sourceMime) }).toString()
+        JSONArray(list.map { JSONObject().put("name", it.name).put("value", it.value).put("size", it.size).put("mime", it.sourceMime)
+            .apply { if (it.originalPath.isNotBlank()) put("originalPath", it.originalPath) } }).toString()
 
     private fun decodeAttachments(raw: String): List<Attachment> =
         runCatching {
                 val arr = JSONArray(raw)
-                (0 until arr.length()).map { arr.getJSONObject(it).let { a -> Attachment(a.getString("name"), a.getString("value"), a.optLong("size"), a.optString("mime")) } }
+                (0 until arr.length()).map { arr.getJSONObject(it).let { a -> Attachment(a.getString("name"), a.getString("value"), a.optLong("size"), a.optString("mime"), a.optString("originalPath")) } }
             }
             .getOrDefault(emptyList())
 
@@ -753,7 +755,7 @@ constructor(
                                 writeBytes(bytes)
                             }
                             dao.save(LibraryItem(path = original.absolutePath, mime = declared, kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, displayName = name, size = bytes.size.toLong(), conversationId = conversation.id))
-                            Attachment(name, "text/plain|${file.absolutePath}", bytes.size.toLong(), declared)
+                            Attachment(name, "text/plain|${file.absolutePath}", bytes.size.toLong(), declared, original.absolutePath)
                         }
                     }
                 }
@@ -1390,7 +1392,8 @@ constructor(
                 text = text,
                 images = JSONArray(imagesOut.map { it.value }).toString(),
                 meta = JSONObject().apply {
-                    if (documents.isNotEmpty()) put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size) }))
+                    if (documents.isNotEmpty()) put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size)
+                        .apply { if (it.originalPath.isNotBlank()) put("originalPath", it.originalPath) } }))
                     put(dev.flak.ai.domain.visual.ImagePresetState.KEY, preset.encode())
                     mention?.let { put(dev.flak.ai.domain.Mention.KEY, it.toJson()) }
                 }.toString(),
@@ -1678,6 +1681,18 @@ constructor(
                 "md" -> "text/markdown"
                 "csv" -> "text/csv"
                 "json" -> "application/json"
+                // Office documents by their own type, so the app the user opens them in is offered for them (not «any file»).
+                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                "doc" -> "application/msword"
+                "xls" -> "application/vnd.ms-excel"
+                "ppt" -> "application/vnd.ms-powerpoint"
+                "odt" -> "application/vnd.oasis.opendocument.text"
+                "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
+                "odp" -> "application/vnd.oasis.opendocument.presentation"
+                "rtf" -> "application/rtf"
+                "txt" -> "text/plain"
                 else -> "application/octet-stream"
             }
     }

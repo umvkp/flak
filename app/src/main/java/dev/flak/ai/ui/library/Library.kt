@@ -208,7 +208,10 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
                 return@launch
             }
             dao.editDraftAttachments(id) { raw ->
-                JSONArray(raw).put(JSONObject().put("name", entry.displayName.ifBlank { File(entry.path).name }).put("value", value)).toString()
+                JSONArray(raw).put(JSONObject().put("name", entry.displayName.ifBlank { File(entry.path).name }).put("value", value).apply {
+                    // A document goes to the model as its text; the Library's own file stays the original to open (not a copy).
+                    if (entry.kind == LibraryKind.FILE) put("originalPath", entry.path).put("mime", entry.mime).put("size", File(entry.path).length())
+                }).toString()
             } ?: return@launch
             notices.post(AppLanguageSettings.text(context, R.string.lib_added_to_draft))
         }

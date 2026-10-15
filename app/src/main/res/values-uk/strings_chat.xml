@@ -480,4 +480,7 @@
     <string name="chat_alternative_manual">Автоматично запропонувати альтернативу не вдалося. Відредагуйте запит з урахуванням причини відмови провайдера; він надішлеться лише після змін.</string>
     <string name="chat_alternative_reason">Причина відмови: %1$s</string>
     <string name="chat_alternative_unchanged">Відхилений запит не надіслано повторно: спершу змініть його</string>
+    <string name="chat_file_open_with">Відкрити за допомогою</string>
+    <string name="chat_file_open">Відкрити файл</string>
+    <string name="chat_file_no_app">На телефоні немає застосунку, що відкриває цей файл</string>
 </resources>

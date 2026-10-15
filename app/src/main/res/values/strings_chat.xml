@@ -476,4 +476,7 @@
     <string name="chat_alternative_manual">No alternative could be suggested automatically. Edit the request yourself so it takes the provider\'s reason into account; it is sent only after you change it.</string>
     <string name="chat_alternative_reason">Provider\'s reason: %1$s</string>
     <string name="chat_alternative_unchanged">The refused request was not sent again: change it first</string>
+    <string name="chat_file_open_with">Open with</string>
+    <string name="chat_file_open">Open the file</string>
+    <string name="chat_file_no_app">No app on this phone opens this file</string>
 </resources>

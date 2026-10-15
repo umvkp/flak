@@ -190,6 +190,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                 val refs = JSONArray(row.optString("draftAttachments", "[]"))
                                 for (i in 0 until refs.length()) refs.getJSONObject(i).let {
                                     it.put("value", attachment(it.getString("value")))
+                                    it.optString("originalPath").takeIf(String::isNotBlank)?.let { p -> it.put("originalPath", mediaPath(p)) }
                                 }
                                 row.put("draftAttachments", refs.toString())
                                 true
@@ -210,6 +211,7 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                     for (i in 0 until files.length()) {
                                         val file = files.getJSONObject(i)
                                         file.put("path", mediaPath(file.getString("path")))
+                                        file.optString("originalPath").takeIf(String::isNotBlank)?.let { file.put("originalPath", mediaPath(it)) }
                                     }
                                 }
                                 optionalText(meta, "researchId", "Research")

@@ -91,14 +91,14 @@ constructor(
             listOf("Agent", "Character").forEach { table -> each(table) { allow(it.optString("avatar")) } }
             each("Conversation") { row ->
                 val drafts = runCatching { JSONArray(row.optString("draftAttachments", "[]")) }.getOrNull() ?: JSONArray()
-                for (i in 0 until drafts.length()) drafts.optJSONObject(i)?.let { allowAttachment(it.optString("value")) }
+                for (i in 0 until drafts.length()) drafts.optJSONObject(i)?.let { allowAttachment(it.optString("value")); it.optString("originalPath").takeIf(String::isNotBlank)?.let(::allow) }
             }
             each("Message") { row ->
                 runCatching { JSONObject(row.optString("audio", "{}")).optString("path") }.getOrNull()?.let(::allow)
                 val images = runCatching { JSONArray(row.optString("images", "[]")) }.getOrNull() ?: JSONArray()
                 for (i in 0 until images.length()) allowAttachment(images.optString(i))
                 val files = runCatching { JSONObject(row.optString("meta", "{}")).optJSONArray("files") }.getOrNull()
-                if (files != null) for (i in 0 until files.length()) files.optJSONObject(i)?.let { allow(it.optString("path")) }
+                if (files != null) for (i in 0 until files.length()) files.optJSONObject(i)?.let { allow(it.optString("path")); it.optString("originalPath").takeIf(String::isNotBlank)?.let(::allow) }
             }
             each("VisualState") { allowAttachment(it.optString("activeImage")) }
             val stream =

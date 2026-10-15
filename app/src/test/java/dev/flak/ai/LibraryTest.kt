@@ -247,6 +247,10 @@ class LibraryTest {
         assertTrue(value.startsWith("text/plain|"))
         assertNotEquals(source.absolutePath, value.substringAfter('|'))
         assertTrue(File(value.substringAfter('|')).readText().contains("Readable document"))
+        val attachment = org.json.JSONArray(dao.conversation(chat.id)!!.draftAttachments).getJSONObject(0)
+        assertEquals(source.absolutePath, attachment.getString("originalPath"))
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", attachment.getString("mime"))
+        assertEquals(source.length(), attachment.getLong("size"))
     }
 
     /**

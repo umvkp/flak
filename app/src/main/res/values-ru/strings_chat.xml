@@ -480,4 +480,7 @@
     <string name="chat_alternative_manual">Автоматически предложить альтернативу не удалось. Отредактируйте запрос с учётом причины отказа провайдера; он отправится только после изменений.</string>
     <string name="chat_alternative_reason">Причина отказа: %1$s</string>
     <string name="chat_alternative_unchanged">Отклонённый запрос не отправлен повторно: сначала измените его</string>
+    <string name="chat_file_open_with">Открыть с помощью</string>
+    <string name="chat_file_open">Открыть файл</string>
+    <string name="chat_file_no_app">На телефоне нет приложения, которое открывает этот файл</string>
 </resources>
