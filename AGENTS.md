@@ -59,6 +59,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Letters fade in as a reply streams (2026-10-15, 5.0.0-rc.13)
+- `LetterFade` (the user: «як наче літери виникають … як в чат гпт»): each new letter of a streamed block gets a `CharacterStyle`+`UpdateAppearance` span scaling its alpha over 220 ms, each 9 ms after the one before (≤ 140 ms); the view is only redrawn while letters fade (`postOnAnimation`), never laid out again. A new parse keeps the fading letters by place on the same beginning; a rewritten end is not new letters (no blink). Spans are added after Markwon's, so code and links fade too. A block that never streamed and the system's «animations off» show the text at once. `LetterFadeTest` checks frame by frame that no letter ever gets fainter and every letter ends whole. Never fade by layout, size or recomposition.
+
 ### Reply actions wait for the text to settle (2026-10-15, 5.0.0-rc.12)
 - The action row under a reply is shown and enabled only once `SmoothMarkdown` reports the text settled (`onSettled`: all of it revealed, no longer live); before, it appeared while the last ~0.2 s drained and moved down by a line or two. `ReplyActionsUiTest` drives `AssistantMessage` directly, frame by frame (the full-app version ran out of memory).
 - The waiting mark uses FlaK's teal and emerald, never the theme's primary.

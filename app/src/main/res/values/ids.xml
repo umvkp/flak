@@ -1,4 +1,6 @@
 <resources>
     <item name="markdown_link_handler" type="id" />
     <item name="markdown_rendered" type="id" />
+    <item name="markdown_letter_fade" type="id" />
+    <item name="markdown_letter_fade_running" type="id" />
 </resources>
