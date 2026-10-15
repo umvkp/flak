@@ -417,6 +417,7 @@ class MediaRecoveryTest {
             assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer describes a shot"))
             assertTrue("the register changes, never what is shown", body.contains("never cover it, crop it out or swap the view"))
             assertTrue("a part named is the part changed", body.contains("change only that and keep the rest she wears"))
+            assertTrue("what the camera sees, not a display", body.contains("Say what the camera sees") && body.contains("not hips posed for the lens"))
         }
     }
 
@@ -453,4 +454,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. */
-private const val FROZEN_PHOTO_FINGERPRINT = "e9e77c1d03577a308c235e22ca9dceaf4f163a845cefa9c52ab77974f564a482"
+private const val FROZEN_PHOTO_FINGERPRINT = "3a868f2d68de6441ac8b13c05f9da25540c0886a6b01d4837dcc7f2acff5114d"

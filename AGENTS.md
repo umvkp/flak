@@ -46,7 +46,7 @@ No endless audits or refactors without a concrete need; do not repeat finished w
 
 - The character photo pipeline is frozen at 5.0.0-rc.9 (`docs/PHOTO_FREEZE.md`): the scene brief instruction (`compileScene`), the «Альтернатива» prompt (`suggestAlternative`), the photo prompt (`characterPhotoInput`, `PhotoCast`), `IdentityImage` and `Speakers`. This binds every agent — Claude, Codex/ChatGPT, any AI — and every person.
 - Change it only with the user's explicit permission in chat for that specific change. A general «continue», a main-chat task or permission for another block is no permission.
-- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
 
 ## Content policy
 
@@ -58,6 +58,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### What the camera sees, not a display (2026-10-15, 5.0.0-rc.17)
+- All Seedream 4.5 rear-view nudity requests of 14–15.10 compared (backup 25; note: `visual.adaptation.original` is recorded for every request and is no refusal — refusals are `imageFailure` rows): six refusals worded the frame as display («presenting», «showing … for him», «exposed», «nudity», «filling the frame», «hips lifted/shifted back»); passes said the same nudity as what is visible («the curve of her bottom visible», «fully undressed»). The brief's Language line now asks for the observer's wording. FlaK substitutes no word: `PromptAdapter` only rewrites «як у житті»/«без фільтрів», and «Current request» carries the user's words as typed (content policy). Never promise the provider's acceptance.
 
 ### No photo without the decision or a request that names it; a part named is the part changed (2026-10-15, 5.0.0-rc.15)
 - Pixel 10 rc.12, 12:21, Ksyusha: «Ще на службі(. Хочу відчути твої дотики(» → Seedream with no request. The decision did not answer; the fallback trusted the word rule «another photo continuing the character's scene» («ще», an «active» photo from the morning) at 0.9. And `explicitPhotoRequest` counted «твої» as «her as the picture», so the same words would have overridden a «talk» decision. Now: without the decision only `explicitPhotoRequest` acts; it needs the word rules' reading of a request for her photo (`ASKS_FOR_HER_PHOTO`), not a continuation cue (IMG-26). Never let a word rule's confidence stand in for the decision again.
