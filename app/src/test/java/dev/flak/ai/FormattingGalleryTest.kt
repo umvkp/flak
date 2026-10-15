@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.flak.ai.data.Message
@@ -23,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** A gallery of finished replies of different shapes at the reference viewport, for looking at (no assertions). */
+/** A gallery of finished replies of different shapes at the reference viewport (UI-10): pictures to look at, and the rules they broke. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "uk-w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -65,7 +66,17 @@ class FormattingGalleryTest {
         ---
         - [x] Виконано
         - [ ] Не виконано
-    """.trimIndent())
+    """.trimIndent()).also {
+        // A rule spans the reply (it was a dot), and a task list shows checkboxes, not raw brackets.
+        compose.onAllNodesWithTag("markdown-rule", useUnmergedTree = true).fetchSemanticsNodes().single().let { rule ->
+            org.junit.Assert.assertTrue("the rule spans the reply: ${rule.size.width}", rule.size.width > 600)
+        }
+        val shown = buildString {
+            fun walk(v: android.view.View) { if (v is android.widget.TextView) append(v.text); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(compose.activity.window.decorView)
+        }
+        org.junit.Assert.assertFalse("no raw task brackets: $shown", shown.contains("[x]") || shown.contains("[ ]"))
+    }
 
     @Test fun codeAndTable() = shot("code_table", """
         Ось приклад:

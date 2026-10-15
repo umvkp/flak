@@ -77,6 +77,8 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
         Markwon.builder(context)
             .usePlugin(TablePlugin.create(context))
             .usePlugin(StrikethroughPlugin.create())
+            // «- [x] done» / «- [ ] todo» as checkboxes, not raw brackets (formatting gallery, 2026-10-15).
+            .usePlugin(io.noties.markwon.ext.tasklist.TaskListPlugin.create(context))
             .usePlugin(MarkwonInlineParserPlugin.create())
             .usePlugin(JLatexMathPlugin.create(textSizePx) { b -> b.inlinesEnabled(true) })
             .usePlugin(SyntaxHighlightPlugin.create(MarkdownGrammar.create(), if (dark) Prism4jThemeDarkula.create() else Prism4jThemeDefault.create()))
@@ -434,7 +436,11 @@ fun Markdown(
             val id = if (smooth) "block:$index" else part.id
             key(id) {
                 when (part) {
-                    is MessageBlock.Prose -> {
+                    // A rule spans the reply: as a TextView span it was as wide as its text, a dot (formatting gallery).
+                    is MessageBlock.Prose -> if (part.kind == ProseKind.HORIZONTAL_RULE)
+                        androidx.compose.material3.HorizontalDivider(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("markdown-rule"),
+                            color = MaterialTheme.colorScheme.outlineVariant)
+                    else {
                         val live = smooth && streaming && last
                         MarkdownText(
                             linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size) + if (streaming && last) " ▍" else "",
