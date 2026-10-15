@@ -59,6 +59,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### A character's alternative is a service call (2026-10-15, 5.0.0-rc.10)
+- Pixel 10 rc.9 11:25, Ksyusha: «Альтернатива» after a Seedream refusal opened the manual editor: `suggestAlternative` called `complete` without `character=true`, so DeepSeek's default HIGH reasoning (the inspector's 40 000 characters were reasoning only) gave nothing usable. Both callers in a character chat pass `character = true` (`HelperReasoning`). Same defect as the rc.7 scene brief: every new character helper call goes through `helperChat`.
+
 ### Who she is in the photo, the nearest alternative, the freeze (2026-10-15, 5.0.0-rc.9)
 - Pixel 10 rc.5 08:37, Ksyusha (empty visual profile, a face crop as the only reference): «no top, close-up centred on her chest» came as her head on a man's torso. The image model reads neither the Cyrillic name nor the chat. The scene brief, which reads both, returns `person` («a young adult woman»: gender and age group only); the Subject line carries it (`PhotoCast.person`, IMG-24). Nothing said, nothing added.
 - «Альтернатива» (still only on the user's tap) asks for the nearest version of the same photo: what the refusal points to partly covered by her hand or arm, hair, a towel or fabric, or in soft shadow; never a different, tamer photo (the user: «трошки рукою прикритися»).

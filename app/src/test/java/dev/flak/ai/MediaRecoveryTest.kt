@@ -162,6 +162,22 @@ class MediaRecoveryTest {
             JSONObject(again.meta).getJSONObject("visual").optString("retryOf"))
     }
 
+    /** Pixel 10 rc.9 11:25: a character chat's revision of a refused photo is a service call — the least reasoning, not DeepSeek's default HIGH. */
+    @Test fun aRevisionInACharacterChatUsesTheLeastReasoningServiceCall() {
+        model = model.copy(raw = JSONObject(model.raw)
+            .put("supported_parameters", JSONArray(listOf("reasoning", "tools")))
+            .put("reasoning", JSONObject().put("mandatory", false).put("default_enabled", true).put("default_effort", "high"))
+            .toString())
+        runBlocking { dao.saveModels(listOf(model)) }
+        val c = chat()
+        refusedPhoto(c)
+        decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER").put("user_quote", "перероби фото") }
+        refuse = false
+        assertEquals("Completed", send(c, "перероби фото, щоб генератор пропустив").status)
+        val revision = JSONObject(bodies.last { it.second.contains("An image provider refused") }.second)
+        assertEquals("none", revision.optJSONObject("reasoning")?.optString("effort"))
+    }
+
     /**
      * The device chain: a rework refused again, then an address. «Ксюш» is talk: no media route, no provider request,
      * no failure card; the character answers.

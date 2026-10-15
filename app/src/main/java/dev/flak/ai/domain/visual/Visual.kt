@@ -855,7 +855,7 @@ constructor(
             refusedPayload.optString("modelId") == replayTarget?.model?.id) {
             val basis = alternativeBasis(refused.message)
             val reviser = text ?: models.text(scope)?.let { it.provider to it.model }
-            val prompt = if (basis != null && reviser != null) suggestAlternative(reviser, basis, instruction = user?.text.orEmpty()) else null
+            val prompt = if (basis != null && reviser != null) suggestAlternative(reviser, basis, instruction = user?.text.orEmpty(), character = true) else null
             if (prompt == null) {
                 // Nothing went out; the refused attempt stays what a later retry starts from.
                 trace.snapshot = recoveredReplay
@@ -1497,7 +1497,9 @@ constructor(
      * the user edits and confirms. Null when the model gave nothing usable: empty, the refused prompt
      * again, or a refusal of its own (shown before as if it were the suggestion).
      */
-    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, basis: AlternativeBasis, instruction: String = ""): String? {
+    suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, basis: AlternativeBasis, instruction: String = "",
+        /** A character chat's alternative is one of its service calls: the least reasoning the model allows (rc.7, HelperReasoning). */
+        character: Boolean = false): String? {
         val prompt = buildString {
             append("An image provider refused the request below")
             if (basis.reason.isNotBlank()) append(". Its stated reason: ").append(basis.reason)
@@ -1523,7 +1525,9 @@ constructor(
                     append("\n\nThe prompt the generator received and refused: ").append(basis.rejectedPrompt.take(2000))
             }
         }
-        val text = complete(target, prompt)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
+        // Pixel 10 rc.9 11:25: in Ksyusha's chat the alternative went with DeepSeek's default HIGH reasoning (10 s, the response
+        // all reasoning in the inspector's 40 000 characters) and came back with nothing usable.
+        val text = complete(target, prompt, character = character)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
             ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() } ?: return null
         return text.takeUnless { AlternativeText.unusable(it, basis) }
     }

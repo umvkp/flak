@@ -1465,7 +1465,7 @@ constructor(
             notices.post(str(R.string.chat_alternative_failed))
             return@launch
         }
-        val text = try { visual.suggestAlternative(textModel(), basis) }
+        val text = try { visual.suggestAlternative(textModel(), basis, character = state.value.conversation?.kind == ConversationType.CHARACTER) }
             catch (e: kotlinx.coroutines.CancellationException) { alternative.compareAndSet(Alternative.Loading(message.id), null); throw e }
             catch (_: Exception) { null }
         alternative.compareAndSet(Alternative.Loading(message.id),
