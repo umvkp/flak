@@ -1353,7 +1353,9 @@ internal fun characterPhotoInput(
     if (!freshScene) when (shotRelation) {
         ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment: the same pose, outfit, place, light and framing as the previous photo in this chat; change only what the current request asks.\n")
         ShotRelation.ANOTHER_ANGLE -> append("The same moment as the previous photo, seen from another camera angle: keep the pose, outfit, place, light and objects; only the viewpoint and framing change.\n")
-        ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects, while allowing the pose, expression, gaze, hands, framing and camera angle to vary naturally.\n")
+        ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects; ")
+            .append(if (cast?.composition.isNullOrBlank()) "the pose, expression, gaze, hands, framing and camera angle may vary naturally.\n"
+                else "follow the requested composition above.\n")
         else -> append(
             // Transient scene state (outfit, pose, place) never outranks the latest request: when
             // the current instruction names one, the previous photo's version must not be sent.

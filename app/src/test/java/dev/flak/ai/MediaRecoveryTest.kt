@@ -307,7 +307,36 @@ class MediaRecoveryTest {
         assertFalse(own, own.contains("Capture: SELFIE"))
         assertTrue(own, own.contains("with the phone set up for it"))
         assertTrue("the brief is asked for the composition and the face",
-            bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("face_in_frame") && it.second.contains("never softened") })
+            bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("face_in_frame") })
+    }
+
+    /** The user's 14.10 request and the 15.10 chest correction: keep the requested anatomy and framing without forcing a register. */
+    @Test fun theRequestedViewAndAnatomyAreAPhotographicSceneNotABanOrAnEscalation() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"bathroom after a shower","clothing":"a towel","composition":"standing beside the shower","taken_by":"UNSEEN"}"""
+        assertEquals("Completed", send(c, "Скинь фото").status)
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"bathroom after a shower","activity":"standing beside the shower","clothing":"none, towel removed","composition":"rear view from shoulders to mid-thigh, both buttocks fully inside the frame","face_in_frame":false,"taken_by":"UNSEEN"}"""
+        val rearRequest = "Попу не всю видно зай(. Зроби ще одне я хочу бачити всю попу"
+        assertEquals("Completed", send(c, rearRequest).status)
+        val rear = imageBodies().last().getString("prompt")
+        assertTrue(rear, rear.contains(rearRequest))
+        assertTrue(rear, rear.contains("both buttocks fully inside the frame"))
+        assertTrue(rear, rear.contains("none, towel removed"))
+        assertFalse("a new frame never releases the framing the user just specified", rear.contains("framing and camera angle to vary naturally"))
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom after a shower","clothing":"no top","composition":"close-up of her breasts, the second size requested by the user, head outside the frame","face_in_frame":false,"taken_by":"UNSEEN"}"""
+        assertEquals("Completed", send(c, "Зайчик). В тебе 2 розмір де вони? Покажи").status)
+        val chest = imageBodies().last().getString("prompt")
+        assertTrue(chest, chest.contains("close-up of her breasts, the second size requested by the user"))
+        assertFalse(chest, chest.contains("Expression:"))
+        val briefs = bodies.filter { it.second.contains("CHARACTER_SCENE_BRIEF") }.map { it.second }
+        assertEquals(2, briefs.size)
+        briefs.forEach { body ->
+            assertFalse("requested anatomy must not be forbidden", body.contains("never describe the face or body"))
+            assertFalse("no forced sexualised register", body.contains("plain explicit words and never softened"))
+            assertTrue("the scene is still photographic", body.contains("photographic scene"))
+        }
     }
 
     /**

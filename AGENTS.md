@@ -53,6 +53,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### A photo is a photographic scene, with the view the user asked for (2026-10-15, 5.0.0-rc.6)
+- User: restore the 14.10 photos (full rear view, shower/towel), keep the requested anatomy and avoid the changes that increased refusals. rc.5 forced the scene helper into «plain explicit words and never softened» while its older blanket «never describe the face or body» forbade the very detail the user requested. The helper now describes a coherent photographic scene, preserves the requested visible anatomy and full framing, and invents no identity traits. No forced register or word substitutions.
+- A new frame with an explicit composition never also tells the generator it may vary that framing and angle. The face follows the actual framing; it is never a reason to change that framing.
+- Evidence: successful Seedream 4.5 prompts on 14.10 at 16:25–16:31; Pixel 10 rc.5 at 08:37 (her head on a male-looking torso; the English scene said «chest» / «'2 size' area»). The exact 08:12 refusal body is unavailable: its inspector entry has been evicted. Do not claim its cause is proved or guarantee provider acceptance from mock tests.
+- The user will replace the Grok screenshot reference. Do not expand this task into reference cropping or edit the character's stored profile.
+
 ### The shot asked for, her face only when asked, the person not the screen (2026-10-15, 5.0.0-rc.5)
 - Regression of rc.4 (Pixel 10, Seedream 4.5, Ksyusha): «покажи всю попу», «Я хочу бачити сідниці без одягу», «зроби фото ззаду» came as her back, her face or a side selfie; the day before the same requests came as asked. rc.4 told the brief «activity/posture never how this photo is taken» — the composition the briefs had written there went with it; «she takes it» became an arm's-length selfie; the word «фото» still overrode the brief's photo type; the expression line asked for a face.
 - The brief returns `composition` (angle, framing, focus, explicit, never softened; a correction replaces it) and `face_in_frame`; the prompt's «Composition» line outranks the defaults; no expression line when her face is not in the frame (the user: the face only when asked for). The capture has one owner: the brief's `taken_by` when given; SELF is a selfie only for a SELFIE shot.
