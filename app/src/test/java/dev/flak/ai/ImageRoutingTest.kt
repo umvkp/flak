@@ -1259,6 +1259,116 @@ class ImageRoutingTest {
         assertTrue("the character's face goes with it", faceDataUri() in references(sent))
     }
 
+    /**
+     * IMG-31. Pixel 10, rc.22, 19:38–19:40, Ksyusha: a photo on the bed was delivered, «Зроби фото попи на кухні» went out and
+     * its fate was unknown (the connection was cut), then «Повтори». The decision did not answer in 10 s; the degraded mode
+     * read the words as talk, and the shot command turned that talk into SAME_SHOT of the delivered bed photo: a paid request
+     * with «Current request: Повтори» and the bed photo as the scene — never the kitchen photo the user had asked for. Words
+     * about the previous photo ask the decision; they never start a photo themselves (§ 4.3, IMG-26).
+     */
+    @Test
+    fun aRepeatRightAfterAnUndeliveredPhotoRetriesThatPhotoNotTheLastDeliveredOne() = runBlocking {
+        val c = chat()
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+        assertEquals("Completed", send(c, "Скинь фото на ліжку").status)
+        val failed = failedKitchenPhoto(c)
+        maybeDelivered(failed)
+        val decisions = bodies.count { it.second.contains("CHARACTER_TURN_DECISION") }
+        decisionAnswer = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER") }
+        val before = imageBodies().size
+        val again = send(c, "Повтори")
+        assertEquals("«Повтори» is read by the decision against the open item", decisions + 1, bodies.count { it.second.contains("CHARACTER_TURN_DECISION") })
+        assertEquals(again.diagnostics, "Completed", again.status)
+        val prompt = imageBodies().drop(before).single().getString("prompt")
+        assertFalse("the retry line is no part of the picture: $prompt", prompt.contains("Повтори"))
+        assertFalse("not a repeat of the delivered photo: $prompt", prompt.contains("Repeat the previous photographic moment"))
+        assertTrue("the words the failed photo was asked with: $prompt", prompt.contains("фото на кухні"))
+        assertEquals("lineage back to the failed request", failure(failed).getString("imageRequestId"),
+            JSONObject(again.meta).getJSONObject("visual").getJSONObject("trace").getString("retryOf"))
+    }
+
+    /** IMG-31, the device path: without the decision «Повтори» names no picture, so no photo is bought on it. */
+    @Test
+    fun withoutTheDecisionARepeatAfterAnUndeliveredPhotoStartsNoPhoto() = runBlocking {
+        val c = chat()
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+        assertEquals("Completed", send(c, "Скинь фото на ліжку").status)
+        maybeDelivered(failedKitchenPhoto(c))
+        val normal = TestServer.handler
+        visualEngine.semanticDecisionTimeoutMs = 100
+        TestServer.handler = { r ->
+            if (r.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION"))
+                plain("{\"action\":\"RETRY_FAILED\",\"depicts\":\"CHARACTER\"}").setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            else normal(r)
+        }
+        try {
+            val before = imageBodies().size
+            val again = send(c, "Повтори")
+            assertEquals(again.diagnostics, "Completed", again.status)
+            assertEquals("no paid request without the decision: " + JSONObject(again.meta).optJSONObject("route"), before, imageBodies().size)
+        } finally {
+            visualEngine.semanticDecisionTimeoutMs = 10_000
+            TestServer.handler = normal
+        }
+    }
+
+    /**
+     * IMG-31, adjacent: with nothing undelivered, «Повтори» after her photo — her words in between too — reaches the decision;
+     * a photo decision repeats the delivered shot, a «talk» decision stands.
+     */
+    @Test
+    fun aRepeatAfterHerPhotoIsDecidedAndRepeatsTheDeliveredShot() = runBlocking {
+        val c = chat()
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+        assertEquals("Completed", send(c, "Скинь фото на кухні").status)
+        decisionAnswer = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+        assertEquals("Добре.", send(c, "Як ти?").text)
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+        val decisions = bodies.count { it.second.contains("CHARACTER_TURN_DECISION") }
+        val before = imageBodies().size
+        val again = send(c, "Повтори")
+        assertEquals("the decision was asked", decisions + 1, bodies.count { it.second.contains("CHARACTER_TURN_DECISION") })
+        assertEquals(again.diagnostics, "Completed", again.status)
+        val prompt = imageBodies().drop(before).single().getString("prompt")
+        assertTrue("the same shot: $prompt", prompt.contains("Repeat the previous photographic moment"))
+        decisionAnswer = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+        val talk = imageBodies().size
+        assertEquals("Добре.", send(c, "Повтори").text)
+        assertEquals("the decision's «talk» stands", talk, imageBodies().size)
+    }
+
+    /**
+     * CHR-11. Backup 28 (Pixel 10, 15.10 21:21): «А це хто» with five of Ksyusha's own delivered photos attached; the request
+     * carried the pictures alone and she answered «Макс, це не я… не моє тіло, не моя кімната». An attachment that is byte for
+     * byte a photo FlaK delivered as hers goes with FlaK's fact saying so, where and when; another picture gets none.
+     */
+    @Test
+    fun herOwnDeliveredPhotoAttachedBackIsToldAsHersAndAForeignOneIsNot() = runBlocking {
+        val c = chat()
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+        val photo = send(c, "Скинь фото на кухні")
+        assertEquals("Completed", photo.status)
+        val delivered = File(JSONArray(photo.images).getString(0).substringAfter('|'))
+        val media = File(context.filesDir, "media").apply { mkdirs() }
+        val own = File(media, "attached-own.png").apply { writeBytes(delivered.readBytes()) }
+        val foreign = File(media, "attached-foreign.png").apply { writeBytes(png(7)) }
+        decisionAnswer = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+        fun chatRequest() = bodies.last { it.first.endsWith("/chat/completions") && !it.second.contains("CHARACTER_TURN_DECISION") &&
+            !it.second.contains("You maintain long-term memory") && !it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        send(c, "А це хто", images = JSONArray().put("image/png|" + foreign.absolutePath).put("image/png|" + own.absolutePath).toString())
+        val told = chatRequest()
+        assertTrue("her own photo is told as hers: $told", told.contains("photos of Mira that FlaK made and delivered to the user as Mira's own photos"))
+        assertTrue("which one, where and when", told.contains("image 2: sent on") && told.contains("in this chat"))
+        assertFalse("the foreign picture is not hers", told.contains("image 1: sent on"))
+        // Another chat of hers: the same photo is told as sent «in another chat»; a foreign picture alone gets no note.
+        val other = chat()
+        send(other, "А це хто", images = JSONArray().put("image/png|" + own.absolutePath).toString())
+        assertTrue(chatRequest().contains("image 1: sent on") && chatRequest().contains("in another chat with the user"))
+        val third = chat()
+        send(third, "А це?", images = JSONArray().put("image/png|" + foreign.absolutePath).toString())
+        assertFalse("a foreign picture alone gets no note", chatRequest().contains("FlaK made and delivered"))
+    }
+
     /** IMG-04. An attempt that never left the device, retried in words on the same generator, goes out exactly as built. */
     @Test
     fun aRetryAskedInWordsOfAnUnsentAttemptOnTheSameGeneratorReplaysItExactly() = runBlocking {

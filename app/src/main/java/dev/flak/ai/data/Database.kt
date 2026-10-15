@@ -516,6 +516,8 @@ interface LumaDao {
 
     @Query("SELECT * FROM GeneratedImage WHERE path IN (:paths)") suspend fun imagesAtPaths(paths: List<String>): List<GeneratedImage>
 
+    @Query("SELECT * FROM GeneratedImage WHERE id IN (:ids)") suspend fun images(ids: List<String>): List<GeneratedImage>
+
     @Query("SELECT * FROM GeneratedImage WHERE metadata LIKE '%' || '\"turnId\":\"' || :turnId || '\"' || '%' ")
     suspend fun imagesForTurn(turnId: String): List<GeneratedImage>
 

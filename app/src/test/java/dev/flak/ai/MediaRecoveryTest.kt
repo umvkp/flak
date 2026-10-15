@@ -261,6 +261,25 @@ class MediaRecoveryTest {
     }
 
     /**
+     * IMG-32. Backup 28 (Pixel 10, rc.22, 20:59): two image helper calls of a character chat took 30 s each with ~3 000 reasoning
+     * tokens (×10 the cost of the scene brief): the brief of an image that is not her photo, and the check of an earlier
+     * upload, called the chat model with its default HIGH reasoning. Every helper of a character chat is a service call.
+     */
+    @Test fun aCharacterChatsOtherImageBriefIsAServiceCallToo() {
+        model = model.copy(raw = JSONObject(model.raw)
+            .put("supported_parameters", JSONArray(listOf("reasoning", "tools")))
+            .put("reasoning", JSONObject().put("mandatory", false).put("default_enabled", true).put("default_effort", "high"))
+            .toString())
+        runBlocking { dao.saveModels(listOf(model)) }
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_GENERIC").put("depicts", "OTHER").put("user_quote", latestUserTurn(body)) }
+        val image = send(chat(), "Намалюй вид з нашого балкона на нічне місто")
+        assertEquals(image.diagnostics, "Completed", image.status)
+        val brief = JSONObject(bodies.first { it.second.contains("VISUAL_BRIEF") }.second)
+        assertEquals("the brief is a service call, not a high-reasoning reply", "none", brief.optJSONObject("reasoning")?.optString("effort"))
+    }
+
+    /**
      * Who is in the scene (CHR-09). The user's words about themselves are not her scene: «Я зараз на кухні» put her photo in
      * the kitchen, because the word rules read every place and garment of the user's turn as the photo's.
      */

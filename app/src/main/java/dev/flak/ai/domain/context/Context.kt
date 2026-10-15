@@ -1290,6 +1290,19 @@ constructor(
                 }
                 if (flakNote != null) Turn("system", flakNote, note = true) else Turn(m.role, note, images, if (i >= firstKept) documents(m) else emptyList())
             }
+        // Her own delivered photos among the images this request sends: FlaK says so next to the turn (OwnPhotos, CHR-11).
+        val ownPhotos: Map<String, String> = if (scope !is ConversationScope.CharacterChat) emptyMap() else {
+            val sending = history.withIndex().filter { (i, m) -> m.role == "user" && built[i].images.isNotEmpty() }
+            if (sending.isEmpty()) emptyMap() else {
+                val photos = characters.recentPhotos(scope.character.id, OWN_PHOTOS_CHECKED)
+                val files = dao.images(photos.map { it.imageId }).associateBy { it.id }
+                val delivered = photos.mapNotNull { p -> files[p.imageId]?.let { OwnPhotos.Delivered(it.path, p.conversationId, p.created) } }
+                sending.mapNotNull { (_, m) ->
+                    val attached = JSONArray(m.images).let { a -> (0 until a.length()).map { a.getString(it) } }
+                    OwnPhotos.note(scope.character.name, OwnPhotos.match(attached, delivered), c.id)?.let { m.id to it }
+                }.toMap()
+            }
+        }
         val selectionMs = (System.nanoTime() - stageStarted) / 1_000_000
         val materializationMs = referenceMaterializationNs / 1_000_000
         timings.put("MESSAGE_SELECTION", (selectionMs - materializationMs).coerceAtLeast(0))
@@ -1449,11 +1462,13 @@ constructor(
         fun pause(i: Int): Turn? = sentMessages.getOrNull(i - 1)?.let { prev ->
             dev.flak.ai.domain.character.gapNote(sentMessages[i].created - prev.created, sentMessages[i].created)?.let { Turn("system", it, note = true) }
         }
+        fun ownPhotos(i: Int, turn: Turn): Turn? = turn.images.takeIf { it.isNotEmpty() }?.let { ownPhotos[sentMessages[i].id] }?.let { Turn("system", it, note = true) }
         val out = buildList {
             if (stable.isNotBlank()) add(Turn("system", stable))
-            fitted.history.forEachIndexed { i, turn -> pause(i)?.let(::add); add(turn) }
+            fitted.history.forEachIndexed { i, turn -> pause(i)?.let(::add); ownPhotos(i, turn)?.let(::add); add(turn) }
             pause(sentMessages.lastIndex)?.let(::add)
             if (perTurn.isNotBlank()) add(Turn("system", perTurn, perTurn = true))
+            ownPhotos(sentMessages.lastIndex, current)?.let(::add)
             add(current)
             if (o.throughLatest) addAll(turns.drop(currentIndex + 1))
         }
@@ -1536,6 +1551,8 @@ constructor(
     }
 
     companion object {
+        /** Her latest delivered photos an attachment is compared with (OwnPhotos): sizes first, a digest only on a size match. */
+        const val OWN_PHOTOS_CHECKED = 300
         const val MAX_EARLIER_IMAGE_TURNS = 3
         /** An earlier image turn this many messages back or nearer is re-sent without being named. */
         const val RECENT_IMAGE_MESSAGES = 6

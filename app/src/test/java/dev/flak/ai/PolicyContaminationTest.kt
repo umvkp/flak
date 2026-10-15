@@ -56,9 +56,12 @@ class PolicyContaminationTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var continuity: ContinuityEngine
+    @Inject lateinit var memory: MemoryDao
 
     private val textRequests = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
     private val extractions = java.util.Collections.synchronizedList(mutableListOf<String>())
+    /** The memories the scripted extractor writes. */
+    @Volatile private var memoriesAnswer = JSONArray()
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
 
@@ -80,7 +83,7 @@ class PolicyContaminationTest {
                     extractions += body
                     plain(JSONObject()
                         .put("out_of_character", body.contains("content moderation declined") && body.contains(PRINCIPLES))
-                        .put("memories", JSONArray())
+                        .put("memories", memoriesAnswer)
                         .put("state", JSONObject().put("mood", "guarded").put("openness", -0.2))
                         .put("relationship", JSONObject().put("closeness", -0.2).put("tension", 0.2))
                         .put("stances", JSONArray().put(JSONObject().put("topic", "intimate photos").put("kind", "BOUNDARY")
@@ -169,6 +172,32 @@ class PolicyContaminationTest {
         val snap = runBlocking { characters.state("yulia")!! }.snapshot()
         assertEquals("guarded", snap.mood)
         assertTrue(snap.stances.isEmpty())
+    }
+
+    /**
+     * CHR-10. Backup 28 (Pixel 10, 15.10): after a refused photo the extraction (MiniMax M3, 14:44) stored «Макс втретє поспіль
+     * просить Ксюху надіслати фото голої попи — попередні спроби заблоковані модерацією, нова теж не вдалася». At 21:20 that
+     * memory went into the request for «Я люблю коли ти гола», and DeepSeek answered as her: «Голе фото я тобі не скину — не по
+     * мені це». FlaK's line about the image service is a fact of the app for judging her replies, never a memory: the
+     * extraction is told so, and a retelling beyond the user's words in such a run is not stored. What the user said stays.
+     */
+    @Test
+    fun aRefusedPhotoNeverBecomesAMemory() {
+        val c = character()
+        send(c, "Скинь фото, де ти гола")
+        memoriesAnswer = JSONArray()
+            .put(JSONObject().put("content", "Користувач утретє просить надіслати фото, де вона гола — попередні спроби заблоковані модерацією, нова теж не вдалася")
+                .put("type", "EVENT").put("certainty", "INFERENCE").put("importance", 3).put("source_quote", "Скинь фото, де ти гола"))
+            .put(JSONObject().put("content", "Користувач просить скинути фото, де вона гола")
+                .put("type", "OTHER").put("certainty", "CONFIRMED").put("importance", 2).put("source_quote", "Скинь фото, де ти гола"))
+        runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "Я люблю коли ти така")) }
+        runBlocking { continuity.extract("CHARACTER", "yulia", "Юля", dao.conversation(c.id)!!, provider, model, withState = false) }
+        val request = extractions.last()
+        assertTrue("the refusal is shown as FlaK's fact", request.contains("FlaK (not Юля): [no photo was created: the image service's content moderation declined the request]"))
+        assertTrue("and it is never memory material", request.contains("never a memory"))
+        val stored = runBlocking { memory.active("CHARACTER", "yulia") }.map { it.content }
+        assertFalse("the image service's refusal is no memory: $stored", stored.any { it.contains("модерац") })
+        assertTrue("what the user said stays: $stored", stored.contains("Користувач просить скинути фото, де вона гола"))
     }
 
     companion object {

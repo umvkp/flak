@@ -96,7 +96,8 @@ object CharacterIntentDecisionPolicy {
         unresolvedFailedModification: Boolean, pendingPhotoOffer: Boolean = false): Boolean {
         if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason !in TALK_REASONS) return true
         if (pendingPhotoOffer || pendingClarification || unresolvedFailedModification || context.pendingCharacterPhoto || context.pendingImageCorrection || context.attachedImages > 0) return true
-        if (photoCue.containsMatchIn(text)) return true
+        // Words about her previous photo («Повтори», «зроби так само») are the decision's to read (IMG-31).
+        if (photoCue.containsMatchIn(text) || ShotCommands.commands(text)) return true
         if (videoCue.containsMatchIn(text)) return true
         if (visualRequestCue.containsMatchIn(text) || worldCue.containsMatchIn(text) || TurnConstraints.from(text).hasSceneChange) return true
         val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
