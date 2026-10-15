@@ -59,6 +59,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Reply actions wait for the text to settle (2026-10-15, 5.0.0-rc.12)
+- The action row under a reply is shown and enabled only once `SmoothMarkdown` reports the text settled (`onSettled`: all of it revealed, no longer live); before, it appeared while the last ~0.2 s drained and moved down by a line or two. `ReplyActionsUiTest` drives `AssistantMessage` directly, frame by frame (the full-app version ran out of memory).
+- The waiting mark uses FlaK's teal and emerald, never the theme's primary.
+
 ### FlaK's waiting mark outside character chats (2026-10-15, 5.0.0-rc.11)
 - `FlakActivityIndicator` (FlaK Desktop's orbit: 12 diamonds, teal/emerald, 7.2 s turn, a core breathing over 1.8 s) is the writing row's mark in every chat but a character's (`LocalBrandedWaiting`, from `ChatScreen`); characters keep `StreamingDots`. 20 dp, no taller than the status line, so the bubble keeps its height at the first token. Motion is read only in `graphicsLayer` (rotation, alpha) over `drawWithCache` geometry: never animate it through recomposition or layout.
 

@@ -93,6 +93,7 @@ Video consent and replay follow the same barrier: `CharacterVideoTest#consenting
 | UI-02 | A sent message is shown at the tap and never appears under the end; the field keeps focus. | `SendEchoTest#theMessageIsShownAndTheFieldEmptiedBeforeThePreparationEnds`, `SendScrollUiTest#theNewMessageNeverAppearsUnderTheEndAndTheFieldKeepsFocus` |
 | UI-03 | A chat switch never shows another chat's rows; a long reply has its text in its first frame. | `ChatSwitchFramesUiTest#aSwitchNeverShowsTheOtherChatsRowsNorTheEmptyChatGreeting`, `ChatSwitchFramesUiTest#aLongReplyHasItsTextInTheFirstFrameItShows` |
 | UI-04 | Reveal pace: even, never ahead, words whole, Stop shows everything. | `StreamRevealTest#theShownTextIsNeverFarBehindAndNeverAhead`, `StreamRevealTest#wordsAreShownWhole`, `StreamRevealTest#stopShowsEverythingReceivedAtOnce` |
+| UI-07 | The actions under a reply wait until its text is fully revealed, then stay in place. | `ReplyActionsUiTest#actionsWaitForTheLastRevealedLineAndThenStayInPlace` |
 | UI-06 | The writing row shows FlaK's waiting mark in every chat but a character's, no taller than the status text. | `MainChatSmoothStreamingUiTest#theMainChatWaitsWithFlaksMarkAndTheRowKeepsItsHeight`, `MainChatSmoothStreamingUiTest#aHeldCharacterReplyGrowsInInsteadOfJumping` |
 | UI-05 | A held character reply grows in instead of jumping. | `MainChatSmoothStreamingUiTest#aHeldCharacterReplyGrowsInInsteadOfJumping` |
 

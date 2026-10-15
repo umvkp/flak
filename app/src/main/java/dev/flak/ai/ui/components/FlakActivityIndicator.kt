@@ -38,7 +38,9 @@ import kotlin.math.sin
 @Composable
 fun FlakActivityIndicator(modifier: Modifier = Modifier, size: Dp = 20.dp) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val accent = MaterialTheme.colorScheme.primary
+    // FlaK's own colours, as on the desktop, whatever the theme's primary is (Pixel 10 rc.11: the default palette's grey
+    // primary turned half the ring and the core grey).
+    val accent = if (dark) Brand.Teal else Color(0xFF0D9488)
     val emerald = if (dark) Brand.Emerald else Color(0xFF059669)
     val motion = rememberInfiniteTransition(label = "flak-activity")
     val turn = motion.animateFloat(0f, 360f, infiniteRepeatable(tween(7_200, easing = LinearEasing)), label = "orbit")

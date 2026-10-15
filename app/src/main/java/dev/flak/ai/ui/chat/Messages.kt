@@ -425,6 +425,9 @@ fun AssistantMessage(
     val meta = remember(message.meta) { MessageMeta(message.meta) }
     val status = runCatching { GenerationState.valueOf(message.status) }.getOrDefault(GenerationState.Completed)
     val active = status in setOf(GenerationState.Connecting, GenerationState.Preparing, GenerationState.Thinking, GenerationState.Streaming, GenerationState.ToolCall)
+    // The reply's text is still being revealed after it was received (SmoothMarkdown drains its last ~0.2 s, its height grows in):
+    // the actions under it wait, or they appear and move down by a line or two (Pixel 10, rc.26, 120 Hz recording).
+    var textSettled by remember(message.id) { mutableStateOf(true) }
     var source by remember { mutableStateOf<Int?>(null) }
     var sources by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
@@ -575,7 +578,8 @@ fun AssistantMessage(
                                 }
                             }
                         } else if (shown.isNotEmpty() || status == GenerationState.Streaming) {
-                            if (LocalSmoothStreaming.current) SmoothMarkdown(shown, status, meta.citations, onCitation = { source = it }, selectionId = message.id)
+                            if (LocalSmoothStreaming.current) SmoothMarkdown(shown, status, meta.citations, onCitation = { source = it }, selectionId = message.id,
+                                onSettled = { textSettled = it })
                             else Markdown(shown, citations = meta.citations, streaming = status == GenerationState.Streaming,
                                 onCitation = { source = it }, selectionId = message.id)
                             // A voice still being made (or that failed) for this finished text.
@@ -722,14 +726,14 @@ fun AssistantMessage(
                     .fillMaxWidth()
                     .padding(top = ChatSurfaceTokens.bubbleActionGap)
                     .height(32.dp)
-                    .graphicsLayer { alpha = if (active) 0f else 1f },
+                    .graphicsLayer { alpha = if (active || !textSettled) 0f else 1f },
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Action buttons on the left, model name on the right (clickable → identity sheet).
                 @Composable
                 fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
-                    IconButton(onClick, enabled = enabled && !active, modifier = Modifier.size(32.dp)) { Icon(icon, label, Modifier.size(16.dp), tint = tint) }
+                    IconButton(onClick, enabled = enabled && !active && textSettled, modifier = Modifier.size(32.dp)) { Icon(icon, label, Modifier.size(16.dp), tint = tint) }
                 val feedbackAction = LocalMessageFeedback.current
                 val readAloud = LocalReadAloud.current
                 val reading = LocalReadingMessageId.current == message.id
