@@ -492,10 +492,12 @@ object ExtractionParser {
  * back to the character as a fact; a short command or an action without a pronoun was taken for the other one's. Helpers
  * only: the character reads the lines under their own roles.
  */
-fun speakerPronouns(name: String): String =
+fun speakerPronouns(name: String): String = speakerRoles(name) + " Write about them by name, never with «я» or «ти»."
+
+/** Whose «я» and «ти» a line of the dialogue has, for any model that reads a transcript (dev.flak.ai.domain.visual.Speakers). */
+fun speakerRoles(name: String): String =
     "Who is who: in a User line «я», «мене», «мій» are the user and «ти», «тебе» are $name; in a $name line «я» is $name and «ти» is the user " +
-        "(the same in any language); a line without a pronoun («Тягну за волосся», «Ляж») is its speaker's own action or an order to the other one. " +
-        "Write about them by name, never with «я» or «ти»."
+        "(the same in any language); a line without a pronoun («Тягну за волосся», «Ляж») is its speaker's own action or an order to the other one."
 
 /** Lightweight structural checks after generation. They report; they never rewrite or censor. */
 object QualityChecker {

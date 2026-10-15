@@ -37,6 +37,13 @@ data class TurnConstraints(private val explicit: ExplicitAttributes.Found) {
 
         fun from(text: String): TurnConstraints = TurnConstraints(ExplicitAttributes.extract(text))
 
+        /** The user's turn as it can describe the character's scene: never what the user says about themselves (Speakers). */
+        fun aboutCharacter(userText: String): TurnConstraints = from(Speakers.aboutCharacter(userText, Speakers.Speaker.USER))
+
+        /** An exchange, line by line, as it can describe the character's scene (Speakers). */
+        fun aboutCharacter(lines: List<Pair<Speakers.Speaker, String>>): TurnConstraints =
+            from(lines.joinToString(". ") { (speaker, text) -> Speakers.aboutCharacter(text, speaker) })
+
         /** Text-only corrections are retained in the conversation's visual runtime state. */
         fun isCorrection(text: String): Boolean = correction.containsMatchIn(text)
     }

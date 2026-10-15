@@ -53,6 +53,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Who a line is about (2026-10-15, 5.0.0-rc.3, `Speakers`)
+- Pixel 10, Ksyusha (DeepSeek and MiniMax in one chat): «Ти мене ще на службу не випровадив, а вже встиг і в ліжко затягнути» — he was the one going, she had pulled him back. The request carried the roles right (Network Inspector 05:40), but the shared code did not: the word rules read the user's «Я на кухні варю каву, у червоній сорочці» as her video scene (kitchen, red shirt) and «Я зараз на кухні. Скинь фото…» as her photo's place; only the extraction and the summary were told whose «я»/«ти» a line has; the character was not, and its summary names its partner «Користувач» while the instructions name him.
+- `Speakers.aboutCharacter` is the one filter for every reading of her scene (photo attributes and «Current request», corrections, the brief's exchange, the video scene, routing); kept text stays exactly as typed. `Speakers.legend`/`speakerRoles` for every transcript reader; `Speakers.forCharacter()` in the fixed part of the character request (a fact about the request, no behaviour rule).
+- Never read a transcript or a user's turn into her scene without its speaker; never add a role legend to one reader only.
+
 ### The scene is part of the photo request (2026-10-15, 5.0.0-rc.2)
 - Pixel 10, rc.1, 00:35: Ksyusha in bed, «Ксюнь покажи своє фото зараз.» in image mode before Wi-Fi came up (logcat: Wi-Fi at 00:35:27). The decision and the scene brief failed on the network; the brief's failure was read as «no answer» and the photo was built with an empty scene; that request was frozen into the failed attempt, and Retry sent it — a photo outdoors.
 - A scene brief that cannot be had (an IOException, no answer in 45 s, an empty answer) fails the photo before any provider request (`ScenePreparationFailed`, normalized to its cause); the attempt's snapshot is `sceneBriefPending`, and every replay prepares the scene again. An unparsable answer or a provider error keeps the plain fallback. Never let a helper's failure turn into an empty part of a paid request.

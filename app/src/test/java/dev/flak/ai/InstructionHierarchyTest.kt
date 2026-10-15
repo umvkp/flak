@@ -90,4 +90,19 @@ class InstructionHierarchyTest {
         // The latest user words close the request: nothing FlaK adds comes after them.
         assertTrue(request.turns.last().text.contains("Яка там погода?"))
     }
+
+    /**
+     * CHR-09. The character is told who wrote which line, in the fixed part of every request: the same words in a tight and a
+     * wide context, on any model, with the summary that calls the person it talks with «the user».
+     */
+    @Test fun theCharacterKnowsWhoWroteEachLineInEveryRequest() {
+        val c = conversation()
+        val roles = dev.flak.ai.domain.visual.Speakers.forCharacter()
+        val tight = assemble(c, "small-model", 3_000)
+        val wide = assemble(c, "large-model", 200_000)
+        for (request in listOf(tight, wide)) {
+            assertTrue(request.system.contains(roles))
+            assertTrue("it comes with the character, before the summary", request.system.indexOf(roles) < request.system.indexOf("SUMMARY_MARKER").let { if (it < 0) Int.MAX_VALUE else it })
+        }
+    }
 }

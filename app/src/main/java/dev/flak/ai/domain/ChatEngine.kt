@@ -2271,7 +2271,8 @@ constructor(
     private suspend fun videoScene(scope: ConversationScope.CharacterChat, user: Message?): dev.flak.ai.domain.character.VisualScene {
         val stored = photos.scene(scope.character, scope.conversation.id)
         val exchange = runCatching { visual.exchangeSinceLastPhoto(scope, user, scope.character.name) }.getOrDefault("")
-        return if (exchange.isBlank()) stored else dev.flak.ai.domain.visual.TurnConstraints.from(exchange).scene(stored)
+        // Line by line, with its speaker: the user's «я на кухні» is not her place (Speakers).
+        return if (exchange.isBlank()) stored else dev.flak.ai.domain.visual.TurnConstraints.aboutCharacter(dev.flak.ai.domain.visual.Speakers.exchange(exchange)).scene(stored)
     }
 
     private suspend fun characterVideoTarget(scope: ConversationScope): Pair<ProviderEntity, ModelEntity>? {

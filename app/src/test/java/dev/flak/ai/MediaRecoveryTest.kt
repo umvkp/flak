@@ -225,4 +225,23 @@ class MediaRecoveryTest {
         assertTrue("the retried photo has the scene of the conversation: ${sent.getString("prompt")}", sent.getString("prompt").contains("bedroom"))
         assertTrue(bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("лежу в ліжку") })
     }
+
+    /**
+     * Who is in the scene (CHR-09). The user's words about themselves are not her scene: «Я зараз на кухні» put her photo in
+     * the kitchen, because the word rules read every place and garment of the user's turn as the photo's.
+     */
+    @Test
+    fun whatTheUserSaysAboutThemselvesIsNeverHerScene() {
+        val c = chat()
+        refuse = false
+        decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Скинь фото") }
+        val photo = send(c, "Я зараз на кухні в червоній сорочці. Скинь фото, як ти лежиш у ліжку")
+        assertEquals(photo.diagnostics, "Completed", photo.status)
+        val prompt = imageBodies().single().getString("prompt")
+        assertFalse("the user's kitchen is not her place: $prompt", prompt.contains("kitchen"))
+        assertFalse("the user's shirt is not her clothes: $prompt", prompt.contains("red shirt"))
+        assertTrue("her scene from the brief: $prompt", prompt.contains("bedroom"))
+        assertTrue("the brief is told whose «я» and «ти» each line has",
+            bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("Who is who") })
+    }
 }

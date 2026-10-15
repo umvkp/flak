@@ -119,7 +119,7 @@ constructor(
                 memories.forEach { append("- ").append(it.content.take(300)).append('\n') }
             }
             if (lines.isNotEmpty()) {
-                append("\nLatest lines of their chats:\n")
+                append("\nLatest lines of their chats (").append(dev.flak.ai.domain.character.speakerRoles(c.name)).append("):\n")
                 lines.forEach { (_, m) ->
                     append(if (m.role == "user") "User: " else "${c.name}: ").append(HiddenBlocks.visible(m.text).replace('\n', ' ').take(300)).append('\n')
                 }

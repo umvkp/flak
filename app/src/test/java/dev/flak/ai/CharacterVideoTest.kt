@@ -312,6 +312,20 @@ class CharacterVideoTest {
         assertTrue("no image generator", TestServer.requests.none { it.path!!.contains("/images") })
     }
 
+    /** Who is in the scene (CHR-09): what the user says about themselves never moves her video's scene. */
+    @Test fun theUsersWordsAboutThemselvesNeverMoveHerVideoScene() = runBlocking {
+        val (_, c) = character(photoAutonomy = "OFF")
+        dao.save(Message(conversationId = c.id, role = "user", text = "Я на кухні варю каву, у червоній сорочці"))
+        dao.save(Message(conversationId = c.id, role = "assistant", status = "Completed", text = "А я ще в ліжку під ковдрою, чекаю тебе"))
+        decisionAnswer = { JSONObject().put("action", "GENERATE_VIDEO").put("depicts", "CHARACTER").put("user_quote", "Зніми відео")
+            .put("video_request", "she stretches lazily") }
+        textTurn(c, "Зніми відео, як ти потягуєшся")
+        val body = JSONObject(TestServer.requests.single { it.method == "POST" && it.path!!.endsWith("/videos") }.body.clone().readUtf8())
+        val prompt = body.getString("prompt")
+        assertFalse("the user's kitchen is not her place: $prompt", prompt.contains("kitchen"))
+        assertFalse("the user's shirt is not her clothes: $prompt", prompt.contains("red shirt"))
+    }
+
     /** A video named in talk («покажи відео, яке ти бачила») starts nothing: the words alone never buy a video. */
     @Test fun aVideoMentionedInTalkStartsNoVideo() = runBlocking {
         val (_, c) = character(photoAutonomy = "OFF")

@@ -293,6 +293,10 @@ class CharacterContextProvider @Inject constructor(private val characters: Chara
                     PartKind.CHARACTER_INSTRUCTIONS,
                     buildString {
                         append("You are ").append(c.name).append(". Stay this character in every reply.")
+                        // Who wrote which line of the dialogue (dev.flak.ai.domain.visual.Speakers): the helpers that read it were told
+                        // since rc.25, the character never was, and its summary names the person it talks with «Користувач» while its
+                        // instructions may name him (Pixel 10, 2026-10-15: «Ти мене ще на службу не випровадив» — he was the one going).
+                        append("\n").append(dev.flak.ai.domain.visual.Speakers.forCharacter())
                         if (c.description.isNotBlank()) append("\n").append(c.description)
                         // Personality and conversational style come from the saved character
                         // instructions, not a second built-in persona layered above them.
@@ -1309,7 +1313,7 @@ constructor(
         stageStarted = System.nanoTime()
         // A user-confirmed correction to the current Character scene is runtime state, unlike
         // compiler-invented visual details. Keep it above older image metadata on this turn.
-        if (scope is ConversationScope.CharacterChat && TurnConstraints.isCorrection(current.text) && !TurnConstraints.from(current.text).isEmpty)
+        if (scope is ConversationScope.CharacterChat && TurnConstraints.isCorrection(current.text) && !TurnConstraints.aboutCharacter(current.text).isEmpty)
             visual.state(c.id)?.scene?.takeIf { it.isNotBlank() && it != "{}" }?.let { scene ->
                 parts += ContextPart(PartKind.VISUAL_STATE, "Current user correction to the Character scene: $scene. This supersedes conflicting older visual descriptions.", 1, required = true, title = "Confirmed scene correction")
             }

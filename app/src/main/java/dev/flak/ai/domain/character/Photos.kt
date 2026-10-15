@@ -1057,7 +1057,8 @@ constructor(
             request = photoRequest,
             // The resolved action authorizes this turn, including short follow-ups such as
             // "from the other side" which the standalone keyword router cannot recognize.
-            currentRequest = latestUserText.takeIf { userAction }.orEmpty(),
+            // Only what the turn asks of her picture: «Я зараз на кухні в червоній сорочці» is the user, not the photo (Speakers).
+            currentRequest = dev.flak.ai.domain.visual.Speakers.aboutCharacter(latestUserText, dev.flak.ai.domain.visual.Speakers.Speaker.USER).takeIf { userAction }.orEmpty(),
             referenceLabels = sent.map { it.second },
             freshScene = context.freshScene,
             shotRelation = context.shotRelation,
