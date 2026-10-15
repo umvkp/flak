@@ -494,13 +494,19 @@ constructor(
         val relation = ShotCommands.relation(user.text) ?: return routed
         // A retry, an accepted proposal or an offer keeps its own operation.
         if (routed.resolvedAction != null) return routed
-        // The words say how the new frame relates to her photo, never whether there is one: that is the decision's
-        // (docs/CHARACTER_ENGINE.md § 4.3). Pixel 10 rc.22, 19:40: the decision did not answer in time after a photo whose
-        // fate was unknown, and «Повтори» turned the degraded «talk» into a paid repeat of an older photo (IMG-31).
-        if (!routed.intent.isCharacter) return routed
+        // A command about her delivered photo («Повтори», «зроби так само») names that picture: like a request that names it, it
+        // stands against a decision that read it as talk (DeepSeek V4.1 Flash answers «talk» to «Повтори» right after her photo;
+        // Pixel 10 rc.23 22:51, «Тримай, ще раз» with no photo). Never against a degraded «talk» (no decision in time), and never
+        // past an undelivered photo, whose retry is the decision's: rc.22 19:40, «Повтори» became a paid repeat of an older
+        // photo instead of the kitchen photo that had not come (IMG-31).
+        val actsOnPhoto = routed.intent.isCharacter || routed.intent == ImageIntent.TEXT_RESPONSE && !routed.clarify &&
+            !routed.reason.contains(DECISION_UNAVAILABLE) && !ctx.pendingCharacterPhoto &&
+            !MultimodalIntentRouter.cancelsImageAction(user.text, true) && ShotCommands.commands(user.text)
+        if (!actsOnPhoto) return routed
         val intent = if (relation == ShotRelation.EDIT) ImageIntent.CHARACTER_IMAGE_EDIT else ImageIntent.CHARACTER_PHOTO
         val reason = "shot command ${relation.name}: ${ShotCommands.of(user.text).joinToString("+")}"
-        return routed.copy(intent = intent, shotRelation = relation, sceneContinuation = true, selfContained = false, reason = routed.reason + "; " + reason)
+        return if (routed.intent.isCharacter) routed.copy(intent = intent, shotRelation = relation, sceneContinuation = true, selfContained = false, reason = routed.reason + "; " + reason)
+        else RoutedIntent(intent, 0.95, reason, style = MultimodalIntentRouter.style(user.text), shotRelation = relation, sceneContinuation = true)
     }
 
     /** The open media item of this character chat as its rows say (MediaLedger); [user] is the turn being answered. */
@@ -618,8 +624,10 @@ constructor(
             // відчути твої дотики(» read «ще» as «another photo continuing the scene» (0.9) and started Seedream (IMG-26).
             return when {
                 force -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx
-                explicit || !base.intent.isImage -> base to ctx
-                else -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic action decision unavailable; no photo without it") to ctx
+                explicit -> base to ctx
+                // Marked, so no word rule after it reads the degraded «talk» as the decision's (shotCommand, IMG-31).
+                !base.intent.isImage -> base.copy(reason = base.reason + "; " + DECISION_UNAVAILABLE) to ctx
+                else -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "$DECISION_UNAVAILABLE; no photo without it") to ctx
             }
         }
         val updatedWorld = world.applyUserDelta(decision.optJSONObject("world_update"), user.text, user.id)
@@ -1697,6 +1705,9 @@ constructor(
                 append("Her body is part of the whole figure in its place and light («her back, the curve of her bottom and her legs in the soft window light»), not one part made «the focal point», «the focus» or «filling the frame». ")
                 append("Unless the latest message asks for a close detail, frame her the way a photographer frames a person in a moment: the whole figure or three-quarters, with the place around her (the shower glass, the mirror, the steam, the bed), never a crop of one part of her body; a look back over her shoulder is a natural way her face is in a view from behind. ")
                 append("Keep every value short and concrete — a few words each, nothing repeated between fields: the generator follows a short, consistent description. The part of her the latest message is about is named once, in the composition; posture, clothing and light tell the place, the light and what she does, never that part again. ")
+                // Pixel 10 rc.23 22:50: «standing relaxed at the counter, weight easy on one hip» in activity and posture, «nothing in
+                // her hands» in activity and held_objects. With the user's permission (docs/PHOTO_FREEZE.md, 5.0.0-rc.24).
+                append("activity is what she is doing, posture only how her body is placed for it, held_objects only what is actually in her hands — empty when her hands are free; none of them repeats another. ")
                 append("Her pose is an everyday moment — standing, turning, glancing back over her shoulder, stepping out of the shower, reaching for a towel; a pose the latest message names is kept and said plainly («lying on her stomach on the couch»), never with raised, lifted or arched hips. The emotional value is her own mood («relaxed, a little shy»), never an aim at the viewer («to tease him»). ")
                 append("What the latest message asks to see stays in the photo, said once in that natural sentence: never cover it, crop it out or swap the view for another one. ")
                 append("Composition: one coherent photographic scene — the shot size (close-up, waist-up, full length), where the camera stands and at what height, the angle, and what is in front of and behind her — grounded in the latest request and the current scene; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face. ")
@@ -1781,6 +1792,8 @@ private const val SCENE_EXCHANGE_MESSAGES = 6
 
 /** How much of the latest line before the user's turn the action decision reads: its start and, above all, its end. */
 private const val LATEST_LINE_CHARS = 1200
+/** The degraded route's mark: the semantic decision gave no answer in time. */
+private const val DECISION_UNAVAILABLE = "semantic action decision unavailable"
 
 /** Decision actions that spend on an image or a video; each needs the user's own words (MediaAuthorization). */
 private val MEDIA_ACTIONS = setOf("GENERATE_NEW", "EDIT_EXISTING", "GENERATE_GENERIC", "EDIT_GENERIC", "GENERATE_VIDEO", "RETRY_FAILED", "CONTINUE_FAILED")

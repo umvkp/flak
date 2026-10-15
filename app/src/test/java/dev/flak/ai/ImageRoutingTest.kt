@@ -1331,10 +1331,26 @@ class ImageRoutingTest {
         assertEquals(again.diagnostics, "Completed", again.status)
         val prompt = imageBodies().drop(before).single().getString("prompt")
         assertTrue("the same shot: $prompt", prompt.contains("Repeat the previous photographic moment"))
+        // Pixel 10 rc.23 22:51: DeepSeek read «Повтори» right after her photo as talk, and she wrote «Тримай, ще раз» with no
+        // photo. The command names the delivered picture: it stands against that «talk», as a request that names it does.
         decisionAnswer = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
         val talk = imageBodies().size
-        assertEquals("Добре.", send(c, "Повтори").text)
-        assertEquals("the decision's «talk» stands", talk, imageBodies().size)
+        assertEquals("Completed", send(c, "Повтори").status)
+        assertEquals("a command about her photo still repeats it", talk + 1, imageBodies().size)
+        assertTrue(imageBodies().last().getString("prompt").contains("Repeat the previous photographic moment"))
+    }
+
+    /** IMG-31: right after an undelivered photo a «talk» decision on «Повтори» stands; no repeat of an older photo. */
+    @Test
+    fun aTalkDecisionOnARepeatAfterAnUndeliveredPhotoRepeatsNoOlderPhoto() = runBlocking {
+        val c = chat()
+        decisionAnswer = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER") }
+        assertEquals("Completed", send(c, "Скинь фото на ліжку").status)
+        maybeDelivered(failedKitchenPhoto(c))
+        decisionAnswer = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+        val before = imageBodies().size
+        assertEquals("Completed", send(c, "Повтори").status)
+        assertEquals(before, imageBodies().size)
     }
 
     /**

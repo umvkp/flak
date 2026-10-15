@@ -500,5 +500,5 @@ class MediaRecoveryTest {
     }
 }
 
-/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. */
-private const val FROZEN_PHOTO_FINGERPRINT = "030d1484e7f63893833566c9e286f2c1a9a97f94eed5369c5257db4125244c81"
+/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.24: the user's «дозволяю» (activity/posture/held_objects). */
+private const val FROZEN_PHOTO_FINGERPRINT = "910babdf676a4cb5c96cbedab65ddf8e35e44a6039e72474497ebca0b1fefaf8"
