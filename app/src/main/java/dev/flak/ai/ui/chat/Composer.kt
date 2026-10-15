@@ -122,7 +122,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
         modifier.fillMaxWidth().animateContentSize(motion.spring()),
-        shape = RoundedCornerShape(ChatSurfaceTokens.composerRadius),
+        shape = RoundedCornerShape(if (dev.flak.ai.ui.theme.LocalThemeLayout.current.singleRowComposer) dev.flak.ai.ui.theme.LocalThemeShapes.current.input else ChatSurfaceTokens.composerRadius),
         color = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (LocalReferenceChatPalette.current) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
@@ -168,7 +168,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
             // Entering a mode puts the cursor in the field, so the keyboard opens for the request.
             val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(state.mode) { if (state.mode != ComposerMode.CHAT) runCatching { fieldFocus.requestFocus() } }
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            val fieldBox: @Composable (Modifier) -> Unit = { boxModifier -> Box(boxModifier) {
                 if (field.text.isEmpty())
                     Text(
                         when (state.mode) {
@@ -204,14 +204,16 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     keyboardOptions = ChatTextKeyboardOptions,
                     maxLines = 10,
                 )
-            }
-            Row(Modifier.fillMaxWidth().height(ChatSurfaceTokens.composerActionRowHeight).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            } }
+            val attachButton: @Composable () -> Unit = {
                 IconButton({
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     attachSheet = true
                 }) {
                     Icon(themedIcon("attach", dev.flak.ai.ui.components.FlakIcons.attach), stringResource(R.string.chat_attach_description))
                 }
+            }
+            val toolsButton: @Composable () -> Unit = {
                 // A mode is on: the Tools button is highlighted and says which one, so a mode entered
                 // from the start screen is visible without a card inside the field.
                 val modeOn = state.mode != ComposerMode.CHAT
@@ -221,19 +223,48 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     Modifier.testTag("composer-tools").semantics { if (modeOn) stateDescription = modeState },
                     colors = if (modeOn) IconButtonDefaults.filledTonalIconButtonColors() else IconButtonDefaults.iconButtonColors(),
                 ) { Icon(dev.flak.ai.ui.components.FlakIcons.tools, stringResource(R.string.chat_tools_and_modes)) }
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            }
+            val chipsRow: @Composable (Modifier) -> Unit = { chipsModifier ->
+                Row(chipsModifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // In-input Image/Deep Research/Web chips removed: the Tools sheet (Tune) selects
                     // those modes, and web search is switched in the chat settings sheet.
                     AnimatedVisibility(state.mode == ComposerMode.CHAT && state.reasoning != null && state.reasoning != "none", enter = scaleIn(motion.spring()) + fadeIn(motion.quick()), exit = scaleOut(motion.quick()) + fadeOut(motion.quick())) {
                         ActiveChip(Icons.Outlined.Psychology, stringResource(R.string.chat_reasoning_chip, effortLabel(state.reasoning))) { actions.onReasoning(null) }
                     }
                 }
+            }
+            val voiceButton: @Composable RowScope.() -> Unit = {
                 AnimatedVisibility(draft.isEmpty() && !state.running && state.audioModuleEnabled && actions.onVoice != null && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
                     IconButton({ actions.onVoice?.invoke() }) { Icon(Icons.Outlined.Mic, stringResource(R.string.chat_voice_input)) }
                 }
+            }
+            val sendButton: @Composable () -> Unit = {
                 SendButton(state.running && !sendsCancellation, canSend, state.mode) {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     if (state.running && !sendsCancellation) actions.onStop() else sendKeepingFocus()
+                }
+            }
+            // FlaK Graphite (after the Kimi composer the user gave): one capsule row — attach, the field, tools, voice, send — not
+            // a field above a row of buttons; the same controls, the same field and focus, about one row less of height.
+            if (dev.flak.ai.ui.theme.LocalThemeLayout.current.singleRowComposer) {
+                if (state.mode == ComposerMode.CHAT && state.reasoning != null && state.reasoning != "none") chipsRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min = ChatSurfaceTokens.composerActionRowHeight).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.height(ChatSurfaceTokens.composerActionRowHeight), contentAlignment = Alignment.Center) { attachButton() }
+                    fieldBox(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 11.dp))
+                    Row(Modifier.height(ChatSurfaceTokens.composerActionRowHeight), verticalAlignment = Alignment.CenterVertically) {
+                        toolsButton()
+                        voiceButton()
+                        sendButton()
+                    }
+                }
+            } else {
+                fieldBox(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                Row(Modifier.fillMaxWidth().height(ChatSurfaceTokens.composerActionRowHeight).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    attachButton()
+                    toolsButton()
+                    chipsRow(Modifier.weight(1f))
+                    voiceButton()
+                    sendButton()
                 }
             }
         }

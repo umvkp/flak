@@ -416,4 +416,5 @@
     <string name="settings_check_failed">ні</string>
     <string name="settings_check_skipped">не перевірено: немає моделі</string>
     <string name="settings_check_add_manually">Список моделей для цього ключа недоступний: додайте модель кнопкою «Додати модель вручну».</string>
+    <string name="settings_theme_graphite_hint">FlaK Graphite має лише темну палітру: графітові поверхні, відповіді на сторінці без бульбашки, налаштування в заокруглених секціях.</string>
 </resources>

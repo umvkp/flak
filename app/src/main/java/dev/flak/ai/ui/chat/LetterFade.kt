@@ -65,6 +65,17 @@ internal object LetterFade {
 
     /** Redraws [view] on every frame while any of its letters is still fading; no layout. */
     private fun animate(view: TextView) {
+        // A block scrolled off while its letters faded kept the frame it was last drawn with: its display list held the
+        // half-faded letters, and back on screen nothing redrew it (Pixel 10 rc.22 21:52, «Швидка шпа… по палі… дл»). The
+        // fade is a function of time, so a block drawn again after it came back is whole.
+        if (view.getTag(dev.flak.ai.R.id.markdown_letter_fade_attach) == null) {
+            val redraw = object : android.view.View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: android.view.View) { v.invalidate() }
+                override fun onViewDetachedFromWindow(v: android.view.View) = Unit
+            }
+            view.addOnAttachStateChangeListener(redraw)
+            view.setTag(dev.flak.ai.R.id.markdown_letter_fade_attach, redraw)
+        }
         if (view.getTag(dev.flak.ai.R.id.markdown_letter_fade_running) == true) return
         view.setTag(dev.flak.ai.R.id.markdown_letter_fade_running, true)
         val tick = object : Runnable {

@@ -416,4 +416,5 @@
     <string name="settings_check_failed">no</string>
     <string name="settings_check_skipped">not checked: no model</string>
     <string name="settings_check_add_manually">The model list is not available for this key: add one with «Add a model manually».</string>
+    <string name="settings_theme_graphite_hint">FlaK Graphite has a dark palette only: graphite surfaces, replies on the page without a bubble, settings in rounded sections.</string>
 </resources>

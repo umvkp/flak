@@ -12,6 +12,15 @@ import org.json.JSONObject
 /** V1 is deliberately data-only: no SVG, fonts, bitmaps, URLs, executable assets or arbitrary paths. */
 data class ThemeTextToken(val sizeSp: Float, val lineHeightSp: Float, val weight: Int)
 
+/** FlaK's own palettes, always available and never deleted; every other id is an imported package. */
+object BuiltinThemes {
+    const val DEFAULT = "Default"
+    const val MINT = "Mint"
+    const val GRAPHITE = "Graphite"
+    val ids = setOf(DEFAULT, MINT, GRAPHITE)
+    fun isBuiltin(id: String) = id in ids
+}
+
 data class ThemeSpec(
     val id: String,
     val name: String,
@@ -73,6 +82,8 @@ object ThemePackage {
         "cardPaddingDp" to (8f..20f), "sectionSpacingDp" to (4f..16f),
         "messagePaddingDp" to (6f..18f), "rowHeightDp" to (40f..72f),
         "iconSizeDp" to (16f..32f), "elevationDp" to (0f..8f),
+        // Layout of the chat and the settings (ThemeLayout): 0/1 switches and the chat's side margin.
+        "chatSideInsetDp" to (8f..24f), "assistantBubble" to (0f..1f), "dividedRows" to (0f..1f), "mutedGroupTitles" to (0f..1f), "singleRowComposer" to (0f..1f),
     )
     val iconSlots = setOf("send", "stop", "attach", "menu", "back", "settings", "copy", "retry", "readAloud", "delete", "character", "image", "model", "search", "close", "more")
     /** Prevent an untrusted theme from making STOP look like Send or Delete look like Back. */

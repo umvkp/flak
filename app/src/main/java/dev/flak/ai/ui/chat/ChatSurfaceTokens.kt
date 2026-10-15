@@ -18,8 +18,11 @@ internal object ChatSurfaceTokens {
     val regularSideInset = 16.dp
     /** Compact gap between consecutive messages — tight enough that the chat reads as one thread, not a stack of cards. */
     val messageGap = 12.dp
-    /** Gap above the composer at the list's end (the list's own bottom clearance). */
-    val listEndGap = 20.dp
+    /**
+     * Gap above the composer at the list's end, on top of the composer's 12dp fade. 20dp left an empty band between the last
+     * message and the composer (the user's recording, Pixel 10 rc.22 21:52; Kimi's thread ends right above its composer).
+     */
+    val listEndGap = 8.dp
     /** «До останнього» button: its gap above the composer, inside the composer's opaque backdrop. */
     val jumpButtonGap = 12.dp
     /** The composer backdrop's top clearance: a transparent-to-opaque fade; everything below is opaque. */

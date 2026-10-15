@@ -3,4 +3,5 @@
     <item name="markdown_rendered" type="id" />
     <item name="markdown_letter_fade" type="id" />
     <item name="markdown_letter_fade_running" type="id" />
+    <item name="markdown_letter_fade_attach" type="id" />
 </resources>

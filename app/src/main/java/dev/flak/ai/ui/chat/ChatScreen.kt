@@ -658,7 +658,9 @@ private fun MessageList(
     // with IME and image-card remeasurement, so only actual insertion/viewport changes repin it.
     // Full-width list (scrollable everywhere) whose content sits in a readable centered column.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) ChatSurfaceTokens.compactSideInset else ChatSurfaceTokens.regularSideInset)
+    // The theme's side margin (ThemeLayout): 16dp for FlaK's palettes and FlaK Graphite; a narrow phone never gets more.
+    val themeSide = dev.flak.ai.ui.theme.LocalThemeLayout.current.chatSideInset
+    val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) minOf(ChatSurfaceTokens.compactSideInset, themeSide) else themeSide)
     LazyColumn(
         state = list,
         reverseLayout = true,

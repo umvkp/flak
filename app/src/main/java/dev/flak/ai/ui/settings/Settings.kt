@@ -570,10 +570,13 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
         if (uri != null) vm.importTheme(uri) { result -> if (result is ThemeImportResult.Duplicate) duplicate = uri to result }
     }
     val importedLabel = stringResource(R.string.e9_settings_theme_imported_label)
-    val footer = listOfNotNull(stringResource(R.string.e9_settings_theme_mint_hint).takeIf { selected == "Mint" }, stringResource(R.string.e9_settings_animations_hint)).joinToString("\n\n")
+    val footer = listOfNotNull(stringResource(R.string.e9_settings_theme_mint_hint).takeIf { selected == "Mint" },
+        stringResource(R.string.settings_theme_graphite_hint).takeIf { selected == dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE }, stringResource(R.string.e9_settings_animations_hint)).joinToString("\n\n")
     SettingsGroup(stringResource(R.string.settings_themes_label), Modifier.testTag("theme-list"), footer = footer) {
         ThemeListRow("Default", stringResource(R.string.e9_settings_theme_default_name), stringResource(R.string.e9_settings_theme_builtin), Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
         ThemeListRow("Mint", "FlaK Mint", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
+        ThemeListRow(dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE, "FlaK Graphite", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF292929),
+            selected == dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE, false, { vm.selectTheme(dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE) }, {}, {})
         installed.values.sortedWith(compareBy<ThemeSpec> { it.name.lowercase() }.thenBy { it.id }).forEach { theme ->
             key(theme.id) {
                 val swatch = theme.preview["primary"] ?: theme.colors["primary"] ?: "#82D5C8"

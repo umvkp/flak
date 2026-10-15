@@ -89,7 +89,7 @@ class MainChatSmoothStreamingUiTest {
         val out = mutableListOf<String>()
         scenario!!.onActivity { a ->
             fun walk(v: android.view.View) {
-                if (v is android.widget.TextView && v.isShown && v.javaClass == android.widget.TextView::class.java) out += v.text.toString()
+                if (v is android.widget.TextView && v.isShown && (v.javaClass == android.widget.TextView::class.java || v is dev.flak.ai.ui.chat.ChatTextView)) out += v.text.toString()
                 if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
             walk(a.window.decorView)

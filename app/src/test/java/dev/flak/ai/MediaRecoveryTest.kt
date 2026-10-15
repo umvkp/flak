@@ -337,6 +337,26 @@ class MediaRecoveryTest {
      * a face. The composition is its own field, the face is in the photo only when asked for, and her own shot of her back is no
      * selfie.
      */
+    /**
+     * IMG-33. Pixel 10 rc.24, 23:41, «Ксюш покажи мені свою попу»: the brief's composition was «full-length mirror selfie», and the
+     * prompt also said «Capture: SELFIE — taken … with the front camera at arm's-length». A mirror selfie is her reflection; the
+     * capture says so, once. An ordinary selfie keeps the front camera.
+     */
+    @Test
+    fun aMirrorSelfieIsHerReflectionNotTheFrontCamera() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"SELFIE","location":"a room at home, in front of a mirror","composition":"full-length mirror selfie, camera at hip height, her back to the mirror","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
+        assertEquals("Completed", send(c, "Скинь селфі в дзеркалі").status)
+        val mirror = imageBodies().last().getString("prompt")
+        assertTrue(mirror, mirror.contains("Capture: MIRROR SELFIE"))
+        assertFalse("never the front camera next to a mirror shot: $mirror", mirror.contains("front camera at arm's-length"))
+        briefAnswer = """{"photo_type":"SELFIE","location":"kitchen","composition":"close selfie from arm's length","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
+        assertEquals("Completed", send(c, "Скинь селфі").status)
+        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — taken by the subject with the front camera at arm's-length"))
+    }
+
     @Test
     fun theShotAskedForIsTheShotSentAndHerFaceOnlyWhenAsked() {
         val c = chat()

@@ -165,7 +165,7 @@ constructor(
     val appearance: StateFlow<Appearance?> =
         combine(prefs.values, themes.themes) { settings, installed ->
             val requested = settings["palette"] ?: "Default"
-            val available = requested == "Default" || requested == "Mint" || requested in installed
+            val available = dev.flak.ai.domain.theme.BuiltinThemes.isBuiltin(requested) || requested in installed
             val selected = if (available) requested else "Default"
             Appearance(settings["theme"] ?: "System", settings["dynamic"] == "true", selected, installed[selected], !available)
         }.onEach { if (it.recover) prefs.set("palette", "Default") }

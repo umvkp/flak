@@ -416,4 +416,5 @@
     <string name="settings_check_failed">нет</string>
     <string name="settings_check_skipped">не проверено: нет модели</string>
     <string name="settings_check_add_manually">Список моделей для этого ключа недоступен: добавьте модель кнопкой «Добавить модель вручную».</string>
+    <string name="settings_theme_graphite_hint">У FlaK Graphite только тёмная палитра: графитовые поверхности, ответы на странице без пузыря, настройки в скруглённых секциях.</string>
 </resources>

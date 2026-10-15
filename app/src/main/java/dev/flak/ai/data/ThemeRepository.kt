@@ -77,7 +77,7 @@ class ThemeStore(private val directory: File, private val stagingDirectory: File
 
     @Synchronized
     fun delete(id: String): Boolean {
-        if (id == "Default" || id == "Mint" || id !in current.value) return false
+        if (dev.flak.ai.domain.theme.BuiltinThemes.isBuiltin(id) || id !in current.value) return false
         AtomicFile(fileFor(id)).delete()
         if (fileFor(id).exists()) throw java.io.IOException("Не вдалося видалити тему")
         current.value = current.value - id
@@ -116,7 +116,7 @@ class ThemeRepository @Inject constructor(@ApplicationContext context: Context, 
     val themes: StateFlow<Map<String, ThemeSpec>> = store.themes
 
     fun get(id: String): ThemeSpec? = store.get(id)
-    fun available(id: String): Boolean = id == "Default" || id == "Mint" || store.get(id) != null
+    fun available(id: String): Boolean = dev.flak.ai.domain.theme.BuiltinThemes.isBuiltin(id) || store.get(id) != null
 
     suspend fun import(source: InputStream, displayName: String, replace: Boolean = false): ThemeImportResult =
         withContext(Dispatchers.IO) { store.import(source, displayName, replace) }
@@ -135,7 +135,7 @@ class ThemeRepository @Inject constructor(@ApplicationContext context: Context, 
 
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
         selectionMutex.withLock {
-            if (id == "Default" || id == "Mint" || store.get(id) == null) return@withLock false
+            if (dev.flak.ai.domain.theme.BuiltinThemes.isBuiltin(id) || store.get(id) == null) return@withLock false
             if (prefs.values.first()["palette"] == id) prefs.set("palette", "Default")
             store.delete(id)
         }

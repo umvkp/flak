@@ -519,7 +519,7 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
     }
     AndroidView(
         factory = { context ->
-            TextView(context).apply {
+            ChatTextView(context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
                 lineHeight = lineHeightPx
                 letterSpacing = letterSpacingEm
@@ -715,4 +715,37 @@ internal fun foregroundOnlyAnnotatedCode(parsed: Spanned?, rawCode: String): Ann
             if (style != null) addStyle(style, start, end)
         }
     }.toAnnotatedString()
+}
+
+/**
+ * A reply's text inside the chat list. A selectable TextView reports every touch as its own, and inside a Compose list a
+ * move reported as handled is no scroll: a drag that began on a reply's text did not move the chat (Pixel 10 rc.22 21:52 —
+ * the user's drag over a reply stayed put, and holding it turned into a text selection). The view still sees every move, so
+ * its own long press is cancelled once the finger travels, but a move is reported as its own only while it is selecting
+ * text; otherwise the list takes the drag. Taps on links, long-press selection and the selection handles stay the view's.
+ */
+internal class ChatTextView(context: android.content.Context) : TextView(context) {
+    private var downX = 0f
+    private var downY = 0f
+    private var scrolling = false
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; scrolling = false }
+            android.view.MotionEvent.ACTION_MOVE ->
+                if (!scrolling && !hasSelection() && kotlin.math.abs(event.y - downY) > slop && kotlin.math.abs(event.y - downY) > kotlin.math.abs(event.x - downX)) {
+                    scrolling = true
+                    // The drag is the list's: no long press, no link tap at the end of it.
+                    val cancel = android.view.MotionEvent.obtain(event).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                }
+        }
+        if (scrolling) return false
+        val handled = super.dispatchTouchEvent(event)
+        // Before the drag is decided, a move is not reported as handled unless text is being selected: a move the list
+        // sees as consumed cancels its own drag detection for the whole gesture.
+        return if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && !hasSelection()) false else handled
+    }
 }

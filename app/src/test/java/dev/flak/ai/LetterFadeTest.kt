@@ -120,4 +120,24 @@ class LetterFadeTest {
         val starts = fading().map { it.first }.toSet()
         assertTrue(starts.none { it < 6 && it !in setOf(0, 1, 2, 3, 4) })
     }
+
+    /**
+     * Pixel 10 rc.22 21:52: a reply scrolled off while its letters faded came back with them half drawn («Швидка шпа… по
+     * палі… дл»). Back on screen the block is drawn again, so the time-based fade shows it whole.
+     */
+    @Test fun aBlockScrolledOffWhileFadingIsDrawnWholeWhenItComesBack() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val parent = android.widget.FrameLayout(activity)
+        activity.setContentView(parent)
+        parent.addView(view)
+        show("Швидка шпаргалка")
+        time += 60
+        parent.removeView(view)
+        time += 1_000
+        var redrawn = false
+        view.viewTreeObserver.addOnDrawListener { redrawn = true }
+        parent.addView(view)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertTrue("a block back on screen is drawn again", redrawn || org.robolectric.Shadows.shadowOf(view).wasInvalidated())
+    }
 }

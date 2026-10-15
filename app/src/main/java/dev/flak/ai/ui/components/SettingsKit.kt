@@ -48,6 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flak.ai.R
 import dev.flak.ai.ui.theme.LocalThemeShapes
+import dev.flak.ai.ui.theme.LocalThemeLayout
+import dev.flak.ai.ui.theme.LocalThemeMetrics
+import androidx.compose.ui.draw.drawBehind
 
 /**
  * The settings design system (FlaK 4.0). Every settings screen and every sub-screen is built from
@@ -90,13 +93,14 @@ fun SettingsGroup(
         if (title != null)
             Row(Modifier.fillMaxWidth().padding(start = SettingsKit.TextEdge, end = 4.dp, top = 8.dp, bottom = 4.dp).heightIn(min = 24.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = groupTitleColor())
                 if (info != null) IconButton({ explain = true }, Modifier.size(32.dp)) {
                     Icon(Icons.Outlined.Info, stringResource(R.string.e9_settings_what_is_this, title), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(LocalThemeShapes.current.card), color = LocalSettingsCardColor.current ?: MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.padding(vertical = 4.dp), content = content)
+            if (LocalThemeLayout.current.dividedRows) DividedColumn(MaterialTheme.colorScheme.outlineVariant, content)
+            else Column(Modifier.padding(vertical = 4.dp), content = content)
         }
         if (footer != null) SettingsFooter(footer)
     }
@@ -105,21 +109,64 @@ fun SettingsGroup(
             confirmButton = { TextButton({ explain = false }) { Text(stringResource(R.string.about_got_it)) } })
 }
 
+/** A group's title: the theme's accent, or muted like the rows' secondary text (FlaK Graphite). */
+@Composable
+private fun groupTitleColor(): Color =
+    if (LocalThemeLayout.current.mutedGroupTitles) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+
+/**
+ * The rows of a group stacked like a Column, with a hairline between two rows at the rows' text edge (FlaK Graphite, after
+ * the Kimi settings the user gave). The edges are recorded where the rows are placed and drawn behind them, so no screen
+ * adds dividers itself. A row of no height (a hidden one) gets no line.
+ */
+@Composable
+private fun DividedColumn(divider: Color, content: @Composable ColumnScope.() -> Unit) {
+    val edges = remember { mutableListOf<Int>() }
+    androidx.compose.ui.layout.Layout(
+        content = { StackScope.content() },
+        modifier = Modifier.fillMaxWidth().drawBehind {
+            val x = (SettingsKit.RowOuter + SettingsKit.RowInnerH).toPx()
+            edges.forEach { y -> drawLine(divider, androidx.compose.ui.geometry.Offset(x, y.toFloat()), androidx.compose.ui.geometry.Offset(size.width - x, y.toFloat()), 1.dp.toPx()) }
+        },
+    ) { measurables, constraints ->
+        val rows = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+        val width = rows.maxOfOrNull { it.width }?.coerceAtLeast(constraints.minWidth) ?: constraints.minWidth
+        val height = rows.sumOf { it.height }
+        layout(width, height) {
+            edges.clear()
+            var y = 0
+            rows.forEach { row ->
+                if (y > 0 && row.height > 0) edges += y
+                row.place(0, y)
+                y += row.height
+            }
+        }
+    }
+}
+
+/** A stack's rows ignore Column-only modifiers (no group row uses them). */
+private object StackScope : ColumnScope {
+    override fun Modifier.weight(weight: Float, fill: Boolean): Modifier = this
+    override fun Modifier.align(alignment: Alignment.Horizontal): Modifier = this
+    override fun Modifier.alignBy(alignmentLine: androidx.compose.ui.layout.VerticalAlignmentLine): Modifier = this
+    override fun Modifier.alignBy(alignmentLineBlock: (androidx.compose.ui.layout.Measured) -> Int): Modifier = this
+}
+
 /** An explanation under a group, at the rows' text edge. */
 @Composable
 fun SettingsFooter(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
     Text(text, modifier.fillMaxWidth().padding(start = SettingsKit.TextEdge, end = SettingsKit.TextEdge, top = 6.dp),
         style = MaterialTheme.typography.bodySmall, color = color)
 
-private fun Modifier.rowFrame(shape: Shape, interaction: Modifier): Modifier =
+private fun Modifier.rowFrame(shape: Shape, minHeight: androidx.compose.ui.unit.Dp, interaction: Modifier): Modifier =
     fillMaxWidth().padding(horizontal = SettingsKit.RowOuter).clip(shape).then(interaction)
-        .heightIn(min = SettingsKit.RowMinHeight).padding(horizontal = SettingsKit.RowInnerH, vertical = SettingsKit.RowInnerV)
+        .heightIn(min = minHeight).padding(horizontal = SettingsKit.RowInnerH, vertical = SettingsKit.RowInnerV)
 
 @Composable
 private fun RowScope.RowText(title: String, subtitle: String?, enabled: Boolean, titleColor: Color = MaterialTheme.colorScheme.onSurface,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Column(Modifier.weight(1f)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+        Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (LocalThemeLayout.current.dividedRows) FontWeight.Normal else FontWeight.Medium),
             color = if (enabled) titleColor else titleColor.copy(alpha = 0.38f))
         if (!subtitle.isNullOrBlank())
             Text(subtitle, style = MaterialTheme.typography.bodySmall,
@@ -151,7 +198,7 @@ fun SettingsRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier),
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), LocalThemeMetrics.current.rowHeight, if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
         Leading(icon)
         Column(Modifier.weight(1f)) {
@@ -172,7 +219,7 @@ fun SettingsRow(
 
 @Composable
 fun SettingsSwitch(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, icon: ImageVector? = null, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
-    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)),
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), LocalThemeMetrics.current.rowHeight, Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)),
         verticalAlignment = Alignment.CenterVertically) {
         Leading(icon)
         RowText(title, subtitle, enabled)
@@ -184,7 +231,7 @@ fun SettingsSwitch(title: String, subtitle: String? = null, checked: Boolean, en
 /** One option of a single choice; group several in one [SettingsGroup]. */
 @Composable
 fun SettingsRadio(title: String, subtitle: String? = null, selected: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)),
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), LocalThemeMetrics.current.rowHeight, Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)),
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected, null, enabled = enabled, modifier = Modifier.size(SettingsKit.IconSize))
         Spacer(Modifier.width(SettingsKit.LeadingGap))
@@ -197,7 +244,7 @@ fun SettingsRadio(title: String, subtitle: String? = null, selected: Boolean, en
 fun SettingsCheck(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier,
     /** The subtitle says why the option will not work as set (error colour). */
     warning: Boolean = false, onChange: (Boolean) -> Unit) {
-    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)),
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), LocalThemeMetrics.current.rowHeight, Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)),
         verticalAlignment = Alignment.CenterVertically) {
         RowText(title, subtitle, enabled, subtitleColor = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
@@ -209,7 +256,7 @@ fun SettingsCheck(title: String, subtitle: String? = null, checked: Boolean, ena
 @Composable
 fun SettingsAction(title: String, icon: ImageVector? = null, subtitle: String? = null, destructive: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)),
+    Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), LocalThemeMetrics.current.rowHeight, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)),
         verticalAlignment = Alignment.CenterVertically) {
         Leading(icon, if (enabled) color else color.copy(alpha = 0.38f))
         RowText(title, subtitle, enabled, color)

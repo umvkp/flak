@@ -1291,6 +1291,9 @@ internal fun wholeWords(text: String, limit: Int): String =
 
 
 /** The exact, small text packet sent with the selected image references. */
+/** A composition that is a shot of her reflection. */
+private val MIRROR_SHOT = Regex("(?iu)(mirror|дзеркал|зеркал)")
+
 internal fun characterPhotoInput(
     name: String,
     identity: VisualIdentity,
@@ -1377,7 +1380,11 @@ internal fun characterPhotoInput(
         else -> Unit
     }
     when (request.capture) {
-        PhotoCapture.SELFIE -> append("Capture: SELFIE — taken by the subject with the front camera at arm's-length, the hand holding the phone; no separate photographer.\n")
+        // A mirror selfie is her reflection, not the front camera at arm's length: Pixel 10 rc.24 23:41 sent «full-length mirror
+        // selfie» in the composition next to «front camera at arm's-length» (the user's permission, docs/PHOTO_FREEZE.md).
+        PhotoCapture.SELFIE -> if (request.type == "MIRROR" || MIRROR_SHOT.containsMatchIn(cast?.composition.orEmpty()))
+            append("Capture: MIRROR SELFIE — the subject photographs her own reflection in a mirror, the phone in her hand showing in the reflection; no separate photographer.\n")
+            else append("Capture: SELFIE — taken by the subject with the front camera at arm's-length, the hand holding the phone; no separate photographer.\n")
         PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: CHARACTER_HOLDING_PHONE — a separate camera shows the character holding a phone; not a selfie.\n")
         // One owner of how the photo is taken: when the brief read who takes it, «Point of view» below says it. Both together told
         // the generator «no phone» and «she takes it with the phone set up», and Yulia's photo came with a phone on a stand in it.

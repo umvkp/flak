@@ -126,6 +126,53 @@ private val BuiltinMint = ThemeSpec(
     metrics = emptyMap(), icons = emptyMap(), preview = emptyMap(),
 )
 
+/**
+ * FlaK Graphite (2026-10-15): the deep graphite of the Kimi screenshots the user gave (docs/screenshots/kimi): the page
+ * #111111, sections and the table #1F1F1F, controls, the user's bubble and the composer #292929, hairlines #272727, text
+ * #D9D9D9, muted labels #757575, the accent #1A88FF. The assistant writes on the page, without a bubble; settings are
+ * large rounded sections of spacious rows divided by hairlines under muted titles.
+ */
+private val BuiltinGraphite = ThemeSpec(
+    id = "flak.graphite", name = "FlaK Graphite", author = "FlaK", version = "1", description = "",
+    themeMode = "dark", capabilities = setOf("colors", "shapes", "metrics", "typography"),
+    colors = mapOf(
+        "primary" to "#1A88FF", "onPrimary" to "#FFFFFF", "primaryContainer" to "#1D2B3D", "onPrimaryContainer" to "#CFE3FF",
+        "secondary" to "#9A9A9A", "onSecondary" to "#111111", "secondaryContainer" to "#292929", "onSecondaryContainer" to "#E2E2E2",
+        "tertiary" to "#8E8E93", "onTertiary" to "#111111", "tertiaryContainer" to "#2B2B2E", "onTertiaryContainer" to "#E2E2E2",
+        "background" to "#111111", "onBackground" to "#D9D9D9", "surface" to "#111111", "onSurface" to "#D9D9D9",
+        "surfaceVariant" to "#1F1F1F", "textSecondary" to "#7D7D7D", "surfaceLowest" to "#0B0B0B",
+        "surfaceLow" to "#1F1F1F", "surfaceContainer" to "#1F1F1F", "surfaceElevated" to "#292929", "surfaceHighest" to "#333333",
+        "border" to "#3A3A3A", "borderSubtle" to "#272727", "destructive" to "#FF8A80", "errorContainer" to "#3A1C1C",
+        "onErrorContainer" to "#FFDAD6", "userMessage" to "#292929", "assistantMessage" to "#111111",
+        "noticeBackground" to "#292929", "noticeText" to "#D9D9D9", "selected" to "#1A88FF", "generationAccent" to "#1A88FF",
+    ),
+    typography = mapOf(
+        "body" to dev.flak.ai.domain.theme.ThemeTextToken(16.5f, 26f, 400),
+        "label" to dev.flak.ai.domain.theme.ThemeTextToken(14.5f, 20f, 400),
+        "title" to dev.flak.ai.domain.theme.ThemeTextToken(20f, 26f, 500),
+    ),
+    shapes = mapOf("card" to 22f, "button" to 22f, "input" to 30f, "sheet" to 26f, "messageBubble" to 22f, "row" to 0f, "panel" to 22f),
+    metrics = mapOf("rowHeightDp" to 56f, "elevationDp" to 0f, "chatSideInsetDp" to 16f, "assistantBubble" to 0f, "dividedRows" to 1f, "mutedGroupTitles" to 1f, "singleRowComposer" to 1f),
+    icons = emptyMap(), preview = mapOf("primary" to "#292929"),
+)
+
+/**
+ * How a theme lays out the chat and the settings. FlaK's palettes keep the assistant's bubble and labelled cards; FlaK
+ * Graphite writes the reply on the page at the chat's side margin and divides settings rows by hairlines.
+ */
+@Immutable
+data class ThemeLayout(
+    val assistantBubble: Boolean = true,
+    /** The chat column's side margin; with no assistant bubble this is where the reply's text starts. */
+    val chatSideInset: androidx.compose.ui.unit.Dp = 16.dp,
+    val dividedRows: Boolean = false,
+    val mutedGroupTitles: Boolean = false,
+    /** The composer as one capsule row (attach, field, tools, voice, send) instead of a field above a row of buttons. */
+    val singleRowComposer: Boolean = false,
+)
+
+val LocalThemeLayout = staticCompositionLocalOf { ThemeLayout() }
+
 /** Background + content color for the user's chat bubble; a theme owns both so contrast is never guessed per call site. */
 @Immutable
 data class ChatBubbleColors(val background: Color, val content: Color)
@@ -224,7 +271,11 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
             "Dark" -> true
             else -> isSystemInDarkTheme()
         }
-    val active = imported?.takeIf { it.id == palette } ?: if (palette == "Mint") BuiltinMint else null
+    val active = imported?.takeIf { it.id == palette } ?: when (palette) {
+        dev.flak.ai.domain.theme.BuiltinThemes.MINT -> BuiltinMint
+        dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE -> BuiltinGraphite
+        else -> null
+    }
     val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
     // MainActivity's edge-to-edge bar style follows the system night mode. FlaK's own theme can
     // differ (light FlaK on a dark phone), which left white status-bar icons on a white screen, so
@@ -278,6 +329,13 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         active?.metrics?.get("iconSizeDp")?.dp ?: 22.dp,
         active?.metrics?.get("elevationDp")?.dp ?: 3.dp,
     )
+    val layout = ThemeLayout(
+        assistantBubble = (active?.metrics?.get("assistantBubble") ?: 1f) >= 0.5f,
+        chatSideInset = active?.metrics?.get("chatSideInsetDp")?.dp ?: 16.dp,
+        dividedRows = (active?.metrics?.get("dividedRows") ?: 0f) >= 0.5f,
+        mutedGroupTitles = (active?.metrics?.get("mutedGroupTitles") ?: 0f) >= 0.5f,
+        singleRowComposer = (active?.metrics?.get("singleRowComposer") ?: 0f) >= 0.5f,
+    )
     val semanticColors = ThemeSemanticColors(active?.colors?.get("success")?.asThemeColor() ?: ThemeSemanticColors().success, active?.colors?.get("warning")?.asThemeColor() ?: ThemeSemanticColors().warning)
     fun visual(name: String, fallback: Color) = active?.colors?.get(name)?.asThemeColor() ?: fallback
     val visuals = ThemeVisualColors(
@@ -293,7 +351,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
     CompositionLocalProvider(
         LocalMotion provides Motion(rememberReducedMotion() || active?.motionPreset == "none", active?.motionPreset ?: "standard"),
         LocalDarkTheme provides dark, LocalUserBubbleColors provides bubble, LocalAssistantBubbleColors provides assistantBubble,
-        LocalThemeShapes provides semanticShapes, LocalThemeMetrics provides metrics,
+        LocalThemeShapes provides semanticShapes, LocalThemeMetrics provides metrics, LocalThemeLayout provides layout,
         LocalThemeSemanticColors provides semanticColors, LocalThemeIconNames provides (active?.icons ?: emptyMap()),
         LocalThemeVisualColors provides visuals,
         LocalThemeCodeText provides active?.typography?.get("code"),
