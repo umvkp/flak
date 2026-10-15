@@ -59,6 +59,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### FlaK's waiting mark outside character chats (2026-10-15, 5.0.0-rc.11)
+- `FlakActivityIndicator` (FlaK Desktop's orbit: 12 diamonds, teal/emerald, 7.2 s turn, a core breathing over 1.8 s) is the writing row's mark in every chat but a character's (`LocalBrandedWaiting`, from `ChatScreen`); characters keep `StreamingDots`. 20 dp, no taller than the status line, so the bubble keeps its height at the first token. Motion is read only in `graphicsLayer` (rotation, alpha) over `drawWithCache` geometry: never animate it through recomposition or layout.
+
 ### A character's alternative is a service call (2026-10-15, 5.0.0-rc.10)
 - Pixel 10 rc.9 11:25, Ksyusha: «Альтернатива» after a Seedream refusal opened the manual editor: `suggestAlternative` called `complete` without `character=true`, so DeepSeek's default HIGH reasoning (the inspector's 40 000 characters were reasoning only) gave nothing usable. Both callers in a character chat pass `character = true` (`HelperReasoning`). Same defect as the rc.7 scene brief: every new character helper call goes through `helperChat`.
 

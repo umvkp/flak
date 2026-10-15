@@ -181,6 +181,12 @@ val LocalMessageFeedback = staticCompositionLocalOf<((Message, String) -> Unit)?
 /** Character chats only: mark a reply as the model outside the role (true) or as the character's words (false). */
 val LocalRoleMark = staticCompositionLocalOf<((Message, Boolean) -> Unit)?> { null }
 
+/**
+ * Whether the waiting row shows FlaK's own mark ([dev.flak.ai.ui.components.FlakActivityIndicator]) — every chat but a
+ * character's (the user, 2026-10-15: «не став її в персонажах»); a character's row keeps the dots of a messenger.
+ */
+val LocalBrandedWaiting = staticCompositionLocalOf { false }
+
 /** In a character chat: the user keeps a reply FlaK held to be the model's own addition as the character's development. */
 val LocalModelOwnMark = staticCompositionLocalOf<((Message) -> Unit)?> { null }
 
@@ -542,7 +548,8 @@ fun AssistantMessage(
                                 else -> stringResource(R.string.chat_thinking)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("assistant-writing")) {
-                                StreamingDots(color = LocalContentColor.current.copy(alpha = 0.7f))
+                                if (LocalBrandedWaiting.current) dev.flak.ai.ui.components.FlakActivityIndicator()
+                                else StreamingDots(color = LocalContentColor.current.copy(alpha = 0.7f))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     stringResource(R.string.chat_writing) + " · " + statusLabel,

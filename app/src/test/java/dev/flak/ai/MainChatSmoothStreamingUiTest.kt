@@ -147,6 +147,27 @@ class MainChatSmoothStreamingUiTest {
             samples.any { it.substringAfter("Склади план").trim().let { shown -> shown.isNotEmpty() && shown.length < reply0.length } })
     }
 
+    /**
+     * FlaK's own waiting mark (from FlaK Desktop) in the main chat's writing row, never in a character's (the user, 2026-10-15).
+     * It is no taller than the status text beside it: the bubble keeps its height when the first line comes.
+     */
+    @Test fun theMainChatWaitsWithFlaksMarkAndTheRowKeepsItsHeight() {
+        runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) } }
+        TestServer.handler = { r ->
+            if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Готово."), Fixtures.finish(), "[DONE]").setHeadersDelay(3, TimeUnit.SECONDS)
+            else MockResponse().setResponseCode(404)
+        }
+        launch()
+        send("Привіт")
+        waitFor(10_000) { compose.onAllNodesWithTag("assistant-writing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val mark = compose.onAllNodesWithTag("flak-activity", useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals("FlaK's mark waits in the main chat", 1, mark.size)
+        val row = compose.onNodeWithTag("assistant-writing", useUnmergedTree = true).fetchSemanticsNode().size.height
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        assertTrue("the mark ($row px row) is no taller than a line of status text", row <= (24 * density).toInt())
+        compose.onRoot().captureRoboImage("build/screens/main_chat_waiting_mark.png")
+    }
+
     @Test fun stopShowsEverythingReceivedAndKeepsIt() {
         val c = runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) } }
         streamReply(reply + " " + "ще слово ".repeat(200), bytesPerTick = 256, tickMs = 150)
@@ -260,6 +281,7 @@ class MainChatSmoothStreamingUiTest {
         launch()
         send("Добре, піду посплю трохи")
         waitFor(10_000) { compose.onAllNodesWithTag("assistant-writing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("a character's chat keeps the messenger's dots", compose.onAllNodesWithTag("flak-activity", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         compose.mainClock.autoAdvance = false
         fun bubble() = compose.onAllNodesWithTag("assistant-bubble", useUnmergedTree = true).fetchSemanticsNodes().maxByOrNull { it.boundsInRoot.bottom }?.size?.height ?: -1
         fun writing() = compose.onAllNodesWithTag("assistant-writing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
