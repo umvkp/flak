@@ -63,13 +63,22 @@ class AgentEditorUiTest {
     }
 
     private fun idle() { repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)) }; compose.waitForIdle() }
+    private fun ready(matcher: SemanticsMatcher) = compose.waitUntil(15_000) {
+        idle(); compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+    }
 
     private fun open(menu: String, agents: String) {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(15_000) { idle(); compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() }
+        // The startup marker leaves before the landing/menu transition finishes. A node in the unmerged tree is not
+        // yet an interactive menu (the first test raced this transition in full runs and when run alone, rc.5–rc.7).
+        ready(hasContentDescription(menu))
         compose.onNodeWithContentDescription(menu).performClick(); idle()
+        ready(hasText(agents))
         compose.onNodeWithText(agents).performClick(); idle()
+        ready(hasText("Аналітик"))
         compose.onAllNodesWithText("Аналітик").onFirst().performClick(); idle()
+        ready(hasTestTag("agent-editor"))
     }
 
     private fun scrollTo(text: String) = compose.onNodeWithTag("agent-editor").performScrollToNode(hasText(text))
