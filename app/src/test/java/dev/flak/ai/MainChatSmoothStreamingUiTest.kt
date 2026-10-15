@@ -347,4 +347,45 @@ class MainChatSmoothStreamingUiTest {
         drops.forEach { (i, _) -> trace.subList((i - 3).coerceAtLeast(0), (i + 4).coerceAtMost(trace.size)).forEach { println("DROP $it") } }
         assertTrue("the reply never loses height while it streams: ${drops.take(5).map { (i, p) -> "frame $i: ${p.first}→${p.second}" }}", drops.isEmpty())
     }
+
+    /**
+     * Pixel 10, 5.0.0-rc.24 (screen recording 23:03, Gemini, «історія Києва»): while a long reply was being revealed the user
+     * went up to read it, and the chat went back down to its end. The app runs inside a SharedTransitionLayout, so the list
+     * takes its scroll bounds from the lookahead pass, where the reply kept its height from the last recomposition (1 456 px
+     * against 11 236 px drawn): the list saw nothing past the screen. A reading position above the end stays while the reply
+     * grows, when it completes and after it settles.
+     */
+    @Test fun aReadingPositionAboveTheEndStaysWhileALongReplyStreamsAndAfterIt() {
+        val long = (1..14).joinToString("\n\n") { "**$it. Розділ номер $it.** " + "Довгий абзац історії міста з датами, іменами й подіями, щоб відповідь була вищою за екран. ".repeat(4) }
+        val c = runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) } }
+        streamReply(long, bytesPerTick = 200, tickMs = 100)
+        launch()
+        send("Розкажи історію")
+        fun reply() = compose.onAllNodesWithTag("assistant-message", useUnmergedTree = true).fetchSemanticsNodes().maxByOrNull { it.positionInRoot.y + it.size.height }
+        fun top() = reply()!!.positionInRoot.y
+        val screen = compose.onNodeWithTag("chat-list").fetchSemanticsNode().boundsInRoot
+        // The reply is taller than the screen and still streaming.
+        waitFor(30_000) { lastAssistant(c)?.status == "Streaming" && (reply()?.size?.height ?: 0) > screen.height * 1.5f }
+        val atEnd = top()
+        compose.onNodeWithTag("chat-list").performTouchInput { down(center); repeat(30) { moveBy(androidx.compose.ui.geometry.Offset(0f, 20f)) }; up() }
+        compose.waitForIdle()
+        val read = top()
+        assertTrue("the drag took the user above the end (reply top $atEnd → $read)", read - atEnd > 300f)
+        val tops = mutableListOf<Float>()
+        val statuses = mutableListOf<String?>()
+        var settled = 0
+        val deadline = System.currentTimeMillis() + 60_000
+        // The mock provider streams in real time: let it work between frames.
+        while (settled < 40 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(15)
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(40))
+            compose.waitForIdle()
+            tops += top()
+            statuses += lastAssistant(c)?.status
+            if (statuses.last() == "Completed") settled++
+        }
+        assertEquals("the reply completed", "Completed", statuses.last())
+        val moved = tops.withIndex().filter { (_, t) -> kotlin.math.abs(t - read) > 8f }
+        assertTrue("the text being read stays put (reply top $read): ${moved.take(6).map { (i, t) -> "#$i ${statuses[i]} top=$t" }}", moved.isEmpty())
+    }
 }

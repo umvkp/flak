@@ -59,6 +59,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### The list sees the reply's real height in the lookahead pass (2026-10-16, 5.0.0-rc.25)
+- The app's `SharedTransitionLayout` measures the chat list in a lookahead pass too, and `LazyListState` takes its scroll bounds from it. A streamed reply's `TextView` grows without recomposition and asked only for the ordinary remeasure, so its lookahead height froze and every scroll was pulled back to the end (Pixel 10 rc.24 23:03). `MarkdownText` reads the view's measured height as state (UI-12). Any new `AndroidView` whose size changes without recomposition needs the same, or the list's bounds go stale.
+- Also in rc.25 (carried from the uncommitted worktree `flak-stability-photo-errors-9d5f14`): FlaK Graphite theme, `ChatTextView` drag → list (UI-11), LetterFade redraw on re-attach, IMG-33 mirror selfie (frozen pipeline, permission in `docs/PHOTO_FREEZE.md`).
+
 ### Instability audit: one owner of the undelivered photo, no FlaK fact as memory, her own photos told as hers (2026-10-15, 5.0.0-rc.23)
 - Backup 28 + logcat (`docs/INSTABILITY_AUDIT_2026-10-15.md`): photo refusals are provider moderation (Seedream 4.5/5.0 Flash, FLUX, xAI), left as the provider's decision. Four FlaK defects: «Повтори» after an undelivered photo became SAME_SHOT of an older delivered photo when the decision timed out — `ShotCommands` now only refines a media decision and its words reach the decision (IMG-31); FlaK's line on a refused photo became a character memory and came back as her refusal — the extraction is told, and readings in such a run are not stored (CHR-10); her own delivered photos attached back went without provenance — `OwnPhotos` (size, then SHA-256) adds FlaK's fact (CHR-11); `compileBrief`/`conversationalUpload` in a character chat now use `HelperReasoning` (IMG-32).
 - Frozen photo pipeline untouched; fingerprint `030d1484…` green.

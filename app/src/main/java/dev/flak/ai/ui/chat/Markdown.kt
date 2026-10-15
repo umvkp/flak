@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.flak.ai.R
 import dev.flak.ai.domain.Citation
@@ -517,9 +518,17 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
         renderedSource = markdown
         if (previous != null && previous != markdown && markdown.startsWith(previous)) renderer.forget(previous)
     }
+    // The app runs inside a SharedTransitionLayout (image transitions), so the chat list is also measured in a lookahead
+    // pass, and LazyListState takes its scroll bounds from that pass. New text set on the view asks Compose only for the
+    // ordinary remeasure: the lookahead size of a streamed reply stayed at its height from the last recomposition while
+    // the reply grew, the list saw no content past the screen and pulled every scroll back to the end (Pixel 10 rc.24
+    // 23:03, «історія Києва»; 1 456 px seen by the list, 11 236 px drawn). The view's height is read as state here, so a
+    // change remeasures this node in both passes.
+    val viewHeight = remember { mutableIntStateOf(-1) }
     AndroidView(
         factory = { context ->
             ChatTextView(context).apply {
+                onHeight = { viewHeight.intValue = it }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
                 lineHeight = lineHeightPx
                 letterSpacing = letterSpacingEm
@@ -579,7 +588,11 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
                 }
             }
         },
-        modifier = modifier,
+        modifier = modifier.layout { measurable, constraints ->
+            viewHeight.intValue
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        },
     )
 }
 
@@ -747,5 +760,13 @@ internal class ChatTextView(context: android.content.Context) : TextView(context
         // Before the drag is decided, a move is not reported as handled unless text is being selected: a move the list
         // sees as consumed cancels its own drag detection for the whole gesture.
         return if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && !hasSelection()) false else handled
+    }
+
+    /** Told every measured height; [MarkdownText] turns a change into a remeasure of the Compose node in every pass. */
+    var onHeight: ((Int) -> Unit)? = null
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        onHeight?.invoke(measuredHeight)
     }
 }
