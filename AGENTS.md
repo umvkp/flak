@@ -46,7 +46,7 @@ No endless audits or refactors without a concrete need; do not repeat finished w
 
 - The character photo pipeline is frozen at 5.0.0-rc.9 (`docs/PHOTO_FREEZE.md`): the scene brief instruction (`compileScene`), the «Альтернатива» prompt (`suggestAlternative`), the photo prompt (`characterPhotoInput`, `PhotoCast`), `IdentityImage` and `Speakers`. This binds every agent — Claude, Codex/ChatGPT, any AI — and every person.
 - Change it only with the user's explicit permission in chat for that specific change. A general «continue», a main-chat task or permission for another block is no permission.
-- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19`, `photo-frozen-5.0.0-rc.20` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19`, `photo-frozen-5.0.0-rc.20`, `photo-frozen-5.0.0-rc.21` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
 
 ## Content policy
 
@@ -58,6 +58,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### A turn that names the photo reaches the decision; one author of the scene; whole-person framing (2026-10-15, 5.0.0-rc.21)
+- Backup 27 (rc.19, 14:46–16:38): 20 photo attempts, 14 delivered, 6 refused (Seedream 4.5 image classifier, incl. requests the user already worded as partly covered). FlaK defects: «Фото на ліжку на животі. Попа.» and «Це саме фото. Нагнися.» were the word rule «discusses an existing image» (0.9), which `locallyFinal` took as final — a turn that names a picture now always reaches the decision (cancelling stays final). DeepSeek wrapped `generate_image` in a tool named «tool» → «not enabled» → «телефон не хоче фото відправляти»: `ToolCallShape.unwrap` (TOOL-01). The character's own photo call is worded by the brief (`characterPlan`), never sent as written. CANDID yields to a composition/pose the prompt sets.
+- The photos the user wants (14.10 16:18, 16:22 [5.0 Pro], 16:25, 16:27): prompts of 1300–1800 characters, no composition line; the generator framed the whole figure in the steamy bathroom, face looking back. The brief now frames a person in a moment by default (whole figure / three-quarters with the place), close details only when asked, short values. Do not bring back crops to one body part or «face not in frame» by default.
+- Research: Venice (`api.venice.ai`, already configured by the user) generates adult images with `safe_mode: false` (`moderation: "low"` on `/images/generations`), references via `/image/multi-edit` (`qwen-edit-uncensored`). FlaK has no Venice image transport yet — proposed, not built.
 
 ### One owner of the capture; prompt-only testing (2026-10-15, 5.0.0-rc.20)
 - Research (third-party docs; no official ByteDance moderation doc found): Seedream moderates the prompt (fast refusal) and the generated image (refusal after generation). FlaK's refusals came after 22–78 s — the image classifier: what decides is how explicit the generated frame is, which the brief's pose, framing and atmosphere steer; words alone do not. Seedream follows short, non-contradictory prompts with explicit camera, shot size and placement.

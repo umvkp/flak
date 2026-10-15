@@ -167,7 +167,10 @@ object ImagePresetCompiler {
         val wantsStudio = asks("studio", "студійн", "студийн", "editorial", "редакційн")
         val wantsCinematic = asks("cinematic", "кінематограф", "кинематограф", "film still", "dramatic lighting")
         val wantsBeauty = asks("beauty", "ретуш", "ретушь", "smooth skin", "згладь шкіру")
-        val wantsPose = asks("pose", "позу", "поза", "look at camera", "дивиться в камеру", "погляд у камеру")
+        // A pose or a composition the description already sets is the user's (the scene brief's «Composition»/«pose:»): the
+        // «unposed moment» preset never argues with it (photo guidance audit, 2026-10-15: «Нагнися», «озирнись через плече»).
+        val wantsPose = asks("pose", "позу", "поза", "look at camera", "дивиться в камеру", "погляд у камеру") ||
+            prompt.contains("\nComposition:") || prompt.contains("pose:")
         val wantsReframing = asks("crop", "кадр", "framing", "ракурс", "angle", "composition", "композиці")
         // The two transport families receive different, short request forms. Each cue is emitted
         // once after semantic merge; published model parameters carry constraints when available.

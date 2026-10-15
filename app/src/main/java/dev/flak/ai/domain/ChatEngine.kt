@@ -2071,7 +2071,8 @@ constructor(
     }
 
     /** Executes one model tool call and returns the result text the model sees. */
-    private suspend fun Turn.toolCall(x: TextTurn, call: ToolCall): String = with(x) {
+    private suspend fun Turn.toolCall(x: TextTurn, incoming: ToolCall): String = with(x) {
+        val call = ToolCallShape.unwrap(incoming, tools.map { it.name }.toSet())
         val scopeNow = route.scopeNow
         val lastUser = route.lastUser
         currentCoroutineContext().ensureActive()
@@ -2851,6 +2852,27 @@ internal class ReadCache {
 /** The model called a tool this scope/config does not offer — a FlaK-side config rejection, distinct
  * from any runtime/provider failure of an actually-attempted action. */
 class ToolNotEnabled(name: String) : IllegalStateException("Tool is not enabled: $name")
+
+/**
+ * A model that wraps an offered tool's call in another name («tool» with `{"name": "generate_image", "parameters": {…}}`) called
+ * that tool. Pixel 10 rc.19 15:21 (DeepSeek, Ksyusha): the wrapper was «not enabled», the model was told the tool failed and
+ * wrote «телефон не хоче фото відправляти». Only an offered tool is unwrapped; anything else stays as called (and fails).
+ */
+object ToolCallShape {
+    fun unwrap(call: ToolCall, offered: Set<String>): ToolCall {
+        if (call.name in offered) return call
+        val outer = runCatching { org.json.JSONObject(call.arguments) }.getOrNull() ?: return call
+        val name = outer.optString("name").ifBlank { outer.optString("tool") }.trim()
+        if (name !in offered) return call
+        val inner = outer.opt("parameters") ?: outer.opt("arguments") ?: outer.opt("args") ?: return call
+        val args = when (inner) {
+            is org.json.JSONObject -> inner.toString()
+            is String -> inner.takeIf { runCatching { org.json.JSONObject(it) }.isSuccess } ?: return call
+            else -> return call
+        }
+        return call.copy(name = name, arguments = args)
+    }
+}
 
 fun toolRecord(name: String, arguments: String, result: String, status: String): String =
     JSONObject().put("tool", name).put("arguments", arguments.take(4000)).put("result", result.take(12000)).put("status", status).toString()
