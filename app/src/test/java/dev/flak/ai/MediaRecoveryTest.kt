@@ -445,6 +445,7 @@ class MediaRecoveryTest {
             assertTrue("the camera taking the photo is never a held object", body.contains("the phone or camera taking this photo is never one of them"))
             assertTrue("a person in a moment, not a crop of one part", body.contains("the whole figure or three-quarters") && body.contains("never a crop of one part of her body"))
             assertTrue("short, consistent values", body.contains("Keep every value short and concrete"))
+            assertTrue("the asked-for part named once", body.contains("is named once, in the composition"))
         }
     }
 
@@ -481,4 +482,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. */
-private const val FROZEN_PHOTO_FINGERPRINT = "c1cbbb9483632beee7ba2cd34e28b35f65d0758593aa1fa5f1fb3ce78d6491f7"
+private const val FROZEN_PHOTO_FINGERPRINT = "030d1484e7f63893833566c9e286f2c1a9a97f94eed5369c5257db4125244c81"
