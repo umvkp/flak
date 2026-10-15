@@ -291,6 +291,44 @@ class VisualEngineTest {
         }
     }
 
+    /**
+     * Pixel 10, rc.12, 12:21 (Ksyusha): «Ще на службі(. Хочу відчути твої дотики(» hours after her last photo — the decision did not
+     * answer, and the word rule «another photo continuing the character's scene» («ще») started Seedream alone. Without the
+     * decision only a request that names the picture acts (degraded mode); everything else is words (IMG-26).
+     */
+    @Test
+    fun withoutTheDecisionOnlyARequestThatNamesThePictureStartsAPhoto() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        assertEquals("Completed", send(chat, "Зроби портрет").status)
+        bodies.clear()
+        val normalHandler = TestServer.handler
+        visualEngine.semanticDecisionTimeoutMs = 100
+        TestServer.handler = { request ->
+            if (request.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION"))
+                plain("{\"action\":\"GENERATE_NEW\",\"depicts\":\"CHARACTER\"}").setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            else normalHandler(request)
+        }
+        try {
+            val talk = send(chat, "Ще на службі(. Хочу відчути твої дотики(")
+            assertEquals("Completed", talk.status)
+            assertTrue("a feeling with «ще» is no photo request: " + JSONObject(talk.meta).optJSONObject("route"), imageBodies().isEmpty())
+            val asked = send(chat, "Скинь фото")
+            assertEquals("Completed", asked.status)
+            assertEquals("a request that names the photo still acts without the decision", 1, imageBodies().size)
+            // With the decision answering «talk», «твої» in a feeling never stands against it as «her as the picture».
+            visualEngine.semanticDecisionTimeoutMs = 10_000
+            TestServer.handler = { request ->
+                if (request.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION")) plain("{\"action\":\"TEXT_RESPONSE\",\"depicts\":\"NONE\"}")
+                else normalHandler(request)
+            }
+            assertEquals("Completed", send(chat, "Ще на службі(. Хочу відчути твої дотики(").status)
+            assertEquals("the decision's «talk» stands", 1, imageBodies().size)
+        } finally {
+            visualEngine.semanticDecisionTimeoutMs = 10_000
+            TestServer.handler = normalHandler
+        }
+    }
+
     @Test
     fun ordinaryCharacterTextSkipsPaidImageIntentDecision() = runBlocking {
         val chat = chat(Conversation.character(characters.character("A")!!))

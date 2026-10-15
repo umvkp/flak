@@ -109,11 +109,16 @@ object MediaAuthorization {
      * names the picture — a photo word or the character herself as its object («Скинь фото», «Покажи себе», «селфі»).
      * Such a request stands even when a weak decision model reads it as talk («Покажи себе» → TEXT on DeepSeek V4.1 Flash,
      * `SemanticRoutingRegressionTest`). Everything else — «роби все на свій розсуд», «що ти зробиш?», «Ксюш» — is the
-     * decision's to read.
+     * decision's to read. The word rules must have read a request for her photo ([ASKS_FOR_HER_PHOTO]), not a cue that a scene
+     * goes on: «Ще на службі(. Хочу відчути твої дотики(» (Pixel 10 rc.12, 12:21) was «another photo continuing the scene»
+     * («ще») with «твої» as «her as the picture», and a photo started (IMG-26).
      */
     fun explicitPhotoRequest(userText: String, base: RoutedIntent): Boolean =
-        base.direct && base.intent == ImageIntent.CHARACTER_PHOTO &&
+        base.direct && base.intent == ImageIntent.CHARACTER_PHOTO && base.reason in ASKS_FOR_HER_PHOTO &&
             (CharacterIntentDecisionPolicy.namesPhoto(userText) || MultimodalIntentRouter.namesCharacterAsPicture(userText))
+
+    /** The word rules' readings of a request for her photo in the user's own words (`MultimodalIntentRouter`). */
+    val ASKS_FOR_HER_PHOTO = setOf("photo of the current character", "the user leaves scene/pose/outfit to the character's own discretion")
 
     fun grounded(quote: String, userText: String, characterName: String?): Boolean {
         val q = words(quote)

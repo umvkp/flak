@@ -416,6 +416,7 @@ class MediaRecoveryTest {
             assertTrue("the scene is still photographic", body.contains("photographic scene"))
             assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer describes a shot"))
             assertTrue("the register changes, never what is shown", body.contains("never cover it, crop it out or swap the view"))
+            assertTrue("a part named is the part changed", body.contains("change only that and keep the rest she wears"))
         }
     }
 
@@ -452,4 +453,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. */
-private const val FROZEN_PHOTO_FINGERPRINT = "b1f208e8619acc72ffa614b543c5596b18089153712e7c086d80ea283907abbd"
+private const val FROZEN_PHOTO_FINGERPRINT = "e9e77c1d03577a308c235e22ca9dceaf4f163a845cefa9c52ab77974f564a482"

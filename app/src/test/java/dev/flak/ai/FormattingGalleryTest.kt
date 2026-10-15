@@ -1,0 +1,105 @@
+package dev.flak.ai
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.flak.ai.data.Message
+import dev.flak.ai.ui.chat.AssistantMessage
+import dev.flak.ai.ui.chat.ChatItem
+import dev.flak.ai.ui.chat.LocalSmoothStreaming
+import dev.flak.ai.ui.theme.FlakTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A gallery of finished replies of different shapes at the reference viewport, for looking at (no assertions). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "uk-w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FormattingGalleryTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun shot(name: String, text: String, dark: Boolean = false) {
+        compose.setContent {
+            FlakTheme(mode = if (dark) "Dark" else "Light") {
+                CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
+                        AssistantMessage(ChatItem.Assistant(Message(id = name, conversationId = "g", role = "assistant", text = text, status = "Completed", created = 1), emptyList(), false), false, {}, {}, {}, {}, {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/gallery/$name.png")
+    }
+
+    @Test fun headingsListsQuotes() = shot("headings", """
+        # Заголовок першого рівня
+        ## Другий рівень
+        ### Третій рівень
+        Звичайний абзац із **жирним**, *курсивом*, ~~закресленим~~ і `inline code` та [посиланням](https://flak.dev).
+
+        - Пункт списку
+          - Вкладений пункт
+            - Ще глибше
+        - Другий пункт з дуже довгим текстом, що переноситься на кілька рядків, щоб побачити відступ
+        1. Перший
+        2. Другий
+           1. Вкладений нумерований
+        10. Десятий
+
+        > Цитата: важлива думка, яка теж може бути довгою й переноситися на кілька рядків.
+        > > Вкладена цитата
+
+        ---
+        - [x] Виконано
+        - [ ] Не виконано
+    """.trimIndent())
+
+    @Test fun codeAndTable() = shot("code_table", """
+        Ось приклад:
+
+        ```kotlin
+        fun factorial(n: Int): Long = if (n <= 1) 1 else n * factorial(n - 1) // дуже довгий рядок коментаря, що виходить за межі екрана
+        ```
+
+        | Мова | Типізація | Пам'ять | Швидкість | Де найкраще |
+        |---|---|---|---|---|
+        | Kotlin | статична | GC | висока | Android, сервери |
+        | Rust | статична | власність | дуже висока | системи |
+
+        ```
+        без мови
+        ```
+        Кінець.
+    """.trimIndent())
+
+    @Test fun mixedLanguagesAndEmoji() = shot("mixed", """
+        **Підсумок 🙂**: English words, кирилиця, עברית і 数字 123 разом.
+
+        Формула: E = mc², а також H₂O; дроби ½ і ¾.
+
+        Дуже_довге_слово_без_пробілів_https://example.com/a/very/long/path/that/should/wrap/somewhere/without/breaking/layout
+    """.trimIndent())
+
+    @Test fun darkTheme() = shot("dark", """
+        ## Темна тема
+        Текст з `кодом`, **жирним** і [посиланням](https://flak.dev).
+
+        ```python
+        print("hello")
+        ```
+        > Цитата
+    """.trimIndent(), dark = true)
+}

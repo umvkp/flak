@@ -609,11 +609,13 @@ constructor(
         val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) } ?: run {
             dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_UNAVAILABLE", "local route: ${base.reason}")
             // A delayed/failed decision must never turn ordinary Character prose into a failed turn. Without it the word rules
-            // act alone for an explicit request (degraded mode); an ambiguous image hint stays conversation.
+            // act alone only for a request that names the picture (degraded mode, MediaAuthorization.explicitPhotoRequest);
+            // everything else is words. A word rule's confidence is no authorization: Pixel 10 rc.12 12:21, «Ще на службі(. Хочу
+            // відчути твої дотики(» read «ще» as «another photo continuing the scene» (0.9) and started Seedream (IMG-26).
             return when {
                 force -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx
-                base.intent == ImageIntent.TEXT_RESPONSE || base.confidence >= 0.8 -> base to ctx
-                else -> clarify("semantic action decision unavailable") to ctx
+                explicit || !base.intent.isImage -> base to ctx
+                else -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "semantic action decision unavailable; no photo without it") to ctx
             }
         }
         val updatedWorld = world.applyUserDelta(decision.optJSONObject("world_update"), user.text, user.id)
@@ -1644,7 +1646,10 @@ constructor(
                 append("Identity comes from references; do not invent or alter identity traits. Write values in English.\n")
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. EDIT means modify the existing image. Do not use older model-authored prose as scene truth.\n")
-                append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing; choose a materially different contextually appropriate outfit and honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
+                // A part named is the part changed (5.0.0-rc.15): «Я повністю голу попку скинеш?)» after her photo in his t-shirt came
+                // as «nothing — bare, the t-shirt no longer worn» (Pixel 10 rc.12 12:24, refused by Seedream), and earlier the user
+                // asked «А футболка тоді де?)) ти скинула без футболки». «A materially different outfit» was meant for another outfit.
+                append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing: for another outfit choose a materially different, contextually appropriate one; when the request names one garment or one part of her (the t-shirt off, a bare bottom, no bra), change only that and keep the rest she wears; honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
                 append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"composition\":\"\",\"face_in_frame\":true|false,\"others_in_frame\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"person\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 // Who is in the photo, who does what and whose eyes it is taken from: read, never assumed (PhotoCast). A scene that
                 // said «making breakfast at the stove» with nobody named came back as a man at the stove (Pixel 10, 2026-10-15).

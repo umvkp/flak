@@ -46,7 +46,7 @@ No endless audits or refactors without a concrete need; do not repeat finished w
 
 - The character photo pipeline is frozen at 5.0.0-rc.9 (`docs/PHOTO_FREEZE.md`): the scene brief instruction (`compileScene`), the «Альтернатива» prompt (`suggestAlternative`), the photo prompt (`characterPhotoInput`, `PhotoCast`), `IdentityImage` and `Speakers`. This binds every agent — Claude, Codex/ChatGPT, any AI — and every person.
 - Change it only with the user's explicit permission in chat for that specific change. A general «continue», a main-chat task or permission for another block is no permission.
-- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore point: tag `photo-frozen-5.0.0-rc.9`, backup `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.9/`.
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
 
 ## Content policy
 
@@ -58,6 +58,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### No photo without the decision or a request that names it; a part named is the part changed (2026-10-15, 5.0.0-rc.15)
+- Pixel 10 rc.12, 12:21, Ksyusha: «Ще на службі(. Хочу відчути твої дотики(» → Seedream with no request. The decision did not answer; the fallback trusted the word rule «another photo continuing the character's scene» («ще», an «active» photo from the morning) at 0.9. And `explicitPhotoRequest` counted «твої» as «her as the picture», so the same words would have overridden a «talk» decision. Now: without the decision only `explicitPhotoRequest` acts; it needs the word rules' reading of a request for her photo (`ASKS_FOR_HER_PHOTO`), not a continuation cue (IMG-26). Never let a word rule's confidence stand in for the decision again.
+- The brief's CHANGE: another outfit is materially different; one garment or part named changes only that, the rest she wears stays (IMG-27). Frozen pipeline: changed with the user's permission, fingerprint `e9e77c1d…`, tag `photo-frozen-5.0.0-rc.15`.
+- The 12:24 refusal: «Я повністю голу попку скинеш?)» became full nudity; Seedream 4.5 refused; «Альтернатива» (rc.10) gave the nearest partly covered version and it was delivered. Provider moderation, not a FlaK defect.
 
 ### Attached documents open in an app (2026-10-15, 5.0.0-rc.14)
 - A document attachment carries `originalPath`: the Library's own file (from `attach` or `Library.attachToChat`), never a copy; draft JSON, message `meta.files`, `Backup` (allow-list) and `BackupRestore` (path rewrite) carry it. Only the extracted text reaches a model; the original path never enters a request body.
