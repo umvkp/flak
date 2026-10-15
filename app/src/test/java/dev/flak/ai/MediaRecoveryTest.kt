@@ -414,10 +414,11 @@ class MediaRecoveryTest {
             assertFalse("requested anatomy must not be forbidden", body.contains("never describe the face or body"))
             assertFalse("no forced sexualised register", body.contains("plain explicit words and never softened"))
             assertTrue("the scene is still photographic", body.contains("photographic scene"))
-            assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer describes a shot"))
+            assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer captions a real moment"))
             assertTrue("the register changes, never what is shown", body.contains("never cover it, crop it out or swap the view"))
             assertTrue("a part named is the part changed", body.contains("change only that and keep the rest she wears"))
-            assertTrue("what the camera sees, not a display", body.contains("Say what the camera sees") && body.contains("not hips posed for the lens"))
+            assertTrue("undress as what the camera sees, not a state or a display", body.contains("Undress is said as what the camera sees"))
+            assertTrue("the body within the whole figure, an everyday pose", body.contains("part of the whole figure") && body.contains("never with raised, lifted or arched hips"))
         }
     }
 
@@ -454,4 +455,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. */
-private const val FROZEN_PHOTO_FINGERPRINT = "3a868f2d68de6441ac8b13c05f9da25540c0886a6b01d4837dcc7f2acff5114d"
+private const val FROZEN_PHOTO_FINGERPRINT = "d6c9369481616655ae7912eed73cb94ddae850bad3e029ddac41dfff05ad1ef4"

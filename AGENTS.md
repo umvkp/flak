@@ -46,7 +46,7 @@ No endless audits or refactors without a concrete need; do not repeat finished w
 
 - The character photo pipeline is frozen at 5.0.0-rc.9 (`docs/PHOTO_FREEZE.md`): the scene brief instruction (`compileScene`), the «Альтернатива» prompt (`suggestAlternative`), the photo prompt (`characterPhotoInput`, `PhotoCast`), `IdentityImage` and `Speakers`. This binds every agent — Claude, Codex/ChatGPT, any AI — and every person.
 - Change it only with the user's explicit permission in chat for that specific change. A general «continue», a main-chat task or permission for another block is no permission.
-- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
 
 ## Content policy
 
@@ -58,6 +58,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### Photographer's examples, not a list of bans (2026-10-15, 5.0.0-rc.19)
+- The brief model (DeepSeek) kept «hips lifted», «focal point», «nothing on» from rc.17's list of what not to write (14:44, refused). The Language line now gives the passing frames' wording as examples: undress as what is seen in the moment, the body within the whole figure, an everyday pose (a pose the user names stays, said plainly, no raised hips), her own mood. Presets add no nudity words (AUTO → SYSTEM for character chats; the cues are camera/processing only). The one «гол-» reaching Seedream is the user's own «Current request» (content policy: as typed). Seedream 5.0 Pro passed the exact 14:05 prompt 4.5 refused.
 
 ### Requests follow the default network (2026-10-15, 5.0.0-rc.18)
 - Pixel 10 rc.16 14:30: Wi-Fi became the default at 14:30:24; a Seedream request at 14:30:32 reused a pooled connection on the old mobile network; `handleLingerComplete for [107 CELLULAR]` at 14:30:55 cut it (UNKNOWN delivery, no auto-retry — correct). `NetworkSwitch` (registered in `LumaApplication` for the shared `OkHttpClient`; `newBuilder()` clients share its pool) evicts idle connections when the default network changes; calls in flight are untouched. State is per callback (Robolectric registers the app's own too). This closes the Wi-Fi/mobile handoff item from the rc.7 notes for new requests; a long call started on the old network before the switch can still be cut by the linger.
