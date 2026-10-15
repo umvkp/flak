@@ -56,6 +56,12 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 
 | IMG-23 | The character's scene brief uses the existing least-reasoning service call; the character's reply keeps the user's choice. A scene preparation failure still sends zero image requests and records NOT_SENT. *(Pixel 10 rc.6, 09:02–09:03: DeepSeek default HIGH, no scene in 45 s, before Seedream)* | `MediaRecoveryTest#thePhotoSceneUsesTheCharactersLeastReasoningServiceCall`, `MediaRecoveryTest#aPhotoWhoseSceneCouldNotBePreparedIsNeverSentWithoutItAndRetryPreparesItAgain`, `HelperReasoningTest` |
 
+## NET — Network
+
+| ID | Contract | Tests |
+|---|---|---|
+| NET-01 | After the default network changes, a new request never reuses an idle connection of the old network. *(failed on 5.0.0-rc.16: Pixel 10 14:30, Seedream request over the old mobile connection, cut at linger end)* | `NetworkSwitchTest#aNewDefaultNetworkDropsTheIdleConnectionsOfTheOldOne` |
+
 ## RTE — Routing
 
 Video consent and replay follow the same barrier: `CharacterVideoTest#consentingToTheVideoOfferMakesOneVideoNotAPhoto`,

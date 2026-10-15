@@ -59,6 +59,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Requests follow the default network (2026-10-15, 5.0.0-rc.18)
+- Pixel 10 rc.16 14:30: Wi-Fi became the default at 14:30:24; a Seedream request at 14:30:32 reused a pooled connection on the old mobile network; `handleLingerComplete for [107 CELLULAR]` at 14:30:55 cut it (UNKNOWN delivery, no auto-retry — correct). `NetworkSwitch` (registered in `LumaApplication` for the shared `OkHttpClient`; `newBuilder()` clients share its pool) evicts idle connections when the default network changes; calls in flight are untouched. State is per callback (Robolectric registers the app's own too). This closes the Wi-Fi/mobile handoff item from the rc.7 notes for new requests; a long call started on the old network before the switch can still be cut by the linger.
+
 ### What the camera sees, not a display (2026-10-15, 5.0.0-rc.17)
 - All Seedream 4.5 rear-view nudity requests of 14–15.10 compared (backup 25; note: `visual.adaptation.original` is recorded for every request and is no refusal — refusals are `imageFailure` rows): six refusals worded the frame as display («presenting», «showing … for him», «exposed», «nudity», «filling the frame», «hips lifted/shifted back»); passes said the same nudity as what is visible («the curve of her bottom visible», «fully undressed»). The brief's Language line now asks for the observer's wording. FlaK substitutes no word: `PromptAdapter` only rewrites «як у житті»/«без фільтрів», and «Current request» carries the user's words as typed (content policy). Never promise the provider's acceptance.
 

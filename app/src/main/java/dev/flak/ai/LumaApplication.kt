@@ -26,10 +26,13 @@ class LumaApplication : Application(), Configuration.Provider {
     @Inject lateinit var dao: dev.flak.ai.data.LumaDao
     @Inject lateinit var characters: dev.flak.ai.data.CharacterDao
     @Inject lateinit var jobs: dev.flak.ai.data.GenerationJobDao
+    @Inject lateinit var http: okhttp3.OkHttpClient
     override val workManagerConfiguration: Configuration = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()
+        // After mobile data ↔ Wi-Fi, new requests open on the new network (NetworkSwitch).
+        dev.flak.ai.network.NetworkSwitch.follow(this, http)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val enabled = preferences.values.first()["catalogAutoRefresh"] != "false"
             CatalogRefreshWorker.schedule(this@LumaApplication, enabled)
