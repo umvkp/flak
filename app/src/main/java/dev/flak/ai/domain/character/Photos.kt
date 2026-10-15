@@ -177,6 +177,31 @@ data class PhotoRequest(
     }
 }
 
+/**
+ * Who is in the photo besides the character and from whose eyes it is taken, as the scene brief read them from the request
+ * and the conversation (docs/CHARACTER_ENGINE.md § 4.9). [others]: everyone else in the frame with what they do, "" when she is
+ * alone. [takenBy]: SELF (she takes it: a selfie or a mirror), USER (the user takes it — behind the camera, not in the frame),
+ * OTHER (someone else present), UNSEEN (an unseen photographer). Pixel 10, 2026-10-15 06:17: «making breakfast at the stove»
+ * with nobody named came back as a man at the stove and her in front.
+ */
+data class PhotoCast(val others: String, val takenBy: String, val takenByWho: String = "") {
+    fun toJson(): JSONObject = JSONObject().put("others", others).put("takenBy", takenBy).put("takenByWho", takenByWho)
+
+    companion object {
+        private val CAMERAS = setOf("SELF", "USER", "OTHER", "UNSEEN")
+
+        /** The brief's answer (or a stored cast); null when it says nothing about who is in the photo. */
+        fun from(o: JSONObject?): PhotoCast? {
+            o ?: return null
+            val hasOthers = o.has("others_in_frame") || o.has("others")
+            val others = (o.optString("others_in_frame").ifBlank { o.optString("others") }).trim().takeUnless { it.equals("null", true) || it.equals("none", true) }.orEmpty()
+            val taken = (o.optString("taken_by").ifBlank { o.optString("takenBy") }).trim().uppercase().takeIf { it in CAMERAS }.orEmpty()
+            if (!hasOthers && taken.isBlank()) return null
+            return PhotoCast(others, taken, (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim())
+        }
+    }
+}
+
 /** Capture geometry is independent of whether a phone happens to be visible in the scene. */
 enum class PhotoCapture {
     SELFIE, PHOTO_OF_CHARACTER, CHARACTER_HOLDING_PHONE, ENVIRONMENT;
@@ -195,6 +220,8 @@ enum class PhotoCapture {
             providerType == "SELFIE" -> SELFIE
             else -> PHOTO_OF_CHARACTER
         }
+
+        fun namesSelfie(userText: String): Boolean = selfie.containsMatchIn(userText)
 
         fun effectiveType(capture: PhotoCapture, providerType: String): String = when (capture) {
             SELFIE -> "SELFIE"
@@ -706,6 +733,8 @@ data class PhotoContext(
     val previousOutfit: String = "",
     /** Diagnostics / replay snapshot of this request. */
     val trace: dev.flak.ai.domain.visual.ImageTrace? = null,
+    /** Who is in the photo and whose eyes it is taken from, as the scene brief read them; null: not known. */
+    val cast: PhotoCast? = null,
 )
 
 /** Executes the character image action end-to-end with identity lock, continuity and metadata. */
@@ -805,7 +834,14 @@ constructor(
         // this photo. An autonomous photo (the character's own tool call during ordinary text)
         // must not have its capture flipped by an incidental "селфі"/"фото" in the conversation —
         // the tool's own photo_type is the character's choice there.
-        val capture = PhotoCapture.resolve(if (userAction) latestUserText else "", offered.type, context.update?.heldObjects.orEmpty())
+        val resolved = PhotoCapture.resolve(if (userAction) latestUserText else "", offered.type, context.update?.heldObjects.orEmpty())
+        // Whose eyes the photo is taken from is the brief's semantic reading of the request and the scene; the word rules decide
+        // only without one. A selfie the user named stays a selfie.
+        val capture = when (context.cast?.takenBy) {
+            "SELF" -> if (resolved == PhotoCapture.PHOTO_OF_CHARACTER && offered.type != "MIRROR") PhotoCapture.SELFIE else resolved
+            "USER", "OTHER", "UNSEEN" -> if (resolved == PhotoCapture.SELFIE && !(userAction && PhotoCapture.namesSelfie(latestUserText))) PhotoCapture.PHOTO_OF_CHARACTER else resolved
+            else -> resolved
+        }
         val request = offered.copy(type = PhotoCapture.effectiveType(capture, offered.type), capture = capture)
         // A temporary chat leaves no trace in the character's other chats: its photos never count here.
         val otherTemporary = dao.incognitoConversations().map { it.id }.toSet() - scope.conversation.id
@@ -1077,6 +1113,7 @@ constructor(
             fidelity = context.fidelity,
             sourceGuide = sourceGuide,
             requestSuppliesScene = requestSuppliesScene,
+            cast = context.cast,
         )
         // The request reaches the generator as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
         val normalizedPrompt = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(providerPrompt,
@@ -1248,6 +1285,7 @@ internal fun characterPhotoInput(
     fidelity: dev.flak.ai.domain.visual.FidelityMode = dev.flak.ai.domain.visual.FidelityMode.BALANCED,
     sourceGuide: String = "",
     requestSuppliesScene: Boolean = false,
+    cast: PhotoCast? = null,
 ): String = buildString {
     val environment = request.type == "ENVIRONMENT"
     if (environment) {
@@ -1309,6 +1347,20 @@ internal fun characterPhotoInput(
         PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: CHARACTER_HOLDING_PHONE — a separate camera shows the character holding a phone; not a selfie.\n")
         PhotoCapture.PHOTO_OF_CHARACTER -> append("Capture: PHOTO_OF_CHARACTER — taken from outside the scene; not a selfie, no phone unless requested.\n")
         PhotoCapture.ENVIRONMENT -> Unit
+    }
+    // Who is in the frame and who does what in it, as the brief read the scene (PhotoCast): the action and pose above are hers,
+    // and only the people it names are with her. Said only when the brief said it: no fixed rule on how many people a photo has.
+    if (cast != null && !environment) {
+        val subject = name.trim().ifBlank { "the character" }
+        append("Who is in the photo: ").append(subject).append(" — the action, pose and objects above are ").append(subject).append("'s own")
+        if (cast.others.isBlank()) append("; no one else is in the frame") else append("; also in the frame: ").append(cast.others.trim().take(300))
+        append(".\n")
+        when (cast.takenBy) {
+            "USER" -> append("Point of view: the user takes this photo of ").append(subject).append("; the user is behind the camera, not in the frame.\n")
+            "OTHER" -> append("Point of view: ").append(cast.takenByWho.ifBlank { "someone else present" }).append(" takes this photo; they are behind the camera, not in the frame.\n")
+            "UNSEEN" -> append("Point of view: an unseen photographer; nobody in the frame holds the camera.\n")
+            "SELF" -> append("Point of view: ").append(subject).append(" takes this photo herself.\n")
+        }
     }
     // "phone photo, selfie" under a SELFIE capture says nothing the capture line did not.
     val framingRepeatsCapture = request.capture == PhotoCapture.SELFIE &&

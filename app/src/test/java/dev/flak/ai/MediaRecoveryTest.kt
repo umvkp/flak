@@ -58,6 +58,8 @@ class MediaRecoveryTest {
     @Volatile private var refuse = true
     /** No network for the helper calls (the decision and the scene brief): the connection drops before any answer. */
     @Volatile private var helpersOffline = false
+    /** What the scene brief answers. */
+    @Volatile private var briefAnswer = """{"photo_type":"SELFIE","location":"bedroom","clothing":"sheer lingerie","pose":"lying on the bed"}"""
     private var revisions = 0
 
     private val seedream = JSONObject(
@@ -90,7 +92,7 @@ class MediaRecoveryTest {
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 helpersOffline && (body.contains("CHARACTER_SCENE_BRIEF") || body.contains("CHARACTER_TURN_DECISION")) ->
                     MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                body.contains("CHARACTER_SCENE_BRIEF") -> plain("""{"photo_type":"SELFIE","location":"bedroom","clothing":"sheer lingerie","pose":"lying on the bed"}""")
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(briefAnswer)
                 body.contains("CHARACTER_TURN_DECISION") -> plain(decision(body).toString())
                 // The chat's text model writes a new description that keeps the scene and changes what the refusal points to.
                 body.contains("An image provider refused") -> { revisions++; plain("Ксюша лежить на ліжку в шовковій піжамі, м'яке вечірнє світло, варіант $revisions") }
@@ -243,5 +245,35 @@ class MediaRecoveryTest {
         assertTrue("her scene from the brief: $prompt", prompt.contains("bedroom"))
         assertTrue("the brief is told whose «я» and «ти» each line has",
             bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("Who is who") })
+    }
+
+    /**
+     * Pixel 10, 2026-10-15 06:17, Ksyusha making breakfast: «Ксюш скинь фото зараз» came with a man frying eggs at the stove and
+     * her in front — the scene said «making breakfast, returning to the stove» without saying whose action it was or who is in
+     * the photo. Only she is in it, and the action is hers, unless the request names someone else.
+     */
+    @Test
+    fun whoIsInThePhotoAndWhoseEyesItIsFromAreTheScenesNotGuesses() {
+        val c = chat()
+        refuse = false
+        decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "скинь фото") }
+        // She is alone at the stove, the user takes the photo: the action is hers, nobody else is in the frame.
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"home kitchen","activity":"making breakfast at the stove","clothing":"a t-shirt","others_in_frame":"","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Ксюш скинь фото зараз").status)
+        val alone = imageBodies().last().getString("prompt")
+        assertTrue(alone, alone.contains("are Ксюша's own; no one else is in the frame"))
+        assertTrue(alone, alone.contains("the user takes this photo of Ксюша; the user is behind the camera, not in the frame"))
+        // Another person the scene places there is in the photo, with what they do: no fixed rule on how many people.
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"home kitchen","activity":"hugging him from behind","clothing":"a t-shirt","others_in_frame":"the user, a young man in a grey t-shirt, frying eggs at the stove","taken_by":"SELF"}"""
+        assertEquals("Completed", send(c, "Скинь фото, як ти мене обіймаєш на кухні").status)
+        val together = imageBodies().last().getString("prompt")
+        assertTrue(together, together.contains("also in the frame: the user, a young man in a grey t-shirt, frying eggs at the stove"))
+        assertTrue("she took it herself: a selfie", together.contains("Capture: SELFIE"))
+        // Her next lines know the photo the user sees.
+        val shown = JSONObject(runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.meta).getJSONObject("visual")
+        val note = dev.flak.ai.domain.context.photoShows(shown).orEmpty()
+        assertTrue(note, note.contains("also in the frame: the user") && note.contains("taken by the Character herself"))
+        assertTrue("the brief is asked who is in the photo and whose eyes it is from",
+            bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("others_in_frame") && it.second.contains("never how this photo is taken") })
     }
 }

@@ -622,7 +622,16 @@ fun ftsTerms(text: String): String = Regex("[\\p{L}\\p{N}]{3,}").findAll(text).t
 internal fun photoShows(visual: JSONObject?): String? {
     if (visual == null) return null
     val type = visual.optString("photoType").lowercase().replace('_', ' ').takeIf { it.isNotBlank() }?.let { "$it photo" }
-    val parts = listOfNotNull(type) + listOf("location", "posture", "outfit", "activity").map { visual.optString(it).trim().take(160) }.filter { it.isNotBlank() }
+    // Who else is in it and whose eyes it is from (PhotoCast): her next lines tell the photo the user sees, not another one.
+    val people = if (!visual.has("othersInFrame")) null else visual.optString("othersInFrame").trim().take(200).ifBlank { "nobody else in the frame" }.let { if (it.startsWith("nobody")) it else "also in the frame: $it" }
+    val eyes = when (visual.optString("takenBy")) {
+        "SELF" -> "taken by the Character herself"
+        "USER" -> "taken by the user"
+        "OTHER" -> "taken by " + visual.optString("takenByWho").ifBlank { "someone else present" }
+        "UNSEEN" -> "taken from outside the scene"
+        else -> null
+    }
+    val parts = listOfNotNull(type) + listOf("location", "posture", "outfit", "activity").map { visual.optString(it).trim().take(160) }.filter { it.isNotBlank() } + listOfNotNull(people, eyes)
     return parts.takeIf { it.size > (if (type != null) 1 else 0) }?.joinToString("; ")
 }
 

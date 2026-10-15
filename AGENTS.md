@@ -53,6 +53,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Who is in her photo and whose eyes it is from (2026-10-15, 5.0.0-rc.4, `PhotoCast`)
+- Pixel 10, Ksyusha: «Ксюш скинь фото зараз» while she made breakfast → a man frying eggs at the stove, her in front (the scene said «making breakfast at the stove» without whose action it was); «Зай зроби фото себе на кухні» → the scene said «holding the phone for a front-camera self-capture» and the capture line «not a selfie, no phone».
+- The scene brief reads the cast (`others_in_frame`) and the point of view (`taken_by`) from the request and the conversation; activity/posture/held objects are hers, never the camera. The capture follows `taken_by` (word rules only without a brief; a selfie the user named stays one). The prompt says who is in the frame and from whose eyes only when the brief said it; the replay snapshot and `photoShows` carry it, so her next lines tell the photo the user sees.
+- Never add a fixed rule on how many people a photo has or how it is shot: the scene says it.
+
 ### Who a line is about (2026-10-15, 5.0.0-rc.3, `Speakers`)
 - Pixel 10, Ksyusha (DeepSeek and MiniMax in one chat): «Ти мене ще на службу не випровадив, а вже встиг і в ліжко затягнути» — he was the one going, she had pulled him back. The request carried the roles right (Network Inspector 05:40), but the shared code did not: the word rules read the user's «Я на кухні варю каву, у червоній сорочці» as her video scene (kitchen, red shirt) and «Я зараз на кухні. Скинь фото…» as her photo's place; only the extraction and the summary were told whose «я»/«ти» a line has; the character was not, and its summary names its partner «Користувач» while the instructions name him.
 - `Speakers.aboutCharacter` is the one filter for every reading of her scene (photo attributes and «Current request», corrections, the brief's exchange, the video scene, routing); kept text stays exactly as typed. `Speakers.legend`/`speakerRoles` for every transcript reader; `Speakers.forCharacter()` in the fixed part of the character request (a fact about the request, no behaviour rule).

@@ -1187,7 +1187,9 @@ constructor(
         val canonical = characters.references(character.id).filter { !it.isDocument }
         val roles = if (attached.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = canonical.isNotEmpty()) else emptyList()
         var referenceBrief: ReferenceBrief? = null
+        var cast: dev.flak.ai.domain.character.PhotoCast? = null
         if (fromSnapshot && replay != null) {
+            cast = dev.flak.ai.domain.character.PhotoCast.from(replay.optJSONObject("cast"))
             // Retry of THIS request: its own snapshot, not a new brief from newer chat context.
             source = "retry_snapshot"
             type = replay.optString("photoType").ifBlank { null }
@@ -1219,6 +1221,7 @@ constructor(
                     source = if (continueScene) "stored+request" else "request"
                     update = compiled.scene
                     change = compiled.change
+                    cast = compiled.cast
                     type = compiled.type ?: type ?: priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText)
                     if (shotRelation == ShotRelation.UNSPECIFIED) shotRelation = compiled.shotRelation
                     compiled.wardrobeRelation?.let { wardrobeRelation = it }
@@ -1246,7 +1249,7 @@ constructor(
                 .put("shotRelation", shotRelation.name)
                 .put("wardrobeRelation", wardrobeRelation.name)
                 .put(ReplaySnapshot.REQUEST_WORDS, userText)
-                .apply { referenceBrief?.let { put("referenceBrief", it.toJson()) } }
+                .apply { referenceBrief?.let { put("referenceBrief", it.toJson()) }; cast?.let { put("cast", it.toJson()) } }
         // What the user's turn says of HER picture; their words about themselves are theirs (Speakers).
         val explicit = ExplicitAttributes.extract(Speakers.aboutCharacter(userText, Speakers.Speaker.USER))
         // The user named the clothes: those are the clothes, whatever the previous photo wore.
@@ -1343,6 +1346,7 @@ constructor(
                         wardrobeRelation = wardrobeRelation,
                         previousOutfit = stored.clothing,
                         trace = trace,
+                        cast = cast,
                     ),
             )
         if (outcome.images.isEmpty()) {
@@ -1410,6 +1414,7 @@ constructor(
                 .put("posture", scene.posture)
                 .put("activeScene", listOf(scene.location, scene.action, scene.clothing).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "(empty)" })
                 .put("photoType", type)
+                .apply { cast?.let { put("othersInFrame", it.others).put("takenBy", it.takenBy).put("takenByWho", it.takenByWho) } }
                 .put("photoStyle", outcome.style)
                 .put("briefSource", source)
                 .put("requestKind", requestKind)
@@ -1590,7 +1595,9 @@ constructor(
         return VisualContext(subject = (earlier + text).filter { it.isNotBlank() }.joinToString(". ").take(1200))
     }
 
-    data class SceneBrief(val scene: VisualScene, val change: String, val type: String?, val shotRelation: ShotRelation, val wardrobeRelation: WardrobeRelation?)
+    data class SceneBrief(val scene: VisualScene, val change: String, val type: String?, val shotRelation: ShotRelation, val wardrobeRelation: WardrobeRelation?,
+        /** Who is in the photo and whose eyes it is taken from (PhotoCast). */
+        val cast: dev.flak.ai.domain.character.PhotoCast? = null)
 
     /**
      * The exchange a new photo request may refer to: the turns since the previous delivered photo (and since the last
@@ -1630,7 +1637,13 @@ constructor(
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. EDIT means modify the existing image. Do not use older model-authored prose as scene truth.\n")
                 append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing; choose a materially different contextually appropriate outfit and honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
-                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
+                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"others_in_frame\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
+                // Who is in the photo, who does what and whose eyes it is taken from: read, never assumed (PhotoCast). A scene that
+                // said «making breakfast at the stove» with nobody named came back as a man at the stove (Pixel 10, 2026-10-15).
+                append("People and point of view: activity, posture and held_objects are what ").append(character.name).append(" herself does and holds in the scene, never how this photo is taken. ")
+                    .append("others_in_frame: everyone else visible in the photo with what each of them does, as the latest message or the recent exchange places them there (the user too, when they are in the frame); empty when ")
+                    .append(character.name).append(" is alone in it. taken_by: whose eyes the photo is taken from — SELF (").append(character.name)
+                    .append(" takes it: a selfie or a mirror shot), USER (the user takes it: behind the camera, not in the frame), OTHER (someone else present; name them in taken_by_who), UNSEEN (an unseen photographer). Read it from the request and the scene: who is where, who holds the phone.\n")
                 if (continueScene) {
                     append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
                     if (!priorPhotoType.isNullOrBlank()) append("Previous successful photo capture type: ").append(priorPhotoType).append("; keep it unless the latest user message changes it.\n")
@@ -1657,7 +1670,8 @@ constructor(
         val scene = VisualScene.from(o)
         val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
         val wardrobe = runCatching { WardrobeRelation.valueOf(o.optString("wardrobe_relation")) }.getOrNull()
-        return SceneBrief(scene, o.optString("change"), o.optString("photo_type").uppercase().takeIf { it in setOf("SELFIE", "PORTRAIT", "FULL_BODY", "MIRROR", "CANDID", "ENVIRONMENT", "OUTFIT", "ACTIVITY") }, relation, wardrobe)
+        return SceneBrief(scene, o.optString("change"), o.optString("photo_type").uppercase().takeIf { it in setOf("SELFIE", "PORTRAIT", "FULL_BODY", "MIRROR", "CANDID", "ENVIRONMENT", "OUTFIT", "ACTIVITY") }, relation, wardrobe,
+            dev.flak.ai.domain.character.PhotoCast.from(o))
     }
 }
 
