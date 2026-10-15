@@ -53,6 +53,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### A character's photo scene is a helper, too (2026-10-15, 5.0.0-rc.7)
+- Pixel 10 rc.6, 09:02–09:03: the first live photo test stopped in PREPARING after 45 s, before Seedream. `compileScene` called `complete(required=true)` with the default `character=false`, bypassing `helperChat`; DeepSeek's catalog default is HIGH reasoning. Pass `character=true`, reusing `HelperReasoning`. Never increase the deadline or add a retry to hide a service call's unnecessary reasoning. A failed preparation stays NOT_SENT (IMG-23).
+
 ### A photo is a photographic scene, with the view the user asked for (2026-10-15, 5.0.0-rc.6)
 - User: restore the 14.10 photos (full rear view, shower/towel), keep the requested anatomy and avoid the changes that increased refusals. rc.5 forced the scene helper into «plain explicit words and never softened» while its older blanket «never describe the face or body» forbade the very detail the user requested. The helper now describes a coherent photographic scene, preserves the requested visible anatomy and full framing, and invents no identity traits. No forced register or word substitutions.
 - A new frame with an explicit composition never also tells the generator it may vary that framing and angle. The face follows the actual framing; it is never a reason to change that framing.

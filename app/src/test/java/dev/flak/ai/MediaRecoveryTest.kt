@@ -221,11 +221,27 @@ class MediaRecoveryTest {
         assertEquals("never sent without its scene", 0, imageBodies().size)
         assertEquals("Failed", failed.status)
         assertEquals("the card is the network failure", "NetworkError", failure(failed)?.optString("kind"))
+        assertEquals("the image provider was never called", "NOT_SENT", failure(failed)?.optString("remoteRequestState"))
         helpersOffline = false
         assertNull(runBlocking { engine.retryImage(failed.id) })
         val sent = imageBodies().single()
         assertTrue("the retried photo has the scene of the conversation: ${sent.getString("prompt")}", sent.getString("prompt").contains("bedroom"))
         assertTrue(bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("лежу в ліжку") })
+    }
+
+    /** Pixel 10 rc.6: the scene helper used DeepSeek's default high reasoning and hit its 45 s deadline before Seedream. */
+    @Test fun thePhotoSceneUsesTheCharactersLeastReasoningServiceCall() {
+        model = model.copy(raw = JSONObject(model.raw)
+            .put("supported_parameters", JSONArray(listOf("reasoning", "tools")))
+            .put("reasoning", JSONObject().put("mandatory", false).put("default_enabled", true).put("default_effort", "high"))
+            .toString())
+        runBlocking { dao.saveModels(listOf(model)) }
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        assertEquals("Completed", send(chat(), "Скинь фото, як ти стоїш у ванній після душу").status)
+        val scene = JSONObject(bodies.single { it.second.contains("CHARACTER_SCENE_BRIEF") }.second)
+        assertEquals("a scene is a service call, not the character's high-reasoning reply", "none", scene.optJSONObject("reasoning")?.optString("effort"))
+        assertEquals(1, imageBodies().size)
     }
 
     /**

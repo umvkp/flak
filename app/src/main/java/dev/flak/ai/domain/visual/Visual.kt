@@ -1666,7 +1666,7 @@ constructor(
         // The brief is part of the request: when it cannot be had — no network, no answer in time, an empty answer — no photo is
         // built without it (ScenePreparationFailed). An answer that is there but not what was asked for (not the JSON, an error
         // from the provider) keeps the older plain fallback below.
-        val answer = try { complete(target, prompt, required = true) }
+        val answer = try { complete(target, prompt, character = true, required = true) }
             catch (e: CancellationException) { throw e }
             catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
             catch (_: Exception) { null }
