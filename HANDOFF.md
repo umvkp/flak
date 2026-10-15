@@ -10,7 +10,7 @@
   - `Speakers` (`docs/CHARACTER_ENGINE.md` § 4.8).
   - Тести, що падали на rc.2: `MediaRecoveryTest.whatTheUserSaysAboutThemselvesIsNeverHerScene`, `CharacterVideoTest.theUsersWordsAboutThemselvesNeverMoveHerVideoScene`.
   - Нові тести: `SpeakerRolesTest`, `InstructionHierarchyTest.theCharacterKnowsWhoWroteEachLineInEveryRequest`.
-- **Перевірки:** 1801/1801; lint 0 помилок. APK `FlaK-5.0.0-rc.3-release.apk` (GriM v2 `ca144524…f8a4`, SHA-256 `eb6dcc46b3307ca8fe93f4dea39613d6faaf7c40eb4c6e1eb8de6d984849db5d`, з `ae892be`) у `releases/FlaK-5.0.0-rc.3/`. На Pixel 10 ще не встановлено: о 06:15 користувач активно писав у чаті, а встановлення перезапускає застосунок.
+- **Перевірки:** 1801/1801; lint 0 помилок. APK `FlaK-5.0.0-rc.3-release.apk` (GriM v2 `ca144524…f8a4`, SHA-256 `eb6dcc46b3307ca8fe93f4dea39613d6faaf7c40eb4c6e1eb8de6d984849db5d`, з `ae892be`) у `releases/FlaK-5.0.0-rc.3/`. Встановлено на Pixel 10 поверх rc.2 на прохання користувача («зараз»), дані збережено. Запуск чистий, у logcat немає FATAL.
 - **Не доведено:** чи зменшиться власна плутанина моделі на кшталт 05:40. Ключа провайдера на Mac немає, тож A/B живими запитами не робили. FlaK тепер дає моделі повні й несуперечливі ролі.
 
 # 2026-10-15 (00:35–01:10) — 5.0.0-rc.2/126: сцена — частина запиту фото
