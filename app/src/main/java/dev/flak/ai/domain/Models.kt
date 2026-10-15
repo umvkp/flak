@@ -214,6 +214,8 @@ enum class ErrorKind(val title: String) {
     LocalSafetyRefusal("FlaK не надіслав цей запит"),
     /** The provider already refused exactly this image request for its content; FlaK did not send it again (IMG-05). */
     RefusedRequestUnchanged("Той самий відхилений запит не надіслано вдруге"),
+    /** Developer «prompt only»: the photo's prompt was built and not sent (PhotoPromptPreview). */
+    PromptPreview("Лише промпт: генератору не надіслано"),
     Unknown("Невідома помилка");
 
     companion object {
@@ -320,6 +322,8 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
         // A refused photo the user asked to rework that could not be rewritten: nothing went out, the refusal stands.
         is dev.flak.ai.domain.visual.RevisionUnavailable ->
             NormalizedError(ErrorKind.RefusedRequestUnchanged, message ?: ErrorKind.RefusedRequestUnchanged.title, provider)
+        is dev.flak.ai.domain.visual.PhotoPromptPreviewOnly ->
+            NormalizedError(ErrorKind.PromptPreview, message ?: ErrorKind.PromptPreview.title, provider)
         is dev.flak.ai.domain.visual.PromptTooLong ->
             NormalizedError(ErrorKind.PromptTooLong, message ?: ErrorKind.PromptTooLong.title, provider)
         is dev.flak.ai.domain.visual.ImageEmptyResult ->

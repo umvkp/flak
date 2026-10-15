@@ -337,9 +337,31 @@ class MediaRecoveryTest {
         assertEquals("Completed", send(c, "А зараз роздягнися і зроби фото ззаду").status)
         val own = imageBodies().last().getString("prompt")
         assertFalse(own, own.contains("Capture: SELFIE"))
-        assertTrue(own, own.contains("with the phone set up for it"))
+        assertTrue(own, own.contains("with the phone propped up or on a timer outside the frame"))
+        // One owner of the capture: the brief's point of view, never also «taken from outside the scene; no phone» (Yulia's photo
+        // came with a phone on a stand in it when both were said).
+        assertFalse(own, own.contains("Capture: PHOTO_OF_CHARACTER"))
         assertTrue("the brief is asked for the composition and the face",
             bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("face_in_frame") })
+    }
+
+    /** Developer «Photo: prompt only» (IMG-29): the scene and the prompt are real, the generator is never called, the prompt is kept. */
+    @Test fun promptOnlyBuildsThePromptAndSendsNothing() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"bathroom after a shower","clothing":"a towel","composition":"full length from the doorway","face_in_frame":true,"taken_by":"UNSEEN","person":"a young adult woman"}"""
+        dev.flak.ai.domain.visual.PhotoPromptPreview.enabled = true
+        try {
+            val shown = send(c, "Скинь фото, як ти стоїш у ванній після душу")
+            assertEquals("Failed", shown.status)
+            assertEquals("the generator is never called", 0, imageBodies().size)
+            assertEquals("PromptPreview", failure(shown)?.optString("kind"))
+            assertTrue("the prompt is kept for reading", failure(shown)?.optString("finalPrompt").orEmpty().startsWith("Subject: Ксюша, a young adult woman"))
+            assertTrue("the scene was really prepared", bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") })
+        } finally {
+            dev.flak.ai.domain.visual.PhotoPromptPreview.enabled = false
+        }
     }
 
     /**
@@ -419,6 +441,8 @@ class MediaRecoveryTest {
             assertTrue("a part named is the part changed", body.contains("change only that and keep the rest she wears"))
             assertTrue("undress as what the camera sees, not a state or a display", body.contains("Undress is said as what the camera sees"))
             assertTrue("the body within the whole figure, an everyday pose", body.contains("part of the whole figure") && body.contains("never with raised, lifted or arched hips"))
+            assertTrue("the composition names the shot size and the camera's place", body.contains("the shot size (close-up, waist-up, full length)"))
+            assertTrue("the camera taking the photo is never a held object", body.contains("the phone or camera taking this photo is never one of them"))
         }
     }
 
@@ -455,4 +479,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. */
-private const val FROZEN_PHOTO_FINGERPRINT = "d6c9369481616655ae7912eed73cb94ddae850bad3e029ddac41dfff05ad1ef4"
+private const val FROZEN_PHOTO_FINGERPRINT = "a4939818015348eae05a6f2349f2ee0cf15ea1c02b627eb865b7e1a0857131b6"

@@ -50,6 +50,8 @@ enum class FailureCategory {
     /** FlaK's own character-photo policy held the request (limit / disabled photo type) — a
      * decision with a specific cause, not a provider or internal failure. */
     PHOTO_POLICY,
+    /** Developer «prompt only»: built, not sent (PhotoPromptPreview). */
+    PREVIEW_ONLY,
     /** FlaK's own check stopped the request before any provider call (never a provider refusal). */
     LOCAL_SAFETY,
     /** The same request the provider refused for its content, not sent again (IMG-05). */
@@ -134,7 +136,7 @@ object FailurePresenter {
         return when {
             e.kind == ErrorKind.Cancelled || e.kind == ErrorKind.Interrupted || e.kind == ErrorKind.NetworkError || e.kind == ErrorKind.Timeout -> null
             // FlaK's own check is not a provider's verdict: no correction attempt, no provider reason.
-            e.kind == ErrorKind.LocalSafetyRefusal -> null
+            e.kind == ErrorKind.LocalSafetyRefusal || e.kind == ErrorKind.PromptPreview -> null
             e.kind == ErrorKind.RefusedRequestUnchanged -> ImageFailureKind.CONTENT_POLICY
             e.kind == ErrorKind.PromptTooLong || dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(raw) -> ImageFailureKind.PROMPT_TOO_LONG
             dev.flak.ai.domain.visual.ReferenceNotSupported.MARKERS.any { raw.contains(it) } || raw.contains("ReferenceNotSupported") -> ImageFailureKind.REFERENCE_NOT_SUPPORTED
@@ -178,6 +180,7 @@ object FailurePresenter {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
             raw.contains("Генерацію зображень вимкнено") || raw.contains("не має підтвердженої можливості генерації") || raw.contains("не підтримує редагування зображень") -> FailureCategory.UNSUPPORTED
             e.kind == ErrorKind.LocalSafetyRefusal -> FailureCategory.LOCAL_SAFETY
+            e.kind == ErrorKind.PromptPreview -> FailureCategory.PREVIEW_ONLY
             e.kind == ErrorKind.RefusedRequestUnchanged -> FailureCategory.REFUSED_UNCHANGED
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
@@ -301,6 +304,7 @@ object FailurePresenter {
                 FailureCategory.MODEL_SERVICE_TEXT -> t(R.string.fail_service_text) to t(R.string.fail_service_text_body)
                 FailureCategory.PHOTO_POLICY -> t(R.string.fail_photo_policy) to photoPolicyReason(context, e.message)
                 FailureCategory.LOCAL_SAFETY -> t(R.string.fail_local_safety) to t(R.string.fail_local_safety_body)
+                FailureCategory.PREVIEW_ONLY -> t(R.string.fail_prompt_preview) to t(R.string.fail_prompt_preview_body)
                 FailureCategory.REFUSED_UNCHANGED -> t(R.string.fail_refused_unchanged) to t(R.string.fail_refused_unchanged_body)
                 FailureCategory.UNKNOWN -> t(R.string.fail_unknown) to e.message.lineSequence().firstOrNull().orEmpty().take(200)
             }
@@ -340,7 +344,7 @@ object FailurePresenter {
      */
     fun source(e: NormalizedError, c: FailureCategory = category(e)): FailureSource = when {
         c.network || c == FailureCategory.INTERRUPTED || c == FailureCategory.RECOVERY_REQUIRED -> FailureSource.TRANSPORT
-        c == FailureCategory.LOCAL_SAFETY || c == FailureCategory.REFUSED_UNCHANGED || c == FailureCategory.CANCELLED || c == FailureCategory.PHOTO_POLICY || c == FailureCategory.NO_IMAGE_MODEL ||
+        c == FailureCategory.LOCAL_SAFETY || c == FailureCategory.PREVIEW_ONLY || c == FailureCategory.REFUSED_UNCHANGED || c == FailureCategory.CANCELLED || c == FailureCategory.PHOTO_POLICY || c == FailureCategory.NO_IMAGE_MODEL ||
             c == FailureCategory.REFERENT_NOT_FOUND || c == FailureCategory.AMBIGUOUS_REFERENT || c == FailureCategory.REFERENCE_TRANSPORT_FAILED ||
             c == FailureCategory.IMAGE_SERIALIZATION_FAILED || c == FailureCategory.INTERNAL_ERROR -> FailureSource.LOCAL
         e.status != null -> FailureSource.PROVIDER

@@ -1379,7 +1379,9 @@ internal fun characterPhotoInput(
     when (request.capture) {
         PhotoCapture.SELFIE -> append("Capture: SELFIE — taken by the subject with the front camera at arm's-length, the hand holding the phone; no separate photographer.\n")
         PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: CHARACTER_HOLDING_PHONE — a separate camera shows the character holding a phone; not a selfie.\n")
-        PhotoCapture.PHOTO_OF_CHARACTER -> append("Capture: PHOTO_OF_CHARACTER — taken from outside the scene; not a selfie, no phone unless requested.\n")
+        // One owner of how the photo is taken: when the brief read who takes it, «Point of view» below says it. Both together told
+        // the generator «no phone» and «she takes it with the phone set up», and Yulia's photo came with a phone on a stand in it.
+        PhotoCapture.PHOTO_OF_CHARACTER -> if (cast?.takenBy.isNullOrBlank()) append("Capture: PHOTO_OF_CHARACTER — taken from outside the scene; not a selfie, no phone unless requested.\n")
         PhotoCapture.ENVIRONMENT -> Unit
     }
     // Who is in the frame and who does what in it, as the brief read the scene (PhotoCast): the action and pose above are hers,
@@ -1395,7 +1397,7 @@ internal fun characterPhotoInput(
             "UNSEEN" -> append("Point of view: an unseen photographer; nobody in the frame holds the camera.\n")
             "SELF" -> append("Point of view: ").append(subject).append(
                 if (request.capture == PhotoCapture.SELFIE) " takes this photo herself.\n"
-                else " takes this photo herself with the phone set up for it (propped up, on a timer or in a mirror, as the composition needs); not held at arm's length.\n")
+                else " takes this photo herself with the phone propped up or on a timer outside the frame (in a mirror shot it shows only in the mirror); not held at arm's length, and no phone or stand in the picture.\n")
         }
     }
     // "phone photo, selfie" under a SELFIE capture says nothing the capture line did not.

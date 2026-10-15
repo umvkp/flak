@@ -710,4 +710,9 @@
     <string name="char_tpl_story">Story character</string>
     <string name="char_tpl_story_desc">A character of a story: fictional scene events are allowed (one line). Nothing else.</string>
     <string name="agent_step_limit_reached">The agent’s step limit (%1$d) was reached. Tap Continue to start another run; it picks up where this one stopped.</string>
+    <string name="err_kind_prompt_preview">Prompt only</string>
+    <string name="fail_prompt_preview">Prompt only: not sent to the generator</string>
+    <string name="fail_prompt_preview_body">The photo\'s scene and prompt were prepared and not sent (developer setting «Photo: prompt only»). Open «Prompt» to read it.</string>
+    <string name="dev_photo_prompt_preview">Photo: prompt only</string>
+    <string name="dev_photo_prompt_preview_hint">Prepares the scene and the generator\'s prompt without sending it, to test photo descriptions without paying for images. Until the app restarts.</string>
 </resources>

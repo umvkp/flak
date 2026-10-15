@@ -72,6 +72,8 @@ suspend fun generateAdapted(
         it.finalPrompt = compiled.prompt
         it.referenceLabels = labels
     }
+    // Developer «prompt only»: everything up to the provider call is real, the call is not made (PhotoPromptPreview).
+    if (PhotoPromptPreview.enabled) throw PhotoPromptPreviewOnly()
     val generated = try {
         trace?.providerAttempts = 1
         images.generate(compiled.prompt, references, compiled.parameters, "{}", lenient = true, referenceLabels = labels, target = target, ephemeral = ephemeral, trace = trace)

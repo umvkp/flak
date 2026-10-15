@@ -46,7 +46,7 @@ No endless audits or refactors without a concrete need; do not repeat finished w
 
 - The character photo pipeline is frozen at 5.0.0-rc.9 (`docs/PHOTO_FREEZE.md`): the scene brief instruction (`compileScene`), the «Альтернатива» prompt (`suggestAlternative`), the photo prompt (`characterPhotoInput`, `PhotoCast`), `IdentityImage` and `Speakers`. This binds every agent — Claude, Codex/ChatGPT, any AI — and every person.
 - Change it only with the user's explicit permission in chat for that specific change. A general «continue», a main-chat task or permission for another block is no permission.
-- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore points: tags `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19`, `photo-frozen-5.0.0-rc.20` (current), backups `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.*/`. Every change: the user's permission recorded in `docs/PHOTO_FREEZE.md` → «Історія».
 
 ## Content policy
 
@@ -58,6 +58,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### One owner of the capture; prompt-only testing (2026-10-15, 5.0.0-rc.20)
+- Research (third-party docs; no official ByteDance moderation doc found): Seedream moderates the prompt (fast refusal) and the generated image (refusal after generation). FlaK's refusals came after 22–78 s — the image classifier: what decides is how explicit the generated frame is, which the brief's pose, framing and atmosphere steer; words alone do not. Seedream follows short, non-contradictory prompts with explicit camera, shot size and placement.
+- The prompt said «Capture: PHOTO_OF_CHARACTER — no phone» next to «Point of view: she takes it with the phone set up» (Yulia: a phone on a stand in the frame). When the brief gives `taken_by`, the Capture line is not written; SELF non-selfie keeps the phone outside the frame. The brief never lists the camera as a held object; Composition names shot size, camera place and height, foreground and background (IMG-29 for the dev mode).
+- `PhotoPromptPreview` (Settings → developer, process lifetime): the provider call is replaced by `PhotoPromptPreviewOnly` → `FailureCategory.PREVIEW_ONLY` (local), the prompt kept in the failure; for testing the brief on a request corpus without paying for images.
 
 ### Photographer's examples, not a list of bans (2026-10-15, 5.0.0-rc.19)
 - The brief model (DeepSeek) kept «hips lifted», «focal point», «nothing on» from rc.17's list of what not to write (14:44, refused). The Language line now gives the passing frames' wording as examples: undress as what is seen in the moment, the body within the whole figure, an everyday pose (a pose the user names stays, said plainly, no raised hips), her own mood. Presets add no nudity words (AUTO → SYSTEM for character chats; the cues are camera/processing only). The one «гол-» reaching Seedream is the user's own «Current request» (content policy: as typed). Seedream 5.0 Pro passed the exact 14:05 prompt 4.5 refused.

@@ -1262,6 +1262,11 @@ private fun DeveloperSection(vm: SettingsViewModel) {
                     inspectorOn = it
                     vm.client.inspecting = it
                 }
+                var previewOn by remember { mutableStateOf(dev.flak.ai.domain.visual.PhotoPromptPreview.enabled) }
+                SettingsSwitch(stringResource(R.string.dev_photo_prompt_preview), stringResource(R.string.dev_photo_prompt_preview_hint), previewOn) {
+                    previewOn = it
+                    dev.flak.ai.domain.visual.PhotoPromptPreview.enabled = it
+                }
                 SettingsAction(stringResource(R.string.e9_settings_export_log), FlakIcons.shareGlyph) {
                     scope.launch {
                         val text = devLogExport(vm, inspections)

@@ -479,3 +479,14 @@ class ImageTrace(@Volatile var requestId: String = dev.flak.ai.data.uid(),
         o.keys().forEach { k -> if (k != "sections") ImageDebug.line("TRACE $k", o.get(k).toString()) }
     }
 }
+
+/**
+ * «Фото: лише промпт» (developer setting, process lifetime): the scene is prepared and the generator's prompt is built as for
+ * a real photo, and nothing is sent to the image provider. For testing the scene brief on many requests without paying for
+ * images (the user, 2026-10-15: «протестуй нову настанову»).
+ */
+object PhotoPromptPreview {
+    @Volatile var enabled: Boolean = false
+}
+
+class PhotoPromptPreviewOnly : IllegalStateException("Лише промпт: генератору не надіслано (режим розробника)")
