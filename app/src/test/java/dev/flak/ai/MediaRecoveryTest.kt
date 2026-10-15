@@ -352,6 +352,8 @@ class MediaRecoveryTest {
             assertFalse("requested anatomy must not be forbidden", body.contains("never describe the face or body"))
             assertFalse("no forced sexualised register", body.contains("plain explicit words and never softened"))
             assertTrue("the scene is still photographic", body.contains("photographic scene"))
+            assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer describes a shot"))
+            assertTrue("the register changes, never what is shown", body.contains("never cover it, crop it out or swap the view"))
         }
     }
 

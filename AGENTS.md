@@ -53,6 +53,9 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### A photographer's words for the photo scene (2026-10-15, 5.0.0-rc.8)
+- rc.6 removed rc.5's «plain explicit words and never softened» but said nothing about wording, and «preserve … any specified visible anatomy» kept the briefs anatomical. The brief's «Language» line: every value as a photographer describes a shot (the 14.10 examples), no crude or body-part-fixated wording; what the request asks to see stays in the frame, never covered, cropped or swapped. Register, not content. Seedream 4.5 refused some rear-view requests on 14.10 too (16:36, 16:45, 16:56): never promise that wording prevents provider refusals, and never retry a refusal with softer words.
+
 ### A character's photo scene is a helper, too (2026-10-15, 5.0.0-rc.7)
 - Pixel 10 rc.6, 09:02–09:03: the first live photo test stopped in PREPARING after 45 s, before Seedream. `compileScene` called `complete(required=true)` with the default `character=false`, bypassing `helperChat`; DeepSeek's catalog default is HIGH reasoning. Pass `character=true`, reusing `HelperReasoning`. Never increase the deadline or add a retry to hide a service call's unnecessary reasoning. A failed preparation stays NOT_SENT (IMG-23).
 

@@ -1,5 +1,7 @@
 # FlaK development roadmap
 
+2026-10-15, **5.0.0-rc.8/132** (blocks 7/12): the scene brief words every value as a photographer describes a shot (14.10 examples), no crude or body-part-fixated wording; what the request asks to see stays (IMG-22, `docs/CHARACTER_ENGINE.md` § 4.13). Provider acceptance is not proven by tests. No block changes status.
+
 2026-10-15, **5.0.0-rc.7/131** (blocks 1/7/12): the first rc.6 live photo test reproduced a pre-dispatch scene-helper timeout. The scene now uses the existing least-reasoning character helper; NOT_SENT coverage retained (IMG-23). Wi‑Fi/mobile handoff is still a separate open check; main-chat requests below remain queued after the two image tests. No block changes status.
 
 2026-10-15, **5.0.0-rc.6/130** (blocks 7/12; confirmed photo regression continuation): restore coherent photographic scene descriptions without rc.5's forced register; preserve the requested visible anatomy and full framing; an explicit composition owns the next frame. Reference changes excluded at the user's request. Contract IMG-22 and evidence: `docs/CHARACTER_ENGINE.md` § 4.11. Verification/build/Pixel results are recorded in `HANDOFF.md`; no roadmap block is marked DONE.

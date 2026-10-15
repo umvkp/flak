@@ -93,6 +93,10 @@ Video consent and replay follow the same barrier: `CharacterVideoTest#consenting
 | UI-04 | Reveal pace: even, never ahead, words whole, Stop shows everything. | `StreamRevealTest#theShownTextIsNeverFarBehindAndNeverAhead`, `StreamRevealTest#wordsAreShownWhole`, `StreamRevealTest#stopShowsEverythingReceivedAtOnce` |
 | UI-05 | A held character reply grows in instead of jumping. | `MainChatSmoothStreamingUiTest#aHeldCharacterReplyGrowsInInsteadOfJumping` |
 
+## Changes of 2026-10-15 (5.0.0-rc.8): a photographer's wording
+
+- IMG-22 also checks that the helper is told to word every value as a photographer describes a shot and that the register never removes, covers or swaps what the request asks to see. The rc.6 assertions (no blanket ban, no forced register, a photographic scene) remain.
+
 ## Changes of 2026-10-15 (5.0.0-rc.6): a photographic scene
 
 - IMG-20's original requests, rear framing, face-out and non-selfie checks remain. Its assertion requiring the helper to say «never softened» was removed: the user's request to restore natural scene descriptions supersedes that implementation detail. IMG-22 checks the actual outgoing helper instruction and generator prompts, with an independently scripted helper. This is not evidence of live semantic understanding or moderation compatibility.
