@@ -25,6 +25,7 @@
 3. **Git-теги** `photo-frozen-5.0.0-rc.9`, `photo-frozen-5.0.0-rc.15`, `photo-frozen-5.0.0-rc.17`, `photo-frozen-5.0.0-rc.19`, `photo-frozen-5.0.0-rc.20`, `photo-frozen-5.0.0-rc.21`, `photo-frozen-5.0.0-rc.22` (поточний, затверджений користувачем після тесту на пристрої) — точки відкату.
 4. **Окремі бекапи** коду й APK: `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.9/`, `…/PHOTO-FROZEN-5.0.0-rc.15/`
    (файли, патч, git bundle, SHA-256).
+   Затверджений стан rc.22 (повний бекап: APK, файли конвеєра й тести, патчі rc.9→rc.22 і rc.21→rc.22, повний код, git bundle з усіма тегами, SHA-256): `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-APPROVED-5.0.0-rc.22_2026-10-15_1933/`.
 
 ## Як змінювати
 
