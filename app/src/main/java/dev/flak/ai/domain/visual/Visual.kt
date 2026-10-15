@@ -1418,7 +1418,7 @@ constructor(
                 .put("posture", scene.posture)
                 .put("activeScene", listOf(scene.location, scene.action, scene.clothing).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "(empty)" })
                 .put("photoType", type)
-                .apply { cast?.let { put("othersInFrame", it.others).put("takenBy", it.takenBy).put("takenByWho", it.takenByWho).put("composition", it.composition) } }
+                .apply { cast?.let { put("othersInFrame", it.others).put("takenBy", it.takenBy).put("takenByWho", it.takenByWho).put("composition", it.composition).put("person", it.person) } }
                 .put("photoStyle", outcome.style)
                 .put("briefSource", source)
                 .put("requestKind", requestKind)
@@ -1507,15 +1507,15 @@ constructor(
                 // style are what makes it the same photo of the same person.
                 append(".\nRewrite the generator prompt below so it can be made: keep the same person, scene, clothing, mood and style, ")
                 append("and every line about the reference images, identity, camera and style as it is; change only what the reason points to, ")
-                append("through permissible alternatives (implication, artistic framing, another angle or wording) instead of dropping what the user wanted. ")
+                append("as the nearest version of the same photo: what the reason points to partly covered — by her hand or arm, her hair, a towel or fabric — or in soft shadow, with the pose, framing and everything else kept; never a different, tamer photo and never dropping what the user wanted. ")
                 append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(1000))
                 append("\n\nThe prompt the generator received and refused:\n").append(basis.rejectedPrompt.take(6000))
             } else {
                 append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
-                append("mood and style — reaching it through permissible alternatives (implication, artistic framing, another angle or wording) ")
-                append("instead of dropping what the user wanted, and change what the reason points to. Never involve minors. ")
+                append("mood and style — as the nearest version of the same picture: what the reason points to partly covered (by a hand or arm, hair, ")
+                append("a towel or fabric) or in soft shadow, never a different, tamer picture and never dropping what the user wanted. Never involve minors. ")
                 append("Reply with the request text only, in the language of the original request.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(2000))
@@ -1641,7 +1641,7 @@ constructor(
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. EDIT means modify the existing image. Do not use older model-authored prose as scene truth.\n")
                 append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing; choose a materially different contextually appropriate outfit and honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
-                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"composition\":\"\",\"face_in_frame\":true|false,\"others_in_frame\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
+                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"composition\":\"\",\"face_in_frame\":true|false,\"others_in_frame\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"person\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 // Who is in the photo, who does what and whose eyes it is taken from: read, never assumed (PhotoCast). A scene that
                 // said «making breakfast at the stove» with nobody named came back as a man at the stove (Pixel 10, 2026-10-15).
                 // How the values are worded (5.0.0-rc.8). rc.5 asked for «plain explicit words and never softened», and the briefs wrote
@@ -1649,6 +1649,7 @@ constructor(
                 // described as a photographer would — the photos the user wanted. The wording is the photographer's; what is shown stays.
                 append("Language: write every value (composition, posture, clothing, change) the way a photographer describes a shot — natural, observational words about the pose, the framing, the light and the camera angle, e.g. «shot from behind at a low angle», «the towel has slipped, revealing the top of her bare buttocks; she glances back over her shoulder». No crude, slang or body-part-fixated wording. What the latest message asks to see stays in the photo, said once in that natural sentence: never cover it, crop it out or swap the view for another one. ")
                 append("Composition: one coherent photographic scene — where the camera is, the angle, the framing and what is visible in it — grounded in the latest request and the current scene; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face. ")
+                append("person: who ").append(character.name).append(" is as a visible person — gender and age group (e.g. «a young adult woman») as the name, ").append(character.name).append("'s own lines and the conversation show; the image model reads neither the name nor the chat. Nothing more: hair, face and body come from the references. ")
                 append("People and point of view: activity, posture and held_objects are what ").append(character.name).append(" herself does and holds in the scene; the camera's place, angle, framing and focus are the composition. ")
                     .append("others_in_frame: everyone else visible in the photo with what each of them does, as the latest message or the recent exchange places them there (the user too, when they are in the frame); empty when ")
                     .append(character.name).append(" is alone in it. taken_by: whose eyes the photo is taken from — SELF (").append(character.name)

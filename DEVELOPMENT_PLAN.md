@@ -1,5 +1,7 @@
 # FlaK development roadmap
 
+2026-10-15, **5.0.0-rc.9/133** (blocks 7/12): `PhotoCast.person` in the Subject line (IMG-24, the rc.5 male torso), the nearest partly-covered «Альтернатива», the photo pipeline frozen by the user (`docs/PHOTO_FREEZE.md`). Next: main chat (block 2 priority), incl. the waiting animation outside character chats. No block changes status.
+
 2026-10-15, **5.0.0-rc.8/132** (blocks 7/12): the scene brief words every value as a photographer describes a shot (14.10 examples), no crude or body-part-fixated wording; what the request asks to see stays (IMG-22, `docs/CHARACTER_ENGINE.md` § 4.13). Provider acceptance is not proven by tests. No block changes status.
 
 2026-10-15, **5.0.0-rc.7/131** (blocks 1/7/12): the first rc.6 live photo test reproduced a pre-dispatch scene-helper timeout. The scene now uses the existing least-reasoning character helper; NOT_SENT coverage retained (IMG-23). Wi‑Fi/mobile handoff is still a separate open check; main-chat requests below remain queued after the two image tests. No block changes status.

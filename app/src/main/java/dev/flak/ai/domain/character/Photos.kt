@@ -192,9 +192,15 @@ data class PhotoCast(val others: String, val takenBy: String, val takenByWho: St
      */
     val composition: String = "",
     /** Whether her face is in this photo: only when the request or the composition shows it; null when not said. */
-    val faceInFrame: Boolean? = null) {
+    val faceInFrame: Boolean? = null,
+    /**
+     * Who the character is as a visible person («a young adult woman»), as her name, her own lines and the conversation show
+     * (5.0.0-rc.9). The image model reads neither Cyrillic names nor the chat: Pixel 10 rc.5 08:37, Ksyusha with an empty visual
+     * profile and only a face crop as reference, «no top, close-up centred on her chest» came as her head on a man's torso.
+     */
+    val person: String = "") {
     fun toJson(): JSONObject = JSONObject().put("others", others).put("takenBy", takenBy).put("takenByWho", takenByWho)
-        .put("composition", composition).apply { faceInFrame?.let { put("faceInFrame", it) } }
+        .put("composition", composition).apply { faceInFrame?.let { put("faceInFrame", it) }; if (person.isNotBlank()) put("person", person) }
 
     companion object {
         private val CAMERAS = setOf("SELF", "USER", "OTHER", "UNSEEN")
@@ -208,8 +214,9 @@ data class PhotoCast(val others: String, val takenBy: String, val takenByWho: St
             val composition = o.optString("composition").trim().takeUnless { it.equals("null", true) }.orEmpty()
             val face = when { o.has("face_in_frame") -> o.opt("face_in_frame"); o.has("faceInFrame") -> o.opt("faceInFrame"); else -> null }
                 ?.let { it as? Boolean ?: it.toString().trim().lowercase().takeIf { s -> s == "true" || s == "false" }?.toBoolean() }
-            if (!hasOthers && taken.isBlank() && composition.isBlank() && face == null) return null
-            return PhotoCast(others, taken, (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim(), composition, face)
+            val person = o.optString("person").trim().takeUnless { it.equals("null", true) }.orEmpty().take(120)
+            if (!hasOthers && taken.isBlank() && composition.isBlank() && face == null && person.isBlank()) return null
+            return PhotoCast(others, taken, (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim(), composition, face, person)
         }
     }
 }
@@ -1317,6 +1324,7 @@ internal fun characterPhotoInput(
             referenceLabels.any { it.startsWith("USER_REFERENCE:") && it.substringAfter(':').contains("IDENTITY") }
         // Identity is said once here; the reference legend below only says which image is the face.
         append("Subject: ").append(name.trim().ifBlank { "the character" })
+        cast?.person?.takeIf { it.isNotBlank() }?.let { append(", ").append(it.trim().trimEnd('.')) }
         if (faceReference)
             append(" — exactly the person in the face reference images: same face, facial proportions, eye colour, skin tone, apparent age and build; outfit, hair, pose, light, background and camera angle may change, the face may not")
         else append(" — the same person and face in every photo, as described below")

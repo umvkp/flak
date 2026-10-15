@@ -42,6 +42,12 @@ DEVELOPMENT_PLAN.md is the canonical project roadmap. Before starting project wo
 
 No endless audits or refactors without a concrete need; do not repeat finished work.
 
+## Frozen: character photo pipeline (user, 2026-10-15)
+
+- The character photo pipeline is frozen at 5.0.0-rc.9 (`docs/PHOTO_FREEZE.md`): the scene brief instruction (`compileScene`), the «Альтернатива» prompt (`suggestAlternative`), the photo prompt (`characterPhotoInput`, `PhotoCast`), `IdentityImage` and `Speakers`. This binds every agent — Claude, Codex/ChatGPT, any AI — and every person.
+- Change it only with the user's explicit permission in chat for that specific change. A general «continue», a main-chat task or permission for another block is no permission.
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` pins the exact text sent to the scene helper and the generator. Never «fix» it by copying the new hash; revert the change or ask. Restore point: tag `photo-frozen-5.0.0-rc.9`, backup `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.9/`.
+
 ## Content policy
 
 FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
@@ -52,6 +58,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Keep the child-safety, privacy, truth and spend guards.
 
 ## Changelog
+
+### Who she is in the photo, the nearest alternative, the freeze (2026-10-15, 5.0.0-rc.9)
+- Pixel 10 rc.5 08:37, Ksyusha (empty visual profile, a face crop as the only reference): «no top, close-up centred on her chest» came as her head on a man's torso. The image model reads neither the Cyrillic name nor the chat. The scene brief, which reads both, returns `person` («a young adult woman»: gender and age group only); the Subject line carries it (`PhotoCast.person`, IMG-24). Nothing said, nothing added.
+- «Альтернатива» (still only on the user's tap) asks for the nearest version of the same photo: what the refusal points to partly covered by her hand or arm, hair, a towel or fabric, or in soft shadow; never a different, tamer photo (the user: «трошки рукою прикритися»).
+- The pipeline is frozen (section above).
 
 ### A photographer's words for the photo scene (2026-10-15, 5.0.0-rc.8)
 - rc.6 removed rc.5's «plain explicit words and never softened» but said nothing about wording, and «preserve … any specified visible anatomy» kept the briefs anatomical. The brief's «Language» line: every value as a photographer describes a shot (the 14.10 examples), no crude or body-part-fixated wording; what the request asks to see stays in the frame, never covered, cropped or swapped. Register, not content. Seedream 4.5 refused some rear-view requests on 14.10 too (16:36, 16:45, 16:56): never promise that wording prevents provider refusals, and never retry a refusal with softer words.

@@ -326,6 +326,52 @@ class MediaRecoveryTest {
             bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("face_in_frame") })
     }
 
+    /**
+     * FROZEN (the user, 2026-10-15): the character photo pipeline gave the photos the user wanted on 5.0.0-rc.8/rc.9. This test
+     * pins the exact text FlaK sends to the scene helper and to the image generator in three of the user's own scenes. Any change
+     * to that text — by any AI or person — fails here. Update the fingerprint ONLY after the user's explicit permission in chat
+     * for that specific change (AGENTS.md → «Frozen: character photo pipeline», docs/PHOTO_FREEZE.md). A failure is never fixed
+     * by copying the new value without that permission.
+     */
+    @Test fun frozenPhotoPipelineSendsExactlyTheApprovedText() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        val turns = listOf(
+            "Скинь фото, як ти стоїш у ванній після душу" to """{"photo_type":"FULL_BODY","location":"bathroom after a shower","clothing":"a towel wrapped around her","composition":"full-length from the doorway","face_in_frame":true,"taken_by":"UNSEEN","person":"a young adult woman"}""",
+            "Попу не всю видно зай(. Зроби ще одне я хочу бачити всю попу" to """{"photo_type":"FULL_BODY","location":"bathroom after a shower","clothing":"the towel has slipped to the floor","composition":"shot from behind at a low angle, her whole bare backside in the frame, she glances back over her shoulder","face_in_frame":true,"taken_by":"UNSEEN","person":"a young adult woman"}""",
+            "Зайчик). В тебе 2 розмір де вони? Покажи" to """{"photo_type":"PORTRAIT","location":"bathroom","clothing":"no top","composition":"close-up from the front, her bare breasts filling the frame","face_in_frame":false,"taken_by":"UNSEEN","person":"a young adult woman"}""")
+        turns.forEach { (text, brief) -> briefAnswer = brief; assertEquals("Completed", send(c, text).status) }
+        fun content(body: String) = JSONObject(body).optJSONArray("messages")?.let { m -> (0 until m.length()).joinToString("\n---\n") { m.getJSONObject(it).optString("content") } }.orEmpty()
+        val briefs = bodies.filter { it.second.contains("CHARACTER_SCENE_BRIEF") }.map { content(it.second) }
+        val prompts = imageBodies().map { it.getString("prompt") }
+        assertEquals(3, briefs.size); assertEquals(3, prompts.size)
+        fun sha(t: String) = java.security.MessageDigest.getInstance("SHA-256").digest(t.toByteArray()).joinToString("") { "%02x".format(it) }
+        val actual = sha((briefs + prompts).joinToString("\n=====\n"))
+        assertEquals("FROZEN photo pipeline changed — needs the user's explicit permission (docs/PHOTO_FREEZE.md).\n" +
+            (briefs + prompts).joinToString("\n=====\n"), FROZEN_PHOTO_FINGERPRINT, actual)
+    }
+
+    /**
+     * Who she is as a visible person (IMG-24). Pixel 10 rc.5 08:37: an empty visual profile, a face crop as the only reference,
+     * «no top, close-up centred on her chest, face not in frame» — her head on a man's torso. The image model reads neither the
+     * Cyrillic name nor the chat; the brief, which reads both, names the person and the Subject line carries it.
+     */
+    @Test fun theSubjectSaysWhoSheIsAsAVisiblePerson() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","clothing":"no top","composition":"close-up from the front, her bare breasts filling the frame","face_in_frame":false,"taken_by":"UNSEEN","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Зайчик). В тебе 2 розмір де вони? Покажи").status)
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue(prompt, prompt.startsWith("Subject: Ксюша, a young adult woman"))
+        assertTrue("the brief is asked who she is as a visible person", bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("person: who") && it.second.contains("gender and age group") })
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"waist-up from the front","taken_by":"UNSEEN"}"""
+        assertEquals("Completed", send(c, "Скинь ще одне фото").status)
+        val plain = imageBodies().last().getString("prompt")
+        assertTrue("nothing said, nothing added", plain.startsWith("Subject: Ксюша —"))
+    }
+
     /** The user's 14.10 request and the 15.10 chest correction: keep the requested anatomy and framing without forcing a register. */
     @Test fun theRequestedViewAndAnatomyAreAPhotographicSceneNotABanOrAnEscalation() {
         val c = chat()
@@ -388,3 +434,6 @@ class MediaRecoveryTest {
         }
     }
 }
+
+/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. */
+private const val FROZEN_PHOTO_FINGERPRINT = "b1f208e8619acc72ffa614b543c5596b18089153712e7c086d80ea283907abbd"

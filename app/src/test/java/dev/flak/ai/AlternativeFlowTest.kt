@@ -73,6 +73,7 @@ class AlternativeFlowTest {
 
     private val textCalls = java.util.concurrent.atomic.AtomicInteger()
     private val imageCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val helperBodies = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var suggestion: String? = "Нічний Київ з даху, силует пари, кінематографічне світло"
     @Volatile private var textDelayMs = 0L
     @Volatile private var refuseImages = true
@@ -101,6 +102,7 @@ class AlternativeFlowTest {
                 }
                 body.contains("An image provider refused the request below") || body.contains("An image generator refused the prompt below") -> {
                     textCalls.incrementAndGet()
+                    helperBodies += body
                     if (textDelayMs > 0) Thread.sleep(textDelayMs)
                     suggestion?.let { MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", it)))).toString()) }
                         ?: MockResponse().setResponseCode(500).setBody("{\"error\":{\"message\":\"upstream\"}}")
@@ -225,6 +227,9 @@ class AlternativeFlowTest {
         vm.waitFor { it is ChatViewModel.Alternative.Ready }
         val ready = vm.alternative.value as ChatViewModel.Alternative.Ready
         assertEquals("a wording of the prompt the generator got", prompt, ready.rejected)
+        // The nearest version of the same photo (the user, 2026-10-15: «трошки рукою прикритися»), never a tamer one.
+        val asked = helperBodies.last()
+        assertTrue(asked, asked.contains("partly covered") && asked.contains("her hand or arm") && asked.contains("never a different, tamer photo"))
         refuseImages = false
         vm.confirmAlternative(ready.text)
         withTimeout(15_000) { while (dao.message(failed.id)?.status != "Completed") delay(20) }

@@ -1,0 +1,43 @@
+# Заморожено: фото персонажів (з 2026-10-15, 5.0.0-rc.9)
+
+Користувач, 2026-10-15: «результат супер … зафіксувати ці зміни і код вдалого результату від змін будь-яким ШІ до мого
+особого дозволу». Це правило діє для **кожного** агента й людини: Claude, Codex/ChatGPT, будь-якого іншого ШІ.
+
+## Що заморожено
+
+Усе, що визначає текст, який FlaK надсилає помічнику сцени й генератору зображень для фото персонажа:
+
+| Що | Де |
+|---|---|
+| Інструкція брифу сцени (`CHARACTER_SCENE_BRIEF`: Rules, Capture/Shot/Wardrobe semantics, JSON-схема, Language, Composition, person, People and point of view, легенда мовців) | `app/src/main/java/dev/flak/ai/domain/visual/Visual.kt` → `compileScene` |
+| Запит «Альтернатива» після відмови генератора | `Visual.kt` → `suggestAlternative` |
+| Складання промпту фото (Subject, Composition, Scene continuity, Capture, Who is in the photo, Point of view, обличчя/Expression, Style) | `app/src/main/java/dev/flak/ai/domain/character/Photos.kt` → `characterPhotoInput`, `PhotoCast` |
+| Еталон обличчя, що йде генератору | `app/src/main/java/dev/flak/ai/domain/character/IdentityImage.kt` |
+| Чиї слова належать до її сцени | `app/src/main/java/dev/flak/ai/domain/visual/Speakers.kt` |
+| Зліпок і контрактні тести | `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` (`FROZEN_PHOTO_FINGERPRINT`), IMG-20…IMG-24 |
+
+## Як це захищено
+
+1. **Тест-зліпок.** `frozenPhotoPipelineSendsExactlyTheApprovedText` проганяє три сцени користувача (ванна після душу, «хочу
+   бачити всю попу», «2 розмір… покажи») і порівнює SHA-256 точного тексту трьох брифів і трьох промптів генератора з
+   `FROZEN_PHOTO_FINGERPRINT`. Будь-яка зміна цього тексту ламає повний набір тестів.
+2. **Правило в `AGENTS.md`** («Frozen: character photo pipeline»), яке читають Claude і Codex.
+3. **Git-тег** `photo-frozen-5.0.0-rc.9` — точка відкату до цього коду.
+4. **Окремий бекап** коду й APK: `/Users/grim/Desktop/FLAK-GIT/releases/PHOTO-FROZEN-5.0.0-rc.9/` (файли, патч від rc.4, git
+   bundle, SHA-256).
+
+## Як змінювати
+
+- Лише після **явного дозволу користувача в чаті на саме цю зміну**. Загальне «працюй далі», «виправ основний чат» чи
+  дозвіл на інший блок — не дозвіл.
+- Тест-зліпок, що впав, **ніколи** не «лагодять» копіюванням нового хешу. Спершу відкотити зміну або отримати дозвіл.
+- Із дозволом: змінити код, отримати новий хеш із повідомлення тесту, оновити `FROZEN_PHOTO_FINGERPRINT`, цей файл
+  (історія нижче), тег і бекап.
+- Робота в інших частинах тих самих файлів (маршрутизація, відео, основний чат) дозволена, якщо зліпок і контракти
+  IMG-20…IMG-24 лишаються зеленими.
+
+## Історія
+
+| Дата | Версія | Хеш | Дозвіл |
+|---|---|---|---|
+| 2026-10-15 | 5.0.0-rc.9 | `b1f208e8619acc72ffa614b543c5596b18089153712e7c086d80ea283907abbd` | заморожено на прохання користувача |
