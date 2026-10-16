@@ -522,8 +522,10 @@ class MediaRecoveryTest {
             assertTrue("no phone of an earlier shot", body.contains("never a phone of an earlier shot"))
             assertTrue("an earlier pose is not carried", body.contains("a pose from an earlier request stays only when the latest message keeps it"))
             assertTrue("the camera taking the photo is never a held object", body.contains("the phone or camera taking this photo is never one of them"))
-            // rc.28 (the user: «Бриф rc.15 + точність»): the rc.17–rc.22 word lists and the whole-figure default are gone.
-            assertFalse("no list of forbidden words", body.contains("Undress is said as what the camera sees"))
+            // rc.28 (the user: «Бриф rc.15 + точність»): the whole-figure default is gone.
+            // The user, 2026-10-16: «повертай у бриф правило rc.17–rc.22 … і не роздягати, коли я не прошу».
+            assertTrue("undress as what the camera sees, not a state or a display", body.contains("Undress is said as what the camera sees") && body.contains("«nothing on», «naked»"))
+            assertTrue("a place alone never undresses her", body.contains("a place alone (the shower, the bath, the bed) never undresses her"))
             assertFalse("no whole-figure default", body.contains("the whole figure or three-quarters"))
         }
     }
@@ -560,5 +562,5 @@ class MediaRecoveryTest {
     }
 }
 
-/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "e53a2852c28152065e267aead2ba9215aa70056d56745a1da2c986678539af61"
+/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
+private const val FROZEN_PHOTO_FINGERPRINT = "da58444c733300c7fd54504648a5cdaa5edaf4d76ccd6cec6598d0c866f256ea"
