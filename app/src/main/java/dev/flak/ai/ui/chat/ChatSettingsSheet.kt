@@ -236,7 +236,8 @@ private fun ReferencePicker(all: List<CharacterReference>, selected: List<String
             }
         }
         SettingsAction(stringResource(R.string.chat_select_all), FlakIcons.check, enabled = all.isNotEmpty()) { onChange(all.map { it.id }) }
-        SettingsAction(stringResource(R.string.chat_clear), FlakIcons.close, enabled = all.isNotEmpty()) { onChange(emptyList()) }
+        SettingsAction(stringResource(R.string.chat_clear), FlakIcons.close, enabled = all.isNotEmpty(), iconTint = dev.flak.ai.ui.theme.ClearIconColor,
+            modifier = Modifier.testTag("chat-clear-references")) { onChange(emptyList()) }
         SettingsAction(stringResource(R.string.chat_settings_as_character), FlakIcons.person, enabled = selected != null) { onChange(null) }
     }
 }

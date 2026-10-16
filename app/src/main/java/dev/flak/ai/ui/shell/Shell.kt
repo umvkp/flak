@@ -324,7 +324,9 @@ private fun NavRow(icon: ImageVector, label: String, selected: Boolean, modifier
         color = if (selected) selectedBg else Color.Transparent,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            // Every drawer icon has one colour (the user, 2026-10-16: grey and green icons side by side); the row's background
+            // and the label's weight say which is selected.
+            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(14.dp))
             Text(
                 label,
@@ -954,10 +956,10 @@ private fun ChatRow(
                     else -> dev.flak.ai.ui.components.FlakIcons.chat
                 }
                 // One proportion with the navigation rows above: 40dp row, 20dp icon, 14dp gap.
-                Icon(chatIcon, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(chatIcon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(14.dp))
                 if (c.pinned) {
-                    Icon(Icons.Outlined.PushPin, stringResource(R.string.shell_pinned), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.PushPin, stringResource(R.string.shell_pinned), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(

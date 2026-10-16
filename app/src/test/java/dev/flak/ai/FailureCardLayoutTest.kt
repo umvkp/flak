@@ -23,9 +23,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The refusal card's actions sat in one horizontally scrolling row: on a phone the last ones ran
- * past the card's edge and were cut off. Every action must stay whole, inside the card, without
- * overlapping another, at a narrow width and at a large font, with a 48dp touch target.
+ * The refusal card's actions are one row (the user, 2026-10-16: wrapped onto two rows the generator's card did not fit). The
+ * row is the card's own horizontal viewport: it never runs past the card's edge (the cut-off buttons of an older scrolling
+ * row), and every action, scrolled into view, is whole inside the card, on one line, without overlapping another, with a
+ * 48dp touch target — at a narrow width and at a large font.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "uk-w411dp-h923dp")
@@ -53,14 +54,26 @@ class FailureCardLayoutTest {
         compose.waitForIdle()
         val card = bounds("failure-card")
         val minTouch = with(Density(compose.onRoot().fetchSemanticsNode().layoutInfo.density.density)) { 48.dp.toPx() } - 0.5f
-        val placed = actions.map { tag ->
-            compose.onNodeWithTag(tag, useUnmergedTree = true).assertExists()
-            tag to bounds(tag)
-        }
-        placed.forEach { (tag, r) ->
-            assertTrue("$tag inside the card at ${widthDp}dp ×$fontScale: $r vs $card", r.left >= card.left - 0.5f && r.right <= card.right + 0.5f && r.top >= card.top - 0.5f && r.bottom <= card.bottom + 0.5f)
+        val row = bounds("failure-actions")
+        assertTrue("the actions' viewport is inside the card at ${widthDp}dp ×$fontScale: $row vs $card",
+            row.left >= card.left - 0.5f && row.right <= card.right + 0.5f && row.top >= card.top - 0.5f && row.bottom <= card.bottom + 0.5f)
+        actions.forEach { tag ->
+            compose.onNodeWithTag(tag, useUnmergedTree = true).assertExists().performScrollTo()
+            compose.waitForIdle()
+            val r = bounds(tag)
+            assertTrue("$tag, scrolled to, is whole inside the card at ${widthDp}dp ×$fontScale: $r vs $card",
+                r.left >= card.left - 0.5f && r.right <= card.right + 0.5f && r.top >= card.top - 0.5f && r.bottom <= card.bottom + 0.5f)
             assertTrue("$tag has a 48dp touch target", r.height >= minTouch)
         }
+        // One scroll position: where every action is laid out in the row (unclipped), side by side on one line.
+        compose.onNodeWithTag(actions.first(), useUnmergedTree = true).performScrollTo()
+        compose.waitForIdle()
+        val placed = actions.map { tag ->
+            val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            tag to Rect(node.positionInRoot, androidx.compose.ui.geometry.Size(node.size.width.toFloat(), node.size.height.toFloat()))
+        }
+        val tops = placed.map { it.second.top }
+        assertTrue("one row of actions at ${widthDp}dp ×$fontScale: $tops", tops.max() - tops.min() < 1f)
         placed.forEachIndexed { i, (a, ra) ->
             placed.drop(i + 1).forEach { (b, rb) ->
                 val overlap = ra.intersect(rb)

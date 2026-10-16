@@ -109,7 +109,7 @@ fun SearchRoute(onBack: () -> Unit, openChat: (String) -> Unit, navigate: (Strin
                     )
                 },
                 navigationIcon = { val backLabel = stringResource(R.string.search_back); IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel) } },
-                actions = { if (query.isNotEmpty()) { val clearLabel = stringResource(R.string.search_clear); IconButton({ vm.query.value = "" }) { Icon(Icons.Outlined.Close, clearLabel) } } },
+                actions = { if (query.isNotEmpty()) { val clearLabel = stringResource(R.string.search_clear); IconButton({ vm.query.value = "" }) { Icon(Icons.Outlined.Close, clearLabel, tint = dev.flak.ai.ui.theme.ClearIconColor) } } },
             )
         }
     ) { padding ->

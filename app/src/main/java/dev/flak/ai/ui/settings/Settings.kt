@@ -201,7 +201,7 @@ fun SettingsHome(onBack: () -> Unit, open: (String) -> Unit) {
                         } },
                     )
                     if (query.isNotEmpty()) IconButton({ query = "" }, Modifier.size(40.dp)) {
-                        Icon(Icons.Outlined.Close, stringResource(R.string.settings_search_clear), Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Close, stringResource(R.string.settings_search_clear), Modifier.size(18.dp), tint = dev.flak.ai.ui.theme.ClearIconColor)
                     }
                 }
             }
