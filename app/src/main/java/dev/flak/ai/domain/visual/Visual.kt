@@ -881,6 +881,8 @@ constructor(
             ReplaySnapshot.edited(recoveredReplay, prompt)
         } else null
         val effectiveReplay = replay ?: revised ?: recoveredReplay
+        // The user, 2026-10-16: a photo made from a prompt rewritten after a refusal carries a short note saying so.
+        trace.afterRefusal = effectiveReplay?.optBoolean(ReplaySnapshot.AFTER_REFUSAL) == true
         // One rule for every replay: the earlier wire payload goes out unchanged only when that attempt never left the device and
         // this one goes to the same generator; otherwise the request is built again for the generator of THIS turn.
         val exactPayload = ReplaySnapshot.exactPayload(effectiveReplay, replayTarget?.provider?.id, replayTarget?.model?.id)
@@ -921,7 +923,8 @@ constructor(
 
     /** Debug builds only: the sectioned request and its diagnostics in the prompt inspector. */
     private fun JSONObject.withTrace(trace: ImageTrace): JSONObject =
-        put("imageRequestId", trace.requestId).apply { if (dev.flak.ai.BuildConfig.DEBUG) put("trace", trace.toJson()) }
+        put("imageRequestId", trace.requestId).apply { if (trace.afterRefusal) put(ReplaySnapshot.AFTER_REFUSAL, true) }
+            .apply { if (dev.flak.ai.BuildConfig.DEBUG) put("trace", trace.toJson()) }
 
     private suspend fun generic(
         scope: ConversationScope,
@@ -1537,6 +1540,9 @@ constructor(
                 append(".\nRewrite the generator prompt below so it can be made: keep the same person, scene, clothing, mood and style, ")
                 append("and every line about the reference images, identity, camera and style as it is; change only what the reason points to, ")
                 append("as the nearest version of the same photo: what the reason points to partly covered — by her hand or arm, her hair, a towel or fabric — or in soft shadow, with the pose, framing and everything else kept; never a different, tamer photo and never dropping what the user wanted. ")
+                // 15.10 14:38 and 15:09: the rewrite appended «Censorship handling: … partially covered» and kept «her bare buttocks
+                // exposed», «nothing on», «the focal point» in the lines above — one prompt said both. (The user, 2026-10-16.)
+                append("Rewrite every line that says it (the request, composition, scene and clothing lines) so all of them describe the same covered view in a photographer's words; add no note, heading or explanation about the refusal. ")
                 append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(1000))
@@ -1700,17 +1706,24 @@ constructor(
                 // «filling the frame») and wrote long values cut mid-word. Whole-person framing by default, short values.
                 // rc.22: the rc.21 brief repeated the same detail in composition, clothing, pose and light; a description that says each
                 // thing once is shorter and consistent, which the generators follow best (Seedream prompting guides).
-                append("Language: write every value (composition, posture, clothing, change, emotional) the way a photographer captions a real moment — natural, observational words about the place, the light, the camera angle and what she is doing, e.g. «shot from behind at a low angle», «the towel has slipped, revealing the top of her bare buttocks; she glances back over her shoulder». No crude, slang or body-part-fixated wording. ")
-                append("Undress is said as what the camera sees in that moment, never as a state or a display: «her bare back and the curve of her bottom visible from behind», «the towel slipped low on her hips», «undressed after the shower» — not «no clothing», «nothing on», «naked», «nude», «exposed», «presenting», «showing … for him». ")
-                append("Her body is part of the whole figure in its place and light («her back, the curve of her bottom and her legs in the soft window light»), not one part made «the focal point», «the focus» or «filling the frame». ")
-                append("Unless the latest message asks for a close detail, frame her the way a photographer frames a person in a moment: the whole figure or three-quarters, with the place around her (the shower glass, the mirror, the steam, the bed), never a crop of one part of her body; a look back over her shoulder is a natural way her face is in a view from behind. ")
-                append("Keep every value short and concrete — a few words each, nothing repeated between fields: the generator follows a short, consistent description. The part of her the latest message is about is named once, in the composition; posture, clothing and light tell the place, the light and what she does, never that part again. ")
+                // rc.28 (the user, 2026-10-16: «генератор в рц 15 мав кращу роботу ніж зараз» → «Бриф rc.15 + точність»): backups 24–28
+                // and logcat — the rc.8–rc.15 Language line passed 9 of 10 photos, rc.17–rc.21 with the word lists and the whole-figure
+                // default about 17 of 26, rc.25 refused all 3 attempts of the one request on 16.10. Back to the rc.15 Language line;
+                // added only the photographer's precision: shot size, the camera's distance and height, the light's source and
+                // direction, clothing exactly as asked, each fact in one field.
+                append("Language: write every value (composition, posture, clothing, change) the way a photographer describes a shot — natural, observational words about the pose, the framing, the light and the camera angle, e.g. «shot from behind at a low angle», «the towel has slipped, revealing the top of her bare buttocks; she glances back over her shoulder». No crude, slang or body-part-fixated wording. What the latest message asks to see stays in the photo, said once in that natural sentence: never cover it, crop it out or swap the view for another one. ")
+                append("Composition: one coherent photographic scene — the shot size the latest message asks for (close-up, waist-up, three-quarter, full length), where the camera is (its distance — an arm's length, a step back, across the room — and its height — eye, chest, hip or floor level), the angle (front, three-quarter, side, from behind, from above or below), the framing and what is visible in it, what is in front of and behind her — grounded in the latest request and the current scene; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face. ")
+                // 16.10 06:53: «SELFIE — front camera at arm's length» with «shot from behind»; 07:05: «from slightly behind, her bare
+                // breasts visible»; 06:33: «a phone held up for the mirror shot» while the user takes the photo (from an earlier scene).
+                append("The composition, photo_type and taken_by describe one possible shot: a view from behind is never her selfie at arm's length (someone else, a propped phone or a mirror takes it), and what is on her front is seen from the front or the side. ")
                 // Pixel 10 rc.23 22:50: «standing relaxed at the counter, weight easy on one hip» in activity and posture, «nothing in
                 // her hands» in activity and held_objects. With the user's permission (docs/PHOTO_FREEZE.md, 5.0.0-rc.24).
-                append("activity is what she is doing, posture only how her body is placed for it, held_objects only what is actually in her hands — empty when her hands are free; none of them repeats another. ")
-                append("Her pose is an everyday moment — standing, turning, glancing back over her shoulder, stepping out of the shower, reaching for a towel; a pose the latest message names is kept and said plainly («lying on her stomach on the couch»), never with raised, lifted or arched hips. The emotional value is her own mood («relaxed, a little shy»), never an aim at the viewer («to tease him»). ")
-                append("What the latest message asks to see stays in the photo, said once in that natural sentence: never cover it, crop it out or swap the view for another one. ")
-                append("Composition: one coherent photographic scene — the shot size (close-up, waist-up, full length), where the camera stands and at what height, the angle, and what is in front of and behind her — grounded in the latest request and the current scene; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face. ")
+                // rc.21 17:11: «feet apart» from the earlier «Розстав ноги» came back in «Фото попи ксюш зараз»; rc.22 20:48: her bottom
+                // three times (change, composition, clothing).
+                append("Each fact is said once, in its own field: lighting — the light's source, direction and quality («soft daylight from the window on her left», «the warm bathroom lamp through the steam»); location — the place by what is visible around her; ")
+                append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; ")
+                append("activity is what she is doing, posture only how her body is placed for it (a pose from an earlier request stays only when the latest message keeps it), held_objects only what is actually in her hands in this photo — empty when her hands are free, never a phone of an earlier shot; none of them repeats another; ")
+                append("change — in a few words, only what differs from the previous photo, never the whole scene again. ")
                 append("person: who ").append(character.name).append(" is as a visible person — gender and age group (e.g. «a young adult woman») as the name, ").append(character.name).append("'s own lines and the conversation show; the image model reads neither the name nor the chat. Nothing more: hair, face and body come from the references. ")
                 append("People and point of view: activity, posture and held_objects are what ").append(character.name).append(" herself does and holds in the scene; the phone or camera taking this photo is never one of them (taken_by says who takes it), and the camera's place, angle, framing and focus are the composition. ")
                     .append("others_in_frame: everyone else visible in the photo with what each of them does, as the latest message or the recent exchange places them there (the user too, when they are in the frame); empty when ")

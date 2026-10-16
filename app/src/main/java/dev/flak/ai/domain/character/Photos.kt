@@ -919,8 +919,10 @@ constructor(
         }
         if (context.wardrobeRelation != WardrobeRelation.KEEP) {
             val proposed = scene.clothing.takeUnless { it == context.previousOutfit }.orEmpty()
-            scene = scene.copy(clothing = if (context.wardrobeRelation == WardrobeRelation.CHANGE && proposed.isBlank())
-                "a materially different outfit appropriate to the requested scene and mood" else proposed)
+            // Nothing invented: 16.10 07:03/07:05 «покажи груди без одягу» got «outfit: a materially different outfit appropriate to
+            // the requested scene and mood» next to «her chest bare» (the brief left clothing empty, FlaK filled it). The change of
+            // outfit is said by its own line below; the clothing is only what the brief read (the user, 2026-10-16).
+            scene = scene.copy(clothing = proposed)
         }
         context.turnConstraints?.let { scene = it.scene(scene).copy(updated = now) }
         // The latest request and the user's reference photo win over the stored/conversation scene.

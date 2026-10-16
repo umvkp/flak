@@ -424,6 +424,7 @@
     <string name="job_offline_retry">Нет соединения · повтор через %1$d с</string>
     <string name="img_no_image_returned">Провайдер не вернул изображение</string>
     <string name="img_not_created">Изображение не создано</string>
+    <string name="img_after_refusal">Ближайший вариант после отказа генератора</string>
     <string name="retry_message_missing">Сообщение не найдено</string>
     <string name="retry_no_failed_image">Нет неудачного изображения</string>
     <string name="retry_not_character_chat">Это не чат персонажа</string>

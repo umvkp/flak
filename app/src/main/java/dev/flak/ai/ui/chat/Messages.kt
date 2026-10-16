@@ -661,6 +661,12 @@ fun AssistantMessage(
         }
         // Parsed once per meta: the branches below read it on every recomposition while a reply streams.
         val rawMeta = remember(message.meta) { runCatching { JSONObject(message.meta) }.getOrDefault(JSONObject()) }
+        // A photo made from a prompt rewritten after the generator's refusal says so (the user, 2026-10-16): FlaK's note, never
+        // the character's words.
+        if (images.isNotEmpty() && meta.visual?.optBoolean(dev.flak.ai.domain.visual.ReplaySnapshot.AFTER_REFUSAL) == true)
+            Text(stringResource(R.string.img_after_refusal), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp).testTag("image-after-refusal"))
         if (generatingImage)
             ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, rawMeta.optString("imagePhase"), rawMeta.optLong("imagePhaseStartedAt", message.created))
         if (video.isNotBlank()) GeneratedVideo(video)

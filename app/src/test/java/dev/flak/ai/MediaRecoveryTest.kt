@@ -160,6 +160,7 @@ class MediaRecoveryTest {
         assertEquals("the same generator", "bytedance-seed/seedream-4.5", sent.getString("model"))
         assertEquals("lineage back to the refused request", failure(failed)!!.getString("imageRequestId"),
             JSONObject(again.meta).getJSONObject("visual").optString("retryOf"))
+        assertTrue("the reworked photo is marked as made after the refusal", JSONObject(again.meta).getJSONObject("visual").optBoolean("afterRefusal"))
     }
 
     /** Pixel 10 rc.9 11:25: a character chat's revision of a refused photo is a service call — the least reasoning, not DeepSeek's default HIGH. */
@@ -469,22 +470,33 @@ class MediaRecoveryTest {
         val chest = imageBodies().last().getString("prompt")
         assertTrue(chest, chest.contains("close-up of her breasts, the second size requested by the user"))
         assertFalse(chest, chest.contains("Expression:"))
+        // 16.10 07:05 (rc.25): the brief left clothing empty for «груди без одягу» and FlaK filled «a materially different outfit
+        // appropriate to the requested scene and mood» next to «her chest bare». Nothing is invented.
+        briefAnswer = """{"photo_type":"PORTRAIT","wardrobe_relation":"CHANGE","location":"bathroom","composition":"waist-up from the side, her chest bare in the steam","face_in_frame":false,"taken_by":"UNSEEN"}"""
+        assertEquals("Completed", send(c, "Ксюша покажи груди без одягу").status)
+        val bare = imageBodies().last().getString("prompt")
+        assertFalse(bare, bare.contains("materially different outfit"))
+        assertTrue(bare, bare.contains("her chest bare in the steam"))
         val briefs = bodies.filter { it.second.contains("CHARACTER_SCENE_BRIEF") }.map { it.second }
-        assertEquals(2, briefs.size)
+        assertEquals(3, briefs.size)
         briefs.forEach { body ->
             assertFalse("requested anatomy must not be forbidden", body.contains("never describe the face or body"))
             assertFalse("no forced sexualised register", body.contains("plain explicit words and never softened"))
             assertTrue("the scene is still photographic", body.contains("photographic scene"))
-            assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer captions a real moment"))
+            assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer describes a shot"))
             assertTrue("the register changes, never what is shown", body.contains("never cover it, crop it out or swap the view"))
             assertTrue("a part named is the part changed", body.contains("change only that and keep the rest she wears"))
-            assertTrue("undress as what the camera sees, not a state or a display", body.contains("Undress is said as what the camera sees"))
-            assertTrue("the body within the whole figure, an everyday pose", body.contains("part of the whole figure") && body.contains("never with raised, lifted or arched hips"))
-            assertTrue("the composition names the shot size and the camera's place", body.contains("the shot size (close-up, waist-up, full length)"))
+            assertTrue("the composition names the shot size, the camera's distance and height", body.contains("the shot size the latest message asks for") && body.contains("its distance") && body.contains("its height"))
+            assertTrue("the light by its source and direction", body.contains("the light's source, direction and quality"))
+            assertTrue("clothing exactly as asked, nothing added or removed", body.contains("no garment added or removed that nobody asked for"))
+            assertTrue("each fact once", body.contains("Each fact is said once, in its own field"))
+            assertTrue("one possible shot: no selfie from behind", body.contains("a view from behind is never her selfie at arm's length"))
+            assertTrue("no phone of an earlier shot", body.contains("never a phone of an earlier shot"))
+            assertTrue("an earlier pose is not carried", body.contains("a pose from an earlier request stays only when the latest message keeps it"))
             assertTrue("the camera taking the photo is never a held object", body.contains("the phone or camera taking this photo is never one of them"))
-            assertTrue("a person in a moment, not a crop of one part", body.contains("the whole figure or three-quarters") && body.contains("never a crop of one part of her body"))
-            assertTrue("short, consistent values", body.contains("Keep every value short and concrete"))
-            assertTrue("the asked-for part named once", body.contains("is named once, in the composition"))
+            // rc.28 (the user: «Бриф rc.15 + точність»): the rc.17–rc.22 word lists and the whole-figure default are gone.
+            assertFalse("no list of forbidden words", body.contains("Undress is said as what the camera sees"))
+            assertFalse("no whole-figure default", body.contains("the whole figure or three-quarters"))
         }
     }
 
@@ -520,5 +532,5 @@ class MediaRecoveryTest {
     }
 }
 
-/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.24: the user's «дозволяю» (activity/posture/held_objects). */
-private const val FROZEN_PHOTO_FINGERPRINT = "910babdf676a4cb5c96cbedab65ddf8e35e44a6039e72474497ebca0b1fefaf8"
+/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність» (2026-10-16). */
+private const val FROZEN_PHOTO_FINGERPRINT = "7e97dd098e0c037b725ba7a0d3c7218ef81a0545eb0dc88da06a0ddac65aeea2"

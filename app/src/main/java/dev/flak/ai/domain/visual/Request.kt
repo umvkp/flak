@@ -138,7 +138,11 @@ object ReplaySnapshot {
         getJSONObject("providerPayload").put("prompt", prompt)
         put(DELIVERY, "NOT_SENT")
         remove(FAILURE)
+        put(AFTER_REFUSAL, true)
     }
+
+    /** Marks a snapshot whose prompt was rewritten after a provider refusal: the photo it delivers is shown as the nearest version. */
+    const val AFTER_REFUSAL = "afterRefusal"
 }
 
 /**
@@ -369,6 +373,8 @@ class ImageTrace(@Volatile var requestId: String = dev.flak.ai.data.uid(),
      *  the failed action's own imageRequestId and the message it failed on. Empty for an ordinary request. */
     var retryOf = ""
     var derivedFromMessageId = ""
+    /** The prompt was rewritten after the generator refused it (Alternative or a reworked retry): the delivered photo says so. */
+    var afterRefusal = false
     /**
      * Section 49 (structured referent resolution): how "this"/"that photo" (or nothing, a fresh
      * request) resolved — "ACTIVE_IMAGE" (this conversation's own current image), "MULTI_IMAGE_ORDINAL"

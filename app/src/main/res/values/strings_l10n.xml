@@ -424,6 +424,7 @@
     <string name="job_offline_retry">No connection · retrying in %1$d s</string>
     <string name="img_no_image_returned">The provider returned no image</string>
     <string name="img_not_created">The image was not created</string>
+    <string name="img_after_refusal">Nearest version after the generator refused the request</string>
     <string name="retry_message_missing">Message not found</string>
     <string name="retry_no_failed_image">No failed image</string>
     <string name="retry_not_character_chat">This is not a character chat</string>

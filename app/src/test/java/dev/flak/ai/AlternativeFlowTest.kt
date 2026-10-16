@@ -230,6 +230,8 @@ class AlternativeFlowTest {
         // The nearest version of the same photo (the user, 2026-10-15: «трошки рукою прикритися»), never a tamer one.
         val asked = helperBodies.last()
         assertTrue(asked, asked.contains("partly covered") && asked.contains("her hand or arm") && asked.contains("never a different, tamer photo"))
+        // 15.10 14:38: «Censorship handling: …» appended under lines that still said «exposed» (the user, 2026-10-16).
+        assertTrue(asked, asked.contains("Rewrite every line that says it") && asked.contains("add no note, heading or explanation about the refusal"))
         refuseImages = false
         vm.confirmAlternative(ready.text)
         withTimeout(15_000) { while (dao.message(failed.id)?.status != "Completed") delay(20) }
@@ -240,5 +242,7 @@ class AlternativeFlowTest {
         assertEquals("the same parameters", "1024x1024", sent.optString("size"))
         assertEquals("no new user message", 1, dao.history(c.id).count { it.role == "user" })
         assertTrue("in place of the refused card", JSONArray(dao.message(failed.id)!!.images).length() > 0)
+        // The user, 2026-10-16: the photo says it is the nearest version after the refusal.
+        assertTrue("marked as made after the refusal", JSONObject(dao.message(failed.id)!!.meta).getJSONObject("visual").optBoolean("afterRefusal"))
     }
 }
