@@ -178,6 +178,9 @@ data class MemoryCandidate(val content: String, val type: String, val certainty:
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
 const val OPEN_LOOP_WINDOW = 30
 
+/** memoryConfig key: when the user last cleared this chat's character memory; earlier lines are not told in other chats. */
+const val MEMORY_CLEARED_AT = "memoryClearedAt"
+
 /** Failed extractions of the same window in a row (memoryConfig key); the next turn tries again while it is set. */
 const val EXTRACTION_FAILURES = "extractionFailures"
 
@@ -214,6 +217,25 @@ const val SAVED_INSTRUCTIONS_CHARS = 2_000
 
 /** Message states of a reply still being written. */
 private val IN_FLIGHT = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking")
+
+/** Messages one extraction reads past its cursor; what is left is read by the next run (CTX-02). */
+internal const val EXTRACTION_BATCH = 24
+
+/** How far back the extraction looks for its cursor (messages of the chat). */
+internal const val EXTRACTION_READ_LIMIT = 400
+
+/**
+ * What one extraction reads (CTX-02): the messages after its cursor [since], oldest first, at most [EXTRACTION_BATCH], with
+ * the [PROCESSED_CONTEXT] lines before them as context. Before, it read the last 10 messages whatever the cursor said: when
+ * a run was skipped or failed and more than ten came meanwhile, the older ones were never read, and what was said there
+ * (a fact, an agreement, an event) never became a memory. A chat never extracted ([since] 0) starts from its last 10.
+ */
+internal fun extractionWindow(history: List<Message>, since: Long): List<Message> {
+    if (since <= 0) return history.takeLast(10)
+    val first = history.indexOfFirst { it.created > since }
+    if (first < 0) return history.takeLast(10)
+    return history.subList(maxOf(0, first - PROCESSED_CONTEXT), minOf(history.size, first + EXTRACTION_BATCH))
+}
 
 /** Already extracted lines sent before the new ones as context, and their length. */
 internal const val PROCESSED_CONTEXT = 2
@@ -689,10 +711,13 @@ constructor(
      * context ([already processed]) and give no fact, state, position or topic again. Without it the next
      * extraction read the lines written before a clear as new and wrote back what the user had cleared.
      */
-    private suspend fun markProcessed(ownerType: String, ownerId: String, at: Long) {
+    private suspend fun markProcessed(ownerType: String, ownerId: String, at: Long, memoryCleared: Boolean = false) {
         dao.ownerConversations(ownerType, ownerId).forEach { c ->
             val config = runCatching { JSONObject(c.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-            if (config.optLong("lastExtraction") < at) dao.memoryConfig(c.id, config.put("lastExtraction", at).apply { remove(EXTRACTION_FAILURES) }.toString())
+            // After «Очистити пам'ять» the chats' lines from before it are not told in the character's other chats either
+            // (CTX-03: earlier chats), so what the user cleared does not come back by that way.
+            if (memoryCleared) config.put(MEMORY_CLEARED_AT, at)
+            if (config.optLong("lastExtraction") < at || memoryCleared) dao.memoryConfig(c.id, config.put("lastExtraction", maxOf(at, config.optLong("lastExtraction"))).apply { remove(EXTRACTION_FAILURES) }.toString())
         }
     }
 
@@ -702,7 +727,7 @@ constructor(
         val at = System.currentTimeMillis()
         database.withTransaction {
             memory.deleteOwner(ownerType, ownerId)
-            markProcessed(ownerType, ownerId, at)
+            markProcessed(ownerType, ownerId, at, memoryCleared = true)
         }
     }
 
@@ -747,10 +772,12 @@ constructor(
         model: ModelEntity,
         withState: Boolean,
     ): Int {
+        fun configOf(c: Conversation?) = runCatching { JSONObject(c?.memoryConfig.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
         // The exchange only: tool rows (one per tool call) pushed the user's turn out of a window of 10.
         val startedAt = generation.current()
         val clearsAtStart = clearsOf(ownerType, ownerId)
-        val history = dao.recentHistory(conversation.id, 40).filter { it.role == "user" || it.role == "assistant" }.takeLast(10)
+        val history = extractionWindow(dao.recentHistory(conversation.id, EXTRACTION_READ_LIMIT).filter { it.role == "user" || it.role == "assistant" },
+            configOf(dao.conversation(conversation.id)).optLong("lastExtraction"))
         val recent = history.filterIndexed { index, message ->
             if (message.text.isBlank()) false
             else if (message.role == "user") true
@@ -783,7 +810,6 @@ constructor(
         val coveredUntil = history.filterNot { it.role == "assistant" && it.status in IN_FLIGHT }.maxOf { it.created }
         // What an earlier extraction already applied. The window overlaps from run to run (a cue
         // phrase makes every turn due), and the same exchange nudged mood and closeness each time.
-        fun configOf(c: Conversation?) = runCatching { JSONObject(c?.memoryConfig.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
         val since = configOf(dao.conversation(conversation.id)).optLong("lastExtraction")
         fun processed(m: Message) = since > 0 && m.created <= since
         val newExchange = recent.any { !processed(it) }

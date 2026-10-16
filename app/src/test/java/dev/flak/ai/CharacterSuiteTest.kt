@@ -119,8 +119,12 @@ class CharacterSuiteTest {
         runBlocking { repeat(150) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = "small talk $i", created = System.currentTimeMillis() + i)) } }
         // "Restart": nothing is held in memory by UI objects; the next request is rebuilt from Room.
         val body = chat(c, "What should I drink this morning? Maybe coffee?")
-        assertTrue(body, body.contains("User's favorite drink is coffee"))
-        assertFalse("the original message fell out of the window", body.contains("My favorite drink is coffee."))
+        // The fact reaches the model once: as the memory, or — since CTX-01 a turn no summary covers yet travels verbatim while
+        // the model's budget allows — as the user's own line, and then the memory is not repeated (withoutEchoedMemories).
+        assertTrue(body, body.contains("User's favorite drink is coffee") != body.contains("My favorite drink is coffee."))
+        // After a restart the memory is read from Room: a request without the original line carries it.
+        val memoryOnly = runBlocking { memory.active("CHARACTER", "m") }
+        assertEquals("User's favorite drink is coffee", memoryOnly.single().content)
     }
 
     @Test

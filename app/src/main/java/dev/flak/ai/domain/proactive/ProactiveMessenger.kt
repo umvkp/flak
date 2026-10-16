@@ -201,6 +201,9 @@ constructor(
         val assembled = assembler.assemble(scope, ContextAssembler.Options(
             strategy = settingsNow.strategy, limit = settingsNow.limit, toolsAvailable = false,
             photoAvailable = false, videoAvailable = false, voiceAvailable = voiced, model = model.id, now = now,
+            // The model's own window, as an answer has it: with the 32 000 fallback a long chat lost turns the model holds.
+            // The chat's summary is read by the assembler (ConversationSummaries), the same one the answer gets.
+            modelContext = dev.flak.ai.domain.ModelInfo.parse(model.raw, model.image).context,
             // Everything up to the character's own latest line: the note follows it, not the user's last message.
             throughLatest = true,
         ))

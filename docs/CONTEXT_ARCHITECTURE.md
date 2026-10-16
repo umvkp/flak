@@ -1,4 +1,6 @@
-# FlaK context architecture (audited 2026-10-05, RC12)
+# FlaK context architecture (audited 2026-10-05, RC12; continuity revised 2026-10-16, CTX-01…03)
+
+> **2026-10-16 (CTX-01…03).** One reader of the summary (`ConversationSummaries`) for every path; no count bound on turns the summary does not cover (only the token budget); the memory extraction reads from its cursor in batches; a character's other chats are told as `EARLIER_CHATS`. The sections below are updated where they changed.
 
 This page describes how FlaK builds the request a text model receives. It is based on the code at `a26509d` and on the tests in `ContextPipelineTest`, which read the request body the mock provider actually receives. Device results are in `docs/RC12_VERIFICATION.md`.
 
@@ -6,7 +8,7 @@ This page describes how FlaK builds the request a text model receives. It is bas
 
 1. **Entry.** Send, Retry, Edit, Continue and notification replies all save a `user` message first, then call `ChatEngine.generate`. Retry deletes everything after the last user message and sets `regenerate`. Edit deletes from the edited message onward and saves the new text as a new message.
 2. **Routing.** `ChatEngine` decides between a text turn and an image or video turn. Media turns build their own minimal request (`characterVideoInput` and the character image compiler); they never receive the chat transcript.
-3. **Compaction** (`ChatEngine.summarize`, strategy `SUMMARY_PLUS_RECENT`, the default). This step returns the stored summary and the id of the last message it covers.
+3. **Compaction** (`ChatEngine.summarize`, strategy `SUMMARY_PLUS_RECENT`, the default). This step returns the stored summary and the id of the last message it covers, read through `ConversationSummaries` — the same reader the assembler uses itself when a caller passes no summary (the proactive look, the request preview).
 4. **Assembly** (`ContextAssembler.assemble`). It resolves the scope (`ConversationResolver`), selects history, collects context parts from the providers, fits everything into the token budget and renders one `system` turn.
 5. **Serialization** (`turnsJson`, then `ProviderClient`). The layout is `[system, …history…, current user turn]`. For Anthropic, all `system` messages are moved to the top-level `system` field.
 6. **Reply.** The streamed text passes through `HiddenBlocks.split` before it is shown or stored. Service channels such as `<runtime>` and `<internal_state>` never become visible or durable text.
@@ -48,7 +50,7 @@ Default strategy: **`SUMMARY_PLUS_RECENT`** with window `N = contextLimit` (40 b
 - The summary state (`summaryState.<conversationId>`) stores the summary text, the cursor (`rowid`), and the first and last message ids it covers.
 - **No gap, no duplicate.** Every turn after the summary's last covered message is sent verbatim, even while a newer summary is still being written. A covered turn is never sent again.
 - **Cost.** A refresh starts only when the unsummarized tail is at least `COMPACTION_BATCH` (20) messages longer than the window. It runs in the background, off the answer's critical path, with the chat's current text model. It folds everything up to the window into the summary, in rounds of at most 40 messages and at most 5 rounds per refresh. The rest catches up on the next refresh.
-- **Upper bound on raw history.** At most `N - 1 + 2 × COMPACTION_BATCH` earlier turns are sent while compaction catches up. The inspector reports anything older as "не вмістилось" until it is summarized.
+- **No count bound on unsummarized turns (CTX-01).** Every turn after the summary's cursor — all of them while there is no summary — is sent verbatim; only the model's token budget leaves one out, oldest first, and the report counts it (`droppedMessages`) and says where the older context came from (`summarySource`: none / stored / legacy / given, `summaryThroughMessageId`). Before, at most `N - 1 + 2 × COMPACTION_BATCH` were sent, and while the summary lagged (refused by the summary model, failed, not written yet) older turns were in neither form.
 - **Edits.** If the summary's last covered message was deleted (edit, retry, delete), the summary is discarded and rebuilt from the surviving turns. The state also stores `coveredCount`: how many eligible turns up to the cursor were read to build it. When fewer exist now — any covered turn deleted by any path, or a `/clear`, even while a refresh was running — the summary is discarded at read time and before a refresh extends it. States from older versions (no count) keep the earlier checks.
 - **Deleted chats** leave no summary keys: removed on delete and «Видалити всі чати», and pruned for every missing chat at app start.
 - **Summarizer input.** It receives user turns, visible assistant prose and short markers for photos and failed images. It does not receive stopped or failed reply text, or service blocks. Character chats use a dedicated prompt that keeps user facts separate from model-authored prose.
@@ -82,10 +84,12 @@ Default strategy: **`SUMMARY_PLUS_RECENT`** with window `N = contextLimit` (40 b
   - The query itself is never sent to the model.
 - Rendering (changed in this audit): selected memories are listed oldest first, each with the date it was recorded, under the rule that when two memories conflict, the later one is current. Newer statements in the conversation outrank all memories.
 - Extraction runs after the answer, in the background. Character memories must quote a user message; character prose is not a source.
+- **Extraction window (CTX-02).** It reads from its cursor (`lastExtraction`): the unread messages oldest first, at most 24 per run, with the two processed lines before them as context; the cursor moves to what was read and the next run continues. Before, it read the last 10 whatever the cursor said, and a stretch longer than that between two runs was never read.
 
 ## Isolation
 
-- Each chat has its own history and its own summary key. Chats of the same character share canon, memory, state and stances, but not history or summary (verified on the device: a new chat with Юлія received 1 history message, no summary and no other chat's facts).
+- Each chat has its own history and its own summary key. Chats of the same character share canon, memory, state and stances.
+- **Earlier chats (CTX-03, 2026-10-16).** A character chat is told the character's three most recent other chats with the user, oldest first, in one `EARLIER_CHATS` part: each chat's title and date, its summary when it has one, and its last six lines. It is their shared past, never this chat's turns; optional, fitted after this chat's own older turns. Not with memory off, not in or from an incognito chat, nothing said before «Очистити пам'ять» (`memoryClearedAt`), nothing of a deleted chat. (Until 2026-10-16 another chat's history and summary were never shared.)
 - Other characters, agents and projects contribute nothing. Every provider re-checks the scope type; knowledge is filtered to the chat's own project. Covered by `ContextIsolationTest` and `ContextPipelineTest.chatsAndCharactersNeverSeeEachOthersHistoryOrSummary`.
 
 ## Model and provider switch

@@ -124,6 +124,8 @@ constructor(
             dao.conversations().first().forEach { c ->
                 val config = runCatching { org.json.JSONObject(c.memoryConfig.ifBlank { "{}" }) }.getOrNull() ?: return@forEach
                 config.put("lastExtraction", at)
+                // Nor are the chats' earlier lines told in a character's other chats (CTX-03).
+                config.put(dev.flak.ai.domain.character.MEMORY_CLEARED_AT, at)
                 dao.memoryConfig(c.id, config.toString())
             }
         }

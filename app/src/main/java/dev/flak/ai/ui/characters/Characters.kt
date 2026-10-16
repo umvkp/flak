@@ -332,6 +332,8 @@ constructor(
     private val voiceMedia: CharacterVoiceMedia,
     /** Voice candidates, recent voices and «Прослухати» shared with the chat's «Аудіо». */
     private val speech: dev.flak.ai.domain.ChatSpeech,
+    /** The text model a chat answers with, for the request preview (as ProactiveMessenger resolves it). */
+    private val textModels: dev.flak.ai.domain.context.ModelResolver,
 ) : ViewModel() {
     val id: String = savedState["id"] ?: ""
     val character = characters.characterFlow(id).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -480,7 +482,16 @@ constructor(
                 return@launch
             }
             val assembled =
-                runCatching { assembler.assemble(resolver.resolve(conversation), previewOptions(character)) }.getOrElse { e ->
+                runCatching {
+                    // The chat's own context settings and the text model it answers with: with the defaults the preview showed
+                    // the last 40 messages and no summary, never the request a long chat actually sends (CTX-01).
+                    val settings = dev.flak.ai.domain.ChatSettings.resolve(preferences.values.first(), conversation.config, canWeb = false)
+                    val scope = resolver.resolve(conversation)
+                    val text = textModels.text(scope)
+                    assembler.assemble(scope, previewOptions(character).copy(strategy = settings.strategy, limit = settings.limit,
+                        model = text?.model?.id ?: "preview",
+                        modelContext = text?.model?.let { dev.flak.ai.domain.ModelInfo.parse(it.raw, it.image).context } ?: 0))
+                }.getOrElse { e ->
                     result(AppLanguageSettings.text(context, R.string.e9_character_context_failed, e.message ?: e.javaClass.simpleName))
                     return@launch
                 }

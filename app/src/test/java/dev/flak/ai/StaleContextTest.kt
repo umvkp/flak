@@ -172,8 +172,11 @@ class StaleContextTest {
             .put(dev.flak.ai.domain.OUT_OF_ROLE_AT, System.currentTimeMillis()).toString())
         turn(c, "And now?")
         idle()
-        assertFalse(chats.last().contains("FACT_REFUSAL"))
+        // The summary that told the refusal as the conversation is no longer sent. While it is rebuilt every turn travels
+        // verbatim (CTX-01: no turn in neither form); in a main chat a refusal is the assistant's own reply, said as it was.
+        assertFalse("the stale summary is not sent", chats.last().contains("SUMMARY FACT_KEPT FACT_REFUSAL"))
         assertTrue("rebuilt from what stays the conversation", summaries.last().contains("FACT_KEPT"))
+        assertFalse("the rebuilt summary does not retell the refusal", summaries.last().contains("FACT_REFUSAL that is my limit"))
     }
 
     @Test

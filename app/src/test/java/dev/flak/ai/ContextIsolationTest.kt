@@ -237,8 +237,12 @@ class ContextIsolationTest {
         val body2 = send(chat2, "Hi again")
         // Canon and memory are the character's own, shared across every chat with it.
         assertOnly(body2, setOf("SECRET_CHARACTER_A_789", "SECRET_MEMORY_A_333"))
-        // Chat 1's own message text must never cross into chat 2's request.
-        assertFalse("chat2 must not see chat1's own conversation history", body2.contains("CHAT1_ONLY_SECRET"))
+        // CTX-03 (the user, 2026-10-16): chat 1 is the character's shared past with the user, told once in chat 2's system turn
+        // as an earlier chat — never as chat 2's own turns.
+        val turns2 = JSONObject(body2).getJSONArray("messages")
+        val system2 = turns2.getJSONObject(0).getString("content")
+        assertTrue("chat 1 is told as an earlier chat", system2.contains("## Earlier conversations with the user in other chats") && system2.contains("CHAT1_ONLY_SECRET"))
+        assertFalse("never as chat 2's own conversation history", (1 until turns2.length()).any { turns2.getJSONObject(it).getString("content").contains("CHAT1_ONLY_SECRET") })
     }
 
     @Test

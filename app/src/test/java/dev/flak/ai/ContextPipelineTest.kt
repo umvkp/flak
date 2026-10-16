@@ -129,8 +129,9 @@ class ContextPipelineTest {
         val c = Conversation.main()
         runBlocking { seed(c, 120) { i -> if (i == 0) "FACT_BUBLYK my dog is named Bublyk" else "chat line $i" } }
         val first = send(c, "How are you?")
-        // The first turn of a long chat does not wait for compaction; it starts in the background.
-        assertFalse(first.toString().contains("Bublyk"))
+        // The first turn of a long chat does not wait for compaction; it starts in the background. Until the summary stands
+        // for the older turns they travel verbatim (CTX-01): before, the window cut them and they were in neither form.
+        assertTrue("the oldest turn travels verbatim until it is summarized", first.toString().contains("FACT_BUBLYK my dog is named Bublyk"))
         val summaryRequest = bodies.first(::isSummary)
         assertTrue("the oldest fact goes into the summary", summaryRequest.contains("FACT_BUBLYK my dog is named Bublyk"))
         val stored = runBlocking { storedSummary(c) }!!

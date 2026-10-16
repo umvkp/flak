@@ -2661,17 +2661,10 @@ constructor(
         // The verbatim tail by tokens within the user's count (ContextAssembler.recentWindow); the summary takes what is older.
         val newest = dao.summaryWindow(conversation.id, settings.limit.coerceAtLeast(1) + 1)
         val recentCount = ContextAssembler.recentWindow(newest.map { it.message.role to it.message.text }, settings.limit).coerceAtLeast(1)
-        val stored = preferences.values.first()
-        // A summary whose last covered message was deleted (edit, retry, delete) describes a
-        // history that no longer exists; it is rebuilt from the surviving turns instead. One that
-        // ends before the last `/clear` is gone too: a compaction that was running when the user
-        // cleared wrote it afterwards, and the cleared conversation came back as the summary.
-        val state = IncrementalSummary.decode(stored["summaryState.${conversation.id}"])
-            ?.takeUnless { (it.summaryThroughMessageId.isNotBlank() &&
-                (dao.message(it.summaryThroughMessageId) == null || !dao.deliveredAfterContextReset(conversation.id, it.summaryThroughMessageId))) ||
-                lostCoveredTurn(conversation.id, it) || markedOutOfRoleSince(conversation.id, it) }
-        val legacy = if (state == null && stored["summaryState.${conversation.id}"] == null) stored["summary.${conversation.id}"].orEmpty() else ""
-        val current = (state?.text ?: legacy) to state?.summaryThroughMessageId.orEmpty()
+        // The one reader of the stored summary (ConversationSummaries): the assembler reads the same for every other path.
+        val state = assembler.summaries.valid(conversation.id)
+        val current = assembler.summaries.current(conversation.id)
+        val legacy = if (state == null) current.first else ""
         val window = dao.summaryWindow(conversation.id, recentCount + ContextAssembler.COMPACTION_BATCH + 1)
         val oldestOverflow = window.getOrNull(recentCount + ContextAssembler.COMPACTION_BATCH) ?: return current
         if (oldestOverflow.seq <= (state?.cursor ?: 0)) return current
@@ -2727,7 +2720,7 @@ constructor(
                         else dao.summaryDelta(conversation.id, latest?.cursor ?: 0, cutoff, 40)
                     // The summary this round extends lost a turn it tells (deleted since it was
                     // written): extending it would carry that turn on. The next turn rebuilds it.
-                    if (latest != null && lostCoveredTurn(conversation.id, latest)) break
+                    if (latest != null && assembler.summaries.lostCoveredTurn(conversation.id, latest)) break
                     val batch = summaryBatch(rows, ::render)
                     if (batch.isEmpty()) break
                     // Counted from what was read, before the request: a turn deleted while it runs
@@ -2790,23 +2783,6 @@ constructor(
         }
         return current
     }
-
-    /** A turn the summary was built from no longer exists (deleted, edited away or cleared). */
-    /**
-     * A reply the summary covered was marked out of role after the summary was written: the summary read it
-     * as the character's words (a refusal kept as «her limit»). It is rebuilt; the marked reply then reads
-     * as the placeholder.
-     */
-    private suspend fun markedOutOfRoleSince(conversationId: String, state: IncrementalSummary): Boolean {
-        val through = dao.message(state.summaryThroughMessageId) ?: return false
-        // Only replies whose meta carries the mark: every turn used to read and parse up to 5000 rows.
-        return dao.repliesWithMeta(conversationId, through.created, dev.flak.ai.domain.OUT_OF_ROLE_AT).any { m ->
-            runCatching { JSONObject(m.meta).optLong(dev.flak.ai.domain.OUT_OF_ROLE_AT) }.getOrDefault(0L) > state.createdAt
-        }
-    }
-
-    private suspend fun lostCoveredTurn(conversationId: String, state: IncrementalSummary): Boolean =
-        state.coveredCount >= 0 && dao.summaryCoveredCount(conversationId, state.cursor) < state.coveredCount
 
     /** Conversations whose summary is being refreshed in the background (one refresh at a time). */
     private val summarizing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
