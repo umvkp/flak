@@ -450,7 +450,7 @@ class CharacterContextProvider @Inject constructor(
                     // Right before the message it answers (a per-turn part): the persona drifts within a few turns when its definition
                     // stands only at the top of a long context (Li et al. 2024; the user, 2026-10-16). One sentence, the character's
                     // own name; how it speaks comes from its saved style below and its instructions, never a FlaK template.
-                    append("Reminder: answer the next message as ").append(c.name).append(" — in ").append(c.name).append("'s own voice, as defined at the top; stay ").append(c.name).append(" in every line.\n")
+                    append("Reminder: answer the next message as ").append(c.name).append(", in your own voice.\n")
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.")
                     // The scene's focus only in its own chat; one stored before focusChat existed belongs to the
                     // chat of the character's latest reply, as an unplaced stance does.

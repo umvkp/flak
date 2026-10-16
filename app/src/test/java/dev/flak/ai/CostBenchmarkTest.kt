@@ -183,7 +183,9 @@ class CostBenchmarkTest {
         assertEquals("one reply request per message", texts.size, turns.sumOf { t -> t.count { it.kind == "main" } })
         // Regression guards (before: 85% reusable, a paid action decision on «Добраніч, Юлю»).
         for (i in 1 until report.length()) assertTrue("turn ${i + 1}: the stable prefix covers the instructions and the whole earlier history (${report.getJSONObject(i)})",
-            report.getJSONObject(i).getDouble("reusableShare") >= 0.95)
+            // 0.945 since CTX-06 (2026-10-16): the role reminder stands right before the answered message by design, outside the
+            // provider's prefix cache (~12 tokens a request); before it, 0.95.
+            report.getJSONObject(i).getDouble("reusableShare") >= 0.945)
         assertFalse("a short goodnight in a chat without photos buys no action decision", turns.last().any { it.kind == "decision" })
     }
 
