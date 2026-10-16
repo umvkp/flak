@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -549,7 +550,9 @@ fun AssistantMessage(
                 val bubbled = dev.flak.ai.ui.theme.LocalThemeLayout.current.assistantBubble
                 Surface(
                     modifier = Modifier.testTag("assistant-bubble").assistantBubbleWidth().wrapContentHeight().then(wholeReplyGrowth),
-                    shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble),
+                    // On the page the surface has no shape: its rounded corner clipped the first letter of the first and last
+                    // lines, the text starting at the very edge («Київ» → «‹иїв», FlaK Graphite, 2026-10-16).
+                    shape = if (bubbled) RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble) else androidx.compose.ui.graphics.RectangleShape,
                     color = if (bubbled) assistantBubble.background else androidx.compose.ui.graphics.Color.Transparent,
                     contentColor = if (bubbled) assistantBubble.content else MaterialTheme.colorScheme.onSurface,
                 ) {
@@ -1100,11 +1103,13 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                     if (!cancelled) Text(failureSourceLabel(view), Modifier.padding(top = 2.dp).testTag("failure-source"), style = MaterialTheme.typography.labelSmall, color = palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            // Actions wrap onto a second line instead of scrolling past the card's edge: every
-            // button stays whole and inside the card at any width and font scale.
-            FlowRow(
-                Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp).testTag("failure-actions"),
+            // One row of actions (the user, 2026-10-16: wrapped onto a second row they made the card too tall for the generator's
+            // reply). The row is the card's own horizontal viewport: clipped to the card, so a button never runs past its edge,
+            // and the ones that do not fit are reached by scrolling it; each stays whole on one line.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp).clipToBounds().horizontalScroll(rememberScrollState()).testTag("failure-actions"),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (suggested != null && !cancelled) FailureAction(suggested.second, stringResource(R.string.chat_use_model, suggested.first), "use-suggested-model")
                 if (onAlternative != null && !cancelled) FailureAction(onAlternative, stringResource(R.string.chat_suggest_alternative), "suggest-alternative")
@@ -1172,8 +1177,8 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
 /** One compact action of a failure card: a 48dp touch target, one line, never wider than the card. */
 @Composable
 private fun FailureAction(onClick: () -> Unit, label: String, tag: String) {
-    TextButton(onClick, Modifier.heightIn(min = 48.dp).testTag(tag), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    TextButton(onClick, Modifier.heightIn(min = 48.dp).testTag(tag), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+        Text(label, maxLines = 1, softWrap = false)
     }
 }
 

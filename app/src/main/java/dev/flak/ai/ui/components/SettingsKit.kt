@@ -254,11 +254,13 @@ fun SettingsCheck(title: String, subtitle: String? = null, checked: Boolean, ena
 
 /** A command: primary colour, or error colour when it removes something. */
 @Composable
-fun SettingsAction(title: String, icon: ImageVector? = null, subtitle: String? = null, destructive: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SettingsAction(title: String, icon: ImageVector? = null, subtitle: String? = null, destructive: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier,
+    /** The icon's colour in every state, the disabled one too (the Clear icon); null follows the row. */
+    iconTint: Color? = null, onClick: () -> Unit) {
     val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Row(modifier.rowFrame(RoundedCornerShape(LocalThemeShapes.current.row), LocalThemeMetrics.current.rowHeight, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)),
         verticalAlignment = Alignment.CenterVertically) {
-        Leading(icon, if (enabled) color else color.copy(alpha = 0.38f))
+        Leading(icon, iconTint ?: if (enabled) color else color.copy(alpha = 0.38f))
         RowText(title, subtitle, enabled, color)
     }
 }

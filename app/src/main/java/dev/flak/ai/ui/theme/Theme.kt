@@ -128,23 +128,24 @@ private val BuiltinMint = ThemeSpec(
 
 /**
  * FlaK Graphite (2026-10-15): the deep graphite of the Kimi screenshots the user gave (docs/screenshots/kimi): the page
- * #111111, sections and the table #1F1F1F, controls, the user's bubble and the composer #292929, hairlines #272727, text
- * #D9D9D9, muted labels #757575, the accent #1A88FF. The assistant writes on the page, without a bubble; settings are
- * large rounded sections of spacious rows divided by hairlines under muted titles.
+ * #111111, sections and the table #1F1F1F, controls and the composer #292929, hairlines #272727, text
+ * #D9D9D9, muted labels #757575. The accent is a muted steel blue #6A93C4 (Kimi's #1A88FF was too bright on the graphite,
+ * the user, 2026-10-16) and the user's bubble a clearly filled #333333. The assistant writes on the page, without a bubble;
+ * settings are large rounded sections of spacious rows divided by hairlines under muted titles.
  */
 private val BuiltinGraphite = ThemeSpec(
     id = "flak.graphite", name = "FlaK Graphite", author = "FlaK", version = "1", description = "",
     themeMode = "dark", capabilities = setOf("colors", "shapes", "metrics", "typography"),
     colors = mapOf(
-        "primary" to "#1A88FF", "onPrimary" to "#FFFFFF", "primaryContainer" to "#1D2B3D", "onPrimaryContainer" to "#CFE3FF",
+        "primary" to "#6A93C4", "onPrimary" to "#0F1722", "primaryContainer" to "#222A34", "onPrimaryContainer" to "#C9D5E3",
         "secondary" to "#9A9A9A", "onSecondary" to "#111111", "secondaryContainer" to "#292929", "onSecondaryContainer" to "#E2E2E2",
         "tertiary" to "#8E8E93", "onTertiary" to "#111111", "tertiaryContainer" to "#2B2B2E", "onTertiaryContainer" to "#E2E2E2",
         "background" to "#111111", "onBackground" to "#D9D9D9", "surface" to "#111111", "onSurface" to "#D9D9D9",
         "surfaceVariant" to "#1F1F1F", "textSecondary" to "#7D7D7D", "surfaceLowest" to "#0B0B0B",
         "surfaceLow" to "#1F1F1F", "surfaceContainer" to "#1F1F1F", "surfaceElevated" to "#292929", "surfaceHighest" to "#333333",
         "border" to "#3A3A3A", "borderSubtle" to "#272727", "destructive" to "#FF8A80", "errorContainer" to "#3A1C1C",
-        "onErrorContainer" to "#FFDAD6", "userMessage" to "#292929", "assistantMessage" to "#111111",
-        "noticeBackground" to "#292929", "noticeText" to "#D9D9D9", "selected" to "#1A88FF", "generationAccent" to "#1A88FF",
+        "onErrorContainer" to "#FFDAD6", "userMessage" to "#333333", "assistantMessage" to "#111111",
+        "noticeBackground" to "#292929", "noticeText" to "#D9D9D9", "selected" to "#6A93C4", "generationAccent" to "#6A93C4",
     ),
     typography = mapOf(
         "body" to dev.flak.ai.domain.theme.ThemeTextToken(16.5f, 26f, 400),
@@ -152,7 +153,9 @@ private val BuiltinGraphite = ThemeSpec(
         "title" to dev.flak.ai.domain.theme.ThemeTextToken(20f, 26f, 500),
     ),
     shapes = mapOf("card" to 22f, "button" to 22f, "input" to 30f, "sheet" to 26f, "messageBubble" to 22f, "row" to 0f, "panel" to 22f),
-    metrics = mapOf("rowHeightDp" to 56f, "elevationDp" to 0f, "chatSideInsetDp" to 16f, "assistantBubble" to 0f, "dividedRows" to 1f, "mutedGroupTitles" to 1f, "singleRowComposer" to 1f),
+    // The composer is Mint's (a field above its row of buttons), the user's stable reference (2026-10-16): in one row the
+    // microphone that appears after Send changed the field's width every frame, and the text and the list moved with it.
+    metrics = mapOf("rowHeightDp" to 56f, "elevationDp" to 0f, "chatSideInsetDp" to 16f, "assistantBubble" to 0f, "dividedRows" to 1f, "mutedGroupTitles" to 1f),
     icons = emptyMap(), preview = mapOf("primary" to "#292929"),
 )
 
@@ -254,6 +257,9 @@ val LocalThemeIconNames = staticCompositionLocalOf<Map<String, String>> { emptyM
 val LocalThemeCodeText = staticCompositionLocalOf<ThemeTextToken?> { null }
 /** Built-in dark chat palettes use the measured reference geometry/colors; imported themes keep their own colors. */
 val LocalReferenceChatPalette = staticCompositionLocalOf { false }
+
+/** The «Очистити»/Clear icon: always this bright red, in every theme and state, disabled too (the user, 2026-10-16). */
+val ClearIconColor = Color(0xFFFF3B30)
 
 @Composable
 fun rememberReducedMotion(): Boolean {

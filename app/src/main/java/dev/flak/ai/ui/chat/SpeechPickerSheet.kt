@@ -206,7 +206,7 @@ internal fun VoicePickerContent(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("voice-search"),
                     placeholder = { Text(stringResource(R.string.voice_picker_search)) },
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.model_search_clear)) } },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.model_search_clear), tint = dev.flak.ai.ui.theme.ClearIconColor) } },
                     singleLine = true,
                     shape = CircleShape,
                 )
