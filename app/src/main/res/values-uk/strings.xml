@@ -113,4 +113,11 @@
     <string name="settings_fidelity_title">Точність генерації</string>
     <string name="settings_fidelity_body">Наскільки буквально виконувати запит і прикріплені референси.\n\nТочно — максимально буквально, без творчих домислів.\nЗбалансовано — головне зберігається, неназвані деталі можна доповнити. Якщо прикріплено фото-референс, діє як «Точно».\nТворчо — більше вільної інтерпретації (явно названий одяг, сцена й кадр усе одно зберігаються).</string>
     <string name="video_stop">Зупинити відео</string>
+    <string name="memory_subject_title">Про кого цей запис?</string>
+    <string name="memory_subject_user">Ви</string>
+    <string name="memory_subject_owner">%1$s</string>
+    <string name="memory_subject_both">Ви й %1$s</string>
+    <string name="memory_subject_other">Інша людина</string>
+    <string name="memory_subject_unknown">Не визначено</string>
+    <string name="chat_ci_provenance_title">Джерела й суб’єкти</string>
 </resources>

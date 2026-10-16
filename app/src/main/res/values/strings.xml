@@ -113,4 +113,11 @@
     <string name="settings_fidelity_title">Generation fidelity</string>
     <string name="settings_fidelity_body">How literally to follow the request and attached references.\n\nExact — as literal as possible, no creative guesses.\nBalanced — the essentials are kept, unnamed details may be filled in. With a photo reference attached it acts as «Exact».\nCreative — more free interpretation (explicitly named clothing, scene and framing are still kept).</string>
     <string name="video_stop">Stop video</string>
+    <string name="memory_subject_title">About whom?</string>
+    <string name="memory_subject_user">You</string>
+    <string name="memory_subject_owner">%1$s</string>
+    <string name="memory_subject_both">You and %1$s</string>
+    <string name="memory_subject_other">Another person</string>
+    <string name="memory_subject_unknown">Unknown</string>
+    <string name="chat_ci_provenance_title">Sources and subjects</string>
 </resources>

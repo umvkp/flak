@@ -38,11 +38,13 @@ object InputBreakdown {
 
     /** Exhaustive on purpose: a new [PartKind] does not compile until it is given a category. */
     fun category(kind: PartKind): String = when (kind) {
-        PartKind.CHARACTER_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS,
+        PartKind.CHARACTER_IDENTITY, PartKind.CHARACTER_INSTRUCTIONS, PartKind.CHARACTER_VOICE,
+        PartKind.CHARACTER_PHOTO_POLICY, PartKind.PROJECT_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS,
         PartKind.DEFAULT_LANGUAGE, PartKind.CHAT_INSTRUCTIONS -> INSTRUCTIONS
+        PartKind.CHARACTER_DESCRIPTION -> PROFILE
         PartKind.CHARACTER_CANON -> CANON
         PartKind.CHARACTER_PROFILE -> PROFILE
-        PartKind.CHARACTER_RELEVANT -> RELEVANT
+        PartKind.CHARACTER_RELEVANT, PartKind.CHARACTER_RELEVANT_RULES, PartKind.CHARACTER_RELEVANT_PROFILE -> RELEVANT
         PartKind.CHARACTER_STATE, PartKind.SHARED_WORLD, PartKind.LOCAL_TIME -> STATE
         PartKind.CHARACTER_CAPABILITIES -> CAPABILITIES
         PartKind.MEMORY, PartKind.PROJECT_MEMORY -> MEMORY

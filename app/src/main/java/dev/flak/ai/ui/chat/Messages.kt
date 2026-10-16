@@ -1518,6 +1518,15 @@ private fun ContextInspector(r: dev.flak.ai.domain.context.ContextReport, meta: 
     if (r.parts.isNotEmpty()) {
         Text(stringResource(R.string.chat_ci_blocks, r.parts.joinToString(" · ") { "${it.first} ≈${it.second}" }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    if (r.partDetails.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.chat_ci_provenance_title), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r.partDetails.forEach { part ->
+                val channel = part.channel.takeIf { it != "CONVERSATION" }?.let { " · $it" }.orEmpty()
+                Text("${part.title} · ${part.origin} → ${part.subject}$channel", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
     if (r.droppedParts.isNotEmpty()) Text(stringResource(R.string.chat_ci_not_fit, r.droppedParts.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     if (r.memoryIds.isNotEmpty()) Text(stringResource(R.string.chat_ci_memory_ids, r.memoryIds.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (meta.quality.isNotEmpty()) Text(stringResource(R.string.chat_ci_quality, meta.quality.joinToString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)

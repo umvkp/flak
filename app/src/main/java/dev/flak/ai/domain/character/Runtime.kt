@@ -173,7 +173,14 @@ data class Extraction(
     val stances: List<Stance> = emptyList(),
 )
 
-data class MemoryCandidate(val content: String, val type: String, val certainty: String, val importance: Int, val sourceQuote: String = "")
+data class MemoryCandidate(
+    val content: String,
+    val type: String,
+    val certainty: String,
+    val importance: Int,
+    val sourceQuote: String = "",
+    val subject: MemorySubject = MemorySubject.UNKNOWN,
+)
 
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
 const val OPEN_LOOP_WINDOW = 30
@@ -485,6 +492,7 @@ object ExtractionParser {
                         m.optString("certainty").uppercase().takeIf { it in certainties } ?: "INFERENCE",
                         m.optInt("importance", 2).coerceIn(1, 5),
                         m.optString("source_quote").trim(),
+                        MemorySubject.of(m.optString("subject")),
                     )
                 }
             }
@@ -496,12 +504,23 @@ object ExtractionParser {
     }
 
     /** Candidate → store decision: importance threshold, dedup, no transient chatter. */
-    fun accept(candidates: List<MemoryCandidate>, existing: List<String>, minImportance: Int = 2): List<MemoryCandidate> {
+    fun accept(
+        candidates: List<MemoryCandidate>,
+        existing: List<String>,
+        minImportance: Int = 2,
+        existingSubjects: List<Pair<MemorySubject, String>> = emptyList(),
+    ): List<MemoryCandidate> {
         val kept = mutableListOf<MemoryCandidate>()
         candidates.forEach { c ->
             if (c.importance < minImportance) return@forEach
             if (c.certainty == "TEMPORARY") return@forEach
-            if (isDuplicateMemory(c.content, existing + kept.map { it.content })) return@forEach
+            val sameSubject = existingSubjects.filter { it.first == c.subject }.map { it.second }
+            val ambiguousLegacy = existingSubjects.filter { it.first == MemorySubject.UNKNOWN }.map { it.second }
+            val sameSubjectKept = kept.filter { it.subject == c.subject }.map { it.content }
+            if (isDuplicateMemory(c.content, existing + sameSubject + sameSubjectKept)) return@forEach
+            // A legacy/ambiguous row can suppress a near-exact duplicate, but cannot establish or
+            // overwrite the subject attribution of a new fact.
+            if (ambiguousLegacy.isNotEmpty() && isDuplicateMemory(c.content, ambiguousLegacy, 0.95)) return@forEach
             kept += c
         }
         return kept
@@ -913,10 +932,16 @@ constructor(
                 // values and the one-word mood stay as they are (the app and the photo pipeline read them).
                 append("Write ").append(if (withState) "memory content, open-loop summaries, focus and stance topics, positions and causes" else "memory content")
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
-                append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Return JSON only: {\"memories\":[{\"content\":\"...\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
+                append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Assign subject only from that exact quote and its explicit antecedents: USER means the speaker/user, OWNER means this character/agent, BOTH only when the fact is explicitly mutual, OTHER means a clearly identified third person, and UNKNOWN means ambiguous or legacy wording. Preserve first-person ownership and third-person antecedents; do not rewrite relationships from one speaker's perspective into another's. When unsure, use UNKNOWN. ")
+                if (ownerType == "ORDINARY") append("In ordinary chat, OWNER is the user too; use USER and do not emit BOTH. ")
+                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"subject\":\"USER|OWNER|BOTH|OTHER|UNKNOWN\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
                 if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"declined_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}]")
                 append("}\n\nKnown memories:\n")
-                existing.take(40).forEach { append("- ").append(it.content).append('\n') }
+                existing.take(40).forEach {
+                    val source = if (it.type == "USER_DEFINED" || it.certainty == "USER_DEFINED") "USER-ENTERED" else "SOURCE-EXTRACTED"
+                    append("- [about ").append(MemorySubject.of(it.subject).name).append("; origin ").append(source)
+                        .append("; certainty ").append(it.certainty).append("] ").append(it.content).append('\n')
+                }
                 if (loops.isNotEmpty()) {
                     append("\nOpen loops:\n")
                     loops.forEach { append("- ").append(it.id).append(": ").append(it.summary).append('\n') }
@@ -1018,7 +1043,12 @@ constructor(
         // what it says about the character is that reply retold. Yulia (4.2.0-rc.12): «Юля м'яко відмовила: тілесне лишає
         // на зустріч», quoting the user's request as its source.
         val untrustedRun = (outOfRoleIds + additionIds + declinedIds).isNotEmpty()
-        val accepted = ExtractionParser.accept(parsed.memories, existing.map { it.content } + memory.disabled(ownerType, ownerId).map { it.content }).filter { candidate ->
+        val disabled = memory.disabled(ownerType, ownerId)
+        val accepted = ExtractionParser.accept(
+            parsed.memories,
+            existing = emptyList(),
+            existingSubjects = (existing + disabled).map { MemorySubject.of(it.subject) to it.content },
+        ).filter { candidate ->
             // A user fact is kept in whatever language it came; it is never «the assistant's» or the user's bare command.
             if (!ExtractionContract.fits(candidate.content, ExtractionContract.Script.UNKNOWN) || ExtractionContract.copiesItsLine(candidate)) return@filter false
             if (ExtractionContract.guessedAboutTheUser(candidate)) return@filter false
@@ -1041,7 +1071,7 @@ constructor(
                 // backlog, a retried extraction) stored «живу в Києві» after «переїхав до Львова» and it read as the newer fact
                 // (MEM-04, Character System 5.0 research).
                 val at = source?.created?.takeIf { s -> s > 0 } ?: System.currentTimeMillis()
-                memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, sourceConversationId = conversation.id, sourceMessageId = source?.id, created = at, updated = at))
+                memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, subject = MemorySubject.of(it.subject.name).name, sourceConversationId = conversation.id, sourceMessageId = source?.id, created = at, updated = at))
             }
             // The reply was deleted (Retry, delete) while the provider call ran: before its undo
             // existed, so forgetReplies had nothing to take back, and its state, positions and topics
@@ -1178,7 +1208,7 @@ object MemoryConsolidator {
             val group = mutableListOf(seed)
             // Only facts of the same kind and certainty class are merged, so an inference never
             // becomes a confirmed fact by being combined with one.
-            pool.filter { it.type == seed.type && it.certainty == seed.certainty && isDuplicateMemory(it.content, listOf(seed.content), similarity) }.forEach {
+            pool.filter { it.type == seed.type && it.certainty == seed.certainty && MemorySubject.of(it.subject) == MemorySubject.of(seed.subject) && isDuplicateMemory(it.content, listOf(seed.content), similarity) }.forEach {
                 group += it
                 pool.remove(it)
             }
@@ -1192,6 +1222,7 @@ object MemoryConsolidator {
                     ownerId = seed.ownerId,
                     type = seed.type,
                     certainty = ordered.minBy { certaintyRank.indexOf(it.certainty).let { i -> if (i < 0) 0 else i } }.certainty,
+                    subject = MemorySubject.of(seed.subject).name,
                     content = parts.joinToString("; ").take(1000),
                     importance = ordered.maxOf { it.importance },
                     sourceConversationId = ordered.firstNotNullOfOrNull { it.sourceConversationId },

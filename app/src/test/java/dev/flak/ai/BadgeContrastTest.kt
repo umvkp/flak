@@ -88,8 +88,8 @@ class BadgeContrastTest {
                 setups.forEach { s ->
                     FlakTheme(mode = s.mode, palette = s.palette, imported = s.imported) {
                         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MemoryRecordCard(record, reading = false, pin = {}, toggle = {}, edit = {}, delete = {})
-                            MemoryRecordCard(record.copy(id = "m2", type = "EVENT", certainty = "FICTIONAL", status = "CONSOLIDATED", pinned = true), reading = true, pin = {}, toggle = {}, edit = {}, delete = {})
+                            MemoryRecordCard(record, reading = false, subjectLabel = "Користувач", pin = {}, toggle = {}, edit = {}, delete = {})
+                            MemoryRecordCard(record.copy(id = "m2", type = "EVENT", certainty = "FICTIONAL", status = "CONSOLIDATED", pinned = true), reading = true, subjectLabel = "Невідомо", pin = {}, toggle = {}, edit = {}, delete = {})
                         }
                     }
                 }

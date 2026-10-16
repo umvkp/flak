@@ -161,6 +161,19 @@ data class CharacterState(
 )
 
 /** Long-term memory for characters, agents and projects (owner-scoped). */
+enum class MemorySubject {
+    USER,
+    OWNER,
+    BOTH,
+    OTHER,
+    UNKNOWN;
+
+    companion object {
+        fun of(value: String?): MemorySubject =
+            value?.trim()?.uppercase()?.let { name -> entries.firstOrNull { it.name == name } } ?: UNKNOWN
+    }
+}
+
 @Entity(indices = [Index(value = ["ownerType", "ownerId", "status"]), Index("sourceConversationId")])
 data class MemoryRecord(
     @PrimaryKey val id: String = uid(),
@@ -177,6 +190,8 @@ data class MemoryRecord(
     val status: String = "ACTIVE",
     val sourceConversationId: String? = null,
     val sourceMessageId: String? = null,
+    /** Who a fact is about; UNKNOWN is retained for pre-attribution records and ambiguous sources. */
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val subject: String = MemorySubject.UNKNOWN.name,
     val created: Long = System.currentTimeMillis(),
     val updated: Long = System.currentTimeMillis(),
     val lastUsed: Long = 0,

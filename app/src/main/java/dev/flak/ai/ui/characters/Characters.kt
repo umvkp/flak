@@ -454,8 +454,8 @@ constructor(
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else notices.post(it.message ?: AppLanguageSettings.text(context, R.string.e9_character_reference_unavailable)) }
     }
 
-    fun addMemory(content: String, type: String, certainty: String) =
-        viewModelScope.launch { memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = type, certainty = certainty, content = content.trim(), importance = 4)) }
+    fun addMemory(content: String, type: String, certainty: String, subject: String) =
+        viewModelScope.launch { memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = id, type = type, certainty = certainty, subject = MemorySubject.of(subject).name, content = content.trim(), importance = 4)) }
 
     /**
      * Pinning or turning a memory off keeps its date: the request orders memories by it and reads the later
@@ -1097,6 +1097,13 @@ private fun CanonTab(c: Character, update: (Character) -> Unit) {
 private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Character) -> Unit) {
     val memories by vm.memories.collectAsStateWithLifecycle()
     val readings by vm.readings.collectAsStateWithLifecycle()
+    val subjectLabels = mapOf(
+        MemorySubject.USER.name to stringResource(R.string.memory_subject_user),
+        MemorySubject.OWNER.name to stringResource(R.string.memory_subject_owner, c.name),
+        MemorySubject.BOTH.name to stringResource(R.string.memory_subject_both, c.name),
+        MemorySubject.OTHER.name to stringResource(R.string.memory_subject_other),
+        MemorySubject.UNKNOWN.name to stringResource(R.string.memory_subject_unknown),
+    )
     var query by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<MemoryRecord?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -1140,15 +1147,15 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
         item { SettingsLabel(stringResource(R.string.char_memory_records)) }
         if (shown.isEmpty()) item { SettingsGroup { SettingsNote(stringResource(if (memories.isEmpty()) R.string.e9_character_memory_empty else R.string.search_empty_title)) } }
         items(shown, key = { it.id }) { m ->
-            MemoryRecordCard(m, reading = m.id in readings, modifier = Modifier.animateItem(),
+            MemoryRecordCard(m, reading = m.id in readings, subjectLabel = subjectLabels[MemorySubject.of(m.subject).name] ?: stringResource(R.string.memory_subject_unknown), modifier = Modifier.animateItem(),
                 pin = { vm.updateMemory(m.copy(pinned = !m.pinned)) },
                 toggle = { vm.updateMemory(m.copy(status = if (m.status != "ACTIVE") "ACTIVE" else "DISABLED")) },
                 edit = { editing = m }, delete = { vm.deleteMemory(m) })
         }
     }
-    if (adding || editing != null) MemoryEditor(editing, dismiss = { adding = false; editing = null }) { content, type, certainty, importance ->
+    if (adding || editing != null) MemoryEditor(editing, c.name, dismiss = { adding = false; editing = null }) { content, type, certainty, subject, importance ->
         val e = editing
-        if (e == null) vm.addMemory(content, type, certainty) else vm.updateMemory(e.copy(content = content, type = type, certainty = certainty, importance = importance), rewritten = e.content != content)
+        if (e == null) vm.addMemory(content, type, certainty, subject) else vm.updateMemory(e.copy(content = content, type = type, certainty = certainty, subject = MemorySubject.of(subject).name, importance = importance), rewritten = e.content != content)
         adding = false
         editing = null
     }
@@ -1161,7 +1168,7 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
  * off at the card's edge; tinted badges drew one colour pair's text on another pair's background.
  */
 @Composable
-internal fun MemoryRecordCard(m: MemoryRecord, reading: Boolean, pin: () -> Unit, toggle: () -> Unit, edit: () -> Unit, delete: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MemoryRecordCard(m: MemoryRecord, reading: Boolean, subjectLabel: String, pin: () -> Unit, toggle: () -> Unit, edit: () -> Unit, delete: () -> Unit, modifier: Modifier = Modifier) {
     val disabled = m.status != "ACTIVE"
     val textEnd = SettingsKit.TextEdge - SettingsKit.RowOuter
     Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.card), color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1171,7 +1178,7 @@ internal fun MemoryRecordCard(m: MemoryRecord, reading: Boolean, pin: () -> Unit
             Text(m.content, Modifier.padding(end = textEnd), style = MaterialTheme.typography.bodyMedium,
                 color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
             BadgeRow(Modifier.padding(end = textEnd).testTag("memory-badges-${m.id}")) {
-                memoryBadges(m, reading).forEach { (text, tone) -> Badge(text, tone, Modifier.testTag("memory-badge")) }
+                memoryBadges(m, reading, subjectLabel).forEach { (text, tone) -> Badge(text, tone, Modifier.testTag("memory-badge")) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(pin) { Icon(if (m.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, stringResource(if (m.pinned) R.string.chat_unpin else R.string.chat_pin), Modifier.size(SettingsKit.IconSize)) }
@@ -1185,8 +1192,9 @@ internal fun MemoryRecordCard(m: MemoryRecord, reading: Boolean, pin: () -> Unit
 
 /** A record's badges: kind, FlaK's reading, certainty, importance, origin and status, each in its tone. */
 @Composable
-private fun memoryBadges(m: MemoryRecord, reading: Boolean): List<Pair<String, BadgeTone>> = buildList {
+private fun memoryBadges(m: MemoryRecord, reading: Boolean, subjectLabel: String): List<Pair<String, BadgeTone>> = buildList {
     add((memoryTypeRes(m.type)?.let { stringResource(it) } ?: m.type) to BadgeTone.NEUTRAL)
+    add(subjectLabel to BadgeTone.NEUTRAL)
     if (reading) add(stringResource(R.string.e9_character_cert_reading) to BadgeTone.ACCENT)
     // A story event stays marked as one next to the reading.
     if (!reading || m.certainty == "FICTIONAL")
@@ -1198,10 +1206,11 @@ private fun memoryBadges(m: MemoryRecord, reading: Boolean): List<Pair<String, B
 }
 
 @Composable
-private fun MemoryEditor(existing: MemoryRecord?, dismiss: () -> Unit, save: (String, String, String, Int) -> Unit) {
+private fun MemoryEditor(existing: MemoryRecord?, ownerName: String, dismiss: () -> Unit, save: (String, String, String, String, Int) -> Unit) {
     var content by remember { mutableStateOf(existing?.content.orEmpty()) }
     var type by remember { mutableStateOf(existing?.type ?: "USER_DEFINED") }
     var certainty by remember { mutableStateOf(existing?.certainty ?: "USER_DEFINED") }
+    var subject by remember { mutableStateOf(MemorySubject.of(existing?.subject).name) }
     var importance by remember { mutableIntStateOf(existing?.importance ?: 4) }
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("memory-editor")) {
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1213,12 +1222,22 @@ private fun MemoryEditor(existing: MemoryRecord?, dismiss: () -> Unit, save: (St
             SettingsGroup(stringResource(R.string.char_memory_certainty)) {
                 Column(Modifier.selectableGroup()) { memoryCertaintyLabels.forEach { (key, label) -> SettingsRadio(stringResource(label), selected = certainty == key) { certainty = key } } }
             }
+            SettingsGroup(stringResource(R.string.memory_subject_title)) {
+                val subjects = listOf(
+                    stringResource(R.string.memory_subject_user) to MemorySubject.USER.name,
+                    stringResource(R.string.memory_subject_owner, ownerName) to MemorySubject.OWNER.name,
+                    stringResource(R.string.memory_subject_both, ownerName) to MemorySubject.BOTH.name,
+                    stringResource(R.string.memory_subject_other) to MemorySubject.OTHER.name,
+                    stringResource(R.string.memory_subject_unknown) to MemorySubject.UNKNOWN.name,
+                )
+                Column(Modifier.selectableGroup()) { subjects.forEach { (label, key) -> SettingsRadio(label, selected = subject == key) { subject = key } } }
+            }
             SettingsGroup {
                 SettingsSlider(stringResource(R.string.e9_character_importance, importance), importance.toFloat(), "★".repeat(importance), 1f..5f, steps = 3) { importance = it.toInt() }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(dismiss) { Text(stringResource(R.string.char_cancel)) }
-                TextButton({ save(content.trim(), type, certainty, importance) }, enabled = content.isNotBlank()) { Text(stringResource(R.string.char_save)) }
+                TextButton({ save(content.trim(), type, certainty, subject, importance) }, enabled = content.isNotBlank()) { Text(stringResource(R.string.char_save)) }
             }
         }
     }

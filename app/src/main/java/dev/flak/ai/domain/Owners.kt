@@ -135,7 +135,7 @@ constructor(
                 "memories",
                 JSONArray(
                     memory.memories("CHARACTER", id).first().map { m ->
-                        JSONObject().put("type", m.type).put("certainty", m.certainty).put("content", m.content).put("importance", m.importance).put("pinned", m.pinned).put("status", m.status)
+                        JSONObject().put("type", m.type).put("certainty", m.certainty).put("subject", MemorySubject.of(m.subject).name).put("content", m.content).put("importance", m.importance).put("pinned", m.pinned).put("status", m.status)
                     }
                 ),
             )
@@ -213,6 +213,7 @@ constructor(
                             ownerId = c.id,
                             type = m.optString("type", "LONG_TERM"),
                             certainty = m.optString("certainty", "CONFIRMED"),
+                            subject = MemorySubject.of(m.optString("subject")).name,
                             content = m.getString("content"),
                             importance = m.optInt("importance", 3).coerceIn(1, 5),
                             pinned = m.optBoolean("pinned"),

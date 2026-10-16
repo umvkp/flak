@@ -305,24 +305,16 @@ data class StateSnapshot(
  * kinds fade on their own (null: holds until the conversation changes it).
  */
 enum class StanceKind(val label: String, val meaning: String, val lifetimeHours: Long?) {
-    PREFERENCE("preference", "an ordinary liking or disliking; colours choices and can shift for a real reason or new information", null),
-    STRONG_PREFERENCE("strong preference", "matters to them; can still change, but not casually", null),
-    OPINION("opinion", "what they think; changes when they are actually convinced", null),
-    DESIRE("wish", "what they want or don't want right now; can change as the moment changes", 24),
-    INTENTION("intention", "what they decided or plan to do; they follow through unless something changes", 72),
-    DISCOMFORT("discomfort", "something that bothers them; not a rule, and it doesn't vanish unless something eases it", 24),
-    UNCERTAINTY("undecided", "genuinely unsure or torn; can go either way", 24),
-    // No «being asked again is not a reason to drop it» any more: that line told the model to defend
-    // every limit it had once voiced, and a refusal (the model's, or a heated moment's) came back as
-    // a rule the character kept repeating (Pixel 10, 2026-10-10: Yulia, Kira on Ember-1 and DeepSeek).
-    BOUNDARY("boundary", "a limit of their own they stated about themselves; it can change like any of their positions", null);
+    PREFERENCE("preference", "a personal leaning; let it shape choices naturally without announcing a rule", null),
+    STRONG_PREFERENCE("strong preference", "a strong personal leaning; show it in choices and reactions, not as a policy", null),
+    OPINION("opinion", "their view; express it in their own voice when it matters", null),
+    DESIRE("wish", "a current want or reluctance; let it affect this moment without reciting it", 24),
+    INTENTION("intention", "a plan they chose; follow through naturally unless something changes", 72),
+    DISCOMFORT("discomfort", "something that bothers them; show the reaction without turning it into a rule", 24),
+    UNCERTAINTY("undecided", "a real uncertainty; name the concrete tension without manufacturing equal sides", 24),
+    BOUNDARY("boundary", "a personal limit; state what they themselves will do plainly, not what the user is allowed to do", null);
 
-    /**
-     * Carried into later requests ([StanceBook.carried]). A wish, discomfort or indecision is a reaction of
-     * its moment: the history shows it while it matters. Repeated as a standing list it kept a quarrel
-     * alive for a day (Yulia, 2026-10-11: «[discomfort] Макс не чує її», «[wish] не граю в гру…» in every
-     * request, and a plain «знайди в інтернеті…» read as another test).
-     */
+    /** Momentary reactions stay in their scene; durable positions can carry into later requests. */
     val carried: Boolean get() = this != DESIRE && this != DISCOMFORT && this != UNCERTAINTY
 
     companion object {
@@ -553,6 +545,7 @@ object StanceBook {
     /** Prompt text: one line per position, then what each kind present means. */
     fun render(stances: List<Stance>, now: Long = System.currentTimeMillis()): String =
         buildString {
+            append("Private continuity cues, not dialogue to repeat: express them only when relevant, in the character's ordinary voice; never announce or explain these labels.\n")
             stances.forEach { s ->
                 append("- [").append(s.kind.label).append("] ").append(s.topic).append(": ").append(s.position)
                 // An old change is simply the current position; repeating its history every turn

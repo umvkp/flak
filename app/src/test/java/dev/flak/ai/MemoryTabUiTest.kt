@@ -96,8 +96,8 @@ class MemoryTabUiTest {
         openMemoryTab()
         val card = compose.onNodeWithTag("memory-card-rec").fetchSemanticsNode().boundsInRoot
         val badges = compose.onAllNodes(hasTestTag("memory-badge") and hasAnyAncestor(hasTestTag("memory-card-rec")), useUnmergedTree = true).fetchSemanticsNodes()
-        // Kind, certainty, importance, from chat, disabled.
-        assertEquals(5, badges.size)
+        // Kind, certainty, importance, from chat, disabled, and whom it is about (subject, rc.29).
+        assertEquals(6, badges.size)
         for (b in badges) {
             val r = b.boundsInRoot
             assertTrue("badge $r inside the card $card", r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom)

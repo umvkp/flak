@@ -246,6 +246,34 @@ class MediaRecoveryTest {
         assertTrue(bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("лежу в ліжку") })
     }
 
+    /**
+     * SCN (the user, 2026-10-16: «Ксюша може описувати, що вона з тобою на кухні в халаті, але генерувати фото в душі»). After a
+     * photo in the shower the story moved to the kitchen, in her robe, in her own lines; «Скинь фото» is a photo of that scene. The
+     * scene brief is told the exchange since the last photo as the current scene, the stored one fills only what it left, and a
+     * place changes only by a turn in the story — clothing alone never decides it.
+     */
+    @Test fun aPhotoIsOfTheCurrentSceneNotThePlaceOfThePreviousPhoto() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"steamy bathroom, in the shower","clothing":"nothing","composition":"full length","face_in_frame":true,"taken_by":"UNSEEN","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Скинь фото в душі", imageMode = true).status)
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Що ти зараз робиш?", status = "Completed"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Я вже вийшла з душу. Стою з тобою на кухні в халаті, роблю нам каву.", status = "Completed"))
+        }
+        val before = bodies.size
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"home kitchen","activity":"making coffee","clothing":"a bathrobe","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Скинь фото", imageMode = true).status)
+        val brief = bodies.drop(before).single { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue("her own line is the current scene", brief.contains("на кухні в халаті"))
+        assertTrue("the exchange since the photo is the current scene: $brief",
+            brief.contains("the current scene is where the recent exchange since that photo left them") || brief.contains("in the current scene of the recent exchange below"))
+        assertTrue("a place changes only by a turn in the story", brief.contains("clothing alone (a robe, a towel, nothing on) never decides the place"))
+        assertFalse("her lines are not dismissed as scene truth", brief.contains("Do not use older model-authored prose as scene truth"))
+        assertTrue("the photo is of the kitchen", imageBodies().last().getString("prompt").contains("kitchen"))
+    }
+
     /** Pixel 10 rc.6: the scene helper used DeepSeek's default high reasoning and hit its 45 s deadline before Seedream. */
     @Test fun thePhotoSceneUsesTheCharactersLeastReasoningServiceCall() {
         model = model.copy(raw = JSONObject(model.raw)
@@ -532,5 +560,5 @@ class MediaRecoveryTest {
     }
 }
 
-/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність» (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "7e97dd098e0c037b725ba7a0d3c7218ef81a0545eb0dc88da06a0ddac65aeea2"
+/** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene (2026-10-16). */
+private const val FROZEN_PHOTO_FINGERPRINT = "e53a2852c28152065e267aead2ba9215aa70056d56745a1da2c986678539af61"

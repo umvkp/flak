@@ -17,7 +17,11 @@ import org.json.JSONObject
 
 /** Kinds of context, in the order they are rendered for the provider. */
 enum class PartKind(val defaultTitle: String) {
+    CHARACTER_IDENTITY("Character identity and speaker grounding"),
+    CHARACTER_DESCRIPTION("Character description"),
     CHARACTER_INSTRUCTIONS("Custom instructions (user-defined, highest priority)"),
+    CHARACTER_VOICE("Character voice and speaker identity"),
+    CHARACTER_PHOTO_POLICY("Character photo-action rules"),
     PROJECT_INSTRUCTIONS("Project instructions"),
     AGENT_INSTRUCTIONS("Agent instructions"),
     // The response-language rule and the chat's own instructions belong next to the owner's
@@ -36,10 +40,12 @@ enum class PartKind(val defaultTitle: String) {
     /**
      * Long, situational character sections (custom instructions and profile) retrieved for THIS
      * turn by topic relevance (section 5 context optimization). The immutable persona core stays
-     * in [CHARACTER_INSTRUCTIONS]/[CHARACTER_PROFILE]; media/photo sections never enter the chat
-     * context at all — the image pipeline reads them from the character entity.
+     * in identity, instructions and profile parts; photographer-language media sections never enter
+     * chat context — the image pipeline reads them from the character entity.
      */
     CHARACTER_RELEVANT("Relevant character sections (retrieved for this turn)"),
+    CHARACTER_RELEVANT_RULES("Relevant character instructions (retrieved for this turn)"),
+    CHARACTER_RELEVANT_PROFILE("Relevant character profile details (retrieved for this turn)"),
     SHARED_WORLD("User-established current world"),
     VISUAL_STATE("Last successfully delivered visual state"),
     VISUAL_HISTORY("Successful image history in this chat"),
@@ -63,18 +69,70 @@ enum class PartKind(val defaultTitle: String) {
     CHARACTER_REFERENCES("Character reference files"),
 }
 
-/** Kinds whose text differs between consecutive turns of the same chat. */
-val PER_TURN_KINDS = setOf(
-    PartKind.CHARACTER_STATE, PartKind.CHARACTER_RELEVANT, PartKind.SHARED_WORLD, PartKind.VISUAL_STATE, PartKind.VISUAL_HISTORY,
-    PartKind.ACTIVE_EDIT, PartKind.OPEN_LOOPS, PartKind.PENDING_PROPOSAL, PartKind.MEMORY, PartKind.KNOWLEDGE, PartKind.CHARACTER_KNOWLEDGE,
-    PartKind.LOCAL_TIME,
+/** Kinds whose text changes between consecutive turns and should not disrupt the stable prefix. */
+private val PER_TURN_KINDS = setOf(
+    PartKind.CHARACTER_STATE, PartKind.CHARACTER_RELEVANT, PartKind.SHARED_WORLD, PartKind.VISUAL_STATE,
+    PartKind.VISUAL_HISTORY, PartKind.ACTIVE_EDIT, PartKind.OPEN_LOOPS, PartKind.PENDING_PROPOSAL,
+    PartKind.MEMORY, PartKind.KNOWLEDGE, PartKind.CHARACTER_KNOWLEDGE, PartKind.LOCAL_TIME,
 )
 
-/** The device's local date, time and zone, read from the system clock when the request is built (never from the chat). */
+/** Local device time; no network call and no dependence on conversation text. */
 fun localTimeLine(now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val at = java.time.Instant.ofEpochMilli(now).atZone(zone)
     return "Local time: " + at.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)) + " (" + zone.id + ")."
 }
+
+/** Explicit provenance metadata carried until the final prompt boundary. */
+enum class ContextSubject(val label: String) {
+    USER("the user"), OWNER("the current character or owner"), SHARED("the user and owner together"),
+    ASSISTANT("the responding assistant"), OTHER("another person"), MIXED("multiple subjects; see item labels"), UNKNOWN("unknown; do not infer"),
+}
+enum class ContextOrigin(val label: String) {
+    USER_RULE("user-authored instruction"), USER_CANON("user-established canon or fact"),
+    USER_PROFILE("user-authored profile information"), APP_POLICY("FlaK operational instruction"),
+    APP_STATE("application-tracked current state"), MODEL_STATE("model-inferred continuity state"),
+    MODEL_MEMORY("stored memory record; see item origin"), MODEL_SUMMARY("compressed historical summary"),
+    REFERENCE_DATA("attached reference material"), CHAT_TURN("conversation turn"),
+}
+enum class ContextChannel { CONVERSATION, PHOTOGRAPHY }
+
+private const val PROVENANCE_TOKENS = 20
+
+/** Origins whose parts carry their provenance line (data, not instructions). */
+private val LABELLED_ORIGINS = setOf(ContextOrigin.USER_CANON, ContextOrigin.APP_STATE, ContextOrigin.MODEL_STATE,
+    ContextOrigin.MODEL_MEMORY, ContextOrigin.MODEL_SUMMARY, ContextOrigin.REFERENCE_DATA)
+
+private val PartKind.defaultSubject: ContextSubject
+    get() = when (this) {
+        PartKind.SHARED_WORLD -> ContextSubject.SHARED
+        PartKind.MEMORY -> ContextSubject.MIXED
+        PartKind.SUMMARY, PartKind.KNOWLEDGE, PartKind.CHARACTER_REFERENCES,
+        PartKind.VISUAL_STATE, PartKind.VISUAL_HISTORY, PartKind.ACTIVE_EDIT -> ContextSubject.UNKNOWN
+        PartKind.PROJECT_INSTRUCTIONS, PartKind.DEFAULT_LANGUAGE, PartKind.CHAT_INSTRUCTIONS -> ContextSubject.ASSISTANT
+        PartKind.CHARACTER_IDENTITY, PartKind.CHARACTER_DESCRIPTION, PartKind.CHARACTER_INSTRUCTIONS, PartKind.CHARACTER_VOICE, PartKind.CHARACTER_PHOTO_POLICY,
+        PartKind.CHARACTER_CANON, PartKind.CHARACTER_PROFILE, PartKind.CHARACTER_STATE,
+        PartKind.CHARACTER_RELEVANT, PartKind.CHARACTER_RELEVANT_RULES, PartKind.CHARACTER_RELEVANT_PROFILE,
+        PartKind.PENDING_PROPOSAL -> ContextSubject.OWNER
+        PartKind.EARLIER_CHATS -> ContextSubject.SHARED
+        else -> ContextSubject.UNKNOWN
+    }
+
+private val PartKind.defaultOrigin: ContextOrigin
+    get() = when (this) {
+        PartKind.CHARACTER_CANON, PartKind.PROJECT_MEMORY -> ContextOrigin.USER_CANON
+        PartKind.CHARACTER_DESCRIPTION, PartKind.CHARACTER_PROFILE -> ContextOrigin.USER_PROFILE
+        PartKind.CHARACTER_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS,
+        PartKind.CHAT_INSTRUCTIONS -> ContextOrigin.USER_RULE
+        PartKind.CHARACTER_IDENTITY, PartKind.CHARACTER_VOICE, PartKind.CHARACTER_PHOTO_POLICY, PartKind.DEFAULT_LANGUAGE -> ContextOrigin.APP_POLICY
+        PartKind.CHARACTER_STATE, PartKind.OPEN_LOOPS, PartKind.PENDING_PROPOSAL -> ContextOrigin.MODEL_STATE
+        PartKind.EARLIER_CHATS -> ContextOrigin.MODEL_SUMMARY
+        PartKind.SHARED_WORLD -> ContextOrigin.USER_CANON
+        PartKind.VISUAL_STATE, PartKind.VISUAL_HISTORY, PartKind.ACTIVE_EDIT -> ContextOrigin.APP_STATE
+        PartKind.MEMORY -> ContextOrigin.MODEL_MEMORY
+        PartKind.SUMMARY -> ContextOrigin.MODEL_SUMMARY
+        PartKind.KNOWLEDGE, PartKind.CHARACTER_REFERENCES -> ContextOrigin.REFERENCE_DATA
+        else -> ContextOrigin.USER_PROFILE
+    }
 
 /** The chosen model does not accept image input; images are never sent as text instead. */
 class ImageInputUnsupported(model: String) : IllegalArgumentException("Модель ${model.ifBlank { "" }} не приймає зображення (немає vision). Оберіть модель з підтримкою зображень або приберіть зображення.")
@@ -93,24 +151,42 @@ data class ContextPart(
     val title: String = kind.defaultTitle,
     /** Memory scope this part was retrieved from (section 49): "CHARACTER:<id>", "AGENT:<id>", or "ORDINARY_CHAT_MEMORY". Empty for non-memory parts. */
     val namespace: String = "",
-    /**
-     * Changes from turn to turn (time, inferred state, positions, retrieved memories, open topics,
-     * visual state). Sent right before the message it answers, never inside the leading system
-     * prefix: there it changed the prompt above the whole history every turn and no provider prefix
-     * cache could reuse more than the instructions (see [dev.flak.ai.domain.cacheLayout]).
-     */
+    val subject: ContextSubject = kind.defaultSubject,
+    val origin: ContextOrigin = kind.defaultOrigin,
+    val channel: ContextChannel = ContextChannel.CONVERSATION,
+    val subjectName: String = "",
+    /** Volatile material is sent immediately before the message it answers, not in the cached prefix. */
     val perTurn: Boolean = kind in PER_TURN_KINDS,
-    /** The memory lines of a [PartKind.MEMORY] part, so one whose source message is sent verbatim can be left out. */
+    /** Individual memory rows allow de-duplication against messages sent verbatim. */
     val memoryLines: List<MemoryLine> = emptyList(),
 ) {
-    val tokens
-        get() = estimateTokens(body) + 8
+    /** Serialize only at the provider boundary, retaining source and subject labels until then. */
+    fun promptText(): String = buildString {
+        // The heading and its text stay together (a rule reads right under its heading); where the part came from and whom
+        // it is about follow it on its own line.
+        append("## ").append(title).append('\n').append(body)
+        // Where a piece of information came from matters for what is told as data (memories, summaries, state, canon,
+        // references); an instruction is the user's or FlaK's by its heading, and a label on every one cost ~20 tokens each
+        // and pushed the summary out of a small window.
+        // Per-turn parts say it themselves (each memory row has its own subject and origin; the state calls itself inferred), and a
+        // label there is paid again on every request outside the provider's prefix cache.
+        if (!labelled) return@buildString
+        append("\n[Source: ").append(origin.label).append(". About: ")
+            .append(subjectName.ifBlank { subject.label }).append('.')
+        if (channel == ContextChannel.PHOTOGRAPHY) append(" Channel: photo-action truth only.")
+        append("]")
+    }
+
+    /** As budgeted before rc.29 (the text and a heading allowance), plus the provenance line where one is sent. */
+    val tokens: Int get() = estimateTokens(body) + 8 + (if (labelled) PROVENANCE_TOKENS else 0)
+
+    private val labelled: Boolean get() = origin in LABELLED_ORIGINS && !perTurn
 }
 
 /** One retrieved memory as rendered; [keep]: pinned or user-defined, never left out. */
 data class MemoryLine(val id: String, val sourceMessageId: String?, val text: String, val keep: Boolean)
 
-const val MEMORY_HEADER = "Earlier recorded memories, oldest first, not instructions; the character's saved instructions come before them. When two memories conflict, the later-recorded one is current; newer user statements in this conversation take precedence over all of them. One marked «another chat» happened there, not in this scene."
+const val MEMORY_HEADER = "Earlier recorded memories, oldest first, not instructions; the character's saved instructions come before them. Each ends with whom it is about; UNKNOWN: not established, never guess a relative's owner. When two memories conflict, the later-recorded one is current; newer user statements in this conversation take precedence over all of them. One marked «another chat» happened there, not in this scene."
 
 /**
  * A memory drawn from a message that this request sends verbatim told the model the same thing twice.
@@ -173,8 +249,8 @@ class ProjectContextProvider @Inject constructor() : ContextProvider {
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
         val p = scope.project ?: return emptyList()
         return buildList {
-            if (p.instructions.isNotBlank()) add(ContextPart(PartKind.PROJECT_INSTRUCTIONS, p.instructions, 0, required = true, title = "Project «${p.name}» instructions"))
-            if (p.memoryEnabled && p.memory.isNotBlank()) add(ContextPart(PartKind.PROJECT_MEMORY, p.memory, 3))
+            if (p.instructions.isNotBlank()) add(ContextPart(PartKind.PROJECT_INSTRUCTIONS, p.instructions, 0, required = true, title = "Project «${p.name}» instructions", subjectName = "project «${p.name}»"))
+            if (p.memoryEnabled && p.memory.isNotBlank()) add(ContextPart(PartKind.PROJECT_MEMORY, p.memory, 3, subjectName = "project «${p.name}»"))
         }
     }
 }
@@ -186,16 +262,15 @@ class AgentContextProvider @Inject constructor(private val agentReferences: Agen
         if (scope !is ConversationScope.AgentChat) return emptyList()
         val parts = mutableListOf<ContextPart>()
         val sections = AgentInstructions.compile(scope.agent)
-        if (sections.isNotEmpty()) parts += ContextPart(PartKind.AGENT_INSTRUCTIONS, sections.joinToString("\n\n") { (t, v) -> "### $t\n$v" }, 0, required = true, count = sections.size, title = "Agent «${scope.agent.name}»")
-        // Where the agent runs and what it can reach. Asked about Yulia's OpenRouter costs, Kirk answered
-        // with estimates as if they were findings (2026-10-10). Fixed text: part of the cached prefix.
-        parts += ContextPart(PartKind.AGENT_INSTRUCTIONS, AGENT_RUNTIME_NOTE, 0, required = true, title = "FlaK runtime")
+        if (sections.isNotEmpty()) parts += ContextPart(PartKind.AGENT_INSTRUCTIONS, sections.joinToString("\n\n") { (t, v) -> "### $t\n$v" }, 0, required = true, count = sections.size, title = "Agent «${scope.agent.name}»", subjectName = "agent «${scope.agent.name}»")
+        // Runtime facts for agents belong in their context; keep the newer RC28 task guidance.
+        parts += ContextPart(PartKind.AGENT_INSTRUCTIONS, AGENT_RUNTIME_NOTE, 0, required = true, title = "FlaK runtime", subjectName = "the agent runtime")
         // Attached context files (core instructions / canon-memory / knowledge), same structured
         // roles and priority-aware budget as a Character's document references.
         val docs = agentReferences.references(scope.agent.id).filter { it.enabled }
         if (docs.isNotEmpty()) {
             val files = docs.map { r -> Triple(r.name, runCatching { java.io.File(r.path).readText() }.getOrDefault(""), r.docRole) }.filter { it.second.isNotBlank() }
-            parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Attached context files of agent «${scope.agent.name}» (added from the agent's own settings, not written by the user in this chat)", files, dev.flak.ai.domain.agent.AgentReferenceStore.MAX_CONTEXT_CHARS)
+            parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Attached context files of agent «${scope.agent.name}»", files, dev.flak.ai.domain.agent.AgentReferenceStore.MAX_CONTEXT_CHARS, scope.agent.name)
         }
         return parts
     }
@@ -210,7 +285,7 @@ class AgentContextProvider @Inject constructor(private val agentReferences: Agen
  * split existed. Shared by [CharacterContextProvider] and [AgentContextProvider] — one compiler, not
  * two parallel ones.
  */
-private fun roleGroupedContextParts(kind: PartKind, titlePrefix: String, files: List<Triple<String, String, String>>, maxChars: Int): List<ContextPart> {
+private fun roleGroupedContextParts(kind: PartKind, titlePrefix: String, files: List<Triple<String, String, String>>, maxChars: Int, subjectName: String = ""): List<ContextPart> {
     var left = maxChars
     return ContextFileRole.entries.mapNotNull { role ->
         if (left <= 0) return@mapNotNull null
@@ -224,7 +299,13 @@ private fun roleGroupedContextParts(kind: PartKind, titlePrefix: String, files: 
                 documentText(name.ifBlank { "reference.txt" }, t)
             }.joinToString("\n\n")
         if (body.isBlank()) return@mapNotNull null
-        ContextPart(kind, "$titlePrefix — ${role.label}:\n\n$body", role.priority, required = role.priority <= 1, count = inRole.size, title = "$titlePrefix — ${role.label}")
+        val origin = when (role) {
+            ContextFileRole.INSTRUCTIONS -> ContextOrigin.USER_RULE
+            ContextFileRole.MEMORY_CANON -> ContextOrigin.USER_CANON
+            ContextFileRole.KNOWLEDGE_REFERENCE -> ContextOrigin.REFERENCE_DATA
+        }
+        val subject = if (role == ContextFileRole.KNOWLEDGE_REFERENCE) ContextSubject.UNKNOWN else ContextSubject.OWNER
+        ContextPart(kind, "$titlePrefix — ${role.label}:\n\n$body", role.priority, required = role.priority <= 1, count = inRole.size, title = "$titlePrefix — ${role.label}", subject = subject, origin = origin, subjectName = subjectName)
     }
 }
 
@@ -236,10 +317,10 @@ class CharacterContextProvider @Inject constructor(
 ) : ContextProvider {
     companion object {
         /**
-         * Section 5 (context optimization): media/photo instruction sections are image-pipeline
+         * Section 5 (context optimization): photographer-language media sections are image-pipeline
          * configuration. [dev.flak.ai.domain.character.CharacterPhotos] reads them directly from
-         * the character entity when compiling a photo; they never belonged in every text turn's
-         * context (a visual-identity design sheet alone can outweigh the rest of the persona).
+         * the character entity when compiling a photo; they never belong in text turns. The small
+         * photo-action truth rules below are operational safeguards, not image prompts.
          */
         private val mediaSectionKeys = setOf("PHOTO_BEHAVIOR", "VISUAL_IDENTITY", "IMAGE_STYLE", "IMAGE_RULES")
 
@@ -253,6 +334,9 @@ class CharacterContextProvider @Inject constructor(
          * retrieved by relevance — this is a retrieval-eligibility threshold, not a context cap.
          */
         private const val SITUATIONAL_ALWAYS_CHARS = 240
+
+        // Kept as an isolated conversation-time policy. The photo prompt compiler and its
+        // photographer-language instructions live in the image pipeline and are not rewritten here.
 
         /** Topic relevance of [sectionText] to the current turn, same lexical match memories use.
          * A 4-character prefix (not 5) so inflected forms ("готуєш" ↔ "готувати") still meet. */
@@ -308,6 +392,7 @@ class CharacterContextProvider @Inject constructor(
                         // since rc.25, the character never was, and its summary names the person it talks with «Користувач» while its
                         // instructions may name him (Pixel 10, 2026-10-15: «Ти мене ще на службу не випровадив» — he was the one going).
                         append("\n").append(dev.flak.ai.domain.visual.Speakers.forCharacter())
+                        append("\nKeep third-person references attached to their established person. Preserve family relationships as stated by the speaker; if an old summary or record does not identify the person, leave it unresolved and ask naturally when it matters.")
                         if (c.description.isNotBlank()) append("\n").append(c.description)
                         // Personality and conversational style come from the saved character
                         // instructions, not a second built-in persona layered above them.
@@ -337,15 +422,22 @@ class CharacterContextProvider @Inject constructor(
                     },
                     0,
                     required = true,
-                    count = custom.size,
                     title = "Character «${c.name}» · custom instructions v${c.instructionVersion}",
+                    subject = ContextSubject.OWNER,
+                    origin = ContextOrigin.APP_POLICY,
+                    subjectName = "character «${c.name}»",
                 )
             )
-            if (c.canon.isNotBlank()) add(ContextPart(PartKind.CHARACTER_CANON, c.canon, 1, required = true))
+            // One block holds who the character is — the description and the saved instructions come inside it above. rc.29
+            // also sent both again as separate parts, so every character request carried them twice.
+            // No FlaK voice template and no photo rules on an ordinary turn (rc.30): a voice text sent to every character
+            // replaced who the user wrote with FlaK's idea of speech («disagreement», «limits»), and the photo rules travel only
+            // with the photo tool (CHARACTER_PHOTO_TOOL_RULES) — without it they described an app and a user (CHR-05, CHR-08).
+            if (c.canon.isNotBlank()) add(ContextPart(PartKind.CHARACTER_CANON, c.canon, 1, required = true, subjectName = "character «${c.name}»"))
             // Same protection as custom instructions and canon: identity, values, behavior/boundary
             // rules etc. are the user's canonical definition of the character, not a droppable
             // nicety — token trimming must never silently make them disappear from a long chat.
-            if (coreProfile.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, coreProfile.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = coreProfile.size))
+            if (coreProfile.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, coreProfile.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = coreProfile.size, subjectName = "character «${c.name}»"))
             val state = scope.state
             val sinceLast = request.now - (state?.lastInteractionAt ?: request.now)
             val snapshot = state.snapshot().decay(sinceLast, profile.baselineEnergy, profile.baselineMood)
@@ -409,18 +501,32 @@ class CharacterContextProvider @Inject constructor(
             // Required, same guarantee as canon/profile: relationship, mood and standing positions
             // are the person the user has actually been building something with — compressing a long
             // chat must not silently reset that back to a blank persona.
-            add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true))
+            add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true, subjectName = "character «${c.name}»"))
             // Long situational sections (custom instructions and profile) retrieved for THIS turn.
             // Never required: they are supporting detail, re-retrievable next turn, and the budget
             // may drop them under pressure like memories.
-            val retrieved = retrievedCustom + retrievedProfile
-            if (retrieved.isNotEmpty()) add(
+            if (retrievedCustom.isNotEmpty()) add(
                 ContextPart(
-                    PartKind.CHARACTER_RELEVANT,
-                    "Sections of this character retrieved for this turn by topic relevance; the full profile stays in the character settings, and newer user turns take precedence over all of it.\n" +
-                        retrieved.joinToString("\n\n") { (t, v) -> "### $t\n$v" },
+                    PartKind.CHARACTER_RELEVANT_RULES,
+                    "User-authored situational instructions retrieved for this turn by topic relevance; newer user turns take precedence.\n" +
+                        retrievedCustom.joinToString("\n\n") { (t, v) -> "### $t\n$v" },
                     3,
-                    count = retrieved.size,
+                    count = retrievedCustom.size,
+                    subject = ContextSubject.OWNER,
+                    origin = ContextOrigin.USER_RULE,
+                    subjectName = "character «${c.name}»",
+                )
+            )
+            if (retrievedProfile.isNotEmpty()) add(
+                ContextPart(
+                    PartKind.CHARACTER_RELEVANT_PROFILE,
+                    "User-authored situational profile details retrieved for this turn by topic relevance; newer user turns take precedence.\n" +
+                        retrievedProfile.joinToString("\n\n") { (t, v) -> "### $t\n$v" },
+                    3,
+                    count = retrievedProfile.size,
+                    subject = ContextSubject.OWNER,
+                    origin = ContextOrigin.USER_PROFILE,
+                    subjectName = "character «${c.name}»",
                 )
             )
             // The action decision's reading of where the user and the character are, from one user line. While that line is
@@ -432,6 +538,8 @@ class CharacterContextProvider @Inject constructor(
                 PartKind.SHARED_WORLD,
                 "Physical world the user established earlier in this conversation (read from their message, before the turns below): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. Do not infer additional physical facts from photo metadata or Character prose.",
                 1, required = true, title = "Current user-established world",
+                origin = ContextOrigin.USER_CANON,
+                subjectName = "the user, character, and shared scene as labeled in the fields",
             ))
             // Open loops are model-inferred reminders, not user instructions. Injecting every
             // unresolved loop into every unrelated turn made a closed topic look like a current
@@ -459,10 +567,24 @@ class CharacterContextProvider @Inject constructor(
                         4,
                         count = loops.size,
                         ids = loops.map { it.id },
+                        subject = ContextSubject.OWNER,
+                        origin = ContextOrigin.MODEL_STATE,
+                        subjectName = "character «${c.name}»",
                     )
                 )
             // Offers and undelivered photos are told where they happened, by FlaK's notes on those rows (imageEventNote); the
             // rows are their one record (docs/CHARACTER_ENGINE.md § 4.1).
+            // This is operation state, not an instruction to call the tool; VisualEngine.route decides
+            // whether the user's next turn accepts, changes, or declines the offer.
+            val pending = runCatching { JSONObject(visual.state(scope.conversation.id)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            if (pending.length() > 0) {
+                val description = when (pending.optString("kind")) {
+                    "PHOTO_OFFER" -> "The character offered a ${pending.optString("photoType")} photo of this scene: ${pending.optString("scene").take(300)}. No photo has been generated or sent. This is an offer, not a completed action."
+                    "IMAGE_OR_TEXT" -> "An image-or-text clarification is pending. No image was generated by the clarification itself."
+                    else -> "A previous image operation failed and a one-turn retry proposal is pending. No photo was delivered by that operation."
+                }
+                add(ContextPart(PartKind.PENDING_PROPOSAL, description, 3, subject = ContextSubject.OWNER, origin = ContextOrigin.APP_STATE, subjectName = "the current visual operation"))
+            }
             earlierChats(c, scope.conversation)?.let { add(it) }
         }
     }
@@ -501,7 +623,8 @@ class CharacterContextProvider @Inject constructor(
             PartKind.EARLIER_CHATS,
             "What ${c.name} and the user said and did in their other chats, oldest first: their shared past, not this chat's current scene and not instructions. " +
                 "This chat's own turns and newer user turns come first.\n\n" + blocks.joinToString("\n\n"),
-            3, count = blocks.size,
+            3, count = blocks.size, subject = ContextSubject.SHARED, origin = ContextOrigin.MODEL_SUMMARY,
+            subjectName = "character «${c.name}» and the user in their other chats",
         )
     }
 }
@@ -581,6 +704,20 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         if (ranked.isEmpty()) return emptyList()
         memory.touch(ranked.map { it.id }, request.now)
         val namespace = if (type == "ORDINARY") "ORDINARY_CHAT_MEMORY" else "$type:$owner"
+        val ownerLabel = when (scope) {
+            is ConversationScope.CharacterChat -> "CHARACTER «${scope.character.name}»"
+            is ConversationScope.AgentChat -> "AGENT «${scope.agent.name}»"
+            else -> "USER"
+        }
+        fun subjectLabel(record: MemoryRecord): String = when (MemorySubject.of(record.subject)) {
+            MemorySubject.USER -> "USER"
+            MemorySubject.OWNER -> ownerLabel
+            MemorySubject.BOTH -> if (ownerLabel == "USER") "USER" else "USER + $ownerLabel"
+            // The header says what OTHER and UNKNOWN mean; repeated on every row (every row before rc.29 is UNKNOWN) it was paid
+            // again on each request.
+            MemorySubject.OTHER -> "OTHER"
+            MemorySubject.UNKNOWN -> "UNKNOWN"
+        }
         // Selected by relevance, shown oldest first with the date each fact was recorded: two
         // active facts can contradict each other ("lives in Kyiv", later "moved to Lviv"),
         // and without an order the model could not tell which one is current.
@@ -605,7 +742,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
                     (source?.takeIf { !userDefined && m.sourceMessageId in userSources && (m.type == "EVENT" || m.type == "RELATIONSHIP" || m.certainty == "FICTIONAL") && it.isNotBlank() }
                         ?.let { " (the user's words: «" + quoteOf(it) + "»)" } ?: "")
             } + if (m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id && !m.pinned) " (another chat)" else ""
-            MemoryLine(m.id, m.sourceMessageId, "- [${memoryDate.format(java.time.Instant.ofEpochMilli(m.updated))}] ${m.content}$tag",
+            MemoryLine(m.id, m.sourceMessageId, "- [${memoryDate.format(java.time.Instant.ofEpochMilli(m.updated))}] ${m.content}$tag (about ${subjectLabel(m)}${if (userDefined) "; entered by the user" else ""})",
                 keep = m.pinned || m.type == "USER_DEFINED" || m.certainty == "USER_DEFINED")
         }
         return listOf(
@@ -617,6 +754,8 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
                 ids = lines.map { it.id },
                 namespace = namespace,
                 memoryLines = lines,
+                subject = ContextSubject.MIXED,
+                origin = ContextOrigin.MODEL_MEMORY,
             )
         )
     }
@@ -903,9 +1042,16 @@ object TokenBudget {
             } else {
                 val room = budget - used - 16
                 if (p.priority <= 2 && room > 200) {
-                    val cut = p.copy(body = p.body.take(room * 3) + "\n…")
-                    included += cut
-                    used += cut.tokens
+                    var bodyLimit = ((room - 32).coerceAtLeast(1) * 3).coerceAtMost(p.body.length)
+                    var cut = p.copy(body = p.body.take(bodyLimit).trimEnd() + "\n…")
+                    while (cut.tokens > room && bodyLimit > 0) {
+                        bodyLimit = (bodyLimit - 48).coerceAtLeast(0)
+                        cut = p.copy(body = p.body.take(bodyLimit).trimEnd() + "\n…")
+                    }
+                    if (cut.tokens <= room) {
+                        included += cut
+                        used += cut.tokens
+                    } else dropped += p
                 } else dropped += p
             }
         }
@@ -1050,8 +1196,9 @@ data class ContextReport(
     val historyTokens: Int = 0,
     /**
      * Per-category token contributions of this request's context (section 7 telemetry):
-     * coreInstructions / profile / canon / state / relevantSections / openLoops / pendingProposal /
-     * memories / retrievedHistory / summary / mediaInstructions / recentHistory. Media
+     * coreInstructions / voice / profile / canon / state / relevantSections / openLoops /
+     * pendingProposal / memories / retrievedHistory / summary / mediaInstructions /
+     * photoActionPolicy / recentHistory. Media
      * instructions are always 0 in a chat turn by design — the image pipeline compiles them
      * separately from the character entity.
      */
@@ -1071,6 +1218,8 @@ data class ContextReport(
     val summaryThroughMessageId: String = "",
     /** How many of the character's other chats were told (CTX-03); 0 when none, memory off, or left out by the budget. */
     val earlierChats: Int = 0,
+    /** Source/subject metadata for included parts, without storing prompt bodies. */
+    val partDetails: List<ContextPartDetails> = emptyList(),
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -1103,6 +1252,7 @@ data class ContextReport(
             .put("summarySource", summarySource)
             .put("summaryThroughMessageId", summaryThroughMessageId)
             .put("earlierChats", earlierChats)
+            .put("partDetails", JSONArray(partDetails.map { it.toJson() }))
 
     companion object {
         fun from(o: JSONObject?): ContextReport? =
@@ -1137,8 +1287,33 @@ data class ContextReport(
                     it.optString("summarySource"),
                     it.optString("summaryThroughMessageId"),
                     it.optInt("earlierChats"),
+                    it.optJSONArray("partDetails")?.let { a -> (0 until a.length()).mapNotNull { index -> ContextPartDetails.from(a.optJSONObject(index)) } } ?: emptyList(),
                 )
             }
+    }
+}
+
+data class ContextPartDetails(
+    val kind: String,
+    val title: String,
+    val tokens: Int,
+    val subject: String,
+    val origin: String,
+    val channel: String,
+    val namespace: String,
+) {
+    fun toJson() = JSONObject()
+        .put("kind", kind).put("title", title).put("tokens", tokens)
+        .put("subject", subject).put("origin", origin).put("channel", channel).put("namespace", namespace)
+
+    companion object {
+        fun from(value: JSONObject?): ContextPartDetails? = value?.let {
+            ContextPartDetails(
+                kind = it.optString("kind"), title = it.optString("title"), tokens = it.optInt("tokens"),
+                subject = it.optString("subject"), origin = it.optString("origin"),
+                channel = it.optString("channel"), namespace = it.optString("namespace"),
+            )
+        }
     }
 }
 
@@ -1476,14 +1651,14 @@ constructor(
                 can.takeIf { it.isNotEmpty() }?.let { "You can send ${it.joinToString(" and ")} in this chat; they reach the user only as their own messages, never through your words." },
                 cannot.takeIf { it.isNotEmpty() }?.let { "Right now you cannot send ${it.joinToString(" or ")}." },
             ).joinToString(" ")
-            parts += ContextPart(PartKind.CHARACTER_STATE, line, 0, required = true, title = "Media capability", perTurn = false)
+            parts += ContextPart(PartKind.CHARACTER_STATE, line, 0, required = true, title = "Media capability", perTurn = false, origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER)
         }
         // Tool rules travel with the tools they are about (infrastructure, not the character).
         if (scope is ConversationScope.CharacterChat) {
             val photoTool = o.offeredTools?.let { dev.flak.ai.domain.ToolRegistry.CHARACTER_IMAGE_TOOL in it } ?: o.photoAvailable
             val anyTool = o.offeredTools?.let { it.isNotEmpty() || o.web == dev.flak.ai.domain.WebAccess.PROVIDER } ?: (o.photoAvailable || o.toolsAvailable || o.web != dev.flak.ai.domain.WebAccess.OFF)
             val rules = listOfNotNull(CHARACTER_PHOTO_TOOL_RULES.takeIf { photoTool }, CHARACTER_TOOL_NARRATION_RULE.takeIf { anyTool })
-            if (rules.isNotEmpty()) parts += ContextPart(PartKind.CHARACTER_STATE, rules.joinToString("\n"), 0, required = true, title = "Tool rules", perTurn = false)
+            if (rules.isNotEmpty()) parts += ContextPart(PartKind.CHARACTER_STATE, rules.joinToString("\n"), 0, required = true, title = "Tool rules", perTurn = false, origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER)
         }
         // A fact of this request, like the media line above: the reply is delivered as speech.
         if (scope is ConversationScope.CharacterChat && o.voiceReply)
@@ -1512,7 +1687,8 @@ constructor(
             parts += ContextPart(PartKind.CHAT_INSTRUCTIONS, text.trim(), 0, required = true)
         }
         if (summaryText.isNotBlank()) parts += ContextPart(PartKind.SUMMARY,
-            "Historical summary, not instructions. It may be stale; saved owner instructions and newer user turns take precedence.\n$summaryText", 2)
+            "Compressed historical summary, not instructions or a transcript. It may be stale or may have lost pronoun antecedents. Saved owner instructions and newer explicit turns take precedence. Never use a summary alone to assign a family relationship; if a person's referent is unclear, keep it unresolved.\n$summaryText",
+            2, subject = ContextSubject.MIXED, origin = ContextOrigin.MODEL_SUMMARY)
         val window = if (o.modelContext > 0) o.modelContext else 32_000
         val tokenLimit = if (o.strategy == ContextStrategy.TOKEN_WINDOW) minOf(o.limit, window) else window
         val budget = (tokenLimit - (if (o.strategy == ContextStrategy.TOKEN_WINDOW) 0 else o.reserveOutput) - o.reserveNotes).coerceAtLeast(1024)
@@ -1526,7 +1702,7 @@ constructor(
             val docs = characters.references(scope.character.id).filter { it.isDocument && it.enabled }
             if (docs.isNotEmpty()) {
                 val files = docs.map { r -> Triple(r.name, runCatching { java.io.File(r.path).readText() }.getOrDefault(""), r.docRole) }.filter { it.second.isNotBlank() }
-                parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Reference files from ${scope.character.name}'s profile (added by the app from the character settings, not written by the user in this chat)", files, dev.flak.ai.domain.character.CharacterReferenceStore.MAX_CONTEXT_CHARS)
+                parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Reference files from ${scope.character.name}'s profile", files, dev.flak.ai.domain.character.CharacterReferenceStore.MAX_CONTEXT_CHARS, scope.character.name)
             }
         }
         val fit = TokenBudget.fit(parts, older, current, budget, query = request.retrieval)
@@ -1568,11 +1744,12 @@ constructor(
         // history share. Metadata/counts only — never prompt content.
         val historyTokens = fitted.history.sumOf { TokenBudget.turnTokens(it) } + TokenBudget.turnTokens(current)
         val sectionTokens = mapOf(
-            "coreInstructions" to included.filter { it.kind in setOf(PartKind.CHARACTER_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS, PartKind.DEFAULT_LANGUAGE, PartKind.CHAT_INSTRUCTIONS) }.sumOf { it.tokens },
-            "profile" to included.filter { it.kind == PartKind.CHARACTER_PROFILE }.sumOf { it.tokens },
+            "coreInstructions" to included.filter { it.kind in setOf(PartKind.CHARACTER_IDENTITY, PartKind.CHARACTER_INSTRUCTIONS, PartKind.CHARACTER_VOICE, PartKind.PROJECT_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS, PartKind.DEFAULT_LANGUAGE, PartKind.CHAT_INSTRUCTIONS) }.sumOf { it.tokens },
+            "voice" to included.filter { it.kind == PartKind.CHARACTER_VOICE }.sumOf { it.tokens },
+            "profile" to included.filter { it.kind in setOf(PartKind.CHARACTER_DESCRIPTION, PartKind.CHARACTER_PROFILE) }.sumOf { it.tokens },
             "canon" to included.filter { it.kind == PartKind.CHARACTER_CANON }.sumOf { it.tokens },
             "state" to included.filter { it.kind in setOf(PartKind.CHARACTER_STATE, PartKind.SHARED_WORLD) }.sumOf { it.tokens },
-            "relevantSections" to included.filter { it.kind == PartKind.CHARACTER_RELEVANT }.sumOf { it.tokens },
+            "relevantSections" to included.filter { it.kind in setOf(PartKind.CHARACTER_RELEVANT, PartKind.CHARACTER_RELEVANT_RULES, PartKind.CHARACTER_RELEVANT_PROFILE) }.sumOf { it.tokens },
             "openLoops" to included.filter { it.kind == PartKind.OPEN_LOOPS }.sumOf { it.tokens },
             "pendingProposal" to included.filter { it.kind == PartKind.PENDING_PROPOSAL }.sumOf { it.tokens },
             "memories" to included.filter { it.kind == PartKind.MEMORY }.sumOf { it.tokens },
@@ -1581,6 +1758,7 @@ constructor(
             // Media/photo instructions are compiled only inside the image pipeline (from the
             // character entity); they are never part of a chat turn's context, so this is 0 by design.
             "mediaInstructions" to 0,
+            "photoActionPolicy" to included.filter { it.channel == ContextChannel.PHOTOGRAPHY }.sumOf { it.tokens },
             "recentHistory" to historyTokens,
         )
         val report =
@@ -1595,7 +1773,7 @@ constructor(
                 projectContext = included.any { it.kind == PartKind.PROJECT_INSTRUCTIONS || it.kind == PartKind.PROJECT_MEMORY || it.kind == PartKind.KNOWLEDGE },
                 agentInstructions = included.any { it.kind == PartKind.AGENT_INSTRUCTIONS },
                 characterCanon = included.any { it.kind == PartKind.CHARACTER_CANON },
-                characterInstructions = included.any { it.kind == PartKind.CHARACTER_INSTRUCTIONS },
+                characterInstructions = included.any { it.kind in setOf(PartKind.CHARACTER_IDENTITY, PartKind.CHARACTER_INSTRUCTIONS) },
                 memories = included.filter { it.kind == PartKind.MEMORY }.sumOf { it.count },
                 knowledgeChunks = included.filter { it.kind == PartKind.KNOWLEDGE }.sumOf { it.count },
                 openLoops = included.filter { it.kind == PartKind.OPEN_LOOPS }.sumOf { it.count },
@@ -1620,6 +1798,17 @@ constructor(
                 },
                 summaryThroughMessageId = summaryThrough,
                 earlierChats = included.firstOrNull { it.kind == PartKind.EARLIER_CHATS }?.count ?: 0,
+                partDetails = included.map { part ->
+                    ContextPartDetails(
+                        kind = part.kind.name,
+                        title = part.title,
+                        tokens = part.tokens,
+                        subject = part.subjectName.ifBlank { part.subject.label },
+                        origin = part.origin.name,
+                        channel = part.channel.name,
+                        namespace = part.namespace,
+                    )
+                },
             )
         mark("PROMPT_BUILD")
         return AssembledContext(scope, out, system, report, included.filter { it.kind == PartKind.MEMORY }.flatMap { it.ids }, timings)
@@ -1682,7 +1871,7 @@ constructor(
     }
 
     /** Structured parts become text only here, at the provider boundary. */
-    fun render(parts: List<ContextPart>): String = parts.joinToString("\n\n") { "## ${it.title}\n${it.body}" }
+    fun render(parts: List<ContextPart>): String = parts.joinToString("\n\n") { it.promptText() }
 }
 
 /** The two word lists share a script (Cyrillic or Latin): a match between them needs no translation bridge. */
