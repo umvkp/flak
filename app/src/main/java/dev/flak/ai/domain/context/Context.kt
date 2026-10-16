@@ -447,6 +447,10 @@ class CharacterContextProvider @Inject constructor(
             }.orEmpty()
             val stateText =
                 buildString {
+                    // Right before the message it answers (a per-turn part): the persona drifts within a few turns when its definition
+                    // stands only at the top of a long context (Li et al. 2024; the user, 2026-10-16). One sentence, the character's
+                    // own name; how it speaks comes from its saved style below and its instructions, never a FlaK template.
+                    append("Reminder: answer the next message as ").append(c.name).append(" — in ").append(c.name).append("'s own voice, as defined at the top; stay ").append(c.name).append(" in every line.\n")
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.")
                     // The scene's focus only in its own chat; one stored before focusChat existed belongs to the
                     // chat of the character's latest reply, as an unplaced stance does.
@@ -536,8 +540,9 @@ class CharacterContextProvider @Inject constructor(
             val world = CharacterWorld.parse(visual.state(scope.conversation.id)?.world)
             if (!world.isEmpty && olderThanHistory(world.updated, request)) add(ContextPart(
                 PartKind.SHARED_WORLD,
-                "Physical world the user established earlier in this conversation (read from their message, before the turns below): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. Do not infer additional physical facts from photo metadata or Character prose.",
-                1, required = true, title = "Current user-established world",
+                "The scene as the conversation last set it, before the turns below (where each of you is, what ${scope.character.name} wears and does, who is there; " +
+                    "whose place it is only as the user said): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. Do not infer physical facts from photo metadata.",
+                1, required = true, title = "Current scene",
                 origin = ContextOrigin.USER_CANON,
                 subjectName = "the user, character, and shared scene as labeled in the fields",
             ))

@@ -487,6 +487,10 @@ interface MemoryDao {
     @Query("SELECT * FROM MemoryRecord WHERE ownerType=:type AND ownerId=:owner AND status='DISABLED'")
     suspend fun disabled(type: String, owner: String): List<MemoryRecord>
 
+    /** A newer fact replaced these (CTX-04); only active, unpinned, extracted ones. */
+    @Query("UPDATE MemoryRecord SET status='SUPERSEDED', updated=:at WHERE id IN (:ids) AND status='ACTIVE' AND pinned=0 AND type!='USER_DEFINED' AND certainty!='USER_DEFINED'")
+    suspend fun supersede(ids: List<String>, at: Long)
+
     @Query(
         "SELECT MemoryRecord.* FROM MemoryRecord JOIN memory_fts ON MemoryRecord.rowid = memory_fts.rowid WHERE memory_fts MATCH :query AND ownerType=:type AND ownerId=:owner AND status='ACTIVE' LIMIT :limit"
     )

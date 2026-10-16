@@ -561,6 +561,7 @@ constructor(
 
     private fun fail(e: Throwable) {
         if (e is CancellationException) throw e
+        if (e is NoTextModelChosen) return
         val n = e.normalized()
         notices.post(n.message, n.raw)
     }
@@ -798,7 +799,20 @@ constructor(
         return ChatSettings.resolve(prefs.values.first(), chat, state.value.canWeb, characterWeb = owner.first().takeIf { it.type == ConversationType.CHARACTER }?.webSearchAllowed).copy(requestedAt = requestedAt)
     }
 
-    private suspend fun textModel(): Pair<ProviderEntity, ModelEntity> = model(ModelSlot.TEXT) ?: error(str(R.string.chat_vm_no_text_model))
+    private suspend fun textModel(): Pair<ProviderEntity, ModelEntity> {
+        model(ModelSlot.TEXT)?.let { return it }
+        // A provider is there, only no model is chosen (a new main chat with no default model, Pixel 10 rc.30): Send said «add a
+        // provider», opened nothing and left the text in the field, and the main chat seemed not to work. The picker opens.
+        if (dao.providers().first().isNotEmpty()) {
+            notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            _effects.tryEmit(ChatEffect.PickModel)
+            throw NoTextModelChosen()
+        }
+        error(str(R.string.chat_vm_no_text_model))
+    }
+
+    /** Send stopped because no text model is chosen; the picker is open and the draft stays. Not an error to show. */
+    private class NoTextModelChosen : IllegalStateException()
 
     /** An agent named with «@» answers with its own model; without one, with this chat's model. */
     private suspend fun agentModel(agentId: String): Pair<ProviderEntity, ModelEntity>? {
@@ -834,6 +848,9 @@ constructor(
         val c = session.current.value?.let { dao.conversation(it) }
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         if (c != null) dao.modelOverride(c.id, entry.ref) else session.updatePending { it.copy(model = entry.ref) }
+        // With no default text model yet, the first one chosen in a chat becomes it: otherwise every new main chat started without
+        // a model and Send did nothing (Pixel 10 rc.30). A default already set is never replaced from a chat.
+        if (models.selected(ModelSlot.TEXT) == null) models.select(ModelSlot.TEXT, entry.entity)
     }
 
     /** What one reply cost: its own requests, every helper request made for it and the agent runs it delegated. */

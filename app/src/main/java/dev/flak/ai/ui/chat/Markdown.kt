@@ -580,8 +580,6 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
                 if (view.getTag(dev.flak.ai.R.id.markdown_rendered) !== parsed) {
                     renderer.markwon.setParsedMarkdown(view, parsed)
                     view.setTag(dev.flak.ai.R.id.markdown_rendered, parsed)
-                    // New letters of a streamed block fade in (drawing only); a block that never streamed is shown whole.
-                    LetterFade.apply(view, growing = smooth && wasLive[0])
                     if (selectionKey != null) selection?.range(selectionKey, view.text.length)?.let { range ->
                         (view.text as? Spannable)?.let { Selection.setSelection(it, range.first, range.last + 1) }
                     }

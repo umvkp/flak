@@ -30,6 +30,11 @@ data class CharacterProfile(
     val baselineEnergy: Double = 0.6,
     val baselineMood: String = "calm",
     val useProjectContext: Boolean = true,
+    /**
+     * A few short exchanges in the character's own voice, written by the user (the user, 2026-10-16, after the persona-drift
+     * report: examples steer a voice better than its description). They travel with the profile, verbatim.
+     */
+    val dialogueExamples: String = "",
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -50,6 +55,7 @@ data class CharacterProfile(
             .put("baselineEnergy", baselineEnergy)
             .put("baselineMood", baselineMood)
             .put("useProjectContext", useProjectContext)
+            .put("dialogueExamples", dialogueExamples)
 
     /** Non-empty sections in a fixed order, with user text verbatim. */
     fun sections(): List<Pair<String, String>> =
@@ -57,6 +63,7 @@ data class CharacterProfile(
                 "Identity" to identity,
                 "Personality" to personality,
                 "Communication style" to communicationStyle,
+                "Dialogue examples (the character's voice; not events that happened)" to dialogueExamples,
                 "Values" to values,
                 "Likes" to likes,
                 "Dislikes" to dislikes,
@@ -91,6 +98,7 @@ data class CharacterProfile(
                 o.optDouble("baselineEnergy", 0.6),
                 o.optString("baselineMood", "calm"),
                 o.optBoolean("useProjectContext", true),
+                dialogueExamples = o.optString("dialogueExamples"),
             )
         }
     }

@@ -19,8 +19,20 @@ data class CharacterWorld(
     val userPlaceOwner: String = "",
     val characterPlaceOwner: String = "",
     val sharedPlaceOwner: String = "",
+    /**
+     * The scene now (CTX-05, the user, 2026-10-16: one state of «now», read by the chat and the photo): what the character wears,
+     * what she is doing, who else is there — from the last line, the user's or hers, that set them. Replaced, never accumulated:
+     * a new place clears what belonged to the old one.
+     */
+    val characterClothing: String = "",
+    val characterActivity: String = "",
+    val present: String = "",
+    /** Whose line set the scene last: USER or CHARACTER; and which message. */
+    val sceneSource: String = "",
+    val sceneMessageId: String = "",
 ) {
-    val isEmpty: Boolean get() = userLocation.isBlank() && characterLocation.isBlank() && sharedLocation.isBlank()
+    val isEmpty: Boolean get() = userLocation.isBlank() && characterLocation.isBlank() && sharedLocation.isBlank() &&
+        characterClothing.isBlank() && characterActivity.isBlank() && present.isBlank()
 
     fun toJson(): String = JSONObject()
         .put("userLocation", userLocation)
@@ -33,6 +45,11 @@ data class CharacterWorld(
             if (userPlaceOwner.isNotBlank()) put("userPlaceOwner", userPlaceOwner)
             if (characterPlaceOwner.isNotBlank()) put("characterPlaceOwner", characterPlaceOwner)
             if (sharedPlaceOwner.isNotBlank()) put("sharedPlaceOwner", sharedPlaceOwner)
+            if (characterClothing.isNotBlank()) put("characterClothing", characterClothing)
+            if (characterActivity.isNotBlank()) put("characterActivity", characterActivity)
+            if (present.isNotBlank()) put("present", present)
+            if (sceneSource.isNotBlank()) put("sceneSource", sceneSource)
+            if (sceneMessageId.isNotBlank()) put("sceneMessageId", sceneMessageId)
         }
         .toString()
 
@@ -41,7 +58,11 @@ data class CharacterWorld(
         fun place(location: String, owner: String) =
             if (location.isBlank()) "unknown" else location + ownerWords(owner, characterName).let { if (it.isBlank()) "" else " — $it" }
         return "user location=${place(userLocation, userPlaceOwner)}; character location=${place(characterLocation, characterPlaceOwner)}; " +
-            "shared location=${place(sharedLocation, sharedPlaceOwner)}"
+            "shared location=${place(sharedLocation, sharedPlaceOwner)}" +
+            (if (characterClothing.isNotBlank()) "; ${characterName.ifBlank { "the Character" }} wears=$characterClothing" else "") +
+            (if (characterActivity.isNotBlank()) "; ${characterName.ifBlank { "the Character" }} is doing=$characterActivity" else "") +
+            (if (present.isNotBlank()) "; also there=$present" else "") +
+            (if (sceneSource.isNotBlank()) "; last set by ${if (sceneSource == "USER") "the user" else characterName.ifBlank { "the Character" }}" else "")
     }
 
     /** An interpretation is accepted only when its evidence is literally present in THIS user turn. */
@@ -54,10 +75,41 @@ data class CharacterWorld(
         val owner = delta.optString("owner").uppercase().takeIf { it in OWNERS }.orEmpty()
         return when (subject) {
             "USER" -> copy(userLocation = location, userPlaceOwner = owner, sharedLocation = "", sharedPlaceOwner = "", sourceMessageId = messageId, sourceQuote = quote, updated = now)
-            "CHARACTER" -> copy(characterLocation = location, characterPlaceOwner = owner, sharedLocation = "", sharedPlaceOwner = "", sourceMessageId = messageId, sourceQuote = quote, updated = now)
-            else -> copy(userLocation = location, characterLocation = location, sharedLocation = location,
-                userPlaceOwner = owner, characterPlaceOwner = owner, sharedPlaceOwner = owner, sourceMessageId = messageId, sourceQuote = quote, updated = now)
+            "CHARACTER" -> movedTo(location).copy(characterLocation = location, characterPlaceOwner = owner, sharedLocation = "", sharedPlaceOwner = "", sourceMessageId = messageId, sourceQuote = quote,
+                sceneSource = "USER", sceneMessageId = messageId, updated = now)
+            else -> movedTo(location).copy(userLocation = location, characterLocation = location, sharedLocation = location,
+                userPlaceOwner = owner, characterPlaceOwner = owner, sharedPlaceOwner = owner, sourceMessageId = messageId, sourceQuote = quote,
+                sceneSource = "USER", sceneMessageId = messageId, updated = now)
         }
+    }
+
+    /** Another place for the character: what she wore and did, and who was there, belonged to the old one. */
+    private fun movedTo(location: String) =
+        if (location.equals(characterLocation, ignoreCase = true)) this else copy(characterClothing = "", characterActivity = "", present = "")
+
+    /**
+     * The scene the exchange left them in (CTX-05), from the extraction's reading of the latest lines of either speaker. A new place
+     * replaces the character's place and clears the clothing, action and company of the old one unless the same lines set them; an
+     * unchanged place keeps what is not said again. Its owner stays only while the place is the same (whose place it is comes
+     * from the user's words alone, applyUserDelta).
+     */
+    fun applyScene(scene: JSONObject?, sourceMessageId: String, speaker: String, at: Long): CharacterWorld {
+        scene ?: return this
+        fun v(k: String) = scene.optString(k).trim().take(160)
+        val location = v("location"); val clothing = v("clothing"); val activity = v("activity"); val company = v("present")
+        if (location.isBlank() && clothing.isBlank() && activity.isBlank() && company.isBlank()) return this
+        if (at < updated) return this
+        val moved = location.isNotBlank() && !location.equals(characterLocation, ignoreCase = true)
+        return copy(
+            characterLocation = location.ifBlank { characterLocation },
+            characterPlaceOwner = if (moved) "" else characterPlaceOwner,
+            sharedLocation = if (moved) "" else sharedLocation,
+            sharedPlaceOwner = if (moved) "" else sharedPlaceOwner,
+            characterClothing = clothing.ifBlank { if (moved) "" else characterClothing },
+            characterActivity = activity.ifBlank { if (moved) "" else characterActivity },
+            present = company.ifBlank { if (moved) "" else present },
+            sceneSource = speaker, sceneMessageId = sourceMessageId, updated = at,
+        )
     }
 
     companion object {
@@ -74,7 +126,8 @@ data class CharacterWorld(
         fun parse(raw: String?): CharacterWorld {
             val o = runCatching { JSONObject(raw?.ifBlank { "{}" } ?: "{}") }.getOrDefault(JSONObject())
             return CharacterWorld(o.optString("userLocation"), o.optString("characterLocation"), o.optString("sharedLocation"), o.optString("sourceMessageId"),
-                o.optString("sourceQuote"), o.optLong("updated"), o.optString("userPlaceOwner"), o.optString("characterPlaceOwner"), o.optString("sharedPlaceOwner"))
+                o.optString("sourceQuote"), o.optLong("updated"), o.optString("userPlaceOwner"), o.optString("characterPlaceOwner"), o.optString("sharedPlaceOwner"),
+                o.optString("characterClothing"), o.optString("characterActivity"), o.optString("present"), o.optString("sceneSource"), o.optString("sceneMessageId"))
         }
     }
 }

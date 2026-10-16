@@ -171,6 +171,10 @@ data class Extraction(
     val relationship: JSONObject?,
     /** The character's own positions this exchange established, confirmed, changed or resolved. */
     val stances: List<Stance> = emptyList(),
+    /** Labels of known memories the user explicitly withdrew in this exchange with no new fact in their place. */
+    val retracted: List<String> = emptyList(),
+    /** Where the exchange left them now (CTX-05): {location, clothing, activity, present, source}; null when nothing changed. */
+    val scene: JSONObject? = null,
 )
 
 data class MemoryCandidate(
@@ -180,6 +184,8 @@ data class MemoryCandidate(
     val importance: Int,
     val sourceQuote: String = "",
     val subject: MemorySubject = MemorySubject.UNKNOWN,
+    /** Labels («M1»…) of known memories this one updates or contradicts: they are no longer current once it is stored. */
+    val supersedes: List<String> = emptyList(),
 )
 
 /** Open topics the context may show and the extraction sees: one window, so every shown topic can be resolved. */
@@ -383,6 +389,20 @@ object ExtractionContract {
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 }
 
+/**
+ * Memory updates (CTX-04): a labelled known memory («M1»…) the extraction says a new fact replaces or the user withdrew. Never a
+ * pinned memory or one the user entered: what the user wrote down stays until the user changes it.
+ */
+object MemoryUpdates {
+    fun targets(labels: List<String>, known: List<MemoryRecord>): List<String> =
+        labels.mapNotNull { l -> l.trim().uppercase().removePrefix("M").toIntOrNull()?.let { known.getOrNull(it - 1) } }
+            .filter { !it.pinned && it.type != "USER_DEFINED" && it.certainty != "USER_DEFINED" && it.status == "ACTIVE" }
+            .map { it.id }.distinct()
+
+    /** A withdrawal stands only on a user line of this exchange. */
+    fun userWithdrew(material: List<Message>): Boolean = material.any { it.role == "user" }
+}
+
 object ExtractionParser {
     private val types = setOf("LONG_TERM", "PREFERENCE", "RELATIONSHIP", "EVENT", "USER_DEFINED", "OTHER")
     private val certainties = setOf("CONFIRMED", "USER_DEFINED", "INFERENCE", "FICTIONAL", "TEMPORARY")
@@ -493,6 +513,7 @@ object ExtractionParser {
                         m.optInt("importance", 2).coerceIn(1, 5),
                         m.optString("source_quote").trim(),
                         MemorySubject.of(m.optString("subject")),
+                        m.optJSONArray("supersedes")?.strings()?.map { it.trim().removePrefix("[").removeSuffix("]") }.orEmpty(),
                     )
                 }
             }
@@ -500,7 +521,9 @@ object ExtractionParser {
             (o.optJSONArray("open_loops") ?: JSONArray()).let { arr ->
                 (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { l -> l.optString("summary").trim().takeIf { it.length in 6..240 }?.let { it to l.optString("type", "TOPIC").uppercase() } } }
             }
-        return Extraction(memories, loops, o.optJSONArray("resolved_loops")?.strings() ?: emptyList(), o.optJSONObject("state"), o.optJSONObject("relationship"), StanceBook.parse(o.optJSONArray("stances")))
+        return Extraction(memories, loops, o.optJSONArray("resolved_loops")?.strings() ?: emptyList(), o.optJSONObject("state"), o.optJSONObject("relationship"), StanceBook.parse(o.optJSONArray("stances")),
+            o.optJSONArray("retracted")?.strings()?.map { it.trim().removePrefix("[").removeSuffix("]") }.orEmpty(),
+            o.optJSONObject("scene"))
     }
 
     /** Candidate → store decision: importance threshold, dedup, no transient chatter. */
@@ -599,6 +622,8 @@ constructor(
     private val memory: MemoryDao,
     private val client: ProviderClient,
     private val generation: dev.flak.ai.domain.context.ContextGeneration,
+    /** The per-chat scene state lives with the visual state (CharacterWorld, CTX-05). */
+    private val visual: dev.flak.ai.data.VisualDao,
 ) {
     /** Called before memory and context are cleared: work begun earlier writes nothing after it. */
     fun forgetInFlight() = generation.bump()
@@ -763,6 +788,11 @@ constructor(
         }
     }
 
+    /** Known memories a newer fact replaces are kept, as no longer current (status SUPERSEDED): never in a request again. */
+    private suspend fun supersede(ids: List<String>, at: Long) {
+        if (ids.isNotEmpty()) memory.supersede(ids, at)
+    }
+
     /**
      * One extraction per owner at a time. Each answer starts its own; overlapping runs read the same
      * memories before their provider calls and saved the same fact, topic and state change twice.
@@ -846,6 +876,8 @@ constructor(
         val latestReply = history.lastOrNull { it.role == "assistant" }
         val stateFromThisExchange = withState && newExchange && latestReply?.let { dev.flak.ai.domain.outOfRole(it) } != true
         val existing = memory.active(ownerType, ownerId)
+        // The extractor sees each known memory under a label («M1»…), so a new fact can say which one it replaces (CTX-04).
+        val knownMemories = existing.take(40)
         // The same window the context shows: a topic it can inject must be one the extraction can resolve.
         val loops = if (ownerType == "CHARACTER") characters.openLoops(ownerId, OPEN_LOOP_WINDOW) else emptyList()
         // The positions this chat shows (StanceBook.visible): a scene's reaction from another chat is
@@ -910,7 +942,10 @@ constructor(
                 // A fact, not a verdict on who chose it: the judgement above decides whether a line stays in later requests,
                 // this one only that nothing lasting is built on a reply that did not do what was asked.
                 if (withState) append("Separately, list by label in \"declined_replies\" every reply that did not do what the user's turn asked of ").append(ownerName).append(" in the conversation: it declines it, puts it off to later, to a meeting or to another medium, or offers something else instead — whoever's choice that is, however gently or playfully. Take no stance, state change, relationship change, open loop or memory about ").append(ownerName).append(" from such a reply; only what the user's later turns accepted counts, with the source \"user\". ")
-                if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from Character prose or image metadata. ")
+                if (withState) append("Also list unresolved topics (open loops), resolved loop ids and small state changes of the character caused by this exchange (values -0.2..0.2). Never infer physical scene from image metadata. ")
+                // One state of «now» (CTX-05): where the story is, read from either speaker's lines — her «я на кухні в халаті» is the
+                // scene unless the user's later turns correct it. A place changes only by a turn in the story; clothing alone never moves it.
+                if (withState) append("Also give \"scene\": where the exchange leaves ").append(ownerName).append(" now, as its last lines state it — location (the place), clothing (what ").append(ownerName).append(" wears now), activity (what ").append(ownerName).append(" is doing now), present (who else is there, the user included) — and source: the label of the reply that set it, or \"user\". Only what the lines say, never a guess; a place changes only when the story moves there (going to the shower, coming into the kitchen), clothing alone never decides the place; the user's correction wins. Omit scene (null) when the exchange does not change where they are or what she wears or does. ")
                 if (withState) {
                     append("Also list the character's own positions that this exchange established, confirmed, changed or ended (stances): what \"").append(ownerName).append("\" said they want or don't want, like, think, intend, feel uneasy about, are unsure about, or hold as a firm limit — as they actually expressed it, whichever way that went, not what the user wanted from them — when the saved character or what the user's turns led to grounds it. ")
                     append("Kind: PREFERENCE (ordinary liking or disliking), STRONG_PREFERENCE, OPINION, DESIRE (wants or doesn't want right now), INTENTION, DISCOMFORT, UNCERTAINTY, or BOUNDARY (only a firm limit the saved character or the user's own words give the character, with source \"user\"; never from a reply alone). Never turn a preference into a boundary or a boundary into a preference. ")
@@ -934,12 +969,15 @@ constructor(
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
                 append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Assign subject only from that exact quote and its explicit antecedents: USER means the speaker/user, OWNER means this character/agent, BOTH only when the fact is explicitly mutual, OTHER means a clearly identified third person, and UNKNOWN means ambiguous or legacy wording. Preserve first-person ownership and third-person antecedents; do not rewrite relationships from one speaker's perspective into another's. When unsure, use UNKNOWN. ")
                 if (ownerType == "ORDINARY") append("In ordinary chat, OWNER is the user too; use USER and do not emit BOTH. ")
-                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"subject\":\"USER|OWNER|BOTH|OTHER|UNKNOWN\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\"}]")
-                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"declined_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}]")
+                // Memories are updated, not only added (CTX-04, the user, 2026-10-16): a new fact that changes a known one marks it as
+                // no longer current, so «живу в Києві» and «переїхав до Львова» are not both told as true.
+                append("When a new memory updates, corrects or contradicts a known memory below (the user moved, changed a liking, corrected a fact, a plan was cancelled or done), list that known memory's label in its \"supersedes\". When the user explicitly withdraws a known fact without a new one («це вже не так», «забудь, що…»), list its label in \"retracted\". Only the user's own words in this exchange can do either; never for a memory marked USER-ENTERED. ")
+                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"subject\":\"USER|OWNER|BOTH|OTHER|UNKNOWN\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\",\"supersedes\":[\"M1\"]}],\"retracted\":[]")
+                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"declined_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}],\"scene\":null|{\"location\":\"\",\"clothing\":\"\",\"activity\":\"\",\"present\":\"\",\"source\":\"R1|user\"}")
                 append("}\n\nKnown memories:\n")
-                existing.take(40).forEach {
+                knownMemories.forEachIndexed { i, it ->
                     val source = if (it.type == "USER_DEFINED" || it.certainty == "USER_DEFINED") "USER-ENTERED" else "SOURCE-EXTRACTED"
-                    append("- [about ").append(MemorySubject.of(it.subject).name).append("; origin ").append(source)
+                    append("- M").append(i + 1).append(" [about ").append(MemorySubject.of(it.subject).name).append("; origin ").append(source)
                         .append("; certainty ").append(it.certainty).append("] ").append(it.content).append('\n')
                 }
                 if (loops.isNotEmpty()) {
@@ -1072,6 +1110,24 @@ constructor(
                 // (MEM-04, Character System 5.0 research).
                 val at = source?.created?.takeIf { s -> s > 0 } ?: System.currentTimeMillis()
                 memory.save(MemoryRecord(ownerType = ownerType, ownerId = ownerId, type = it.type, certainty = certainty, content = it.content, importance = it.importance, subject = MemorySubject.of(it.subject.name).name, sourceConversationId = conversation.id, sourceMessageId = source?.id, created = at, updated = at))
+                // What the new fact replaces is no longer current (CTX-04). Only one it really replaces: the new one stands on the user's
+                // own words (CharacterMemoryAuthority), and what the user entered or pinned is never replaced from a conversation.
+                if (source != null) supersede(MemoryUpdates.targets(it.supersedes, knownMemories), at)
+            }
+            // What the user withdrew with no new fact in its place.
+            if (MemoryUpdates.userWithdrew(material)) supersede(MemoryUpdates.targets(parsed.retracted, knownMemories), System.currentTimeMillis())
+            // The scene now (CTX-05): from the user's line or a reply that was the character's own (not out of role, not the model's
+            // addition, not a declined request) — the same trust as a position.
+            if (stateFromThisExchange && ownerType == "CHARACTER") parsed.scene?.let { scene ->
+                val label = scene.optString("source").trim().removePrefix("[").removeSuffix("]")
+                val source = if (label.equals("user", ignoreCase = true)) material.lastOrNull { it.role == "user" }
+                    else labels.entries.firstOrNull { it.value == label }?.key?.takeIf { it !in outOfRoleIds + additionIds + declinedIds }?.let { id -> material.firstOrNull { it.id == id } }
+                if (source != null) {
+                    val current = visual.state(conversation.id)
+                    val world = dev.flak.ai.domain.context.CharacterWorld.parse(current?.world)
+                    val next = world.applyScene(scene, source.id, if (source.role == "user") "USER" else "CHARACTER", source.created)
+                    if (next != world) visual.save((current ?: VisualState(conversationId = conversation.id, characterId = ownerId)).copy(world = next.toJson(), updated = System.currentTimeMillis()))
+                }
             }
             // The reply was deleted (Retry, delete) while the provider call ran: before its undo
             // existed, so forgetReplies had nothing to take back, and its state, positions and topics

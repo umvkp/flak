@@ -883,6 +883,8 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
                 // FlaK's default style goes to the model as written (English); the hint says what it is in the app's language.
                 SettingsField { Field(stringResource(R.string.e9_character_communication_style), p.communicationStyle, 2,
                     stringResource(R.string.e9_character_default_style_hint).takeIf { dev.flak.ai.domain.character.CharacterTemplateText.isDefaultStyle(p.communicationStyle) }) { profile(p.copy(communicationStyle = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_dialogue_examples), p.dialogueExamples, 4,
+                    stringResource(R.string.e9_character_dialogue_examples_hint)) { profile(p.copy(dialogueExamples = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_values), p.values, 2) { profile(p.copy(values = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_likes), p.likes, 2) { profile(p.copy(likes = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_dislikes), p.dislikes, 2, stringResource(R.string.e9_character_dislikes_hint)) { profile(p.copy(dislikes = it)) } }
@@ -1202,6 +1204,8 @@ private fun memoryBadges(m: MemoryRecord, reading: Boolean, subjectLabel: String
     add("★".repeat(m.importance.coerceIn(1, 5)) to BadgeTone.MUTED)
     if (m.sourceConversationId != null) add(stringResource(R.string.e9_character_from_chat) to BadgeTone.MUTED)
     if (m.status == "CONSOLIDATED") add(stringResource(R.string.e9_character_merged) to BadgeTone.MUTED)
+    // A newer fact replaced it (CTX-04): kept for the user to see, never sent to the model.
+    else if (m.status == "SUPERSEDED") add(stringResource(R.string.e9_character_superseded) to BadgeTone.MUTED)
     else if (m.status != "ACTIVE") add(stringResource(R.string.e9_character_disabled_lower) to BadgeTone.MUTED)
 }
 

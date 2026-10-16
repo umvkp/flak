@@ -59,6 +59,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### One state of «now», memory updates, the role reminder (2026-10-16, after rc.30, CTX-04…06)
+- Scene: `CharacterWorld` (per chat, in VisualState.world) is the one state of «now» — place/owner, clothing, activity, who is there, `sceneSource`/`sceneMessageId`. The decision's `world_update` (user words) and the extraction's `scene` (either speaker, trusted like a stance) write it; `applyScene` replaces, a new place clears the old details. Chat (`Current scene` part, once its lines left the history) and the photo brief read it. Do not add another scene store.
+- Memory: the extraction sees known memories as M1…, returns `supersedes`/`retracted`; `MemoryDao.supersede` sets SUPERSEDED (never pinned or USER_DEFINED). Retrieval reads ACTIVE only.
+- A one-line role reminder with the character's name opens the per-turn state part (right before the answered message); `CharacterProfile.dialogueExamples` travels in the profile. No FlaK style template.
+- Main chat without a model: Send opens the picker (`NoTextModelChosen`), the first chosen model becomes the default. LetterFade removed (the user).
+
 ### Character context continuity (2026-10-16, 5.0.0-rc.26, CTX-01…03)
 - Root causes: the summary was read only by the answer path (ChatEngine, privately); the assembler cut turns after the summary cursor at window + 40 even when no summary covered them (refused, failed, pending) — they were in neither form; the memory extraction read the last 10 messages whatever its cursor said; a character's other chats were never told.
 - `ConversationSummaries` is the one reader of a stored summary (ChatEngine compaction and the assembler); `Options.summary == null` means the assembler reads it. Only the token budget drops an unsummarized turn. `extractionWindow` reads from the cursor in batches of 24. `EARLIER_CHATS` (optional, fitted after this chat's older turns) tells up to three other chats; memory OFF, incognito, `memoryClearedAt` and deleted chats are honoured. Do not add a second reader or a count bound back.

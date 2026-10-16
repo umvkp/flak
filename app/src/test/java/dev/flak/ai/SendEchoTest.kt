@@ -158,6 +158,27 @@ class SendEchoTest {
         assertEquals("text typed after Send stays", "ще", vm.draft.value)
     }
 
+    /**
+     * Pixel 10 rc.30: a new main chat with a provider but no default text model — Send said «Додайте провайдера», opened
+     * nothing and kept the text; the main chat seemed not to work. Now Send opens the model picker and the draft stays, and the
+     * first model chosen in a chat becomes the default, so the next new main chat works.
+     */
+    @Test fun aMainChatWithoutAModelOpensThePickerAndTheFirstChoiceBecomesTheDefault() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        models.clear(ModelSlot.TEXT)
+        session.awaitRestored()
+        session.open(null)
+        val vm = chatViewModel().also { v -> v.viewModelScope.launch { v.state.collect {} } }
+        val effects = mutableListOf<dev.flak.ai.ui.chat.ChatEffect>()
+        vm.viewModelScope.launch { vm.effects.collect { effects += it } }
+        vm.updateDraft("Привіт")
+        vm.send().join()
+        assertTrue("the picker opens", effects.contains(dev.flak.ai.ui.chat.ChatEffect.PickModel))
+        assertEquals("the text stays", "Привіт", vm.draft.value)
+        pickModel(vm)
+        assertEquals("the first choice is the default", "anthropic/claude-opus-5.5", models.selected(ModelSlot.TEXT)?.second?.id)
+    }
+
     /** A send that cannot go (here: a new character chat with no model yet) gives the text back. */
     @Test fun aSendThatDoesNotGoGivesTheTextBack() = runBlocking {
         Fixtures.seedProvider(dao, prefs)
