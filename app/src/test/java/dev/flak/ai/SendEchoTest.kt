@@ -170,9 +170,10 @@ class SendEchoTest {
         session.open(null)
         val vm = chatViewModel().also { v -> v.viewModelScope.launch { v.state.collect {} } }
         val effects = mutableListOf<dev.flak.ai.ui.chat.ChatEffect>()
-        vm.viewModelScope.launch { vm.effects.collect { effects += it } }
+        vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { vm.effects.collect { effects += it } }
         vm.updateDraft("Привіт")
         vm.send().join()
+        withTimeout(2_000) { while (dev.flak.ai.ui.chat.ChatEffect.PickModel !in effects) delay(10) }
         assertTrue("the picker opens", effects.contains(dev.flak.ai.ui.chat.ChatEffect.PickModel))
         assertEquals("the text stays", "Привіт", vm.draft.value)
         pickModel(vm)

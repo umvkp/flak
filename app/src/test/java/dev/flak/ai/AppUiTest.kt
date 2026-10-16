@@ -155,6 +155,9 @@ class AppUiTest {
     private fun screenDensity() = ApplicationProvider.getApplicationContext<android.content.Context>().resources.displayMetrics.density
 
     private fun composerTop() = compose.onNodeWithTag("composer", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+    /** Where the sent message (the turn's anchor, rc.32) stands on screen. */
+    private fun sentTop(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes()
+        .filter { n -> n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { null } == null }.first().boundsInRoot.top
 
     // Picks by on-screen position (the bubble closest to the composer), not composition order: the
     // list is laid out newest-message-first (reverseLayout, for a stable "scroll to the end" anchor),
@@ -1974,13 +1977,14 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Зупинити генерацію").performClick()
         waitFor { lastAssistant()?.status == "Cancelled" }
         waitFor { compose.onAllNodesWithContentDescription("Надіслати").fetchSemanticsNodes().isNotEmpty() }
-        val gapOpen = composerTop() - lastAssistantBottom()
-        // Close the keyboard: the thread stays pinned to its end (same gap above the composer).
+        // Close the keyboard: the sent message stays where it stands at the top, the reply under it (rc.32, after ChatGPT:
+        // the turn is anchored at its question; before, the thread was pinned to its end above the composer).
+        val anchorOpen = sentTop("Питання з клавіатурою")
         keyboard(0)
         waitFor { composerTop() > composerBefore - 5 }
-        val gapClosed = composerTop() - lastAssistantBottom()
-        assertTrue("last message still above the composer", gapClosed >= 0)
-        assertEquals("no jump when the keyboard closes", gapOpen, gapClosed, 3f)
+        repeat(3) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        assertTrue("last message still above the composer", composerTop() - lastAssistantBottom() >= 0)
+        assertEquals("no jump when the keyboard closes", anchorOpen, sentTop("Питання з клавіатурою"), 3f)
         shot("42_keyboard_closed")
     }
 
@@ -2315,13 +2319,14 @@ class AppUiTest {
         waitFor { composerTop() < before - 20 }
         waitFor { lastAssistantBottom() <= composerTop() }
         shot("52_acceptance_multiline_composer")
-        // 8: keyboard closes — the end of the thread stays where it was relative to the composer.
-        val gapOpen = composerTop() - lastAssistantBottom()
+        // 8: keyboard closes — nothing on screen jumps: the reply's text stays where the reader has it (rc.32: the turn is
+        // anchored at its question; a long reply holds its place instead of following its end).
+        val anchorOpen = sentTop("Розкажи докладно")
         keyboard(0)
         waitFor { composerTop() > before }
-        val gapClosed = composerTop() - lastAssistantBottom()
-        assertTrue(gapClosed >= 0)
-        assertEquals("no jump when the keyboard closes", gapOpen, gapClosed, 3f)
+        repeat(3) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        assertTrue(composerTop() - lastAssistantBottom() >= 0)
+        assertEquals("no jump when the keyboard closes", anchorOpen, sentTop("Розкажи докладно"), 3f)
     }
 
     @Test

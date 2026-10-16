@@ -545,8 +545,8 @@ fun AssistantMessage(
                 // Same rules as the user bubble: content-sized up to the token fraction, the theme's
                 // message radius and the theme's assistant colour (imported themes set both).
                 val assistantBubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
-                // FlaK Graphite writes the reply on the page (ThemeLayout.assistantBubble off): the same surface and the same
-                // measured bounds, without its colour and inner padding, so the text starts at the chat column's edge.
+                // The reply is written on the page (ThemeLayout.assistantBubble off unless a theme asks for it): the same surface and
+                // the same measured bounds, without its colour and inner padding, so the text starts at the chat column's edge.
                 val bubbled = dev.flak.ai.ui.theme.LocalThemeLayout.current.assistantBubble
                 Surface(
                     modifier = Modifier.testTag("assistant-bubble").assistantBubbleWidth().wrapContentHeight().then(wholeReplyGrowth),

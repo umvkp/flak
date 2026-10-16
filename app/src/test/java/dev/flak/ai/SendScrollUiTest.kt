@@ -107,9 +107,10 @@ class SendScrollUiTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Надіслати").performClick()
         var seen = false
-        var previousBottom = Float.NaN
+        val tops = mutableListOf<Float>()
+        val bottoms = mutableListOf<Float>()
         val trace = StringBuilder()
-        repeat(90) { frame ->
+        repeat(60) { frame ->
             compose.mainClock.advanceTimeByFrame()
             idle()
             val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().filter { n ->
@@ -117,21 +118,26 @@ class SendScrollUiTest {
             nodes.lastOrNull()?.let { n ->
                 seen = true
                 val b = n.boundsInRoot
-                // Measured against the composer: it shrinks after a multi-line message and the thread rightly sits on it.
-                val bottom = b.bottom - composerTop()
-                trace.append(" $frame:${bottom.toInt()}")
-                // It glides up from under the composer (4.2.0-rc.17): never down, never a jump of most of its height in one
-                // frame (the late pin of 2026-10-09, the pin in the insertion's own pass and the composer repin all lifted it
-                // in one frame), and above the composer within half a second.
-                // The message's own glide (its first frames); the reply row appearing under it moves the thread as in rc.16
-                // (the rc.17 hold of that step looped on Pixel 10 and was taken out in rc.19).
-                if (!previousBottom.isNaN() && frame < 20) {
-                    assertTrue("frame $frame: «${text.take(20)}» moved down:$trace", bottom <= previousBottom + 48f)
-                    assertTrue("frame $frame: «${text.take(20)}» jumped ${previousBottom - bottom}px of ${b.height}:$trace", previousBottom - bottom <= maxOf(b.height * 0.6f, 64f))
-                }
-                previousBottom = bottom
-                if (frame >= 30) assertTrue("frame $frame: «${text.take(20)}» is still below the composer:$trace", bottom <= 1f)
+                trace.append(" $frame:${b.top.toInt()}")
+                // Never entirely under the end: once the composer has its new height (a multi-line message empties the field and
+                // it shrinks over the first frames) its beginning is above the composer.
+                if (frame >= 2) assertTrue("frame $frame: «${text.take(20)}» is under the composer (top ${b.top}, composer ${composerTop()}):$trace", b.top < composerTop())
+                bottoms += b.bottom
+                tops += b.top
             }
+        }
+        // rc.32, after ChatGPT: the sent message rises to the top of the screen and its reply is written under it. It only rises,
+        // over several frames (no single frame takes more than a quarter of the way), and then stays.
+        if (tops.size > 1) {
+            val travel = tops.first() - tops.min()
+            tops.zipWithNext().forEachIndexed { i, (a, b) ->
+                assertTrue("frame $i: «${text.take(20)}» moved down:$trace", b <= a + 2f)
+                if (travel > 100f) assertTrue("frame $i: «${text.take(20)}» jumped ${a - b}px of $travel:$trace", a - b <= travel * 0.25f + 2f)
+            }
+            assertEquals("«${text.take(20)}» stays where it rose:$trace", tops.min(), tops.last(), 2f)
+            // Where it stands: all of it above the composer when it fits under the top; a taller one shows its beginning.
+            val height = bottoms.last() - tops.last()
+            if (height <= composerTop() - tops.last()) assertTrue("«${text.take(20)}» ends above the composer:$trace", bottoms.last() <= composerTop() + 1f)
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()

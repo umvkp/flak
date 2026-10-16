@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -621,6 +622,8 @@ private fun MessageList(
     LaunchedEffect(scroll) { scroll.trackUser() }
     LaunchedEffect(scroll) { scroll.runGlides() }
     if (LocalSmoothStreaming.current) LaunchedEffect(scroll) { scroll.holdWhileReading() }
+    val reducedMotion = LocalMotion.current.reduced
+    LaunchedEffect(scroll) { scroll.keepAnchor(animated = !reducedMotion) }
     // DEVICE FAIL (dev.20 section 42): this used to force `follow = true` on ANY size change,
     // including a background tool-card/image/reply appended to the CURRENT turn while the user had
     // deliberately scrolled up to reread earlier history — yanking their viewport back down mid-read.
@@ -664,11 +667,12 @@ private fun MessageList(
     LazyColumn(
         state = list,
         reverseLayout = true,
-        modifier = Modifier.fillMaxSize().testTag("chat-list"),
+        // The sent message's rise (ChatScrollController.riseOffset): drawn lower and sliding up, never laid out twice.
+        modifier = Modifier.fillMaxSize().graphicsLayer { translationY = scroll.riseOffset }.testTag("chat-list"),
         // +20dp: a small visual gap above the composer, never a hardcoded stand-in for its height.
         // contentPadding's top/bottom stay tied to the screen's visual top/bottom regardless of
         // reverseLayout, so "bottom" here is still the gap just above the composer.
-        contentPadding = PaddingValues(start = side, end = side, top = ChatSurfaceTokens.topScrollClearance, bottom = bottomInset + ChatSurfaceTokens.listEndGap),
+        contentPadding = PaddingValues(start = side, end = side, top = ChatSurfaceTokens.topScrollClearance, bottom = bottomInset + ChatSurfaceTokens.listEndGap + with(androidx.compose.ui.platform.LocalDensity.current) { scroll.turnSpace.toDp() }),
         // Bottom-aligned: a short conversation sits on the composer like the end of a long one.
         // spacedBy without an alignment packs at the top, so after the first message of a new chat
         // the message went up under the top bar with the screen empty down to the composer

@@ -54,9 +54,12 @@ class ChatScrollControllerTest {
             LaunchedEffect(scroll) { scroll.trackUser() }
             LaunchedEffect(scroll) { scroll.runGlides() }
             if (hold) LaunchedEffect(scroll) { scroll.holdWhileReading() }
+            LaunchedEffect(scroll) { scroll.keepAnchor(animated = false) }
             scroll.onNewestComposed(items.lastOrNull())?.let { apply -> SideEffect(apply) }
             val reversed = items.asReversed()
-            LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("list")) {
+            val space = with(androidx.compose.ui.platform.LocalDensity.current) { scroll.turnSpace.toDp() }
+            LazyColumn(state = list, reverseLayout = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 40.dp, bottom = space),
+                modifier = Modifier.fillMaxSize().testTag("list")) {
                 items(reversed.toList(), key = { it.key }) { item ->
                     Box(Modifier.fillMaxWidth().height(grown[item.key] ?: if (item is ChatItem.User) 80.dp else 240.dp).testTag("row-" + item.key)) { Text(item.key.toString()) }
                 }
@@ -148,7 +151,54 @@ class ChatScrollControllerTest {
         assertTrue("the message was laid out", seen)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertTrue("following again", scroll.follow)
+        assertEquals("the message is the turn's anchor", mine.key, scroll.anchor)
+        assertFalse("the reply under it is not followed", scroll.follow)
+    }
+
+    private fun top(key: Any) = compose.onNodeWithTag("row-$key").fetchSemanticsNode().boundsInRoot.top
+    private val listTop get() = compose.onNodeWithTag("list").fetchSemanticsNode().boundsInRoot.top
+
+    /**
+     * The user, 2026-10-16, after ChatGPT's chat (screen recording 06:12): the sent message goes to the top of the screen and
+     * the reply is written under it while nothing on screen moves — short, then taller than the screen, then done. A drag ends it.
+     */
+    @Test fun theSentMessageStandsAtTheTopAndItsReplyIsWrittenUnderItWithoutFollowing() {
+        show()
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        val mine = user()
+        items += mine
+        compose.waitForIdle()
+        val wanted = listTop + 40 * density
+        assertEquals("the message stands at the top", wanted, top(mine.key), 2f)
+        val reply = assistant()
+        grown[reply.key] = 60.dp
+        items += reply
+        compose.waitForIdle()
+        assertEquals("a reply row under it moves nothing", wanted, top(mine.key), 2f)
+        for (height in listOf(200, 500, 900, 1400, 2000)) {
+            grown[reply.key] = height.dp
+            compose.waitForIdle()
+            assertEquals("the reply grew to ${height}dp under it and nothing moved", wanted, top(mine.key), 2f)
+            assertFalse(scroll.follow)
+        }
+        assertTrue("the rest of the reply is below the screen, so the jump button shows", scroll.showJump)
+        readOlder()
+        assertNull("the user's drag ends the turn's anchor", scroll.anchor)
+    }
+
+    /** «До останнього» during an anchored turn goes to the reply's end and follows it. */
+    @Test fun theJumpButtonEndsTheAnchorAndFollowsTheEnd() {
+        show()
+        val mine = user()
+        items += mine
+        val reply = assistant()
+        grown[reply.key] = 2000.dp
+        items += reply
+        compose.waitForIdle()
+        compose.runOnIdle { scope.launch { scroll.jumpToLatest() } }
+        compose.waitForIdle()
+        assertNull(scroll.anchor)
+        assertTrue(scroll.follow && scroll.atEnd)
     }
 
     @Test fun aReplyRowUnderTheUsersMessageGlidesIntoViewWhileFollowing() {
