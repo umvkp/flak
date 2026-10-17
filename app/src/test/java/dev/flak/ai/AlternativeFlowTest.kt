@@ -230,6 +230,8 @@ class AlternativeFlowTest {
         // The nearest version of the same photo (the user, 2026-10-15: «трошки рукою прикритися»), never a tamer one.
         val asked = helperBodies.last()
         assertTrue(asked, asked.contains("partly covered") && asked.contains("her hand or arm") && asked.contains("never a different, tamer photo"))
+        // The user, 2026-10-17: «прикривати лише вільною рукою» (15.10 15:09 a third hand, 16:33 a hand over her face).
+        assertTrue(asked, asked.contains("A hand or arm covers only when it is free in the pose") && asked.contains("no hand ever covers her face"))
         // 15.10 14:38: «Censorship handling: …» appended under lines that still said «exposed» (the user, 2026-10-16).
         assertTrue(asked, asked.contains("Rewrite every line that says it") && asked.contains("add no note, heading or explanation about the refusal"))
         refuseImages = false
