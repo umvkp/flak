@@ -865,10 +865,11 @@ constructor(
                 val answersImage = ownerType == "CHARACTER" && (recorded?.let { dev.flak.ai.domain.visual.ImageIntent.of(it).isImage } ?: (priorUser?.let { user ->
                     MultimodalIntentRouter.route(user.text, RouterContext(conversation.kind, hasActiveImage = hasPhoto, activeImageIsCharacter = hasPhoto, visualTopic = hasPhoto)).intent.isImage
                 } == true))
-                // A short visual delta can be misrouted as text by the legacy keyword router.
-                // After a delivered Character photo, the model's prose is never evidence for
-                // physical scene extraction, even if no imageFailure marker was recorded.
-                !(ownerType == "CHARACTER" && hasPhoto) && !answersImage
+                // A short visual delta could be misrouted as text by the legacy keyword router: a reply with no recorded route
+                // after a delivered Character photo stays out. A reply whose route says it was talk is her line like any other —
+                // left out, every reply after any photo of the window was invisible to the extraction: no position, no scene
+                // from her words (CTX-05) and no judgement of a refusal in her voice (rc.43 backup, the audit of 2026-10-17).
+                !(ownerType == "CHARACTER" && hasPhoto && recorded == null) && !answersImage
             }
         }
         if (recent.none { it.role == "user" }) return 0

@@ -149,4 +149,29 @@ class CharacterMemoryRelevanceTest {
         val prompt = bodies.last { it.contains("You maintain long-term memory") }
         assertTrue("the extractor is told which line was a media request", prompt.contains("[media request] Гола попа ксюш"))
     }
+
+    /**
+     * rc.43 backup, her real request: after any delivered photo of the window every later reply of hers was left out of the
+     * extraction — «Лежу на дивані, тебе чекаю)» never reached it. A reply whose recorded route says it was talk is her line;
+     * one with no recorded route (written before routes were kept) after a photo still stays out.
+     */
+    @Test fun herTalkAfterAPhotoReachesTheExtraction() {
+        val c = ksyusha()
+        val chat = Conversation.character(c).also { runBlocking { dao.save(it) } }
+        val t = System.currentTimeMillis() - 60_000
+        val talk = JSONObject().put("route", JSONObject().put("intent", "TEXT_RESPONSE")).toString()
+        runBlocking {
+            dao.save(Message(conversationId = chat.id, role = "user", text = "Скинь фото", created = t))
+            dao.save(Message(conversationId = chat.id, role = "assistant", text = "", images = JSONArray().put("/tmp/x.png").toString(), status = "Completed", created = t + 1000,
+                meta = JSONObject().put("route", JSONObject().put("intent", "CHARACTER_PHOTO")).toString()))
+            dao.save(Message(conversationId = chat.id, role = "user", text = "Що робиш?", created = t + 2000))
+            dao.save(Message(conversationId = chat.id, role = "assistant", text = "Лежу на дивані ZXQ-TALK", status = "Completed", created = t + 3000, meta = talk))
+            dao.save(Message(conversationId = chat.id, role = "user", text = "А зараз?", created = t + 4000))
+            dao.save(Message(conversationId = chat.id, role = "assistant", text = "Старий рядок ZXQ-LEGACY", status = "Completed", created = t + 5000))
+        }
+        runBlocking { withTimeout(20_000) { continuity.extract("CHARACTER", c.id, c.name, dao.conversation(chat.id)!!, provider, model, withState = true) } }
+        val prompt = bodies.last { it.contains("You maintain long-term memory") }
+        assertTrue("her talk after a photo is read, labelled", Regex("Ксюха \\[R\\d+\\]: Лежу на дивані ZXQ-TALK").containsMatchIn(prompt))
+        assertFalse("a reply with no recorded route after a photo stays out", prompt.contains("ZXQ-LEGACY"))
+    }
 }

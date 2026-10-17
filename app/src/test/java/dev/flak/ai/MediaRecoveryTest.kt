@@ -223,6 +223,9 @@ class MediaRecoveryTest {
         val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
         assertTrue("her photo continues the delivered scene: ${JSONObject(second.meta).optJSONObject("route")} ${brief.substringAfter("Rules:").take(300)}", brief.contains("Stored scene") && brief.substringAfter("Stored scene").contains("couch"))
         assertFalse("an older world does not outrank the newer photo", brief.contains("ZXQ-BED"))
+        // The turn decision reads the same «now» (CharacterWorld.since): told the older world as the scene, it judged against it.
+        val decisionBody = bodies.last { it.second.contains("CHARACTER_TURN_DECISION") }.second
+        assertFalse("the decision is not told the world older than her photo", decisionBody.contains("ZXQ-BED"))
         assertTrue("values in English", brief.contains("Every JSON value is in English"))
         // A world the conversation set after that photo is the current scene.
         runBlocking {
@@ -231,6 +234,7 @@ class MediaRecoveryTest {
         }
         assertEquals("Completed", send(c, "Ксюш, скинь фото попи").status)
         assertTrue("a newer world stands", bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.contains("ZXQ-KITCHEN"))
+        assertTrue("and the decision reads it", bodies.last { it.second.contains("CHARACTER_TURN_DECISION") }.second.contains("ZXQ-KITCHEN"))
     }
 
     /**

@@ -54,6 +54,15 @@ data class CharacterWorld(
         .toString()
 
     /** The facts in plain words for a model, with whose place each one is when the user said it. */
+    /**
+     * The world as it stands next to her photo delivered at [photoAt]: a scene the conversation set before that photo is older
+     * than it, so its place, clothing, activity and company are not current (IMG-39). What the user said about places and whose
+     * they are stays. One owner for every reader of «now» next to a photo — the scene brief and the turn decision (rc.43
+     * backup: the decision was told the 11:03 «лежить, поки Макс маже крем» as the world after her 13:49 shower photo).
+     */
+    fun since(photoAt: Long): CharacterWorld =
+        if (updated in 1 until photoAt) copy(characterLocation = "", characterClothing = "", characterActivity = "", present = "", sceneSource = "", sceneMessageId = "") else this
+
     fun describe(characterName: String): String {
         fun place(location: String, owner: String) =
             if (location.isBlank()) "unknown" else location + ownerWords(owner, characterName).let { if (it.isBlank()) "" else " — $it" }
