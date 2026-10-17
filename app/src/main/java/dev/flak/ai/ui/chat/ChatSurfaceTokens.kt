@@ -38,6 +38,8 @@ internal object ChatSurfaceTokens {
     /** Floating top controls align with the document margin, not with a separate toolbar inset. */
     val topControlSideInset = 16.dp
     val topScrollClearance = 118.dp
+    /** The sent message's distance under the top bar while its reply is written (ChatGPT's; ChatScrollController.topLiftPx). */
+    val anchorTopGap = 12.dp
     /** Side margin of the floating composer surface. */
     val composerSideInset = 16.dp
     val composerRadius = 24.dp

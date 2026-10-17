@@ -46,12 +46,13 @@ class ChatScrollControllerTest {
     private val items = mutableStateListOf<ChatItem>()
     private val grown = mutableStateMapOf<Any, androidx.compose.ui.unit.Dp>()
 
-    private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true, animated: Boolean = false) {
+    private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true, animated: Boolean = false, liftDp: Int = 0) {
         repeat(initial) { items += if (it % 2 == 0) user(old) else assistant() }
         compose.setContent {
             val list = remember { androidx.compose.foundation.lazy.LazyListState((items.size - 1).coerceAtLeast(0), if (items.isEmpty()) 0 else Int.MAX_VALUE / 4) }
             scope = rememberCoroutineScope()
-            scroll = remember { ChatScrollController(list, follow, 150, anchorTurns = anchorTurns) }
+            val lift = with(androidx.compose.ui.platform.LocalDensity.current) { liftDp.dp.roundToPx() }
+            scroll = remember { ChatScrollController(list, follow, 150, anchorTurns = anchorTurns, topLiftPx = lift) }
             LaunchedEffect(scroll) { scroll.trackUser() }
             LaunchedEffect(scroll) { scroll.followEnd() }
             LaunchedEffect(scroll) { scroll.keepAnchor() }
@@ -290,6 +291,30 @@ class ChatScrollControllerTest {
         assertTrue("laid out: $tops", drawn.isNotEmpty())
         assertTrue("at the top in its first frame and every frame after: $tops", drawn.all { it == 0 })
         assertEquals(mine.key, scroll.anchor)
+    }
+
+    /**
+     * Pixel 10 rc.38: put at the edge of the list's top padding, the message stood 118 dp under the top bar with the end of
+     * the earlier reply showing above it. Lifted into the padding, it stands just under the bar, and stays there while a long
+     * reply is written and after the space under it is gone.
+     */
+    @Test fun theSentMessageIsLiftedIntoTheTopPaddingJustUnderTheBar() {
+        show(liftDp = 28)
+        val mine = user()
+        items += mine
+        compose.waitForIdle()
+        val wanted = listTop + 12 * density
+        assertEquals("12 dp under the list's top", wanted, top(mine.key), 2f)
+        val reply = assistant()
+        grown[reply.key] = 60.dp
+        items += reply
+        compose.waitForIdle()
+        for (h in listOf(300, 900, 1600, 2400)) {
+            grown[reply.key] = h.dp
+            compose.waitForIdle()
+            assertEquals("still there at ${h}dp", wanted, top(mine.key), 2f)
+        }
+        assertEquals(0, scroll.turnSpace)
     }
 
     /** A short reply: the blank space under it stays exactly what keeps the message at the top. */

@@ -259,7 +259,8 @@ fun ChatScreen(
     val scroll = remember(listKey) {
         ChatScrollController(list, savedViewport?.follow ?: true, nearEndPx, glideStepPx,
             anchorTurns = state.conversation?.kind != dev.flak.ai.data.ConversationType.CHARACTER,
-            screenPx = screenPx)
+            screenPx = screenPx,
+            topLiftPx = with(density) { (ChatSurfaceTokens.topScrollClearance - ChatSurfaceTokens.anchorTopGap).roundToPx() })
     }.also { thread.scroll = it }
     var viewportRestored by remember(conversationId) { mutableStateOf(savedViewport == null || savedViewport.follow) }
     LaunchedEffect(conversationId, composerHeight, items.size) {

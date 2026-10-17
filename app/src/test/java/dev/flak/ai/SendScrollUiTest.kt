@@ -104,6 +104,8 @@ class SendScrollUiTest {
         val field = compose.onNodeWithContentDescription("Повідомлення")
         field.performTextInput(text)
         compose.waitForIdle()
+        // The draft reaches the Send button a pass later under load (the field is no longer focused after a main-chat Send).
+        compose.waitUntil(5_000) { idle(); compose.onAllNodesWithContentDescription("Надіслати").fetchSemanticsNodes().isNotEmpty() }
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Надіслати").performClick()
         var seen = false

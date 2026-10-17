@@ -49,6 +49,11 @@ class ChatScrollController(
     private val anchorTurns: Boolean = true,
     /** The screen's height (px): the most the list can be once the keyboard closes, known before the list is first laid out. */
     screenPx: Int = 0,
+    /**
+     * How far into the list's top padding the sent message is lifted (px), so it stands just under the top bar like
+     * ChatGPT's (Pixel 10 rc.38: put at the padding's edge, 118 dp under the bar, the end of the earlier reply showed above it).
+     */
+    private val topLiftPx: Int = 0,
 ) {
     var follow by mutableStateOf(initialFollow)
         private set
@@ -147,7 +152,7 @@ class ChatScrollController(
         // after the space was laid out) stopped a quarter of the way on Pixel 10 (rc.36, 07:33): one frame-timed step too many.
         tallest = maxOf(tallest, list.layoutInfo.viewportSize.height)
         turnSpace = maxOf(turnSpace, tallest)
-        list.requestScrollToItem(index, 0)
+        list.requestScrollToItem(index, topLiftPx)
         anchorIndex = index
         diag("startTurn key=$key index=$index last=$lastIndex space=$turnSpace tallest=$tallest")
         return { follow = false; anchor = key }
@@ -230,8 +235,8 @@ class ChatScrollController(
             // screen — sized for the tallest the list has been, so the keyboard closing never leaves the thread short and the
             // list falls back (900 px, AppUiTest) — and a change of an item above it (the earlier reply losing its actions row
             // when this one arrives) is made up, since the list keeps the first visible item, which may be that one.
-            // Its line is the top of the list (offset 0): anything that moved it is made up.
-            val place = 0
+            // Its line is just under the top bar (lifted into the list's top padding): anything that moved it is made up.
+            val place = -topLiftPx
             snapshotFlow {
                 val info = list.layoutInfo
                 tallest = maxOf(tallest, info.viewportSize.height)
@@ -240,7 +245,9 @@ class ChatScrollController(
                 val needed = when {
                     at == null -> -1
                     last == null || last.index != info.totalItemsCount - 1 -> 0
-                    else -> (tallest - info.beforeContentPadding - (last.offset + last.size - at)).coerceAtLeast(0)
+                    // Enough under the thread for the tallest screen to end below its last item; where the message stands
+                    // does not enter it (lifted, it stands above the content's start).
+                    else -> (tallest - info.beforeContentPadding - (last.offset + last.size)).coerceAtLeast(0)
                 }
                 at to needed
             }.collect { (at, needed) ->
