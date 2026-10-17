@@ -46,7 +46,7 @@ class ChatScrollControllerTest {
     private val items = mutableStateListOf<ChatItem>()
     private val grown = mutableStateMapOf<Any, androidx.compose.ui.unit.Dp>()
 
-    private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true) {
+    private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true, animated: Boolean = false) {
         repeat(initial) { items += if (it % 2 == 0) user(old) else assistant() }
         compose.setContent {
             val list = remember { androidx.compose.foundation.lazy.LazyListState((items.size - 1).coerceAtLeast(0), if (items.isEmpty()) 0 else Int.MAX_VALUE / 4) }
@@ -54,7 +54,7 @@ class ChatScrollControllerTest {
             scroll = remember { ChatScrollController(list, follow, 150, anchorTurns = anchorTurns) }
             LaunchedEffect(scroll) { scroll.trackUser() }
             LaunchedEffect(scroll) { scroll.followEnd() }
-            LaunchedEffect(scroll) { scroll.keepAnchor(animated = false) }
+            LaunchedEffect(scroll) { scroll.keepAnchor() }
             scroll.onNewestComposed(items)?.let { apply -> SideEffect(apply) }
             val space = with(androidx.compose.ui.platform.LocalDensity.current) { scroll.spacePx().toDp() }
             LazyColumn(state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 40.dp, bottom = 20.dp + space),
@@ -232,6 +232,32 @@ class ChatScrollControllerTest {
         assertEquals("it stands at the top", listTop + 40 * density, top(mine.key), 2f)
     }
 
+    /**
+     * Pixel 10 rc.36 (recording 07:33): the sent message rose a quarter of the way and stopped. Its «Пише…» row was replaced by
+     * the stored reply row (another key) while it rose: the thread read as reloaded, the same turn was started again, and its
+     * scroll request cut the rise. The whole rise is made, frame after frame upward, to the top.
+     */
+    @Test fun theRiseIsNotCutWhenTheWaitingRowIsReplacedByTheStoredReply() {
+        show(animated = true)
+        val mine = user()
+        val waiting = assistant()
+        grown[waiting.key] = 60.dp
+        items += mine
+        items += waiting
+        compose.mainClock.autoAdvance = false
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        val stored = ChatItem.Assistant(Message(id = "stored", conversationId = "c", role = "assistant", text = "", status = "Streaming"), emptyList(), true)
+        grown[stored.key] = 60.dp
+        items.removeAt(items.lastIndex)
+        items += stored
+        // Room's rows replace the shown ones: for a frame the waiting row is gone and the list holds another copy.
+        repeat(40) { compose.mainClock.advanceTimeByFrame() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("the anchor", mine.key, scroll.anchor)
+        assertEquals("it rose all the way to the top", listTop + 40 * density, top(mine.key), 2f)
+    }
+
     /** The same in a messenger chat: the thread goes to its end and follows it. */
     @Test fun aMessengerChatFollowsWhenTheReplyRowComesWithTheSentMessage() {
         show(anchorTurns = false)
@@ -241,6 +267,29 @@ class ChatScrollControllerTest {
         items += assistant()
         compose.waitForIdle()
         assertTrue(scroll.follow && scroll.atEnd)
+    }
+
+    /**
+     * After ChatGPT (the user's recordings, 2026-10-17): the sent message is at the top in the very frame it is first laid out,
+     * and never moves after — no travel up the screen (the rc.36 tween stopped a quarter of the way on Pixel 10).
+     */
+    @Test fun theSentMessageIsAtTheTopInTheFrameItFirstAppears() {
+        show()
+        compose.mainClock.autoAdvance = false
+        val mine = user()
+        items += mine
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        val tops = mutableListOf<Int?>()
+        repeat(20) { frame ->
+            compose.mainClock.advanceTimeByFrame()
+            tops += laidOutTop(mine.key)
+            if (frame == 6) { val r = assistant(); grown[r.key] = 900.dp; items += r; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        }
+        compose.mainClock.autoAdvance = true
+        val drawn = tops.filterNotNull()
+        assertTrue("laid out: $tops", drawn.isNotEmpty())
+        assertTrue("at the top in its first frame and every frame after: $tops", drawn.all { it == 0 })
+        assertEquals(mine.key, scroll.anchor)
     }
 
     /** A short reply: the blank space under it stays exactly what keeps the message at the top. */

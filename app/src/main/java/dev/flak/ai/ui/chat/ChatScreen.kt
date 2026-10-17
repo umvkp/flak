@@ -614,8 +614,7 @@ private fun MessageList(
     // Every move of the list goes through ChatScrollController (one owner, docs/CHAT_UI_STABILIZATION.md §3).
     LaunchedEffect(scroll) { scroll.trackUser() }
     LaunchedEffect(scroll) { scroll.followEnd() }
-    val reducedMotion = LocalMotion.current.reduced
-    LaunchedEffect(scroll) { scroll.keepAnchor(animated = !reducedMotion) }
+    LaunchedEffect(scroll) { scroll.keepAnchor() }
     // Only the user's own new message moves the list to a new turn (dev.20 section 42: a background reply, tool card or image
     // never steals a reading position); it is decided in composition, so the insertion's own layout pass already shows it
     // (an effect landed a frame late and the thread jumped, Pixel 10 2026-10-09 19:34).

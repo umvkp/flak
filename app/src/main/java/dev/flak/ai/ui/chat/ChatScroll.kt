@@ -115,14 +115,13 @@ class ChatScrollController(
         // one: that is no new turn (RegenerateUiTest).
         // Loaded, only a message at the end with no finished reply under it (at most its waiting row) is a send; a chat reopened
         // right after its answer came is no new turn.
-        val sentAt = if (loaded) (items.lastIndex downTo maxOf(0, items.size - 2)).firstOrNull { i ->
+        val sentAt0 = if (loaded) (items.lastIndex downTo maxOf(0, items.size - 2)).firstOrNull { i ->
             justSent(items[i]) && items.drop(i + 1).none { (it as? ChatItem.Assistant)?.message?.status == "Completed" }
         } else (items.lastIndex downTo seen + 1).firstOrNull { justSent(items[it]) }
+        val sentAt = sentAt0
+        if (sentAt != null || loaded) diag("newest n=${items.size} seen=$seen loaded=$loaded sentAt=$sentAt anchor=$anchor follow=$follow space=$turnSpace")
         if (sentAt != null) {
             if (anchorTurns) {
-                // The only message of a new chat stands at the top in its first layout (nothing above it to rise past; drawn at
-                // the bottom first, it jumped up by the screen a frame later): its space is there from the start.
-                if (loaded && sentAt == 0 && tallest > 0) turnSpace = tallest
                 return startTurn(items[sentAt].key, sentAt)
             }
             if (follow && atEnd) return null
@@ -141,32 +140,23 @@ class ChatScrollController(
     private fun justSent(item: ChatItem) = item is ChatItem.User && System.currentTimeMillis() - item.message.created in 0..FRESH_SEND_MS
 
     private fun startTurn(key: Any?, index: Int): () -> Unit {
-        // Where the message is first laid out, in its own layout pass: at the end above the composer (under it, it was seen
-        // there for a frame, SendScrollUiTest); in the blank space the earlier turn left, where it already is (pinned to the
-        // end of that space it went above the top while the keyboard was open); at the top at once when the user was reading
-        // far above. Then a screen of blank space under it, so the list can carry it to the top ([keepAnchor] rises it there).
-        val info = list.layoutInfo
-        val previous = info.visibleItemsInfo.firstOrNull { it.index == index - 1 }
-        when {
-            turnSpace == 0 -> list.requestScrollToItem(lastIndex, END)
-            previous == null -> list.requestScrollToItem(index, 0)
-            else -> {
-                // Its beginning a line above the visible end (the keyboard covers the earlier turn's blank space).
-                val visibleEnd = info.viewportEndOffset - (info.afterContentPadding - laidSpace)
-                val under = previous.offset + previous.size - (visibleEnd - nearEndPx)
-                if (under > 0) list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset + under)
-            }
-        }
+        // After ChatGPT (the user's recordings of 2026-10-16 and 2026-10-17): the sent message is not carried up the screen —
+        // it is at the top in the very layout it first appears in, with a screen of blank space under it for its reply, and
+        // fades in there (Messages.kt, entrance). Both are set here, in composition, before the list reads its padding, so
+        // the list lays the message out at the top once and never moves it. The rise of rc.32–rc.36 (a tween over the list
+        // after the space was laid out) stopped a quarter of the way on Pixel 10 (rc.36, 07:33): one frame-timed step too many.
         tallest = maxOf(tallest, list.layoutInfo.viewportSize.height)
-        val window = tallest
+        turnSpace = maxOf(turnSpace, tallest)
+        list.requestScrollToItem(index, 0)
         anchorIndex = index
-        return { follow = false; anchor = key; turnSpace = maxOf(turnSpace, window) }
+        diag("startTurn key=$key index=$index last=$lastIndex space=$turnSpace tallest=$tallest")
+        return { follow = false; anchor = key }
     }
 
     /** The user's drag: off at once, decided again on the settled layout (after the fling's last frame). */
     suspend fun trackUser() = coroutineScope {
         var dragged = false
-        launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) { dragged = true; follow = false; anchor = null } } }
+        launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) { diag("drag"); dragged = true; follow = false; anchor = null } } }
         snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
             if (!scrolling && dragged) {
                 withFrameNanos { }
@@ -222,51 +212,26 @@ class ChatScrollController(
     }
 
     /**
-     * Carries a new [anchor] to the top of the screen over a short tween, once the blank space under it is laid out, then
-     * keeps that space no larger than the screen still needs under the reply: the list holds the message itself, so the
-     * space only shrinks as the reply fills the screen (a space larger than needed shows nothing; a smaller one would let
-     * the list fall back). The user's drag, the jump button and a notification focus end the anchor.
+     * Holds the turn while its reply is written under the [anchor] (put at the top by [onNewestComposed]): the list holds the
+     * message itself, so the blank space under the thread only shrinks as the reply fills the screen (a space larger than
+     * needed shows nothing; a smaller one would let the list fall back), and a change of an item above it is made up. The
+     * user's drag, the jump button and a notification focus end the anchor.
      */
-    suspend fun keepAnchor(animated: Boolean = true) = coroutineScope {
+    suspend fun keepAnchor() = coroutineScope {
         // The list's full height is seen from the first layout on: a chat opened and the keyboard raised before any send saw
         // only the short one, sized the space for it, and the list fell back by the rest when the keyboard closed (AppUiTest).
         launch { snapshotFlow { list.layoutInfo.viewportSize.height }.collect { tallest = maxOf(tallest, it) } }
         snapshotFlow { anchor }.collectLatest { key ->
             if (key == null) return@collectLatest
-            // The space is laid out a frame after the message; the message is measured in it. A new chat's first message is
-            // seen before the list's first layout (no height yet to size the space by): it is sized here.
+            // The message and its space were laid out in the frame it appeared: wait for that layout.
             withFrameNanos { }
-            tallest = maxOf(tallest, list.layoutInfo.viewportSize.height)
-            if (turnSpace < tallest) turnSpace = tallest
-            var item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-            var frames = 0
-            while ((item == null || list.layoutInfo.afterContentPadding < turnSpace) && frames++ < 8) {
-                withFrameNanos { }
-                item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-            }
-            // Sent far below the visible part (a fast send after a long jump): it is shown at the top at once.
-            if (item == null) {
-                if (anchorIndex >= 0) list.requestScrollToItem(anchorIndex)
-                withFrameNanos { }
-                item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return@collectLatest
-            }
-            // Only up: a message the earlier turn's blank space already shows at the top (a quick send) stays where it is
-            // rather than being nudged down to the exact line; one whose beginning is off the top is shown from it.
-            try {
-                if (item.offset < -nearEndPx) list.scrollBy(item.offset.toFloat())
-                else if (item.offset > 0) {
-                    if (animated) list.animateScrollBy(item.offset.toFloat(), tween(ANCHOR_MS, easing = FastOutSlowInEasing))
-                    else list.scrollBy(item.offset.toFloat())
-                }
-            } catch (e: CancellationException) {
-                if (!currentCoroutineContext().isActive) throw e
-                return@collectLatest
-            }
-            // From here the list holds the message by itself. Two things are left: the space shrinks as the reply fills the
+            diag("anchored key=$key at=${list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset} space=$turnSpace laid=$laidSpace vp=${list.layoutInfo.viewportSize.height}")
+            // Two things are left: the space shrinks as the reply fills the
             // screen — sized for the tallest the list has been, so the keyboard closing never leaves the thread short and the
             // list falls back (900 px, AppUiTest) — and a change of an item above it (the earlier reply losing its actions row
             // when this one arrives) is made up, since the list keeps the first visible item, which may be that one.
-            var place: Int? = null
+            // Its line is the top of the list (offset 0): anything that moved it is made up.
+            val place = 0
             snapshotFlow {
                 val info = list.layoutInfo
                 tallest = maxOf(tallest, info.viewportSize.height)
@@ -281,8 +246,8 @@ class ChatScrollController(
             }.collect { (at, needed) ->
                 // A newer turn already started (its message is laid out under this one): this one no longer holds the list.
                 if (anchor != key || at == null) return@collect
-                if (place == null) place = at
-                val drift = at - (place ?: at)
+                val drift = at - place
+                if (drift != 0) diag("drift $drift at=$at place=$place scrolling=${list.isScrollInProgress}")
                 if (drift != 0 && !list.isScrollInProgress) try { list.scrollBy(drift.toFloat()) } catch (e: CancellationException) { if (!currentCoroutineContext().isActive) throw e }
                 // Either way: a reply that got shorter (its paced text settling, a card replaced) needs the space back, and
                 // the drift above then brings the message back to its line.
@@ -331,13 +296,14 @@ class ChatScrollController(
     /** What the end of the list looked like in one layout: how far under the visible end it was and what made it so. */
     private data class EndState(val gap: Int, val count: Int, val lastSize: Int, val viewport: Int, val padding: Int)
 
+    /** One line per decision in logcat (tag FlakScroll): what the device did, for a recording that shows a defect. */
+    private fun diag(line: String) { android.util.Log.d("FlakScroll", line) }
+
     private companion object {
         val NOT_OBSERVED = Any()
         /** Past any item's height: the list stops at its end. */
         const val END = Int.MAX_VALUE / 4
         const val GLIDE_MS = 220
-        /** How long the user's message takes to rise to the top of the screen. */
-        const val ANCHOR_MS = 260
         /** A user message this recent, the newest when the screen first sees it, is one just sent (a new chat's first message). */
         const val FRESH_SEND_MS = 10_000L
     }
